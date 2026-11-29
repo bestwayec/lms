@@ -2126,47 +2126,10 @@ async def profile_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def tests_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle /tests command & '📚 Test ishlash' menu button."""
-    user = await _get_or_create_user_async(update)
-    if not user:
-        await send_reply(
-            update, "Xatolik yuz berdi. Iltimos, /start buyrug'ini yuboring."
-        )
-        return
+    """Handle /tests & '📚 Test ishlash': Testlar → Fan → Test (server attempts)."""
+    from apps.notifications.bot.chat_test import show_subjects
 
-    from django.conf import settings as _settings
-
-    site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-
-    text = (
-        "📚 *ONA TILI VA ADABIYOTIDAN TEST TOPSHIRISH*\n\n"
-        "O'zingizga qulay test formatini tanlang:\n\n"
-        "1️⃣ *📱 Fast CBT (Telegram Mini App)* — Zamonaviy '1 tadan ishlash' interfeysi. "
-        "Telegram ichida sahifadan chiqmasdan xuddi veb-saytdagidek test topshirish.\n\n"
-        "2️⃣ *🧠 Telegram Chat Quiz* — Rasmiy Telegram so'rovnoma formatida savollar birma-bir beriladi. "
-        "BMB shkalasi (A+, A, B...) hisoblanadi, AI xatolar tahlili va PDF sertifikat taqdim etiladi.\n\n"
-        "3️⃣ *📝 Mock Test (#kod)* — Ustozingiz yoki repetitoringiz bergan maxsus kod orqali imtihon topshirish."
-    )
-    buttons = [
-        [
-            InlineKeyboardButton(
-                "📱 Fast CBT (Mini App)", web_app={"url": f"{site_url}/tma/#/tests"}
-            )
-        ],
-        [InlineKeyboardButton("🧠 Telegram Chat Quiz", callback_data="menu_quiz")],
-        [
-            InlineKeyboardButton(
-                "📝 Mock Test (#kod orqali)", callback_data="menu_mock_join"
-            )
-        ],
-        [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
-    ]
-    await send_reply(
-        update,
-        text,
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
+    await show_subjects(update, context)
 
 
 # ---------------------------------------------------------------------------
@@ -5518,44 +5481,12 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 [InlineKeyboardButton("🏠 Bosh menyu", callback_data="menu_main")],
             ]
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows))
-        elif data == "menu_tests":
-            from django.conf import settings as _settings
+        elif data in ("menu_tests", "menu_quiz"):
+            # One canonical chat test flow; the legacy quiz listed tests
+            # without the visibility/entitlement policy.
+            from apps.notifications.bot.chat_test import show_subjects
 
-            site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-            text = (
-                "📚 *Testlar*\n\n"
-                "O'zingizga qulay usulni tanlang:\n\n"
-                "📱 Mini App — mavjud testlarni ko'rish va ishlash.\n"
-                "🧠 Quiz — savollarga Telegram chatida javob berish.\n"
-                "📝 Test kodi — ustozingiz bergan kod orqali kirish."
-            )
-            buttons = [
-                [
-                    InlineKeyboardButton(
-                        "📱 Fast CBT (Mini App)",
-                        web_app={"url": f"{site_url}/tma/#/tests"},
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "🧠 Telegram Chat Quiz", callback_data="menu_quiz"
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "📝 Mock Test (#kod orqali)", callback_data="menu_mock_join"
-                    )
-                ],
-                [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
-            ]
-            await query.edit_message_text(
-                text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(buttons)
-            )
-
-        elif data == "menu_quiz":
-            from apps.notifications.bot.quiz import quiz_handler
-
-            await _dispatch_handler(update, context, quiz_handler)
+            await show_subjects(update, context)
         elif data in ("menu_certs", "menu_certificates", "cb_certs"):
             await _dispatch_handler(update, context, certificates_handler)
         elif data in ("menu_myplan", "cb_myplan"):
@@ -9983,6 +9914,9 @@ def setup_handlers(app) -> None:
 
     app.add_handler(CommandHandler("english", english_bot_handler))
     app.add_handler(CallbackQueryHandler(quiz_callback_handler, pattern=r"^quiz_"))
+    from apps.notifications.bot.chat_test import chat_test_callback
+
+    app.add_handler(CallbackQueryHandler(chat_test_callback, pattern=r"^ct:"))
 
     # Group Assistant & Workspace callbacks (must only intercept callbacks it implements;
     # adm_stats / adm_pending_* / adm_settings / adm_switch_* / adm_rec_* / adm_appr_* flow to callback_handler)

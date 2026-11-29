@@ -417,20 +417,23 @@ class TelegramBotFeaturesTests(TestCase):
 
     # 9. Test handler & test format options
     def test_tests_handler_shows_fast_cbt_and_quiz_and_mock(self):
+        # /tests opens the canonical chat flow: subjects (in-chat test on the
+        # server attempt), the Mini App and the mock-code entry stay available.
         async_to_sync(bot_tests_handler)(self.update, self.context)
         self.assertTrue(self.message.reply_text.called)
         text = self.message.reply_text.await_args.args[0]
-        self.assertIn("Fast CBT", text)
-        self.assertIn("Telegram Chat Quiz", text)
-        self.assertIn("Mock Test", text)
+        self.assertIn("Fanni tanlang", text)
         markup = self.message.reply_text.await_args.kwargs.get("reply_markup")
         btn_data = [
             getattr(btn, "callback_data", None)
             for row in markup.inline_keyboard
             for btn in row
         ]
-        self.assertIn("menu_quiz", btn_data)
+        for subject in ("english", "chemistry", "biology", "law", "uzbek"):
+            self.assertIn(f"ct:s:{subject}", btn_data)
         self.assertIn("menu_mock_join", btn_data)
+        labels = " ".join(btn.text for row in markup.inline_keyboard for btn in row)
+        self.assertIn("Fast CBT", labels)
 
     # 10. Persistent menu keyboard layout
     def test_persistent_menu_keyboard_layout(self):
