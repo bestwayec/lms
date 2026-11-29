@@ -283,3 +283,6 @@ textarea:focus-visible {
 .bnav__item { color: var(--text-muted); }
 .bnav__item.is-on,
 html.dark .bnav__item.is-on { color: var(--brand-primary); }
+
+/* Auth / verify pages: centred brand lockup above the card title */
+.auth-brand { display: flex; justify-content: center; margin: 0 auto 14px; }

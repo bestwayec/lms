@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BrandMark } from './Brand';
 import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -430,11 +431,7 @@ export default function AuthModal() {
               marginBottom: 12,
             }}
           >
-            <img
-              src="/logo-mark.png"
-              alt="GRANDEC"
-              style={{ width: 40, height: 40, objectFit: 'contain' }}
-            />
+            <BrandMark size={40} />
           </div>
 
           <h2 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 6px' }}>

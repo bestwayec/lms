@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BrandMark } from '../components/Brand';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -140,7 +141,7 @@ function JoinGroupContent({ token }: { token?: string }) {
       {/* Brand Header */}
       <div style={{ textAlign: 'center', marginBottom: 28 }}>
         <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
-          <img src="/logo-mark.png" alt="GRANDEC" width={38} height={38} />
+          <BrandMark size={38} />
           <span className="text-xl font-extrabold text-slate-900 dark:text-white tracking-wide">
             GRANDEC
           </span>

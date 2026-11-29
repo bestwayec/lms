@@ -80,3 +80,5 @@
 .pt-kpi.is-draft .pt-kpi__value { color: var(--warning-text); }
 .pt-kpi.is-used { border-left-color: var(--status-info); }
 .pt-kpi.is-used .pt-kpi__value { color: var(--info-text); }
+.pt-kpis--pending .pt-kpi { min-height: 78px; }
+@media (max-width: 720px) { .pt-kpis--pending .pt-kpi { min-height: 66px; } }

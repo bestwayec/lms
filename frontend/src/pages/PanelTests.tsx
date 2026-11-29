@@ -339,6 +339,7 @@ export default function PanelTests() {
       </div>
 
       {/* Metrics Summary Header */}
+      {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="card pt-kpi" />)}</div>}
       {stats && (
         <div className="pt-kpis">
           {[
