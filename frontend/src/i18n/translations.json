@@ -3707,7 +3707,12 @@
     "lp2_footer_scores": "O‘tish ballari",
     "lp2_footer_bot": "Telegram bot",
     "lp2_seo_title": "GRANDEC — Milliy sertifikat, Attestatsiya va IELTS tayyorgarlik",
-    "lp2_seo_desc": "Ingliz tili, kimyo, biologiya, huquq va ona tili testlari, AI esse tahlili va Telegram bot — GRANDEC."
+    "lp2_seo_desc": "Ingliz tili, kimyo, biologiya, huquq va ona tili testlari, AI esse tahlili va Telegram bot — GRANDEC.",
+    "tma_nav_home": "Asosiy",
+    "tma_nav_tests": "Testlar",
+    "tma_nav_classroom": "Kursxona",
+    "tma_nav_rating": "Reyting",
+    "tma_nav_profile": "Profil"
   },
   "ru": {
     "spk_practise_again": "Повторить эту тему",
@@ -7417,7 +7422,12 @@
     "lp2_footer_scores": "Проходные баллы",
     "lp2_footer_bot": "Telegram-бот",
     "lp2_seo_title": "GRANDEC — подготовка к Нацсертификату, аттестации и IELTS",
-    "lp2_seo_desc": "Тесты по английскому, химии, биологии, праву и родному языку, AI-разбор эссе и Telegram-бот — GRANDEC."
+    "lp2_seo_desc": "Тесты по английскому, химии, биологии, праву и родному языку, AI-разбор эссе и Telegram-бот — GRANDEC.",
+    "tma_nav_home": "Главная",
+    "tma_nav_tests": "Тесты",
+    "tma_nav_classroom": "Класс",
+    "tma_nav_rating": "Рейтинг",
+    "tma_nav_profile": "Профиль"
   },
   "en": {
     "spk_practise_again": "Practise this topic again",
@@ -11127,6 +11137,11 @@
     "lp2_footer_scores": "Passing scores",
     "lp2_footer_bot": "Telegram bot",
     "lp2_seo_title": "GRANDEC — National Certificate, attestation and IELTS preparation",
-    "lp2_seo_desc": "English, chemistry, biology, law and Uzbek tests, AI essay feedback and a Telegram bot — GRANDEC."
+    "lp2_seo_desc": "English, chemistry, biology, law and Uzbek tests, AI essay feedback and a Telegram bot — GRANDEC.",
+    "tma_nav_home": "Home",
+    "tma_nav_tests": "Tests",
+    "tma_nav_classroom": "Class",
+    "tma_nav_rating": "Rating",
+    "tma_nav_profile": "Profile"
   }
 }
