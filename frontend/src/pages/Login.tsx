@@ -8,6 +8,7 @@ import { ArrowLeftIcon } from '../components/icons';
 import Particles from '../components/Particles';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
+import Brand from '../components/Brand';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
@@ -344,7 +345,7 @@ export default function Login() {
             ))}
           </div>
         </div>
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('login')}</h1>
         <p className="muted">{t('login_subtitle')}</p>
 

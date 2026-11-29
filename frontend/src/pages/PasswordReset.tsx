@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Auth } from '../lib/api';
+import Brand from '../components/Brand';
 
 /** Requests a reset link via the JSON API (POST /api/auth/password-reset/). */
 export default function PasswordReset() {
@@ -31,7 +32,7 @@ export default function PasswordReset() {
     <div className="auth-wrap">
       <SEO title={t('forgot_password_title')} robots="noindex, nofollow" canonical="/password-reset" />
       <div className="auth-card">
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('forgot_password_title')}</h1>
         {done ? (
           <>

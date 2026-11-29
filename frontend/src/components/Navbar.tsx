@@ -10,6 +10,7 @@ import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
 import { useTheme } from '../theme/themeState';
 import type { WorkspaceMode } from '../lib/routeTitle';
+import { BrandMark } from './Brand';
 
 interface NavbarProps {
   streakData?: StreakInfoResponse | null;
@@ -73,8 +74,10 @@ export default function Navbar({
       }}
     >
       <div className="topbar-inner w-full flex items-center justify-between gap-2 md:gap-3 min-w-0">
-        {/* Left: Sidebar collapse (desktop) + mobile menu/brand */}
-        <div className="flex items-center gap-2 min-w-0 shrink-0">
+        {/* Left: Sidebar collapse (desktop) + mobile menu/brand. It may shrink so
+            a long page title truncates instead of pushing the theme/avatar
+            buttons off a 320–360px screen. */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-none">
           {onToggleSidebar && (
             <button
               type="button"
@@ -115,22 +118,7 @@ export default function Navbar({
             className="md:hidden flex items-center gap-2 no-underline min-w-0"
             style={{ textDecoration: 'none' }}
           >
-            <div
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 9,
-                background: 'linear-gradient(135deg, #d97706, #f59e0b)',
-                padding: 2,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                overflow: 'hidden',
-                flexShrink: 0,
-              }}
-            >
-              <img src="/logo-mark.png" alt="GRANDEC" style={{ width: 26, height: 26, objectFit: 'contain' }} />
-            </div>
+            <BrandMark size={28} />
             <span className="font-extrabold text-sm tracking-tight leading-none truncate" style={{ color: 'var(--text-primary)' }}>
               {pageTitle}
             </span>

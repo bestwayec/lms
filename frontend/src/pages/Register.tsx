@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
 import SEO from '../components/SEO';
+import Brand from '../components/Brand';
 
 export default function Register() {
   const { register, loginWithGoogle, error } = useAuth();
@@ -117,7 +118,7 @@ export default function Register() {
         canonical="/register"
       />
       <div className="auth-card">
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('register')}</h1>
         <p className="muted">{t('register_subtitle')}</p>
 

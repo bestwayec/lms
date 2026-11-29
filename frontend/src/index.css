@@ -1853,9 +1853,9 @@ img.auth-logo {
 
 html.dark .subject-switcher-container,
 [data-theme="dark"] .subject-switcher-container {
-  background: rgba(15, 23, 42, 0.82);
+  background: var(--bg-surface);
   border-color: rgba(51, 65, 85, 0.7);
-  color: #cbd5e1;
+  color: var(--text-secondary);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
@@ -2207,8 +2207,8 @@ html.dark .bnav__item.is-on { color: var(--accent); }
 /* SaaS Dark Mode Contrast & Modern Consistency (GitHub / Linear dark)        */
 /* -------------------------------------------------------------------------- */
 html.dark body {
-  background-color: #0B0F17 !important;
-  color: #F8FAFC !important;
+  background-color: var(--bg-main) !important;
+  color: var(--text-primary) !important;
 }
 
 /* Dashboard Hero Banner — Warm Ivory-Gold Academic Card */
@@ -2223,7 +2223,7 @@ html.dark body {
   overflow: hidden;
 }
 html.dark .dash-hero-banner {
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
+  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-surface) 100%) !important;
   border: 1px solid rgba(245, 158, 11, 0.25) !important;
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5) !important;
 }
@@ -2231,13 +2231,13 @@ html.dark .dash-hero-banner {
   color: #1E293B;
 }
 html.dark .dash-hero-title {
-  color: #F8FAFC !important;
+  color: var(--text-primary) !important;
 }
 .dash-hero-desc {
   color: #475569;
 }
 html.dark .dash-hero-desc {
-  color: #94A3B8 !important;
+  color: var(--text-muted) !important;
 }
 .dash-hero-btn-secondary {
   background: #FFFFFF;
@@ -2247,13 +2247,13 @@ html.dark .dash-hero-desc {
   transition: all 0.2s ease;
 }
 html.dark .dash-hero-btn-secondary {
-  background: #1E293B !important;
-  border: 1px solid #334155 !important;
-  color: #F8FAFC !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
 }
 html.dark .dash-hero-btn-secondary:hover {
-  background: #253349 !important;
+  background: var(--bg-elevated) !important;
   border-color: rgba(245, 158, 11, 0.35) !important;
 }
 .dash-hero-badge-wrap {
@@ -2262,7 +2262,7 @@ html.dark .dash-hero-btn-secondary:hover {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.03);
 }
 html.dark .dash-hero-badge-wrap {
-  background: #1E293B !important;
+  background: var(--bg-surface) !important;
   border: 1px solid rgba(245, 158, 11, 0.25) !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3) !important;
 }
@@ -2282,8 +2282,8 @@ html.dark .dash-hero-badge-wrap {
   border-color: rgba(245, 158, 11, 0.35) !important;
 }
 html.dark .dash-stat-card {
-  background: #1E293B !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle) !important;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25) !important;
 }
 html.dark .dash-stat-card:hover {
@@ -2292,18 +2292,18 @@ html.dark .dash-stat-card:hover {
 
 /* General Dark Mode Enhancements */
 html.dark .card {
-  background: #1E293B;
-  border-color: rgba(255, 255, 255, 0.09);
-  color: #F8FAFC;
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
 }
 html.dark table.data th {
-  background: #0F172A !important;
-  color: #94A3B8 !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+  background: var(--bg-main) !important;
+  color: var(--text-muted) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
 }
 html.dark table.data td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
-  color: #F8FAFC !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  color: var(--text-primary) !important;
 }
 html.dark table.data tr:hover td {
   background: rgba(255, 255, 255, 0.02) !important;
@@ -2312,9 +2312,9 @@ html.dark input,
 html.dark select,
 html.dark textarea,
 html.dark option {
-  background: #0F172A !important;
-  border: 1px solid #334155 !important;
-  color: #F8FAFC !important;
+  background: var(--bg-main) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
 }
 html.dark input:focus,
 html.dark select:focus,
@@ -2331,7 +2331,7 @@ html.dark textarea:focus {
 .results-xp-desc { color: #B45309; }
 
 html.dark .results-xp-card {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(30, 41, 59, 0.9) 100%) !important;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, var(--bg-surface) 100%) !important;
   border: 1.5px solid rgba(245, 158, 11, 0.3) !important;
 }
 html.dark .results-xp-title { color: #FBBF24 !important; }
@@ -2975,7 +2975,7 @@ html.dark .text-slate-600,
 html.dark .text-slate-700,
 html.dark .text-slate-800,
 html.dark .text-slate-900 {
-  color: #f1f5f9;
+  color: var(--text-primary);
 }
 
 /* Universal Form Control Fallbacks */
@@ -3020,9 +3020,9 @@ html.dark input[type="number"],
 html.dark input[type="search"],
 html.dark textarea,
 html.dark select {
-  color: #f8fafc;
+  color: var(--text-primary);
   background-color: #131B2E;
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: var(--border-subtle);
 }
 
 html.dark input[type="text"]:focus,
@@ -3057,13 +3057,13 @@ html.dark select:focus {
 /* Robust fallback even if a utility gets purged: weak-topic cards and
    inactive weekday chips must never render white in dark mode. */
 html.dark .dsh-weak-card {
-  background-color: rgba(15, 23, 42, 0.8);
+  background-color: var(--bg-surface);
   border-color: rgba(51, 65, 85, 0.6);
 }
 html.dark .dsh-week-chip:not(.is-active) {
-  background-color: #1e293b;
-  border-color: #334155;
-  color: #cbd5e1;
+  background-color: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
 }
 .dsh-week-chip.is-active {
   background-image: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);

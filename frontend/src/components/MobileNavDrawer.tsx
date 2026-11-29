@@ -24,6 +24,7 @@ import {
 } from './icons';
 
 import type { WorkspaceMode } from '../lib/routeTitle';
+import Brand from './Brand';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -136,21 +137,7 @@ export default function MobileNavDrawer({
                 marginBottom: 14,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <img
-                  src="/logo-mark.png"
-                  alt="GRANDEC"
-                  style={{ height: 32, width: 'auto', objectFit: 'contain' }}
-                />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.1, color: isDark ? '#F8FAFC' : '#0F172A' }}>
-                    GRANDEC
-                  </span>
-                  <span style={{ fontSize: 8.5, fontWeight: 800, color: '#D97706', letterSpacing: '0.12em' }}>
-                    ACADEMIC EDTECH
-                  </span>
-                </div>
-              </div>
+              <Brand size="sm" />
 
               <button
                 type="button"

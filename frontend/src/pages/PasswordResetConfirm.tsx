@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Auth } from '../lib/api';
+import Brand from '../components/Brand';
 
 /** Sets a new password from an emailed reset link (/password-reset/confirm/:uid/:token). */
 export default function PasswordResetConfirm() {
@@ -38,7 +39,7 @@ export default function PasswordResetConfirm() {
     <div className="auth-wrap">
       <SEO title={t('pr_title')} robots="noindex, nofollow" canonical="/password-reset" />
       <div className="auth-card">
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('pr_title')}</h1>
         {done ? (
           <>

@@ -9,6 +9,7 @@ import type { TmaProfile } from './tma/api';
 import { loadTelegramScript, tg } from './tma/telegram';
 import Home from './tma/Home';
 import './tma/Tma.css';
+import Brand from '../components/Brand';
 
 const TestFlow = lazy(() => import('./tma/TestFlow'));
 const TestsTab = lazy(() => import('./tma/TestsTab'));
@@ -218,12 +219,7 @@ export default function Tma() {
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
           <div className="tma-auth-card" style={{ maxWidth: 360, textAlign: 'center', padding: '24px 20px' }}>
-            <img
-              src="/logo-mark.png"
-              alt="GRANDEC LMS"
-              style={{ width: 48, height: 48, objectFit: 'contain', margin: '0 auto 10px', display: 'block' }}
-            />
-            <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 8px' }}>GRANDEC LMS</h1>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><Brand /></div>
             <p className="tma-muted" style={{ marginBottom: 20 }}>{t('tma_open_in_telegram')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <a

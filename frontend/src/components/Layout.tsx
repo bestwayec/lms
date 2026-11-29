@@ -41,6 +41,7 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from './icons';
+import Brand from './Brand';
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-link side-link${isActive ? ' active' : ''}`;
@@ -204,18 +205,7 @@ export default function Layout() {
           onClick={close}
           aria-label="GRANDEC LMS"
         >
-          <img
-            src="/logo-mark.png"
-            alt="GRANDEC"
-            className="brand-badge"
-            style={{ height: 34, width: 34, maxWidth: 34, maxHeight: 34, objectFit: 'contain', background: 'transparent' }}
-          />
-          <span className="side-brand-text">
-            <span className="side-brand-name">GRANDEC</span>
-            <span className="side-brand-sub" style={{ color: '#D97706', fontWeight: 700, fontSize: '9px', letterSpacing: '0.12em' }}>
-              {workspace === 'admin' ? 'ADMIN CONSOLE' : workspace === 'teacher' ? 'TEACHER STUDIO' : 'ACADEMIC EDTECH'}
-            </span>
-          </span>
+          <Brand />
         </Link>
 
         {/* Multi-role Workspace Switcher */}
