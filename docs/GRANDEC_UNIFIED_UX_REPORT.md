@@ -88,7 +88,7 @@ chunk + 7 ta API) — keyingi ish.
 ## 6. Testlar (shu commitda)
 
 * Backend: `python manage.py check` ✓; `makemigrations --check` ✓ (migratsiya yo‘q);
-  pytest SQLite **2078 passed**, 14 skipped (PG-only); PostgreSQL natijasi PR izohida.
+  pytest SQLite **2078 passed**, 14 skipped (PG-only); PostgreSQL 16 **2093 passed, 0 skipped** (row-lock testlari bilan); `ruff check .` ✓.
 * Frontend: `tsc -b` ✓, `oxlint` ✓ (0 warning), `npm test` **39/39**, `npm run build` ✓.
 * Real-backend Playwright skriptlari (scratch): rol×sahifa crawl, kontrast auditi, 5 fan
   web oqimi, TMA, landing kengliklari, perf.
