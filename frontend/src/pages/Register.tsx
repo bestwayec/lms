@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
@@ -35,6 +36,7 @@ export default function Register() {
     setGoogleError(null);
     try {
       const cfg = await GoogleAuth.getConfig();
+      if (cfg.enabled && cfg.client_id) await loadGoogleIdentity().catch(() => undefined);
       const google = (window as unknown as {
         google?: {
           accounts?: {

@@ -58,7 +58,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap"
       rel="stylesheet"
     />
 
@@ -100,8 +100,7 @@
     <!-- Skip to main content for accessibility -->
     <a href="#main-content" class="skip-link">Asosiy kontentga o'tish</a>
     <div id="root"></div>
-    <!-- Google Identity Services (One Tap & Google OAuth popup) -->
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <!-- Google Identity Services is loaded on demand (src/lib/googleIdentity.ts). -->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
@@ -69,6 +70,7 @@ export default function Login() {
     setGoogleError(null);
     try {
       const cfg = await GoogleAuth.getConfig();
+      if (cfg.enabled && cfg.client_id) await loadGoogleIdentity().catch(() => undefined);
       const google = (window as unknown as {
         google?: {
           accounts?: {
@@ -335,8 +337,8 @@ export default function Login() {
                   fontSize: 11,
                   fontWeight: 700,
                   cursor: 'pointer',
-                  background: lang === code ? '#0284c7' : 'transparent',
-                  color: lang === code ? '#ffffff' : 'var(--muted)',
+                  background: lang === code ? 'var(--brand-primary)' : 'transparent',
+                  color: lang === code ? 'var(--brand-primary-text)' : 'var(--muted)',
                 }}
               >
                 {code.toUpperCase()}
@@ -372,8 +374,8 @@ export default function Login() {
               padding: '10px 12px',
               borderRadius: 8,
               border: 'none',
-              background: authTab === 'student' ? '#0284c7' : 'transparent',
-              color: authTab === 'student' ? '#ffffff' : 'var(--ink)',
+              background: authTab === 'student' ? 'var(--brand-primary)' : 'transparent',
+              color: authTab === 'student' ? 'var(--brand-primary-text)' : 'var(--ink)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
@@ -396,8 +398,8 @@ export default function Login() {
               padding: '10px 12px',
               borderRadius: 8,
               border: 'none',
-              background: authTab === 'staff' ? '#0284c7' : 'transparent',
-              color: authTab === 'staff' ? '#ffffff' : 'var(--ink)',
+              background: authTab === 'staff' ? 'var(--brand-primary)' : 'transparent',
+              color: authTab === 'staff' ? 'var(--brand-primary-text)' : 'var(--ink)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
@@ -424,7 +426,7 @@ export default function Login() {
                 textAlign: 'center',
               }}
             >
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#0284c7', marginBottom: 4 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--info-text)', marginBottom: 4 }}>
                 {lang === 'en' ? '⚡ No password needed!' : lang === 'ru' ? '⚡ Пароль запоминать не нужно!' : '⚡ Parol eslab qolish shart emas!'}
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>
@@ -449,7 +451,7 @@ export default function Login() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 10,
-                  background: 'linear-gradient(135deg, #229ED9 0%, #0284c7 100%)',
+                  background: '#1F6391', // Telegram blue at 6.6:1 with white text
                   border: 'none',
                   color: '#ffffff',
                   fontWeight: 800,

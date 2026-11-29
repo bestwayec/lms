@@ -21,7 +21,7 @@ html.dark {
 .ui-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4); box-shadow: var(--shadow-1); min-width: 0; }
 .ic-chip { width: 32px; height: 32px; flex: 0 0 auto; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; background: rgba(245, 158, 11, 0.14); color: var(--accent-dark); }
 .ic-chip--success { background: rgba(16, 185, 129, 0.14); color: var(--emerald); }
-.ic-chip--info { background: rgba(2, 132, 199, 0.12); color: #0284c7; }
+.ic-chip--info { background: var(--info-bg); color: var(--info-text); }
 html.dark .ic-chip--info { color: #38bdf8; }
 .ic-chip--muted { background: var(--card-2); color: var(--muted); }
 .ic-chip--danger { background: rgba(225, 29, 72, 0.12); color: var(--danger); }

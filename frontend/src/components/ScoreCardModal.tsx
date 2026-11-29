@@ -36,7 +36,7 @@ export interface ScoreCardModalProps {
  */
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1920;
-const FONT_STACK = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT_STACK = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const SUBJECT_MAP: Record<string, { label: string; icon: string }> = {
   biology: { label: 'BIOLOGIYA (MILLIY SERTIFIKAT & DTM)', icon: '🧬' },
