@@ -556,7 +556,7 @@ class TelegramBotLoginUXTests(TestCase):
         async_to_sync(start_handler)(update, context)
 
         reply = message.reply_text.await_args.args[0]
-        self.assertIn("Ona Tili & Adabiyot", reply)
+        self.assertIn("GRANDEC", reply)
         self.assertNotIn("Noto'g'ri yoki eskirgan token", reply)
 
     def test_already_linked_account_does_not_require_phone_share(self):
