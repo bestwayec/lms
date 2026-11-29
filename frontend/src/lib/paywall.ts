@@ -9,6 +9,8 @@ export function paywallSubject(test: {
   category_slug?: string | null;
 }): PaywallSubject {
   if (test.subject === 'english') return 'english';
+  // Each subject lists only its own exam perks (never Ona tili for Kimyo).
+  if (test.subject === 'chemistry' || test.subject === 'biology' || test.subject === 'law') return test.subject;
   if (test.category_slug === 'attestatsiya' || String(test.title ?? '').toLowerCase().includes('attestatsiya')) {
     return 'attestation';
   }

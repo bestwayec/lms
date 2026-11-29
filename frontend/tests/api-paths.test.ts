@@ -48,3 +48,13 @@ test('safeNext keeps in-app paths and rejects off-site or auth loops', async () 
   assert.equal(loginRedirectFor('/tests/42', '?resume=1'), '/login?next=%2Ftests%2F42%3Fresume%3D1');
   assert.equal(loginRedirectFor('/'), '/login');
 });
+
+test('paywall perks follow the test subject (no Ona tili perks on Kimyo)', async () => {
+  const { paywallSubject } = await import('../src/lib/paywall.ts');
+  assert.equal(paywallSubject({ subject: 'chemistry', title: 'Atom' }), 'chemistry');
+  assert.equal(paywallSubject({ subject: 'biology' }), 'biology');
+  assert.equal(paywallSubject({ subject: 'law' }), 'law');
+  assert.equal(paywallSubject({ subject: 'english' }), 'english');
+  assert.equal(paywallSubject({ subject: 'uzbek', category_slug: 'attestatsiya' }), 'attestation');
+  assert.equal(paywallSubject({ subject: 'uzbek' }), 'uzbek');
+});

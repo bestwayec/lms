@@ -5,7 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, PaymentsApi } from '../lib/api';
 
-export type PaywallSubject = 'english' | 'uzbek' | 'attestation';
+export type PaywallSubject = 'english' | 'uzbek' | 'chemistry' | 'biology' | 'law' | 'attestation';
 
 export interface PaywallTrial {
   /** e.g. "Reading · Part 1 (6 savol)" */
@@ -29,6 +29,9 @@ interface LimitExceededModalProps {
 const PERKS: Record<PaywallSubject, string[]> = {
   english: ['paywall_perk_en_mocks', 'paywall_perk_en_writing', 'paywall_perk_estimate'],
   uzbek: ['paywall_perk_uz_mocks', 'paywall_perk_uz_essay', 'paywall_perk_estimate'],
+  chemistry: ['paywall_perk_chem_mocks', 'paywall_perk_analysis', 'paywall_perk_estimate'],
+  biology: ['paywall_perk_bio_mocks', 'paywall_perk_analysis', 'paywall_perk_estimate'],
+  law: ['paywall_perk_law_mocks', 'paywall_perk_analysis'],
   attestation: ['paywall_perk_att_mocks', 'paywall_perk_analysis'],
 };
 

@@ -3713,7 +3713,10 @@
     "tma_nav_classroom": "Kursxona",
     "tma_nav_rating": "Reyting",
     "tma_nav_profile": "Profil",
-    "role_center_admin": "Markaz admini"
+    "role_center_admin": "Markaz admini",
+    "paywall_perk_chem_mocks": "Kimyo bo‘yicha Milliy sertifikat formatidagi to‘liq testlar",
+    "paywall_perk_bio_mocks": "Biologiya bo‘yicha Milliy sertifikat formatidagi to‘liq testlar",
+    "paywall_perk_law_mocks": "Huquq bo‘yicha to‘liq testlar"
   },
   "ru": {
     "spk_practise_again": "Повторить эту тему",
@@ -7429,7 +7432,10 @@
     "tma_nav_classroom": "Класс",
     "tma_nav_rating": "Рейтинг",
     "tma_nav_profile": "Профиль",
-    "role_center_admin": "Админ центра"
+    "role_center_admin": "Админ центра",
+    "paywall_perk_chem_mocks": "Полные тесты по химии в формате Нацсертификата",
+    "paywall_perk_bio_mocks": "Полные тесты по биологии в формате Нацсертификата",
+    "paywall_perk_law_mocks": "Полные тесты по праву"
   },
   "en": {
     "spk_practise_again": "Practise this topic again",
@@ -11145,6 +11151,9 @@
     "tma_nav_classroom": "Class",
     "tma_nav_rating": "Rating",
     "tma_nav_profile": "Profile",
-    "role_center_admin": "Centre admin"
+    "role_center_admin": "Centre admin",
+    "paywall_perk_chem_mocks": "Full chemistry tests in National Certificate format",
+    "paywall_perk_bio_mocks": "Full biology tests in National Certificate format",
+    "paywall_perk_law_mocks": "Full law tests"
   }
 }
