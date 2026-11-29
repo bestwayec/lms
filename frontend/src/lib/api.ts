@@ -9,11 +9,13 @@
 import { translate, type AppLang } from '../i18n/LangContext';
 import type { HomeworkAssignmentItem } from './school';
 import {
+  isApiPath,
   isJsonContentType,
   makeRequestId,
   makeTranslatedApiError,
   parseErrorBody,
   parseJsonSuccess,
+  redirectedToLogin,
   toApiError,
   type ApiError,
 } from './httpClient';
@@ -162,6 +164,11 @@ async function tryTmaReauth(): Promise<string | null> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || 'GET').toUpperCase();
   const requestId = makeRequestId();
+  if (!isApiPath(path)) {
+    // Fail fast: a non-API path is served the SPA HTML shell in production.
+    console.error('[api] refusing non-API path', { path, method, requestId });
+    throw makeTranslatedApiError(400, 'error_invalid_server_response', trUi, requestId);
+  }
 
   const doFetch = async (access: string | null): Promise<Response> => {
     const headers = new Headers(init.headers);
@@ -227,7 +234,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       res = await doFetch(recovered);
     }
   }
-  if (res.status === 401) {
+  if (res.status === 401 || redirectedToLogin(res)) {
     clearTokens();
     throw new AuthExpiredError();
   }

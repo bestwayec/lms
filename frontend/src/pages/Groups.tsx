@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Alert, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { School, WhiteLabelApi, ClassroomApi, api } from '../lib/api';
+import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
 import type {
   GroupMember,
@@ -75,6 +76,8 @@ export default function Groups() {
   const [searching, setSearching] = useState(false);
   const [loadingGroups, setLoadingGroups] = useState(true);
   const searchTimer = useRef<number | null>(null);
+  const createIdemKey = useRef<{ name: string; key: string } | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Student join by invite code (optional secondary collapse for teachers/staff)
   const [joinCode, setJoinCode] = useState('');
@@ -128,8 +131,10 @@ export default function Groups() {
       // GET /api/v1/school/groups/
       const list = (await School.groups()) as unknown as SchoolGroup[];
       setGroups(list);
+      setLoadFailed(false);
     } catch (e: unknown) {
       setErr(errMessage(e));
+      setLoadFailed(true);
     } finally {
       setLoadingGroups(false);
     }
@@ -139,7 +144,7 @@ export default function Groups() {
     let active = true;
     School.groups()
       .then((list) => { if (active) setGroups(list as unknown as SchoolGroup[]); })
-      .catch((error: unknown) => { if (active) setErr(errMessage(error)); })
+      .catch((error: unknown) => { if (active) { setErr(errMessage(error)); setLoadFailed(true); } })
       .finally(() => { if (active) setLoadingGroups(false); });
     return () => { active = false; };
   }, []);
@@ -246,8 +251,13 @@ export default function Groups() {
     setErr(null);
     setOk(null);
     try {
-      const idemKey = `grp-${Date.now().toString(36)}-${cleanName.toLowerCase().slice(0, 24)}`;
-      await School.createGroup({ name: cleanName, description: desc.trim() }, idemKey);
+      // One idempotency key per submitted form: a retry after a lost/garbled
+      // response reuses it, so the server never creates a duplicate group.
+      if (!createIdemKey.current || createIdemKey.current.name !== cleanName) {
+        createIdemKey.current = { name: cleanName, key: makeRequestId() };
+      }
+      await School.createGroup({ name: cleanName, description: desc.trim() }, createIdemKey.current.key);
+      createIdemKey.current = null;
       setName('');
       setDesc('');
       flash(t('gf_created'));
@@ -499,6 +509,16 @@ export default function Groups() {
         <div style={{ marginBottom: 14 }}>
           <Alert tone="danger" onClose={() => setErr(null)}>
             {err}
+            {loadFailed && (
+              <button
+                type="button"
+                className="btn sm"
+                style={{ marginInlineStart: 10 }}
+                onClick={() => { setErr(null); setLoadingGroups(true); void load(); }}
+              >
+                {t('error_retry')}
+              </button>
+            )}
           </Alert>
         </div>
       )}

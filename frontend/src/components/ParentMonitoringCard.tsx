@@ -32,7 +32,7 @@ export default function ParentMonitoringCard() {
 
   const loadRelations = async () => {
     try {
-      const res = await api.get<{ relations: ParentRelation[]; deep_link?: string }>('/parents/relation/');
+      const res = await api.get<{ relations: ParentRelation[]; deep_link?: string }>('/api/v1/parents/relation/');
       setRelations(res.relations || []);
       if (res.deep_link) {
         setDeepLink(res.deep_link);
@@ -46,7 +46,7 @@ export default function ParentMonitoringCard() {
 
   useEffect(() => {
     let active = true;
-    api.get<{ relations: ParentRelation[]; deep_link?: string }>('/parents/relation/')
+    api.get<{ relations: ParentRelation[]; deep_link?: string }>('/api/v1/parents/relation/')
       .then((res) => {
         if (!active) return;
         setRelations(res.relations || []);
@@ -79,7 +79,7 @@ export default function ParentMonitoringCard() {
     setMessage(null);
 
     try {
-      const res = await api.post<{ message: string }>('/parents/relation/', {
+      const res = await api.post<{ message: string }>('/api/v1/parents/relation/', {
         parent_phone: phoneInput.trim(),
         parent_name: nameInput.trim(),
       });
@@ -103,7 +103,7 @@ export default function ParentMonitoringCard() {
     currentVal: boolean
   ) => {
     try {
-      await api.patch(`/parents/relation/${relId}/`, {
+      await api.patch(`/api/v1/parents/relation/${relId}/`, {
         [field]: !currentVal,
       });
       setRelations((prev) =>
@@ -117,7 +117,7 @@ export default function ParentMonitoringCard() {
   const handleDelete = async (relId: number) => {
     if (!confirm(t('parent_delete_confirm'))) return;
     try {
-      await api.delete(`/parents/relation/${relId}/`);
+      await api.delete(`/api/v1/parents/relation/${relId}/`);
       setRelations((prev) => prev.filter((r) => r.id !== relId));
     } catch {
       // ignore

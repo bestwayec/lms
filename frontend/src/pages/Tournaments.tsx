@@ -25,7 +25,7 @@ export default function Tournaments() {
 
   useEffect(() => {
     let active = true;
-    api.get<{ tournaments: TournamentItem[] }>('/tournaments/')
+    api.get<{ tournaments: TournamentItem[] }>('/api/v1/tournaments/')
       .then((res) => { if (active) setTournaments(res.tournaments || []); })
       .catch(() => {})
       .finally(() => { if (active) setLoading(false); });

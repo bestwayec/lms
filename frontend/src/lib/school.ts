@@ -247,14 +247,9 @@ export function getGroupMembershipHistory(
 export async function broadcastGroupVedomost(
   groupId: number,
 ): Promise<{ ok?: boolean; status?: string; message?: string; detail?: string }> {
-  try {
-    return await api.post(`/api/v1/school/groups/${groupId}/broadcast-vedomost/`);
-  } catch (err: unknown) {
-    if ((err as { status?: number })?.status === 404) {
-      return await api.post(`/v1/school/groups/${groupId}/broadcast-vedomost/`);
-    }
-    throw err;
-  }
+  // Never retry on a non-API path: production nginx serves the SPA's
+  // index.html for anything outside /api/, which surfaced as "JSON emas".
+  return api.post(`/api/v1/school/groups/${groupId}/broadcast-vedomost/`);
 }
 
 /**

@@ -62,7 +62,7 @@ export default function TournamentLive() {
         questions: QuestionItem[];
         leaderboard: LeaderboardEntry[];
         my_participation: { score: number; rank: number | null; is_finished: boolean } | null;
-      }>(`/tournaments/${id}/`)
+      }>(`/api/v1/tournaments/${id}/`)
       .then((res) => {
         if (!active) return;
         setTournament(res.tournament);
@@ -78,7 +78,7 @@ export default function TournamentLive() {
 
     // Auto-join if user is logged in
     if (user && id) {
-      api.post(`/tournaments/${id}/join/`).catch(() => {});
+      api.post(`/api/v1/tournaments/${id}/join/`).catch(() => {});
     }
 
     // Connect to WebSocket with HTTP polling fallback
@@ -108,7 +108,7 @@ export default function TournamentLive() {
     // Leaderboard backup polling every 5s
     const pollInterval = setInterval(async () => {
       try {
-        const res = await api.get<{ leaderboard: LeaderboardEntry[] }>(`/tournaments/${id}/leaderboard/`);
+        const res = await api.get<{ leaderboard: LeaderboardEntry[] }>(`/api/v1/tournaments/${id}/leaderboard/`);
         if (res.leaderboard) {
           setLeaderboard(res.leaderboard);
         }
@@ -147,7 +147,7 @@ export default function TournamentLive() {
       const res = await api.post<{
         result: { score: number; rank: number | null; correct_answers: number };
         leaderboard: LeaderboardEntry[];
-      }>(`/tournaments/${id}/submit/`, {
+      }>(`/api/v1/tournaments/${id}/submit/`, {
         answers: selectedAnswers,
         time_taken_seconds: elapsedSeconds,
       });

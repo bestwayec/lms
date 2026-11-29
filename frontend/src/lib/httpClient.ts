@@ -172,3 +172,30 @@ export async function toApiError(
   err.requestId = requestId;
   return err;
 }
+
+/**
+ * Path prefixes that production nginx proxies to Django. Anything else is
+ * answered by the SPA's index.html (HTTP 200, text/html), which used to
+ * surface as "Server kutilmagan javob qaytardi (JSON emas)".
+ */
+export const API_PATH_PREFIXES = ['/api/', '/tma/api/', '/essays/api/', '/arena/api/', '/subscribe/api/'] as const;
+
+export function isApiPath(path: string): boolean {
+  if (/^https?:\/\//i.test(path)) return true;
+  return API_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
+/**
+ * A fetch that followed a redirect away from the API (e.g. a login_required
+ * view → /login) ends on an HTML page. Report it as an expired session rather
+ * than as a malformed response.
+ */
+export function redirectedToLogin(res: Pick<Response, 'redirected' | 'url'>): boolean {
+  if (!res.redirected || !res.url) return false;
+  try {
+    const { pathname } = new URL(res.url, 'http://local.invalid');
+    return /^\/(login|accounts\/login|auth\/login)(\/|$)/.test(pathname);
+  } catch {
+    return false;
+  }
+}
