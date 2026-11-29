@@ -37,3 +37,14 @@ test('no api()/api.get/post/patch/put/delete call uses a literal non-API path', 
   }
   assert.deepEqual(offenders, []);
 });
+
+test('safeNext keeps in-app paths and rejects off-site or auth loops', async () => {
+  const { safeNext, loginRedirectFor } = await import('../src/lib/safeNext.ts');
+  assert.equal(safeNext('/groups/7?tab=tests'), '/groups/7?tab=tests');
+  assert.equal(safeNext('//evil.example/x'), null);
+  assert.equal(safeNext('/\\evil.example'), null);
+  assert.equal(safeNext('https://evil.example'), null);
+  assert.equal(safeNext('/login?next=/x'), null);
+  assert.equal(loginRedirectFor('/tests/42', '?resume=1'), '/login?next=%2Ftests%2F42%3Fresume%3D1');
+  assert.equal(loginRedirectFor('/'), '/login');
+});

@@ -9,6 +9,7 @@ import Particles from '../components/Particles';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
 import Brand from '../components/Brand';
+import { safeNext } from '../lib/safeNext';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
@@ -131,8 +132,7 @@ export default function Login() {
     stopPolling();
     setTgPhase('done');
     const adopted = loginWithTelegram(tokens, user);
-    const nextUrl = searchParams.get('next');
-    navigate(nextUrl || landingFor(adopted));
+    navigate(safeNext(searchParams.get('next')) || landingFor(adopted));
   }, [stopPolling, loginWithTelegram, searchParams, navigate]);
 
   useEffect(() => {
@@ -282,8 +282,7 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await login(email, password);
-      const nextUrl = searchParams.get('next');
-      navigate(nextUrl || landingFor(user));
+      navigate(safeNext(searchParams.get('next')) || landingFor(user));
     } catch {
       /* error shown from context */
     } finally {

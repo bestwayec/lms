@@ -6,6 +6,7 @@ import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
 import SEO from '../components/SEO';
 import Brand from '../components/Brand';
+import { safeNext } from '../lib/safeNext';
 
 export default function Register() {
   const { register, loginWithGoogle, error } = useAuth();
@@ -97,7 +98,7 @@ export default function Register() {
       }
 
       // Check return/next URL
-      const nextUrl = new URLSearchParams(window.location.search).get('next');
+      const nextUrl = safeNext(new URLSearchParams(window.location.search).get('next'));
       if (nextUrl) {
         navigate(nextUrl);
       } else {
