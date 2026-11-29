@@ -360,7 +360,7 @@ export default function Layout() {
           <span className="avatar">{initialsOf(user?.full_name, user?.email)}</span>
           <span className="side-user-meta">
             <strong>{formatDisplayName(user?.full_name, user?.email) || t('user_default')}</strong>
-            <small>{user?.role}</small>
+            <small>{user?.role ? t(`role_${user.role}`, user.role) : ''}</small>
           </span>
           <button className="btn ghost sm" onClick={onLogout} title={t('logout')} aria-label={t('logout')}>
             <LogOutIcon size={14} className="ico" />

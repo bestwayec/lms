@@ -309,7 +309,7 @@ export default function UserNavDropdown() {
                   gap: 10,
                   padding: '9px 12px',
                   borderRadius: 10,
-                  color: '#f59e0b',
+                  color: 'var(--warning-text)',
                   background: 'rgba(245, 158, 11, 0.12)',
                   border: '1px solid rgba(245, 158, 11, 0.3)',
                   textDecoration: 'none',
@@ -321,7 +321,7 @@ export default function UserNavDropdown() {
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.22)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(245, 158, 11, 0.12)')}
               >
-                <ShieldCheckIcon size={16} style={{ color: '#f59e0b' }} />
+                <ShieldCheckIcon size={16} style={{ color: 'var(--warning-text)' }} />
                 <span>{t('tb_admin_panel')}</span>
               </Link>
             )}

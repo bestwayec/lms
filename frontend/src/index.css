@@ -863,7 +863,7 @@ img.brand-badge {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.side-user-meta small { font-size: 0.7rem; color: #8dafa6; text-transform: capitalize; }
+.side-user-meta small { font-size: 0.7rem; color: var(--text-muted); text-transform: capitalize; }
 
 .overlay {
   position: fixed;
@@ -1687,9 +1687,9 @@ img.auth-logo {
 }
 
 .q-palette-badge.active {
-  border: 2px solid #f59e0b !important;
-  background: rgba(245, 158, 11, 0.15) !important;
-  color: #f59e0b !important;
+  border: 2px solid var(--brand-primary) !important;
+  background: var(--brand-tint) !important;
+  color: var(--brand-primary) !important;
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
   font-weight: 800;
   transform: scale(1.1);
@@ -2908,16 +2908,9 @@ html.dark .results-xp-desc { color: #FCD34D !important; }
 
   /* Theme Colors with High Contrast Guarantee */
   .text-white { color: #ffffff !important; }
-  .text-amber-400 { color: #fbbf24 !important; }
-  .text-amber-500 { color: #f59e0b !important; }
-  .text-amber-600 { color: #d97706 !important; }
-  .text-emerald-400 { color: #34d399 !important; }
-  .text-emerald-500 { color: #10b981 !important; }
-  .text-emerald-600 { color: #059669 !important; }
-  .text-rose-400 { color: #fb7185 !important; }
-  .text-rose-500 { color: #f43f5e !important; }
-  .text-rose-600 { color: #e11d48 !important; }
-  .text-blue-500 { color: #3b82f6 !important; }
+  /* Coloured text-* utilities come from Tailwind (tailwind.css @theme). The
+     old `!important` copies here sat in a lower layer and therefore beat every
+     `dark:text-*` variant, e.g. amber-600 text stayed on dark cards. */
 
   .text-slate-400 { color: #94a3b8; }
   .text-slate-500 { color: #64748b; }

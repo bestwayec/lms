@@ -299,7 +299,7 @@ export default function InlineEssayHighlighter({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#F87171' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: 'var(--danger-text)' }}>
               <AlertCircle size={16} />
               <span>
                 {activeError.type === 'spelling'
@@ -334,7 +334,7 @@ export default function InlineEssayHighlighter({
             </div>
             <div style={{ background: 'rgba(16, 185, 129, 0.15)', padding: '8px 12px', borderRadius: 8, border: '1px solid rgba(16, 185, 129, 0.3)' }}>
               <span style={{ fontSize: 11, color: '#A7F3D0', display: 'block' }}>To‘g‘ri variant:</span>
-              <span style={{ fontSize: 14, fontWeight: 800, color: '#34D399' }}>
+              <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--success-text)' }}>
                 {activeError.correction}
               </span>
             </div>

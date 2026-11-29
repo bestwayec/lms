@@ -489,7 +489,7 @@ export default function Login() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                   <span style={{ fontSize: 20 }}>⚡️</span>
-                  <strong style={{ fontSize: 14, color: '#38bdf8' }}>
+                  <strong style={{ fontSize: 14, color: 'var(--info-text)' }}>
                     {t('telegram_1click_authenticating')}
                   </strong>
                 </div>
@@ -506,7 +506,7 @@ export default function Login() {
                       style={{
                         textDecoration: 'none',
                         background: 'rgba(56, 189, 248, 0.15)',
-                        color: '#38bdf8',
+                        color: 'var(--info-text)',
                         border: '1px solid rgba(56, 189, 248, 0.3)',
                         fontWeight: 700,
                         padding: '8px 14px',
@@ -560,7 +560,7 @@ export default function Login() {
                       height: 42,
                       borderRadius: '50%',
                       background: 'rgba(56, 189, 248, 0.12)',
-                      color: '#38bdf8',
+                      color: 'var(--info-text)',
                       fontSize: 20,
                       marginBottom: 8,
                     }}

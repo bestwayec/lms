@@ -146,7 +146,7 @@ export default function Navbar({
         <div className="flex items-center gap-2 md:gap-2.5 shrink-0">
           {workspace === 'student' && streakData && (
             <div className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="pill-badge" style={{ borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)', color: '#d97706' }}>
+              <span className="pill-badge" style={{ borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)', color: 'var(--warning-text)' }}>
                 🔥 {streakDays} {t('dsh_days_unit')}
               </span>
               <span className="hidden lg:inline-flex text-xs font-bold font-mono px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700">

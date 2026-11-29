@@ -337,7 +337,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
                 padding: '4px 10px',
                 borderRadius: 999,
                 background: 'rgba(200, 146, 42, 0.15)',
-                color: '#C8922A',
+                color: 'var(--warning-text)',
                 border: '1px solid rgba(200, 146, 42, 0.35)',
               }}
             >
@@ -442,7 +442,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
                         </div>
                       </div>
                     </div>
-                    {isSelected && <span style={{ color: '#C8922A', fontWeight: 800 }}>✓</span>}
+                    {isSelected && <span style={{ color: 'var(--warning-text)', fontWeight: 800 }}>✓</span>}
                   </button>
                 );
               })}
@@ -487,7 +487,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
                         </div>
                       </div>
                     </div>
-                    {isSelected && <span style={{ color: '#C8922A', fontWeight: 800 }}>✓</span>}
+                    {isSelected && <span style={{ color: 'var(--warning-text)', fontWeight: 800 }}>✓</span>}
                   </button>
                 );
               })}
@@ -518,7 +518,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
                         </div>
                       </div>
                     </div>
-                    {isSelected && <span style={{ color: '#C8922A', fontWeight: 800 }}>✓</span>}
+                    {isSelected && <span style={{ color: 'var(--warning-text)', fontWeight: 800 }}>✓</span>}
                   </button>
                 );
               })}
@@ -594,7 +594,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
                         </div>
                       </div>
                     </div>
-                    {isSelected && <span style={{ color: '#C8922A', fontWeight: 800 }}>✓</span>}
+                    {isSelected && <span style={{ color: 'var(--warning-text)', fontWeight: 800 }}>✓</span>}
                   </button>
                 );
               })}

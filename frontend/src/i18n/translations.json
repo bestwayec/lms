@@ -3712,7 +3712,8 @@
     "tma_nav_tests": "Testlar",
     "tma_nav_classroom": "Kursxona",
     "tma_nav_rating": "Reyting",
-    "tma_nav_profile": "Profil"
+    "tma_nav_profile": "Profil",
+    "role_center_admin": "Markaz admini"
   },
   "ru": {
     "spk_practise_again": "Повторить эту тему",
@@ -7427,7 +7428,8 @@
     "tma_nav_tests": "Тесты",
     "tma_nav_classroom": "Класс",
     "tma_nav_rating": "Рейтинг",
-    "tma_nav_profile": "Профиль"
+    "tma_nav_profile": "Профиль",
+    "role_center_admin": "Админ центра"
   },
   "en": {
     "spk_practise_again": "Practise this topic again",
@@ -11142,6 +11144,7 @@
     "tma_nav_tests": "Tests",
     "tma_nav_classroom": "Class",
     "tma_nav_rating": "Rating",
-    "tma_nav_profile": "Profile"
+    "tma_nav_profile": "Profile",
+    "role_center_admin": "Centre admin"
   }
 }

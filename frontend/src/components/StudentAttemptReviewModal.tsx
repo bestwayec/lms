@@ -137,7 +137,7 @@ function StudentAttemptReviewBody({
                   padding: '3px 8px',
                   borderRadius: 6,
                   background: 'rgba(245, 158, 11, 0.15)',
-                  color: '#D97706',
+                  color: 'var(--warning-text)',
                 }}
               >
                 🔍 O‘quvchi xatolari tahlili
@@ -150,7 +150,7 @@ function StudentAttemptReviewBody({
                     padding: '3px 8px',
                     borderRadius: 6,
                     background: 'rgba(16, 185, 129, 0.15)',
-                    color: '#059669',
+                    color: 'var(--success-text)',
                   }}
                 >
                   Kod: {data.mock_code}
@@ -232,7 +232,7 @@ function StudentAttemptReviewBody({
 
         {err && (
           <div style={{ padding: 32, textAlign: 'center' }}>
-            <div style={{ color: '#EF4444', fontWeight: 800, marginBottom: 12 }}>{err}</div>
+            <div style={{ color: 'var(--danger-text)', fontWeight: 800, marginBottom: 12 }}>{err}</div>
             <button
               type="button"
               onClick={onClose}
@@ -272,7 +272,7 @@ function StudentAttemptReviewBody({
                     padding: '4px 12px',
                     borderRadius: 999,
                     background: 'rgba(16, 185, 129, 0.15)',
-                    color: '#059669',
+                    color: 'var(--success-text)',
                     fontSize: 13,
                     fontWeight: 800,
                   }}
@@ -285,7 +285,7 @@ function StudentAttemptReviewBody({
                     padding: '4px 12px',
                     borderRadius: 999,
                     background: 'rgba(245, 158, 11, 0.15)',
-                    color: '#D97706',
+                    color: 'var(--warning-text)',
                     fontSize: 13,
                     fontWeight: 800,
                   }}
@@ -548,7 +548,7 @@ function QuestionInspectionCard({ question: q }: { question: AttemptQuestionDeta
             </strong>
           </div>
           {q.correct_text && (
-            <div style={{ fontSize: 13, color: '#059669' }}>
+            <div style={{ fontSize: 13, color: 'var(--success-text)' }}>
               To‘g‘ri javob: <strong>{q.correct_text}</strong>
             </div>
           )}
@@ -568,7 +568,7 @@ function QuestionInspectionCard({ question: q }: { question: AttemptQuestionDeta
             lineHeight: 1.5,
           }}
         >
-          <strong style={{ color: '#D97706', display: 'block', marginBottom: 2 }}>
+          <strong style={{ color: 'var(--warning-text)', display: 'block', marginBottom: 2 }}>
             💡 Tushuntirish:
           </strong>
           <span>{q.explanation}</span>

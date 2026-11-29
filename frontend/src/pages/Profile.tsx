@@ -122,7 +122,7 @@ export default function Profile() {
                   padding: '3px 12px',
                   borderRadius: 20,
                   background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(217, 119, 6, 0.25))',
-                  color: '#fbbf24',
+                  color: 'var(--warning-text)',
                   border: '1px solid rgba(245, 158, 11, 0.5)',
                   boxShadow: '0 2px 8px rgba(245, 158, 11, 0.2)',
                 }}
@@ -152,7 +152,7 @@ export default function Profile() {
                 padding: '3px 10px',
                 borderRadius: 20,
                 background: 'rgba(16, 185, 129, 0.15)',
-                color: '#10b981',
+                color: 'var(--success-text)',
                 border: '1px solid rgba(16, 185, 129, 0.3)',
               }}
             >
@@ -174,7 +174,7 @@ export default function Profile() {
                   borderRadius: 8,
                   background: 'rgba(245, 158, 11, 0.15)',
                   border: '1px solid rgba(245, 158, 11, 0.35)',
-                  color: '#f59e0b',
+                  color: 'var(--warning-text)',
                   fontSize: 12,
                   fontWeight: 700,
                   textDecoration: 'none',
@@ -322,7 +322,7 @@ export default function Profile() {
                 height: 44,
                 borderRadius: 12,
                 background: 'rgba(14, 165, 233, 0.2)',
-                color: '#38bdf8',
+                color: 'var(--info-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -346,7 +346,7 @@ export default function Profile() {
                 padding: '4px 12px',
                 borderRadius: 20,
                 background: 'rgba(16, 185, 129, 0.2)',
-                color: '#10b981',
+                color: 'var(--success-text)',
                 border: '1px solid rgba(16, 185, 129, 0.4)',
               }}
             >
@@ -360,7 +360,7 @@ export default function Profile() {
                 padding: '4px 12px',
                 borderRadius: 20,
                 background: 'rgba(245, 158, 11, 0.15)',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
                 border: '1px solid rgba(245, 158, 11, 0.3)',
               }}
             >
@@ -374,7 +374,7 @@ export default function Profile() {
             style={{
               background: 'rgba(16, 185, 129, 0.15)',
               border: '1px solid rgba(16, 185, 129, 0.4)',
-              color: '#10b981',
+              color: 'var(--success-text)',
               padding: '10px 16px',
               borderRadius: 10,
               marginBottom: 14,
@@ -391,7 +391,7 @@ export default function Profile() {
             style={{
               background: 'rgba(239, 68, 68, 0.15)',
               border: '1px solid rgba(239, 68, 68, 0.4)',
-              color: '#f87171',
+              color: 'var(--danger-text)',
               padding: '10px 16px',
               borderRadius: 10,
               marginBottom: 14,
@@ -484,7 +484,7 @@ export default function Profile() {
                 padding: '4px 14px',
                 borderRadius: 20,
                 background: 'rgba(245, 158, 11, 0.2)',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
                 border: '1px solid rgba(245, 158, 11, 0.4)',
               }}
             >
@@ -546,8 +546,8 @@ export default function Profile() {
                 gap: 10,
                 padding: '14px 16px',
                 borderRadius: 12,
-                background: '#c8922a',
-                color: '#ffffff',
+                background: 'var(--brand-primary)',
+                color: 'var(--brand-primary-text)',
                 fontWeight: 700,
                 fontSize: 13,
                 textDecoration: 'none',

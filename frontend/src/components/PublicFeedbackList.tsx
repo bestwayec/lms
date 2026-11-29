@@ -82,7 +82,7 @@ export default function PublicFeedbackList({ items, loading, onOpen }: Props) {
               padding: '4px 14px',
               borderRadius: '999px',
               backgroundColor: 'rgba(200, 146, 42, 0.12)',
-              color: '#C8922A',
+              color: 'var(--warning-text)',
               border: '1px solid rgba(200, 146, 42, 0.35)',
               display: 'inline-block',
               marginBottom: '8px',

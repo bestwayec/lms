@@ -314,7 +314,7 @@ export default function EnterpriseDashboard() {
               borderRadius: 12,
               background: 'rgba(239, 68, 68, 0.12)',
               border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#ef4444',
+              color: 'var(--danger-text)',
               fontSize: 13,
               marginBottom: 20,
               display: 'flex',
@@ -354,7 +354,7 @@ export default function EnterpriseDashboard() {
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: 24,
-              color: '#f59e0b',
+              color: 'var(--warning-text)',
               border: '1px solid rgba(245, 158, 11, 0.3)',
             }}
           >
@@ -457,7 +457,7 @@ export default function EnterpriseDashboard() {
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <BuildingOfficeIcon size={24} style={{ color: '#f59e0b' }} />
+            <BuildingOfficeIcon size={24} style={{ color: 'var(--warning-text)' }} />
             <h2 style={{ fontSize: 20, margin: 0, fontWeight: 900 }}>
               Yangi O'quv Markazi Qo'shish
             </h2>
@@ -474,7 +474,7 @@ export default function EnterpriseDashboard() {
                 marginBottom: 16,
                 background: 'rgba(16, 185, 129, 0.12)',
                 border: '1px solid rgba(16, 185, 129, 0.3)',
-                color: '#10b981',
+                color: 'var(--success-text)',
                 fontSize: 13,
                 display: 'flex',
                 alignItems: 'center',
@@ -493,7 +493,7 @@ export default function EnterpriseDashboard() {
                 marginBottom: 16,
                 background: 'rgba(239, 68, 68, 0.12)',
                 border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#ef4444',
+                color: 'var(--danger-text)',
                 fontSize: 13,
               }}
             >
@@ -504,7 +504,7 @@ export default function EnterpriseDashboard() {
           <form onSubmit={handleCreateCenter}>
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
-                Markaz nomi <span style={{ color: '#ef4444' }}>*</span>
+                Markaz nomi <span style={{ color: 'var(--danger-text)' }}>*</span>
               </label>
               <input
                 type="text"
@@ -758,7 +758,7 @@ export default function EnterpriseDashboard() {
         <div className="card" style={{ padding: 20, borderRadius: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>O'rinlar limiti</span>
-            <ShieldCheckIcon size={18} style={{ color: '#10b981' }} />
+            <ShieldCheckIcon size={18} style={{ color: 'var(--success-text)' }} />
           </div>
           <strong style={{ fontSize: 26, fontWeight: 900 }}>
             {stats.total_students} / {stats.seat_limit}
@@ -775,7 +775,7 @@ export default function EnterpriseDashboard() {
         <div className="card" style={{ padding: 20, borderRadius: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>Bugun test ishlaganlar</span>
-            <TrendingUpIcon size={18} style={{ color: '#3b82f6' }} />
+            <TrendingUpIcon size={18} style={{ color: 'var(--info-text)' }} />
           </div>
           <strong style={{ fontSize: 26, fontWeight: 900 }}>{stats.active_today}</strong>
           <span className="muted small" style={{ display: 'block', marginTop: 4 }}>
@@ -874,7 +874,7 @@ export default function EnterpriseDashboard() {
                   </div>
 
                   <div style={{ textAlign: 'right' }}>
-                    <strong style={{ fontSize: 16, color: '#10b981' }}>{t.avg_score}%</strong>
+                    <strong style={{ fontSize: 16, color: 'var(--success-text)' }}>{t.avg_score}%</strong>
                     <span className="muted small" style={{ display: 'block', fontSize: 11 }}>guruhi o'rtachasi</span>
                   </div>
                 </div>

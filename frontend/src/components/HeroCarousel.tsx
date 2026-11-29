@@ -63,7 +63,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
                 style={{
                   fontSize: 11,
                   fontWeight: 700,
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   textTransform: 'uppercase',
                   letterSpacing: '0.06em',
                 }}
@@ -108,19 +108,19 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
                 label: t('carousel.slide1_crit1', 'Mazmun va mavzuning to‘liq ochilishi'),
                 score: '19.0 / 20',
                 pct: 95,
-                color: '#059669',
+                color: 'var(--success-text)',
               },
               {
                 label: t('carousel.slide1_crit2', 'Uslubiy ravonlik va boy so‘z boyligi'),
                 score: '18.5 / 20',
                 pct: 92,
-                color: '#D97706',
+                color: 'var(--warning-text)',
               },
               {
                 label: t('carousel.slide1_crit3', 'Imlo, grammatika va tinish belgilari'),
                 score: '17.0 / 20',
                 pct: 85,
-                color: '#0284C7',
+                color: 'var(--info-text)',
               },
             ].map((crit, i) => (
               <div
@@ -211,7 +211,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
             <span style={{ color: isDark ? '#F1F5F9' : '#0F172A' }}>
               {t('carousel.slide2_subject', 'Ona tili va Adabiyot (BMB-101)')}
             </span>
-            <span style={{ color: '#D97706', fontFamily: 'monospace', fontSize: 13, fontWeight: 800 }}>⏱ 01:28:45</span>
+            <span style={{ color: 'var(--warning-text)', fontFamily: 'monospace', fontSize: 13, fontWeight: 800 }}>⏱ 01:28:45</span>
           </div>
 
           {/* Question preview box */}
@@ -224,7 +224,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
               boxShadow: isDark ? '0 4px 14px rgba(0, 0, 0, 0.3)' : '0 4px 14px rgba(0, 0, 0, 0.03)',
             }}
           >
-            <div style={{ fontSize: 11, color: '#D97706', fontWeight: 800, textTransform: 'uppercase', marginBottom: 4 }}>
+            <div style={{ fontSize: 11, color: 'var(--warning-text)', fontWeight: 800, textTransform: 'uppercase', marginBottom: 4 }}>
               {t('carousel.slide2_q_num', '14-Savol (Badiiy tahlil)')}
             </div>
             <p
@@ -292,7 +292,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
                     {opt.key}
                   </span>
                   <span>{opt.text}</span>
-                  {opt.correct && <CheckIcon size={14} style={{ marginLeft: 'auto', color: '#059669' }} />}
+                  {opt.correct && <CheckIcon size={14} style={{ marginLeft: 'auto', color: 'var(--success-text)' }} />}
                 </div>
               ))}
             </div>
@@ -353,7 +353,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ width: 8, height: 8, borderRadius: 999, background: '#10B981', boxShadow: '0 0 8px #10B981' }} />
-              <span style={{ fontSize: 11.5, fontWeight: 800, color: '#F59E0B', textTransform: 'uppercase' }}>
+              <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--warning-text)', textTransform: 'uppercase' }}>
                 {t('carousel.slide3_banner', 'Jonli Jang • 1v1 Arena')}
               </span>
             </div>
@@ -387,7 +387,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
               <div style={{ fontSize: 13, fontWeight: 800, color: isDark ? '#FFFFFF' : '#0F172A' }}>
                 {t('carousel.slide3_you', 'Siz')}
               </div>
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#059669', marginTop: 2 }}>1 540 ELO</div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--success-text)', marginTop: 2 }}>1 540 ELO</div>
               <div style={{ fontSize: 11, color: isDark ? '#34D399' : '#047857', fontWeight: 800, marginTop: 4 }}>
                 {t('carousel.slide3_score_you', '5/5 to‘g‘ri ⚡')}
               </div>
@@ -566,7 +566,7 @@ export default function HeroCarousel({ onAction }: HeroCarouselProps) {
                 {t('carousel.slide4_total_score', 'Jami ball')}
               </div>
               <div style={{ fontSize: 18, fontWeight: 900, color: isDark ? '#FFFFFF' : '#0F172A' }}>
-                41 / 45 <span style={{ fontSize: 11, color: '#059669' }}>(91.1%)</span>
+                41 / 45 <span style={{ fontSize: 11, color: 'var(--success-text)' }}>(91.1%)</span>
               </div>
             </div>
             <div style={{ textAlign: 'right' }}>

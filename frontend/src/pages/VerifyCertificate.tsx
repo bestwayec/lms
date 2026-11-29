@@ -146,7 +146,7 @@ export default function VerifyCertificate() {
         {err && <p className="error">{err}</p>}
         {out && out.valid && (
           <div className="card" style={{ marginTop: 16, textAlign: 'left' }}>
-            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: '#16a34a' }}>
+            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: 'var(--success-text)' }}>
               ✅ {out.certificate_number}
             </p>
             <dl style={{ margin: 0, display: 'grid', gap: 6, fontSize: 14 }}>

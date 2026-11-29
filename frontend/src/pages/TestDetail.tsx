@@ -318,7 +318,7 @@ export default function TestDetail() {
                     background: '#FFFFFF',
                   }}
                 />
-                {pinError && <p style={{ color: '#EF4444', fontSize: 12, margin: '6px 0 0', fontWeight: 600 }}>{pinError}</p>}
+                {pinError && <p style={{ color: 'var(--danger-text)', fontSize: 12, margin: '6px 0 0', fontWeight: 600 }}>{pinError}</p>}
               </div>
             )}
 
@@ -338,7 +338,7 @@ export default function TestDetail() {
                   gap: 4
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: '#ef4444' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--danger-text)' }}>
                   <span>🛑 Strict Exam Mode (Rasmiy Imtihon)</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>
@@ -361,7 +361,7 @@ export default function TestDetail() {
                   gap: 4
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: '#10b981' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--success-text)' }}>
                   <span>💡 Practice / Study Mode (O'rganish)</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>

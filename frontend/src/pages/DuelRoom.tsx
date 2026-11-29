@@ -620,13 +620,13 @@ export default function DuelRoom() {
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <b style={{ display: 'block', fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{myName}</b>
-                  <span style={{ fontSize: 11, color: '#38BDF8', fontWeight: 700 }}>Siz (O'yinchi 1)</span>
+                  <span style={{ fontSize: 11, color: 'var(--info-text)', fontWeight: 700 }}>Siz (O'yinchi 1)</span>
                 </div>
               </div>
 
               {/* Center: Katta hisob tablosu (4 : 3) */}
               <div style={{ textAlign: 'center', padding: '6px 20px', borderRadius: 16, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', minWidth: 120 }}>
-                <span className="timer-mono" style={{ fontSize: 32, fontWeight: 900, letterSpacing: '0.08em', color: '#FBBF24' }}>
+                <span className="timer-mono" style={{ fontSize: 32, fontWeight: 900, letterSpacing: '0.08em', color: 'var(--warning-text)' }}>
                   {myScore} : {otherScore}
                 </span>
                 <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: timeLeft <= 5 ? '#EF4444' : 'var(--text-secondary)' }}>
@@ -640,7 +640,7 @@ export default function DuelRoom() {
                   <b style={{ display: 'block', fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {oppName} {isBotDuel ? `(${t('arena_bot')})` : ''}
                   </b>
-                  <span style={{ fontSize: 11, color: '#F43F5E', fontWeight: 700 }}>Raqib (O'yinchi 2)</span>
+                  <span style={{ fontSize: 11, color: 'var(--danger-text)', fontWeight: 700 }}>Raqib (O'yinchi 2)</span>
                 </div>
                 <div
                   style={{

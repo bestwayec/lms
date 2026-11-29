@@ -78,7 +78,7 @@ export default function FeedbackPrompt() {
       style={{ padding: '16px 20px', borderRadius: 18, marginBottom: 16 }}
     >
       {sent ? (
-        <p style={{ margin: 0, fontWeight: 700, color: '#10b981' }}>
+        <p style={{ margin: 0, fontWeight: 700, color: 'var(--success-text)' }}>
           ✓ {t('feedback_thanks_title') || 'Fikringiz uchun rahmat!'}
         </p>
       ) : (

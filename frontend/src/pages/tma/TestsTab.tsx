@@ -72,7 +72,7 @@ export default function TestsTab({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>📝 {t('tma_tests')}</h2>
         {mode !== 'essays' && (
-          <span className="tma-badge" style={{ background: 'rgba(217,119,6,0.15)', color: '#d97706' }}>
+          <span className="tma-badge" style={{ background: 'rgba(217,119,6,0.15)', color: 'var(--warning-text)' }}>
             {filtered.length} {t('tma_tests_count')}
           </span>
         )}

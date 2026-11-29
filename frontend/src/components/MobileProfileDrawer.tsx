@@ -30,15 +30,15 @@ const LANG_NAMES: Record<AppLang, string> = { uz: "O'zbekcha", en: 'English', ru
 
 function getRoleBadge(role?: string): { key: string; bg: string; color: string } {
   if (role === 'admin' || role === 'superadmin') {
-    return { key: 'drawer_role_admin', bg: 'rgba(239, 68, 68, 0.12)', color: '#EF4444' };
+    return { key: 'drawer_role_admin', bg: 'rgba(239, 68, 68, 0.12)', color: 'var(--danger-text)' };
   }
   if (role === 'teacher') {
-    return { key: 'drawer_role_teacher', bg: 'rgba(16, 185, 129, 0.12)', color: '#10B981' };
+    return { key: 'drawer_role_teacher', bg: 'rgba(16, 185, 129, 0.12)', color: 'var(--success-text)' };
   }
   if (role === 'parent') {
-    return { key: 'drawer_role_parent', bg: 'rgba(59, 130, 246, 0.12)', color: '#3B82F6' };
+    return { key: 'drawer_role_parent', bg: 'rgba(59, 130, 246, 0.12)', color: 'var(--info-text)' };
   }
-  return { key: 'drawer_role_student', bg: 'rgba(245, 158, 11, 0.12)', color: '#F59E0B' };
+  return { key: 'drawer_role_student', bg: 'rgba(245, 158, 11, 0.12)', color: 'var(--warning-text)' };
 }
 
 export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: MobileProfileDrawerProps) {
@@ -237,7 +237,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 4,
-                          color: '#0284C7',
+                          color: 'var(--info-text)',
                           fontWeight: 700,
                         }}
                       >
@@ -299,7 +299,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    <span style={{ color: '#F59E0B' }}><UserIcon size={18} /></span>
+                    <span style={{ color: 'var(--warning-text)' }}><UserIcon size={18} /></span>
                     <span>{t('drawer_profile')}</span>
                   </Link>
 
@@ -319,7 +319,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                       fontSize: 14,
                     }}
                   >
-                    <span style={{ color: '#10B981' }}><TrophyIcon size={18} /></span>
+                    <span style={{ color: 'var(--success-text)' }}><TrophyIcon size={18} /></span>
                     <span>{t('drawer_certificates')}</span>
                   </Link>
 
@@ -340,7 +340,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                       fontSize: 14,
                     }}
                   >
-                    <span style={{ color: '#D97706' }}><CrownIcon size={18} /></span>
+                    <span style={{ color: 'var(--warning-text)' }}><CrownIcon size={18} /></span>
                     <span>{t('drawer_plans')}</span>
                   </Link>
                   )}
@@ -356,7 +356,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                         padding: '11px 14px',
                         borderRadius: 12,
                         textDecoration: 'none',
-                        color: '#EF4444',
+                        color: 'var(--danger-text)',
                         background: 'rgba(239, 68, 68, 0.08)',
                         fontWeight: 800,
                         fontSize: 14,
@@ -445,7 +445,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
               {/* Theme Toggle: 2-Segment Switch */}
               <div style={{ display: 'grid', gap: 6 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {isDark ? <MoonIcon size={16} style={{ color: '#F59E0B' }} /> : <SunIcon size={16} style={{ color: '#F59E0B' }} />}
+                  {isDark ? <MoonIcon size={16} style={{ color: 'var(--warning-text)' }} /> : <SunIcon size={16} style={{ color: 'var(--warning-text)' }} />}
                   <span>{t('drawer_theme')}</span>
                 </span>
                 <div className="ui-seg" role="group" aria-label={t('drawer_theme')}>
@@ -480,7 +480,7 @@ export default function MobileProfileDrawer({ isOpen, onClose, onOpenMenu }: Mob
                     padding: '11px 16px',
                     borderRadius: 12,
                     background: 'rgba(239, 68, 68, 0.08)',
-                    color: '#EF4444',
+                    color: 'var(--danger-text)',
                     border: '1px solid rgba(239, 68, 68, 0.2)',
                     fontWeight: 800,
                     fontSize: 13.5,

@@ -123,7 +123,7 @@ export default function Pricing() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#fbbf24',
+            color: 'var(--warning-text)',
           }}
         >
           <CreditCardIcon size={24} className="ico" />
@@ -287,7 +287,7 @@ export default function Pricing() {
           <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1.5, color: '#94a3b8' }}>
             Uzcard / Humo / Click / Payme
           </span>
-          <span style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>GRAND EDUCATION</span>
+          <span style={{ fontSize: 13, color: 'var(--info-text)', fontWeight: 600 }}>GRAND EDUCATION</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -315,7 +315,7 @@ export default function Pricing() {
           </div>
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}:</span>
-            <strong style={{ color: '#fbbf24', fontSize: 16 }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
+            <strong style={{ color: 'var(--warning-text)', fontSize: 16 }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
           </div>
         </div>
 
@@ -343,7 +343,7 @@ export default function Pricing() {
               borderRadius: 10,
               background: 'rgba(16, 185, 129, 0.15)',
               border: '1px solid rgba(16, 185, 129, 0.4)',
-              color: '#34d399',
+              color: 'var(--success-text)',
               marginBottom: 16,
               fontSize: 14,
             }}

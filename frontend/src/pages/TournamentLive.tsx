@@ -250,7 +250,7 @@ export default function TournamentLive() {
                 </div>
                 <div>
                   <span className="muted small" style={{ display: 'block' }}>Joriy o'rningiz</span>
-                  <strong style={{ fontSize: 22, color: '#10b981' }}>#{myResult?.rank || '—'}</strong>
+                  <strong style={{ fontSize: 22, color: 'var(--success-text)' }}>#{myResult?.rank || '—'}</strong>
                 </div>
               </div>
 
@@ -391,7 +391,7 @@ export default function TournamentLive() {
             <h2 style={{ fontSize: 18, margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900 }}>
               <TrophyIcon size={20} style={{ color: 'var(--accent)' }} /> Jonli E-Sport Reytingi
             </h2>
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
               Jonli yangilanmoqda
             </span>

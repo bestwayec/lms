@@ -875,7 +875,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
               className="pill-badge"
               style={{
                 background: 'rgba(59, 130, 246, 0.12)',
-                color: '#3B82F6',
+                color: 'var(--info-text)',
                 fontWeight: 800,
                 fontSize: 12,
               }}
@@ -1280,7 +1280,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
                 <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{renderPassageWithHighlights(p)}</p>
                 {(notes[p.id] || []).length > 0 && (
                   <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--bg-elevated)', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: '#D97706' }}>📝 Yozilgan izohlar:</span>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning-text)' }}>📝 Yozilgan izohlar:</span>
                     <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 13, color: 'var(--text-secondary)' }}>
                       {(notes[p.id] || []).map((n, ni) => (
                         <li key={ni}>{n}</li>
@@ -1417,8 +1417,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
                   textAlign: 'center',
                 }}
               >
-                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#10b981' }}>{answeredCount}</div>
-                <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 600 }}>Javob berilgan</div>
+                <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--success-text)' }}>{answeredCount}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--success-text)', fontWeight: 600 }}>Javob berilgan</div>
               </div>
 
               <div
@@ -1457,7 +1457,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             </div>
 
             {unanswered > 0 && (
-              <p style={{ fontSize: 13, color: '#f59e0b', margin: '0 0 16px' }}>
+              <p style={{ fontSize: 13, color: 'var(--warning-text)', margin: '0 0 16px' }}>
                 ⚠️ Diqqat: {unanswered} ta savolga hali javob belgilanmagan.
               </p>
             )}
@@ -1731,7 +1731,7 @@ function SpeakingPrompt({
         <p className="muted small">{t('cd_saving')}</p>
       )}
       {uploadState === 'uploaded' && (
-        <p className="small" style={{ color: '#059669', fontWeight: 700 }}>
+        <p className="small" style={{ color: 'var(--success-text)', fontWeight: 700 }}>
           ✓ Yozuv serverga yuklandi {uploadedSubId ? `(#${uploadedSubId})` : ''}
         </p>
       )}

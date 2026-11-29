@@ -184,7 +184,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
                     borderRadius: '8px',
                     border: '1px solid rgba(200, 146, 42, 0.4)',
                     background: 'linear-gradient(135deg, rgba(200, 146, 42, 0.15), rgba(200, 146, 42, 0.05))',
-                    color: '#C8922A',
+                    color: 'var(--warning-text)',
                     fontWeight: 600,
                     fontSize: '12px',
                     display: 'inline-flex',
@@ -224,7 +224,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
                     animation: 'spin 0.8s linear infinite',
                   }}
                 />
-                <span style={{ fontSize: '13px', fontWeight: 500, color: '#C8922A' }}>
+                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--warning-text)' }}>
                   {t('rv_socratic_loading')}
                 </span>
               </div>
@@ -245,7 +245,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                   <span style={{ fontSize: '16px' }}>🧠</span>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#C8922A', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--warning-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     {t('rv_socratic_title')}
                   </span>
                 </div>

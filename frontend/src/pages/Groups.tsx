@@ -733,7 +733,7 @@ export default function Groups() {
                                 borderRadius: 10,
                                 fontWeight: 700,
                                 fontSize: '0.8rem',
-                                background: 'var(--brand-telegram)',
+                                background: 'var(--telegram-solid)',
                                 color: '#FFFFFF',
                                 border: 'none',
                                 textDecoration: 'none',
@@ -942,7 +942,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#10b981', color: '#10b981' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#10b981', color: 'var(--success-text)' }}
                               >
                                 <span>📥</span> Excel (.xlsx)
                               </a>
@@ -951,7 +951,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#38bdf8', color: '#38bdf8' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#38bdf8', color: 'var(--info-text)' }}
                               >
                                 <span>📊</span> {t('grp_export_csv')}
                               </a>
@@ -960,7 +960,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#ef4444', color: '#ef4444' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#ef4444', color: 'var(--danger-text)' }}
                               >
                                 <span>📄</span> PDF Hisobot
                               </a>
@@ -975,7 +975,7 @@ export default function Groups() {
                                   gap: 6,
                                   background: 'rgba(99, 102, 241, 0.15)',
                                   borderColor: '#6366f1',
-                                  color: '#818cf8',
+                                  color: 'var(--info-text)',
                                   fontWeight: 600,
                                 }}
                               >
@@ -1155,7 +1155,7 @@ export default function Groups() {
                                 <button
                                   type="button"
                                   className="btn sm"
-                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: '#f59e0b' }}
+                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: 'var(--warning-text)' }}
                                   onClick={() => activateQuota(g.id, s.id, 'pro')}
                                   title="Ustoz kvotasidan 30 kunlik PRO berish"
                                 >
@@ -1300,7 +1300,7 @@ export default function Groups() {
                                     <td style={{ padding: '6px 8px', opacity: 0.8, fontSize: '0.8rem' }}>
                                       {h.joined_at ? new Date(h.joined_at).toLocaleString() : '—'}
                                       {h.removed_at && (
-                                        <div style={{ color: '#ef4444', fontSize: '0.75rem' }}>
+                                        <div style={{ color: 'var(--danger-text)', fontSize: '0.75rem' }}>
                                           Chiqdi: {new Date(h.removed_at).toLocaleString()}
                                         </div>
                                       )}
@@ -1360,7 +1360,7 @@ export default function Groups() {
                                         <strong>{s.full_name}</strong>
                                         <div className="muted small">
                         {s.email.startsWith('tg_') || s.email.includes('@tma') ? (
-                          <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#0284c7', fontSize: '0.7rem' }}>
+                          <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: 'var(--info-text)', fontSize: '0.7rem' }}>
                             📱 Telegram
                           </span>
                         ) : (

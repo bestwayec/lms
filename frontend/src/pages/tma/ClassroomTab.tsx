@@ -73,7 +73,7 @@ export default function ClassroomTab({ onOpenTest }: { onOpenTest: (testId: numb
     <div className="tma-slide">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>🏫 {t('classroom') || 'Mening sinfxonalarim'}</h2>
-        <span className="tma-badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#2563eb' }}>
+        <span className="tma-badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: 'var(--info-text)' }}>
           {groups?.length ?? 0} {t('tma_groups_count')}
         </span>
       </div>
@@ -146,7 +146,7 @@ export default function ClassroomTab({ onOpenTest }: { onOpenTest: (testId: numb
           {groups.map((g) => (
             <div key={g.id} className="tma-card">
               <div className="tma-row" style={{ marginBottom: 12 }}>
-                <div className="tma-ico" style={{ background: 'rgba(217, 119, 6, 0.15)', color: '#d97706' }}>
+                <div className="tma-ico" style={{ background: 'rgba(217, 119, 6, 0.15)', color: 'var(--warning-text)' }}>
                   🏫
                 </div>
                 <div className="tma-grow">
@@ -186,7 +186,7 @@ export default function ClassroomTab({ onOpenTest }: { onOpenTest: (testId: numb
                             {hw.test_title || hw.title}
                           </p>
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2, flexWrap: 'wrap' }}>
-                            <span className="tma-badge" style={{ background: 'rgba(34,197,94,0.15)', color: '#16a34a', fontSize: 10 }}>
+                            <span className="tma-badge" style={{ background: 'rgba(34,197,94,0.15)', color: 'var(--success-text)', fontSize: 10 }}>
                               {t('free_classroom_test') || 'Guruh testi (Bepul)'}
                             </span>
                             {hw.due_date && (

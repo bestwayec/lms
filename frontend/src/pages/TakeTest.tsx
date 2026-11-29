@@ -1129,7 +1129,7 @@ export default function TakeTest() {
                 return (
                   <div style={{ display: 'grid', gap: 12, marginTop: 12 }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#f59e0b' }}>
+                      <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--warning-text)' }}>
                         {t('two_part_label_a')}
                       </label>
                       <input
@@ -1161,7 +1161,7 @@ export default function TakeTest() {
                       />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#f59e0b' }}>
+                      <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--warning-text)' }}>
                         {t('two_part_label_b')}
                       </label>
                       <input
@@ -1208,7 +1208,7 @@ export default function TakeTest() {
                       border: '1.5px solid rgba(255, 255, 255, 0.1)',
                     }}
                   >
-                    <label style={{ fontSize: '0.88rem', fontWeight: 700, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <label style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>✍️</span>
                       <span>Javobingizni kiriting:</span>
                     </label>
@@ -1242,7 +1242,7 @@ export default function TakeTest() {
                         IELTS/CEFR: harflar va raqamlarni aniq kiriting (masalan: 15, Monday, apple)
                       </span>
                       {a.text && a.text.trim().length > 0 && (
-                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#10b981' }}>
+                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--success-text)' }}>
                           ✓ Kiritildi
                         </span>
                       )}
@@ -1466,7 +1466,7 @@ export default function TakeTest() {
                     <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
                       {t('exam_dual_description')}
                     </p>
-                    <span className="pill-badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#F59E0B', fontSize: 11, fontWeight: 800 }}>
+                    <span className="pill-badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: 'var(--warning-text)', fontSize: 11, fontWeight: 800 }}>
                       {t('exam_dual_parts')}
                     </span>
                   </div>
@@ -1487,9 +1487,9 @@ export default function TakeTest() {
                           minWidth: 28,
                           padding: '0 6px',
                           borderRadius: 6,
-                          background: 'rgba(255, 255, 255, 0.06)',
+                          background: 'var(--bg-elevated)',
                           border: '1px solid rgba(255, 255, 255, 0.12)',
-                          color: '#F59E0B',
+                          color: 'var(--warning-text)',
                           fontWeight: 800,
                           fontSize: 12,
                           cursor: 'pointer',
@@ -1658,9 +1658,9 @@ export default function TakeTest() {
                           padding: 0,
                           fontWeight: 800,
                           borderRadius: 8,
-                          borderColor: on ? '#f59e0b' : 'var(--border)',
-                          background: on ? '#f59e0b' : 'rgba(255, 255, 255, 0.04)',
-                          color: on ? '#111' : 'var(--ink)',
+                          borderColor: on ? 'var(--brand-primary)' : 'var(--border)',
+                          background: on ? 'var(--brand-primary)' : 'var(--bg-surface)',
+                          color: on ? 'var(--brand-primary-text)' : 'var(--ink)',
                           boxShadow: on ? '0 0 10px rgba(245, 158, 11, 0.3)' : undefined,
                         }}
                       >
@@ -1744,11 +1744,11 @@ export default function TakeTest() {
           position: 'sticky',
           top: 0,
           zIndex: 40,
-          background: 'rgba(15, 23, 42, 0.96)',
+          background: 'var(--topbar-bg)',
           backdropFilter: 'blur(16px)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+          border: '1px solid var(--border-subtle)',
           padding: '8px 12px 6px',
-          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.35)',
+          boxShadow: 'var(--card-shadow)',
           borderRadius: 14,
           marginBottom: 12,
         }}
@@ -1772,9 +1772,9 @@ export default function TakeTest() {
                 gap: 4,
                 padding: '6px 10px',
                 borderRadius: 10,
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                color: '#f8fafc', // header is always dark
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-primary)',
                 fontSize: 13,
                 fontWeight: 700,
                 cursor: 'pointer',
@@ -1791,7 +1791,7 @@ export default function TakeTest() {
               style={{
                 fontSize: 12,
                 fontWeight: 800,
-                color: '#38bdf8',
+                color: 'var(--info-text)',
                 background: 'rgba(56, 189, 248, 0.12)',
                 padding: '4px 8px',
                 borderRadius: 8,
@@ -1826,11 +1826,11 @@ export default function TakeTest() {
                   fontVariantNumeric: 'tabular-nums',
                   background: isTimeCritical
                     ? 'rgba(239, 68, 68, 0.2)'
-                    : 'rgba(255, 255, 255, 0.08)',
+                    : 'var(--bg-elevated)',
                   border: isTimeCritical
                     ? '1.5px solid #ef4444'
                     : '1px solid rgba(255, 255, 255, 0.15)',
-                  color: isTimeCritical ? '#ef4444' : '#f59e0b',
+                  color: isTimeCritical ? 'var(--danger-text)' : 'var(--warning-text)',
                   animation: isTimeCritical ? 'cd-pulse 1s ease-in-out infinite' : 'none',
                   boxShadow: isTimeCritical ? '0 0 12px rgba(239, 68, 68, 0.5)' : 'none',
                 }}
@@ -1851,7 +1851,7 @@ export default function TakeTest() {
                   borderRadius: 999,
                   background: 'rgba(245, 158, 11, 0.2)',
                   border: '1px solid #f59e0b',
-                  color: '#fbbf24',
+                  color: 'var(--warning-text)',
                   fontSize: 11.5,
                   fontWeight: 800,
                   boxShadow: '0 0 10px rgba(245, 158, 11, 0.35)',
@@ -1873,7 +1873,7 @@ export default function TakeTest() {
                   borderRadius: 999,
                   background: 'rgba(16, 185, 129, 0.2)',
                   border: '1px solid #10b981',
-                  color: '#34d399',
+                  color: 'var(--success-text)',
                   fontSize: 11.5,
                   fontWeight: 800,
                 }}
@@ -1894,7 +1894,7 @@ export default function TakeTest() {
                   fontSize: 11.5,
                   padding: '3px 8px',
                   background: violationCount > 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                  color: violationCount > 0 ? '#f87171' : '#fbbf24',
+                  color: violationCount > 0 ? 'var(--danger-text)' : 'var(--warning-text)',
                   borderColor: violationCount > 0 ? 'rgba(239, 68, 68, 0.4)' : 'rgba(245, 158, 11, 0.4)',
                 }}
               >
@@ -1915,7 +1915,7 @@ export default function TakeTest() {
                 gap: 4,
                 background: 'rgba(245, 158, 11, 0.18)',
                 border: '1.5px solid #f59e0b',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
                 fontWeight: 800,
                 borderRadius: 10,
                 padding: '5px 9px',
@@ -1941,7 +1941,7 @@ export default function TakeTest() {
                 gap: 4,
                 background: 'rgba(6, 182, 212, 0.18)',
                 border: '1.5px solid #06b6d4',
-                color: '#06b6d4',
+                color: 'var(--info-text)',
                 fontWeight: 800,
                 borderRadius: 10,
                 padding: '5px 9px',
@@ -1966,7 +1966,7 @@ export default function TakeTest() {
                 gap: 4,
                 background: 'rgba(99, 102, 241, 0.18)',
                 border: '1.5px solid #6366f1',
-                color: '#818cf8',
+                color: 'var(--info-text)',
                 fontWeight: 800,
                 borderRadius: 10,
                 padding: '5px 9px',
@@ -1985,7 +1985,7 @@ export default function TakeTest() {
               style={{
                 fontSize: 13,
                 fontWeight: 800,
-                color: '#f8fafc',
+                color: 'var(--text-primary)',
                 padding: '4px 8px',
                 borderRadius: 8,
                 background: 'rgba(255, 255, 255, 0.06)',
@@ -2040,7 +2040,7 @@ export default function TakeTest() {
             background: 'rgba(245, 158, 11, 0.12)',
             border: '1px solid #F59E0B',
             borderRadius: '10px',
-            color: '#B45309',
+            color: 'var(--warning-text)',
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
@@ -2156,7 +2156,7 @@ export default function TakeTest() {
 
         {singleMode && (
           <div className="hotkey-hint-pill hide-on-phone">
-            <Keyboard size={13} style={{ color: '#f59e0b' }} />
+            <Keyboard size={13} style={{ color: 'var(--warning-text)' }} />
             <span>
               <kbd className="hotkey-kbd">←</kbd> <kbd className="hotkey-kbd">→</kbd> {t('hotkey_questions')} ·{' '}
               <kbd className="hotkey-kbd">A</kbd> <kbd className="hotkey-kbd">B</kbd>{' '}
@@ -2170,7 +2170,7 @@ export default function TakeTest() {
             <button
               type="button"
               className="btn sm"
-              style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: '#f87171' }}
+              style={{ borderColor: 'rgba(239, 68, 68, 0.4)', color: 'var(--danger-text)' }}
               disabled={submitting}
               onClick={() => setConfirmOpen(true)}
             >
@@ -2187,14 +2187,14 @@ export default function TakeTest() {
             {t('questions')}: {safeQIndex + 1} / {attempt.questions.length}
           </span>
           <span>
-            <span style={{ color: '#86efac', fontWeight: 700 }}>✓ {answeredCount}</span>{' '}
+            <span style={{ color: 'var(--success-text)', fontWeight: 700 }}>✓ {answeredCount}</span>{' '}
             {t('take_answered_stat') || 'ta belgilandi'} ·{' '}
-            <span style={{ color: '#fca5a5', fontWeight: 700 }}>{unanswered}</span>{' '}
+            <span style={{ color: 'var(--danger-text)', fontWeight: 700 }}>{unanswered}</span>{' '}
             {t('take_left_stat') || 'ta qoldi'}
             {flaggedCount > 0 && (
               <>
                 {' '}·{' '}
-                <span style={{ color: '#f59e0b', fontWeight: 700 }}>🚩 {flaggedCount}</span>{' '}
+                <span style={{ color: 'var(--warning-text)', fontWeight: 700 }}>🚩 {flaggedCount}</span>{' '}
                 {t('take_flagged_stat') || 'ta shubhali'}
               </>
             )}
@@ -2350,8 +2350,8 @@ export default function TakeTest() {
                 textAlign: 'center',
               }}
             >
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#10b981' }}>{answeredCount}</div>
-              <div style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 600 }}>Javob berilgan</div>
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--success-text)' }}>{answeredCount}</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--success-text)', fontWeight: 600 }}>Javob berilgan</div>
             </div>
 
             <div
@@ -2396,7 +2396,7 @@ export default function TakeTest() {
                 borderRadius: 10,
                 background: 'rgba(245, 158, 11, 0.1)',
                 border: '1px solid rgba(245, 158, 11, 0.3)',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
                 marginBottom: 14,
                 fontSize: '0.88rem',
                 display: 'flex',
@@ -2420,7 +2420,7 @@ export default function TakeTest() {
                 borderRadius: 10,
                 background: 'rgba(239, 68, 68, 0.12)',
                 border: '1px solid rgba(239, 68, 68, 0.4)',
-                color: '#ef4444',
+                color: 'var(--danger-text)',
                 marginBottom: 14,
               }}
             >
@@ -2491,7 +2491,7 @@ export default function TakeTest() {
                 setConfirmOpen(false);
                 doSubmit(false);
               }}
-              style={{ minHeight: 42, background: '#10b981', borderColor: '#10b981', fontWeight: 700 }}
+              style={{ minHeight: 42, fontWeight: 700 }}
             >
               <Check size={18} />
               {submitting ? t('loading') : t('confirm')}
@@ -2522,13 +2522,13 @@ export default function TakeTest() {
             style={{
               maxWidth: 440,
               width: '100%',
-              background: '#0f172a',
+              background: 'var(--modal-bg)',
               border: '1.5px solid rgba(245, 158, 11, 0.45)',
               borderRadius: 20,
               padding: '24px 20px',
               textAlign: 'center',
               boxShadow: '0 25px 50px rgba(0, 0, 0, 0.7), 0 0 30px rgba(245, 158, 11, 0.2)',
-              color: '#f8fafc',
+              color: 'var(--text-primary)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -2543,7 +2543,7 @@ export default function TakeTest() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 margin: '0 auto 16px',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
                 fontSize: 26,
               }}
             >
@@ -2552,7 +2552,7 @@ export default function TakeTest() {
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: 8, color: '#fef08a' }}>
               Imtihondan chiqmoqchimisiz?
             </h3>
-            <p style={{ fontSize: '0.92rem', color: '#cbd5e1', lineHeight: 1.55, marginBottom: 20 }}>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 20 }}>
               Barcha belgilangan javoblaringiz saqlangan. Ammo imtihon vaqti to&apos;xtamaydi va vaqt tugasa test avtomatik topshiriladi.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -2571,7 +2571,7 @@ export default function TakeTest() {
                   navigate('/tests');
                 }}
                 className="btn ghost"
-                style={{ minHeight: 46, borderColor: 'rgba(239, 68, 68, 0.4)', color: '#f87171', fontWeight: 700, fontSize: '0.95rem' }}
+                style={{ minHeight: 46, borderColor: 'rgba(239, 68, 68, 0.4)', color: 'var(--danger-text)', fontWeight: 700, fontSize: '0.95rem' }}
               >
                 Chiqish
               </button>
@@ -2626,7 +2626,7 @@ export default function TakeTest() {
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: '#f8fafc' }}>
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: 'var(--text-primary)' }}>
                   {t('take_palette_title', 'Savollar palitrasi')} ({attempt.questions.length})
                 </h3>
                 <p style={{ margin: '2px 0 0', fontSize: 12, opacity: 0.7 }}>
@@ -2668,11 +2668,11 @@ export default function TakeTest() {
                 <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#10b981' }} />
                 Yechilgan ({answeredCount})
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#fbbf24' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--warning-text)' }}>
                 <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#f59e0b' }} />
                 ⭐ Shubhali ({flaggedCount})
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#94a3b8' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text-muted)' }}>
                 <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#334155' }} />
                 Javobsiz ({unanswered})
               </span>
@@ -2805,15 +2805,15 @@ export default function TakeTest() {
             left: 0,
             right: 0,
             zIndex: 35,
-            background: 'rgba(15, 23, 42, 0.96)',
+            background: 'var(--topbar-bg)',
             backdropFilter: 'blur(16px)',
-            borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+            borderTop: '1px solid var(--border-subtle)',
             padding: '8px 12px max(8px, env(safe-area-inset-bottom))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
-            boxShadow: '0 -4px 25px rgba(0, 0, 0, 0.5)',
+            boxShadow: '0 -6px 24px -12px rgba(18, 43, 32, 0.3)',
           }}
         >
           <button
@@ -2847,9 +2847,9 @@ export default function TakeTest() {
               flex: 1,
               minHeight: 44,
               borderRadius: 12,
-              background: 'rgba(255, 255, 255, 0.08)',
-              border: '1px solid rgba(255, 255, 255, 0.16)',
-              color: '#f8fafc',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--text-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -2865,14 +2865,14 @@ export default function TakeTest() {
               {safeQIndex + 1}/{attempt.questions.length}-savol
             </span>
             <span style={{ opacity: 0.4 }}>|</span>
-            <span style={{ color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
               Palitra ☰
             </span>
             {flaggedCount > 0 && (
               <span
                 style={{
                   background: 'rgba(245, 158, 11, 0.25)',
-                  color: '#fbbf24',
+                  color: 'var(--warning-text)',
                   borderRadius: 999,
                   padding: '1px 6px',
                   fontSize: 11,
@@ -2893,11 +2893,11 @@ export default function TakeTest() {
               borderRadius: 12,
               border: (currentQuestion && flagged[currentQuestion.id])
                 ? '2px solid #f59e0b'
-                : '1px solid rgba(255, 255, 255, 0.15)',
+                : '1px solid var(--border-subtle)',
               background: (currentQuestion && flagged[currentQuestion.id])
                 ? 'rgba(245, 158, 11, 0.25)'
-                : 'rgba(255, 255, 255, 0.05)',
-              color: (currentQuestion && flagged[currentQuestion.id]) ? '#f59e0b' : 'var(--muted)',
+                : 'var(--bg-elevated)',
+              color: (currentQuestion && flagged[currentQuestion.id]) ? 'var(--warning-text)' : 'var(--text-muted)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -2945,9 +2945,9 @@ export default function TakeTest() {
                 minHeight: 44,
                 borderRadius: 12,
                 padding: '0 12px',
-                background: '#10b981',
-                borderColor: '#10b981',
-                color: '#fff',
+                background: 'var(--brand-primary)',
+                borderColor: 'var(--brand-primary)',
+                color: 'var(--brand-primary-text)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 4,
@@ -3047,13 +3047,13 @@ export default function TakeTest() {
             style={{
               maxWidth: 480,
               width: '100%',
-              background: '#1e293b',
+              background: 'var(--modal-bg)',
               border: '2px solid #f59e0b',
               borderRadius: 16,
               padding: '24px 20px',
               textAlign: 'center',
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(245, 158, 11, 0.25)',
-              color: '#f8fafc',
+              color: 'var(--text-primary)',
             }}
           >
             <div
@@ -3067,7 +3067,7 @@ export default function TakeTest() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 margin: '0 auto 16px',
-                color: '#f59e0b',
+                color: 'var(--warning-text)',
               }}
             >
               <AlertTriangle size={32} />
@@ -3075,7 +3075,7 @@ export default function TakeTest() {
             <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: 8, color: '#fef08a' }}>
               ⚠️ Diqqat! Boshqa oynaga o'tish taqiqlanadi!
             </h2>
-            <p style={{ fontSize: '0.92rem', color: '#cbd5e1', lineHeight: 1.55, marginBottom: 16 }}>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 16 }}>
               Ushbu test <strong>Strict Exam Mode</strong> (qat'iy nazorat) rejimida o'tkazilmoqda. Siz test oynasidan chiqdingiz yoki boshqa ilovaga o'tdingiz.
             </p>
             <div
@@ -3085,7 +3085,7 @@ export default function TakeTest() {
                 border: '1px solid rgba(239, 68, 68, 0.4)',
                 borderRadius: 8,
                 padding: '6px 14px',
-                color: '#fca5a5',
+                color: 'var(--danger-text)',
                 fontWeight: 700,
                 fontSize: '0.9rem',
                 marginBottom: 20,
@@ -3093,7 +3093,7 @@ export default function TakeTest() {
             >
               Qoidabuzarlik soni: {violationCount} / 3
             </div>
-            <p style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: 20 }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 20 }}>
               Ogohlantirish: 3-marta qoidabuzarlik sodir bo'lsa, imtihon avtomatik yakunlanadi va ko'chirish deb baholanadi!
             </p>
             <button
@@ -3129,13 +3129,13 @@ export default function TakeTest() {
             style={{
               maxWidth: 480,
               width: '100%',
-              background: '#0f172a',
+              background: 'var(--modal-bg)',
               border: '2px solid #ef4444',
               borderRadius: 16,
               padding: '28px 20px',
               textAlign: 'center',
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.8), 0 0 35px rgba(239, 68, 68, 0.4)',
-              color: '#f8fafc',
+              color: 'var(--text-primary)',
             }}
           >
             <div
@@ -3149,18 +3149,18 @@ export default function TakeTest() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 margin: '0 auto 16px',
-                color: '#ef4444',
+                color: 'var(--danger-text)',
               }}
             >
               <ShieldAlert size={36} />
             </div>
-            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, marginBottom: 8, color: '#fca5a5' }}>
+            <h2 style={{ fontSize: '1.3rem', fontWeight: 800, marginBottom: 8, color: 'var(--danger-text)' }}>
               🚨 Ko'chirishga urinish qayd etildi! (3/3)
             </h2>
-            <p style={{ fontSize: '0.92rem', color: '#cbd5e1', lineHeight: 1.55, marginBottom: 16 }}>
+            <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 16 }}>
               Siz 3 marta boshqa oyna yoki dasturlarga o'tdingiz. Tizim qoidabuzarlikni qayd etdi va testingiz avtomatik yakunlandi.
             </p>
-            <div style={{ fontSize: '0.84rem', color: '#94a3b8' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
               Natijalar sahifasiga yo'naltirilmoqda…
             </div>
           </div>

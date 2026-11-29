@@ -820,7 +820,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                 f"📝 <b>{html.escape(test_obj.title)}</b>\n\n"
                 f"📚 Fan: <b>{html.escape(str(subject_label))}</b>\n"
                 f"❓ Savollar soni: <b>{q_count} ta</b>\n"
-                f"⏱ Ajratilgan vaqt: <b>{test_obj.duration_minutes} daqiqa</b>\n\n"
+                f"⏱ Ajratilgan vaqt: <b>{(str(test_obj.time_limit_minutes) + ' daqiqa') if test_obj.has_time_limit else 'cheklanmagan'}</b>\n\n"
                 f"Testni boshlash uchun quyidagi tugmani bosing:",
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([

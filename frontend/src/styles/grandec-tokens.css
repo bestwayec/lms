@@ -34,6 +34,7 @@ html.light {
   --brand-gold-gradient: linear-gradient(135deg, #E2BF7C 0%, #D2A658 100%);
   --brand-telegram: #1F6391;
   --brand-telegram-bg: #E3EEF4;
+  --telegram-solid: #1F6391; /* filled Telegram buttons, white text 6.6:1 */
   --focus-ring: rgba(23, 73, 54, 0.38);
   --disabled-bg: #E4E9E2;
   --disabled-text: #5F6E64;
@@ -76,6 +77,8 @@ html.light {
   --hero-bg: #142D22;
   --hero-text: #F4F5ED;
   --hero-muted: #BED1C2;
+  --bnav-bg: rgba(255, 255, 255, 0.96);
+  --bnav-border: var(--border-subtle);
 }
 
 [data-theme="dark"],
@@ -100,6 +103,7 @@ html.dark {
   --brand-gold-gradient: linear-gradient(135deg, #F2CF91 0%, #E0B56E 100%);
   --brand-telegram: #9FCBEA;
   --brand-telegram-bg: #1E2E38;
+  --telegram-solid: #1F6391;
   --focus-ring: rgba(191, 224, 199, 0.42);
   --disabled-bg: #233028;
   --disabled-text: #93A396;
@@ -142,6 +146,8 @@ html.dark {
   --hero-bg: #132C21;
   --hero-text: #F4F5ED;
   --hero-muted: #BED1C2;
+  --bnav-bg: rgba(20, 29, 24, 0.96);
+  --bnav-border: var(--border-subtle);
 }
 
 body {
@@ -286,3 +292,37 @@ html.dark .bnav__item.is-on { color: var(--brand-primary); }
 
 /* Auth / verify pages: centred brand lockup above the card title */
 .auth-brand { display: flex; justify-content: center; margin: 0 auto 14px; }
+
+/* Aliases that components referenced but no stylesheet ever defined, so the
+   hard-coded dark fallbacks (e.g. var(--card-bg, #1E293B)) were used in the
+   light theme too. */
+:root,
+[data-theme="light"],
+html.light,
+[data-theme="dark"],
+html.dark {
+  --card-bg: var(--bg-surface);
+  --card-hover: var(--bg-elevated);
+  --text: var(--text-primary);
+  --text-main: var(--text-primary);
+  --text-danger: var(--danger-text);
+  --primary: var(--brand-primary);
+  --green-bg: var(--success-bg);
+  --green-border: var(--success-border);
+  --green-text: var(--success-text);
+  --yellow-bg: var(--warning-bg);
+  --code-bg: var(--bg-elevated);
+  --shadow-sm: 0 2px 8px -4px rgba(18, 43, 32, 0.18);
+  --shadow-md: var(--card-shadow);
+}
+
+/* Exam: selected answer and mode switch use the brand tint, not amber. */
+.exam-opt.picked { border: 2px solid var(--brand-primary); background: var(--brand-tint); }
+.exam-opt.picked .exam-opt-key { background: var(--brand-primary); color: var(--brand-primary-text); border-color: var(--brand-primary); }
+.quiz-opt.picked { border-color: var(--brand-primary); background: var(--brand-tint); }
+.test-mode-btn.active { background: var(--brand-primary); color: var(--brand-primary-text); border-color: var(--brand-primary); box-shadow: none; }
+.hotkey-hint-pill { background: var(--bg-elevated); color: var(--text-secondary); border-color: var(--border-subtle); }
+.hotkey-kbd { background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-strong); }
+.q-palette-badge.active { color: var(--brand-primary); border-color: var(--brand-primary); background: var(--brand-tint); box-shadow: none; }
+.q-palette-badge.done { color: var(--success-text); border-color: var(--success-border); background: var(--success-bg); }
+.q-palette-badge.flagged { color: var(--warning-text); border-color: var(--warning-border); background: var(--warning-bg); }

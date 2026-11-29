@@ -603,7 +603,7 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
 .g-btn--danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
 .g-btn--ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .g-btn--ghost:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text-primary); }
-.g-btn--telegram { background: var(--brand-telegram); border-color: transparent; color: #FFFFFF; }
+.g-btn--telegram { background: var(--telegram-solid); border-color: transparent; color: #FFFFFF; }
 .g-btn--sm { min-height: 36px; padding: 0 12px; font-size: 0.8rem; border-radius: 10px; }
 .g-btn--lg { min-height: 46px; padding: 0 22px; font-size: 0.95rem; }
 .g-btn--block { width: 100%; }

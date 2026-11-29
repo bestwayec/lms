@@ -166,7 +166,7 @@ export default function ParentMonitoringCard() {
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 15, color: '#F59E0B', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ShieldCheck size={18} />
                 <span>{t('parent_telegram_connect')}</span>
               </div>
@@ -230,7 +230,7 @@ export default function ParentMonitoringCard() {
             borderRadius: 10,
             background: 'rgba(16, 185, 129, 0.12)',
             border: '1px solid rgba(16, 185, 129, 0.3)',
-            color: '#10b981',
+            color: 'var(--success-text)',
             fontSize: 13,
             marginBottom: 16,
           }}
@@ -246,7 +246,7 @@ export default function ParentMonitoringCard() {
             borderRadius: 10,
             background: 'rgba(239, 68, 68, 0.12)',
             border: '1px solid rgba(239, 68, 68, 0.3)',
-            color: '#ef4444',
+            color: 'var(--danger-text)',
             fontSize: 13,
             marginBottom: 16,
           }}
@@ -285,9 +285,9 @@ export default function ParentMonitoringCard() {
                   </div>
                   <span className="muted small" style={{ display: 'block', marginTop: 2 }}>
                     {rel.is_verified ? (
-                      <span style={{ color: '#10b981', fontWeight: 600 }}>{t('parent_linked')}</span>
+                      <span style={{ color: 'var(--success-text)', fontWeight: 600 }}>{t('parent_linked')}</span>
                     ) : (
-                      <span style={{ color: '#f59e0b', fontWeight: 600 }}>{t('parent_pending')}</span>
+                      <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>{t('parent_pending')}</span>
                     )}
                   </span>
                 </div>
@@ -315,7 +315,7 @@ export default function ParentMonitoringCard() {
                     style={{
                       border: 'none',
                       background: 'rgba(239, 68, 68, 0.1)',
-                      color: '#ef4444',
+                      color: 'var(--danger-text)',
                       padding: '6px 10px',
                       borderRadius: 8,
                       cursor: 'pointer',

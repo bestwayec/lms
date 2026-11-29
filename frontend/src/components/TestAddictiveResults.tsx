@@ -322,7 +322,7 @@ export default function TestAddictiveResults({
               <strong style={{ fontSize: 16, color: 'var(--text-primary)', display: 'block' }}>
                 🔥 Xato qilingan savollarni qayta ishlash ({wrongCount + unansweredCount} ta)
               </strong>
-              <span style={{ fontSize: 13, color: '#F87171' }}>
+              <span style={{ fontSize: 13, color: 'var(--danger-text)' }}>
                 Faqat xato qilingan savollar va ularning ilmiy yechimlari bilan mini-mashg‘ulot (+10 XP)
               </span>
             </div>
@@ -393,7 +393,7 @@ export default function TestAddictiveResults({
                 <span className="muted" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
                   {t('res_score')}
                 </span>
-                <strong className="formula-mono" style={{ fontSize: 20, color: '#10B981' }}>
+                <strong className="formula-mono" style={{ fontSize: 20, color: 'var(--success-text)' }}>
                   {score} / {maxScore}
                 </strong>
               </div>
@@ -403,7 +403,7 @@ export default function TestAddictiveResults({
                 <span className="muted" style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
                   {t('result_percentage')}
                 </span>
-                <strong className="formula-mono" style={{ fontSize: 20, color: '#F59E0B' }}>
+                <strong className="formula-mono" style={{ fontSize: 20, color: 'var(--warning-text)' }}>
                   {Math.round(pct)}%
                 </strong>
               </div>
@@ -427,7 +427,7 @@ export default function TestAddictiveResults({
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>{t('result_test_32')}</span>
-                  <span style={{ color: '#10B981', fontWeight: 800 }}>{closedStats.correct_count} / {closedStats.total_count}</span>
+                  <span style={{ color: 'var(--success-text)', fontWeight: 800 }}>{closedStats.correct_count} / {closedStats.total_count}</span>
                 </div>
                 <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{ width: `${Math.min(100, Math.max(0, closedStats.percentage))}%`, height: '100%', background: '#10B981' }} />
@@ -438,7 +438,7 @@ export default function TestAddictiveResults({
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>{t('result_matching_35')}</span>
-                  <span style={{ color: '#10B981', fontWeight: 800 }}>{matchingStats.correct_count} / {matchingStats.total_count}</span>
+                  <span style={{ color: 'var(--success-text)', fontWeight: 800 }}>{matchingStats.correct_count} / {matchingStats.total_count}</span>
                 </div>
                 <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{ width: `${Math.min(100, Math.max(0, matchingStats.percentage))}%`, height: '100%', background: '#10B981' }} />
@@ -449,7 +449,7 @@ export default function TestAddictiveResults({
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>{t('result_open_45')}</span>
-                  <span style={{ color: '#F59E0B', fontWeight: 800 }}>{openCalcStats.correct_count} / {openCalcStats.total_count}</span>
+                  <span style={{ color: 'var(--warning-text)', fontWeight: 800 }}>{openCalcStats.correct_count} / {openCalcStats.total_count}</span>
                 </div>
                 <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{ width: `${Math.min(100, Math.max(0, openCalcStats.percentage))}%`, height: '100%', background: '#F59E0B' }} />
@@ -518,7 +518,7 @@ export default function TestAddictiveResults({
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(148, 163, 184, 0.15)', borderRadius: 14, padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
                 <span>{t('result_closed_32')}</span>
-                <span style={{ color: '#10B981' }}>{closedStats.correct_count} / {closedStats.total_count} ta</span>
+                <span style={{ color: 'var(--success-text)' }}>{closedStats.correct_count} / {closedStats.total_count} ta</span>
               </div>
               <div style={{ height: 8, background: 'rgba(255, 255, 255, 0.1)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
                 <div style={{ width: `${Math.min(100, Math.max(0, closedStats.percentage))}%`, height: '100%', background: 'linear-gradient(90deg, #10B981, #34D399)' }} />
@@ -533,7 +533,7 @@ export default function TestAddictiveResults({
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(148, 163, 184, 0.15)', borderRadius: 14, padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
                 <span>{t('result_matching_33')}</span>
-                <span style={{ color: '#38BDF8' }}>{matchingStats.correct_count} / {matchingStats.total_count} ta</span>
+                <span style={{ color: 'var(--info-text)' }}>{matchingStats.correct_count} / {matchingStats.total_count} ta</span>
               </div>
               <div style={{ height: 8, background: 'rgba(255, 255, 255, 0.1)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
                 <div style={{ width: `${Math.min(100, Math.max(0, matchingStats.percentage))}%`, height: '100%', background: 'linear-gradient(90deg, #0284C7, #38BDF8)' }} />
@@ -548,7 +548,7 @@ export default function TestAddictiveResults({
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(148, 163, 184, 0.15)', borderRadius: 14, padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
                 <span>{t('result_open_36')}</span>
-                <span style={{ color: '#F59E0B' }}>{openCalcStats.correct_count} / {openCalcStats.total_count} ta</span>
+                <span style={{ color: 'var(--warning-text)' }}>{openCalcStats.correct_count} / {openCalcStats.total_count} ta</span>
               </div>
               <div style={{ height: 8, background: 'rgba(255, 255, 255, 0.1)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
                 <div style={{ width: `${Math.min(100, Math.max(0, openCalcStats.percentage))}%`, height: '100%', background: 'linear-gradient(90deg, #D97706, #FBBF24)' }} />
@@ -589,7 +589,7 @@ export default function TestAddictiveResults({
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(148, 163, 184, 0.15)', borderRadius: 14, padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
                 <span>📜 {t('result_theory')}</span>
-                <span style={{ color: '#10B981' }}>{lawTheoryStats.correct_count} / {lawTheoryStats.total_count} ta</span>
+                <span style={{ color: 'var(--success-text)' }}>{lawTheoryStats.correct_count} / {lawTheoryStats.total_count} ta</span>
               </div>
               <div style={{ height: 8, background: 'rgba(255, 255, 255, 0.1)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
                 <div style={{ width: `${Math.min(100, Math.max(0, lawTheoryStats.percentage))}%`, height: '100%', background: 'linear-gradient(90deg, #10B981, #34D399)' }} />
@@ -604,7 +604,7 @@ export default function TestAddictiveResults({
             <div style={{ background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(148, 163, 184, 0.15)', borderRadius: 14, padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 6 }}>
                 <span>⚖️ {t('result_case')}</span>
-                <span style={{ color: '#F59E0B' }}>{lawCaseStats.correct_count} / {lawCaseStats.total_count} ta</span>
+                <span style={{ color: 'var(--warning-text)' }}>{lawCaseStats.correct_count} / {lawCaseStats.total_count} ta</span>
               </div>
               <div style={{ height: 8, background: 'rgba(255, 255, 255, 0.1)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 }}>
                 <div style={{ width: `${Math.min(100, Math.max(0, lawCaseStats.percentage))}%`, height: '100%', background: 'linear-gradient(90deg, #D97706, #FBBF24)' }} />
@@ -619,7 +619,7 @@ export default function TestAddictiveResults({
           {/* Xato qilingan kodekslar va mavzular */}
           {lawMistakes && lawMistakes.length > 0 && (
             <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: 12, padding: '12px 16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: '#F87171', marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800, color: 'var(--danger-text)', marginBottom: 8 }}>
                 <AlertTriangle size={15} />
                 <span>{t('result_law_mistakes')}</span>
               </div>
@@ -759,7 +759,7 @@ export default function TestAddictiveResults({
               borderRadius: 14,
               background: 'rgba(15, 23, 42, 0.85)',
               border: '1.5px solid rgba(56, 189, 248, 0.4)',
-              color: '#38BDF8',
+              color: 'var(--info-text)',
               fontWeight: 800,
               fontSize: 14,
               textDecoration: 'none',

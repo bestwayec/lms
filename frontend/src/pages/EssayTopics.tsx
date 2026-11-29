@@ -249,12 +249,12 @@ export default function EssayTopics() {
               {visibleTopics.map((tp) => {
                 const kind = essayKind(tp);
                 const badge = {
-                  ielts_task1: { bg: 'rgba(59, 130, 246, 0.12)', color: '#2563eb', border: 'rgba(59, 130, 246, 0.3)' },
-                  ielts_task2: { bg: 'rgba(99, 102, 241, 0.12)', color: '#4f46e5', border: 'rgba(99, 102, 241, 0.3)' },
+                  ielts_task1: { bg: 'rgba(59, 130, 246, 0.12)', color: 'var(--info-text)', border: 'rgba(59, 130, 246, 0.3)' },
+                  ielts_task2: { bg: 'rgba(99, 102, 241, 0.12)', color: 'var(--info-text)', border: 'rgba(99, 102, 241, 0.3)' },
                   multilevel: { bg: 'rgba(6, 182, 212, 0.12)', color: '#0891b2', border: 'rgba(6, 182, 212, 0.3)' },
-                  ona_tili: { bg: 'rgba(14, 165, 233, 0.12)', color: '#0284c7', border: 'rgba(14, 165, 233, 0.3)' },
-                  adabiyot: { bg: 'rgba(245, 158, 11, 0.12)', color: '#d97706', border: 'rgba(245, 158, 11, 0.3)' },
-                }[kind] || { bg: 'rgba(14, 165, 233, 0.12)', color: '#0284c7', border: 'rgba(14, 165, 233, 0.3)' };
+                  ona_tili: { bg: 'rgba(14, 165, 233, 0.12)', color: 'var(--info-text)', border: 'rgba(14, 165, 233, 0.3)' },
+                  adabiyot: { bg: 'rgba(245, 158, 11, 0.12)', color: 'var(--warning-text)', border: 'rgba(245, 158, 11, 0.3)' },
+                }[kind] || { bg: 'rgba(14, 165, 233, 0.12)', color: 'var(--info-text)', border: 'rgba(14, 165, 233, 0.3)' };
 
                 return (
                   <article key={tp.id} className="ui-card es-card">

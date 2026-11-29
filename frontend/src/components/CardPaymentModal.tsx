@@ -23,7 +23,7 @@ const TARIFF_DETAILS = {
     price: 7000,
     label: "7 000 so'm",
     tag: 'Boshlang\'ich',
-    color: '#38BDF8',
+    color: 'var(--info-text)',
   },
   PRO: {
     id: 'PRO',
@@ -31,7 +31,7 @@ const TARIFF_DETAILS = {
     price: 15000,
     label: "15 000 so'm",
     tag: '⭐ Tavsiya etiladi',
-    color: '#F59E0B',
+    color: 'var(--warning-text)',
   },
   PREMIUM: {
     id: 'PREMIUM',
@@ -269,7 +269,7 @@ export default function CardPaymentModal({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
                 <span style={{ color: 'var(--muted, #64748B)' }}>Tanlangan tarif:</span>
-                <strong style={{ color: '#F59E0B', fontWeight: 800 }}>{selectedTariff} ({currentPrice.toLocaleString()} so&apos;m)</strong>
+                <strong style={{ color: 'var(--warning-text)', fontWeight: 800 }}>{selectedTariff} ({currentPrice.toLocaleString()} so&apos;m)</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
                 <span style={{ color: 'var(--muted, #64748B)' }}>Chek raqami:</span>
@@ -326,7 +326,7 @@ export default function CardPaymentModal({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#D97706',
+                  color: 'var(--warning-text)',
                   boxShadow: '0 8px 18px -4px rgba(245, 158, 11, 0.3)',
                 }}
               >
@@ -441,7 +441,7 @@ export default function CardPaymentModal({
                 <span
                   style={{
                     background: 'rgba(245, 158, 11, 0.2)',
-                    color: '#FBBF24',
+                    color: 'var(--warning-text)',
                     border: '1px solid rgba(245, 158, 11, 0.4)',
                     padding: '2px 10px',
                     borderRadius: 20,
@@ -483,8 +483,8 @@ export default function CardPaymentModal({
                   type="button"
                   onClick={() => void handleCopyCard()}
                   style={{
-                    background: copied ? '#10B981' : '#F59E0B',
-                    color: '#FFFFFF',
+                    background: copied ? 'var(--brand-primary)' : 'var(--brand-gold-strong)',
+                    color: copied ? 'var(--brand-primary-text)' : '#16251C',
                     border: 'none',
                     borderRadius: 10,
                     padding: '8px 14px',
@@ -527,7 +527,7 @@ export default function CardPaymentModal({
                   <div style={{ fontSize: 10, textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700 }}>
                     To&apos;lov summasi
                   </div>
-                  <div style={{ fontWeight: 900, color: '#FBBF24', fontSize: 16, marginTop: 2 }}>
+                  <div style={{ fontWeight: 900, color: 'var(--warning-text)', fontSize: 16, marginTop: 2 }}>
                     {currentPrice.toLocaleString()} so&apos;m
                   </div>
                 </div>
@@ -608,7 +608,7 @@ export default function CardPaymentModal({
                       <div style={{ fontSize: 14, fontWeight: 800, color: '#0F172A' }}>
                         {selectedFile?.name}
                       </div>
-                      <div style={{ fontSize: 12, color: '#10B981', fontWeight: 700 }}>
+                      <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 700 }}>
                         ✓ Chek tanlandi ({((selectedFile?.size || 0) / 1024).toFixed(1)} KB)
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--muted, #64748B)', marginTop: 2 }}>

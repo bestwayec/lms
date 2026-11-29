@@ -239,7 +239,7 @@ export default function PanelBranches() {
                 height: 42,
                 borderRadius: 12,
                 background: 'linear-gradient(135deg, rgba(200,146,42,0.2) 0%, rgba(200,146,42,0.05) 100%)',
-                color: '#C8922A',
+                color: 'var(--warning-text)',
                 border: '1px solid rgba(200,146,42,0.3)',
               }}
             >
@@ -302,7 +302,7 @@ export default function PanelBranches() {
               height: 44,
               borderRadius: 12,
               background: 'rgba(59, 130, 246, 0.15)',
-              color: '#3B82F6',
+              color: 'var(--info-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -335,7 +335,7 @@ export default function PanelBranches() {
               height: 44,
               borderRadius: 12,
               background: 'rgba(16, 185, 129, 0.15)',
-              color: '#10B981',
+              color: 'var(--success-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -368,7 +368,7 @@ export default function PanelBranches() {
               height: 44,
               borderRadius: 12,
               background: 'rgba(245, 158, 11, 0.15)',
-              color: '#F59E0B',
+              color: 'var(--warning-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -449,7 +449,7 @@ export default function PanelBranches() {
         {search && (
           <button
             onClick={() => setSearch('')}
-            style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
           >
             <X size={16} />
           </button>
@@ -458,7 +458,7 @@ export default function PanelBranches() {
 
       {/* Branch Cards Grid */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '60px 0', color: '#94A3B8' }}>
+        <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
           Filiallar yuklanmoqda...
         </div>
       ) : filteredBranches.length === 0 ? (
@@ -473,7 +473,7 @@ export default function PanelBranches() {
         >
           <Building2 size={48} color="#64748B" style={{ marginBottom: 12 }} />
           <h3 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 8px' }}>Filial topilmadi</h3>
-          <p style={{ color: '#94A3B8', fontSize: 14, margin: '0 0 16px' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px' }}>
             Hozircha hech qanday filial kiritilmagan yoki qidiruvga mos kelmadi.
           </p>
           <button
@@ -481,8 +481,8 @@ export default function PanelBranches() {
             style={{
               padding: '10px 20px',
               borderRadius: 10,
-              background: '#C8922A',
-              color: '#fff',
+              background: 'var(--brand-primary)',
+              color: 'var(--brand-primary-text)',
               border: 'none',
               fontWeight: 600,
               cursor: 'pointer',
@@ -524,7 +524,7 @@ export default function PanelBranches() {
                         padding: '4px 10px',
                         borderRadius: 8,
                         background: 'rgba(200,146,42,0.15)',
-                        color: '#F59E0B',
+                        color: 'var(--warning-text)',
                         fontSize: 12,
                         fontWeight: 700,
                         border: '1px solid rgba(200,146,42,0.3)',
@@ -555,7 +555,7 @@ export default function PanelBranches() {
                 </div>
 
                 {/* Details */}
-                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: '#94A3B8' }}>
+                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--text-muted)' }}>
                   {b.region && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <MapPin size={15} color="#C8922A" />
@@ -589,7 +589,7 @@ export default function PanelBranches() {
                           background: 'rgba(255,255,255,0.05)',
                           fontSize: 11,
                           fontWeight: 500,
-                          color: '#CBD5E1',
+                          color: 'var(--text-secondary)',
                         }}
                       >
                         {match ? match.label : sub}
@@ -611,26 +611,26 @@ export default function PanelBranches() {
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>Ustozlar</div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Ustozlar</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
                     {b.teachers_count} / {b.max_teachers_limit}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>Guruhlar</div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Guruhlar</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
                     {b.groups_count} ta
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>O‘quvchilar</div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>O‘quvchilar</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
                     {b.students_count} / {b.max_students_limit}
                   </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>O‘rtacha %</div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#10B981' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>O‘rtacha %</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--success-text)' }}>
                     {b.avg_performance > 0 ? `${b.avg_performance}%` : '—'}
                   </div>
                 </div>
@@ -651,7 +651,7 @@ export default function PanelBranches() {
                   borderRadius: 10,
                   background: 'rgba(239, 68, 68, 0.08)',
                   border: '1px solid rgba(239, 68, 68, 0.25)',
-                  color: '#EF4444',
+                  color: 'var(--danger-text)',
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -700,7 +700,7 @@ export default function PanelBranches() {
               </h2>
               <button
                 onClick={() => setModalOpen(false)}
-                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
               >
                 <X size={20} />
               </button>
@@ -723,7 +723,7 @@ export default function PanelBranches() {
                     borderRadius: 10,
                     background: 'rgba(255,255,255,0.05)',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
                   }}
@@ -746,7 +746,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -768,7 +768,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -791,7 +791,7 @@ export default function PanelBranches() {
                     borderRadius: 10,
                     background: 'rgba(255,255,255,0.05)',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
                   }}
@@ -814,7 +814,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -836,7 +836,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -897,7 +897,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -920,7 +920,7 @@ export default function PanelBranches() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -937,7 +937,7 @@ export default function PanelBranches() {
                     borderRadius: 10,
                     background: 'transparent',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#94A3B8',
+                    color: 'var(--text-muted)',
                     cursor: 'pointer',
                     fontSize: 14,
                   }}
@@ -1008,17 +1008,17 @@ export default function PanelBranches() {
                       height: 38,
                       borderRadius: 10,
                       background: 'rgba(239, 68, 68, 0.15)',
-                      color: '#EF4444',
+                      color: 'var(--danger-text)',
                       border: '1px solid rgba(239, 68, 68, 0.3)',
                     }}
                   >
                     <ShieldAlert size={20} />
                   </span>
                   <div>
-                    <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: '#F8FAFC' }}>
+                    <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
                       ⚠️ Xavf ostidagi o‘quvchilar va Retentsiya Tahlili
                     </h2>
-                    <span style={{ fontSize: 13, color: '#94A3B8' }}>
+                    <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                       Filial: <strong>{selectedBranchForRetention.name}</strong> ({selectedBranchForRetention.branch_code})
                     </span>
                   </div>
@@ -1031,7 +1031,7 @@ export default function PanelBranches() {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                   cursor: 'pointer',
                   padding: 4,
                 }}
@@ -1041,7 +1041,7 @@ export default function PanelBranches() {
             </div>
 
             {loadingRetention ? (
-              <div style={{ padding: '60px 0', textAlign: 'center', color: '#94A3B8' }}>
+              <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
                 <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 12px' }} />
                 <div>O‘quvchilar faolligi va xavf darajalari tahlil qilinmoqda...</div>
               </div>
@@ -1064,11 +1064,11 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: '#10B981', fontWeight: 600 }}>🟢 Faol & O‘suvchi</div>
-                    <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>🟢 Faol & O‘suvchi</div>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.active_count} nafar
                     </div>
-                    <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>Oxirgi 3 kunda test yechgan</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Oxirgi 3 kunda test yechgan</div>
                   </div>
 
                   <div
@@ -1079,11 +1079,11 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: '#F59E0B', fontWeight: 600 }}>🟡 E’tibor talab</div>
-                    <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--warning-text)', fontWeight: 600 }}>🟡 E’tibor talab</div>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.attention_count} nafar
                     </div>
-                    <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>3–5 kundan beri kirmagan</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>3–5 kundan beri kirmagan</div>
                   </div>
 
                   <div
@@ -1094,11 +1094,11 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: '#EF4444', fontWeight: 600 }}>🔴 Xavf ostida (Churn Risk)</div>
-                    <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>🔴 Xavf ostida (Churn Risk)</div>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.risk_count} nafar
                     </div>
-                    <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>{'>'}5 kun yoki -20% pasaygan</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{'>'}5 kun yoki -20% pasaygan</div>
                   </div>
 
                   <div
@@ -1109,28 +1109,28 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: '#94A3B8', fontWeight: 600 }}>👥 Jami O‘quvchilar</div>
-                    <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>👥 Jami O‘quvchilar</div>
+                    <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.total_students} nafar
                     </div>
-                    <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>Kursxona o‘quvchilari</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Kursxona o‘quvchilari</div>
                   </div>
                 </div>
 
                 {/* Students Table */}
-                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12, color: '#F8FAFC' }}>
+                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12, color: 'var(--text-primary)' }}>
                   Xavf toifasidagi o‘quvchilar ro‘yxati ({retentionData.students.length} ta):
                 </div>
 
                 {retentionData.students.length === 0 ? (
-                  <div style={{ padding: '30px 0', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
+                  <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                     Ushbu kursxonada hozircha o‘quvchilar mavjud emas.
                   </div>
                 ) : (
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                       <thead>
-                        <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: '#94A3B8', textAlign: 'left' }}>
+                        <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-muted)', textAlign: 'left' }}>
                           <th style={{ padding: '10px 8px' }}>O‘quvchi</th>
                           <th style={{ padding: '10px 8px' }}>Guruh & Ustoz</th>
                           <th style={{ padding: '10px 8px' }}>Faollik & Streak</th>
@@ -1154,23 +1154,23 @@ export default function PanelBranches() {
                               }}
                             >
                               <td style={{ padding: '12px 8px' }}>
-                                <strong style={{ color: '#F8FAFC', display: 'block' }}>{st.name}</strong>
-                                <span style={{ fontSize: 12, color: '#94A3B8' }}>{st.phone}</span>
+                                <strong style={{ color: 'var(--text-primary)', display: 'block' }}>{st.name}</strong>
+                                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{st.phone}</span>
                               </td>
 
                               <td style={{ padding: '12px 8px' }}>
-                                <div style={{ color: '#CBD5E1' }}>{st.group_name}</div>
-                                <span style={{ fontSize: 11, color: '#94A3B8' }}>{st.teacher_name}</span>
+                                <div style={{ color: 'var(--text-secondary)' }}>{st.group_name}</div>
+                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{st.teacher_name}</span>
                               </td>
 
                               <td style={{ padding: '12px 8px' }}>
-                                <div style={{ color: '#CBD5E1' }}>{st.last_active}</div>
+                                <div style={{ color: 'var(--text-secondary)' }}>{st.last_active}</div>
                                 {st.streak_days > 0 ? (
-                                  <span style={{ fontSize: 11, color: '#F59E0B', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  <span style={{ fontSize: 11, color: 'var(--warning-text)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                                     <Flame size={12} /> {st.streak_days} kun
                                   </span>
                                 ) : (
-                                  <span style={{ fontSize: 11, color: '#94A3B8' }}>Streak uzilgan</span>
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Streak uzilgan</span>
                                 )}
                               </td>
 
@@ -1192,11 +1192,11 @@ export default function PanelBranches() {
 
                               <td style={{ padding: '12px 8px' }}>
                                 {st.has_parent_telegram ? (
-                                  <span style={{ color: '#10B981', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ color: 'var(--success-text)', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                     <CheckCircle size={13} /> {st.parent_name || 'Ulangan'}
                                   </span>
                                 ) : (
-                                  <span style={{ color: '#64748B', fontSize: 12 }}>Ulanmagan</span>
+                                  <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Ulanmagan</span>
                                 )}
                               </td>
 
@@ -1213,7 +1213,7 @@ export default function PanelBranches() {
                                     borderRadius: 8,
                                     background: 'rgba(200, 146, 42, 0.15)',
                                     border: '1px solid rgba(200, 146, 42, 0.35)',
-                                    color: '#C8922A',
+                                    color: 'var(--warning-text)',
                                     fontSize: 12,
                                     fontWeight: 600,
                                     cursor: 'pointer',

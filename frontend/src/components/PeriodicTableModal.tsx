@@ -213,7 +213,7 @@ export default function PeriodicTableModal({ isOpen, onClose }: PeriodicTableMod
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontSize: 22 }}>🧪</span>
             <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#f59e0b', letterSpacing: '-0.02em' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--warning-text)', letterSpacing: '-0.02em' }}>
                 Kimyo Ma&apos;lumotnomasi
               </h3>
               <p style={{ margin: 0, fontSize: 11, opacity: 0.75 }}>
@@ -407,7 +407,7 @@ export default function PeriodicTableModal({ isOpen, onClose }: PeriodicTableMod
                 >
                   <thead>
                     <tr>
-                      <th style={{ padding: '8px 10px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(245,158,11,0.2)', color: '#f59e0b', fontWeight: 800 }}>
+                      <th style={{ padding: '8px 10px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(245,158,11,0.2)', color: 'var(--warning-text)', fontWeight: 800 }}>
                         Kation \ Anion
                       </th>
                       {ANIONS.map((an) => (
@@ -458,9 +458,9 @@ export default function PeriodicTableModal({ isOpen, onClose }: PeriodicTableMod
               <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 12, padding: '10px 14px', background: 'rgba(255,255,255,0.04)', borderRadius: 10, fontSize: 12 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: '#4ade80' }}>E</strong> — Eruvchan</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: '#facc15' }}>Q</strong> — Kam eruvchan</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: '#f87171' }}>Ch</strong> — Cho&apos;kma</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: 'var(--danger-text)' }}>Ch</strong> — Cho&apos;kma</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: '#60a5fa' }}>G</strong> — Gaz ajraladi</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: '#94a3b8' }}>B</strong> — Parchalanadi / mavjud emas</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><strong style={{ color: 'var(--text-muted)' }}>B</strong> — Parchalanadi / mavjud emas</span>
               </div>
             </div>
           )}
@@ -508,7 +508,7 @@ export default function PeriodicTableModal({ isOpen, onClose }: PeriodicTableMod
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <h4 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#f8fafc' }}>
+                    <h4 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>
                       {selectedEl.name}
                     </h4>
                     <span style={{ fontSize: 12, opacity: 0.65, fontWeight: 700 }}>
@@ -555,19 +555,19 @@ export default function PeriodicTableModal({ isOpen, onClose }: PeriodicTableMod
             >
               <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '6px 10px' }}>
                 <span style={{ fontSize: 10, opacity: 0.65, display: 'block', textTransform: 'uppercase' }}>Atom massasi (Ar)</span>
-                <span style={{ fontSize: 14, fontWeight: 800, color: '#38bdf8' }}>{selectedEl.mass}</span>
+                <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--info-text)' }}>{selectedEl.mass}</span>
               </div>
               <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '6px 10px' }}>
                 <span style={{ fontSize: 10, opacity: 0.65, display: 'block', textTransform: 'uppercase' }}>Valentligi</span>
-                <span style={{ fontSize: 14, fontWeight: 800, color: '#f59e0b' }}>{selectedEl.valency || '—'}</span>
+                <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--warning-text)' }}>{selectedEl.valency || '—'}</span>
               </div>
               <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '6px 10px' }}>
                 <span style={{ fontSize: 10, opacity: 0.65, display: 'block', textTransform: 'uppercase' }}>Oksidlanish darajalari</span>
-                <span style={{ fontSize: 13, fontWeight: 800, color: '#34d399' }}>{selectedEl.oxidation || '—'}</span>
+                <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--success-text)' }}>{selectedEl.oxidation || '—'}</span>
               </div>
               <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '6px 10px' }}>
                 <span style={{ fontSize: 10, opacity: 0.65, display: 'block', textTransform: 'uppercase' }}>Davr / Guruh</span>
-                <span style={{ fontSize: 14, fontWeight: 800, color: '#cbd5e1' }}>{selectedEl.period}-davr / {selectedEl.group}-guruh</span>
+                <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-secondary)' }}>{selectedEl.period}-davr / {selectedEl.group}-guruh</span>
               </div>
             </div>
           </div>

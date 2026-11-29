@@ -258,7 +258,7 @@ export default function TeacherHomeworkWizard({
                 padding: '10px 14px',
                 borderRadius: 8,
                 background: '#FEE2E2',
-                color: '#DC2626',
+                color: 'var(--danger-text)',
                 fontSize: 13,
                 fontWeight: 600,
                 marginBottom: 16,
@@ -291,7 +291,7 @@ export default function TeacherHomeworkWizard({
                     <Users size={18} />
                     <span>Butun guruhga</span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     Guruhdagi barcha o'quvchilarga biriktiriladi
                   </div>
                 </button>
@@ -312,7 +312,7 @@ export default function TeacherHomeworkWizard({
                     <User size={18} />
                     <span>Alohida o'quvchiga</span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     Shaxsiy individual vazifa qilib beriladi
                   </div>
                 </button>
@@ -423,7 +423,7 @@ export default function TeacherHomeworkWizard({
               </div>
 
               {loadingCatalog ? (
-                <div style={{ textAlign: 'center', padding: 30, color: '#6B7280' }}>
+                <div style={{ textAlign: 'center', padding: 30, color: 'var(--text-muted)' }}>
                   Katalog yuklanmoqda...
                 </div>
               ) : (
@@ -435,7 +435,7 @@ export default function TeacherHomeworkWizard({
                         E'lon qilingan testni tanlang:
                       </label>
                       {catalog.tests.length === 0 ? (
-                        <div style={{ fontSize: 13, color: '#DC2626' }}>
+                        <div style={{ fontSize: 13, color: 'var(--danger-text)' }}>
                           E'lon qilingan testlar topilmadi. Avval Teacher Studio orqali test yarating va e'lon qiling.
                         </div>
                       ) : (
@@ -655,7 +655,7 @@ export default function TeacherHomeworkWizard({
                     gap: 6,
                     fontSize: 13,
                     fontWeight: 700,
-                    color: '#4F46E5',
+                    color: 'var(--info-text)',
                     cursor: 'pointer',
                     padding: 0,
                   }}
@@ -702,7 +702,7 @@ export default function TeacherHomeworkWizard({
                           fontSize: 13,
                         }}
                       />
-                      <span style={{ fontSize: 11, color: '#6B7280' }}>0 = cheklanmagan</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>0 = cheklanmagan</span>
                     </div>
 
                     <div>

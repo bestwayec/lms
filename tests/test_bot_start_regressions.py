@@ -110,3 +110,22 @@ class StartHandlerRegressionTests(TestCase):
         replies = self._run(5550007, args=[f"test_{hidden.id}"])
         self.assertTrue(all("Yashirin" not in text for text, _ in replies))
         self.assertIn("topilmadi", replies[0][0])
+
+    def test_public_test_deep_link_shows_card_with_mini_app_button(self):
+        User.objects.create_user(
+            email="s3@example.test", password="x-Strong-1!", telegram_chat_id=5550008,
+            telegram_identity_verified_at=timezone.now(),
+        )
+        teacher = User.objects.create_user(email="own2@example.test", password="x-Strong-1!", role="teacher")
+        course = Course.objects.create(title="Kurs2", slug="kurs-bot-2", teacher=teacher)
+        public = Test.objects.create(
+            title="Ochiq <kimyo> testi", course=course, subject="chemistry",
+            status="published", is_active=True, time_limit_minutes=20,
+        )
+        replies = self._run(5550008, args=[f"test_{public.id}"])
+        text, kwargs = replies[0]
+        self.assertIn("Ochiq &lt;kimyo&gt; testi", text)
+        self.assertIn("20 daqiqa", text)
+        self.assertEqual(kwargs.get("parse_mode"), "HTML")
+        urls = [b.web_app.url for row in kwargs["reply_markup"].inline_keyboard for b in row if b.web_app]
+        self.assertTrue(urls and urls[0].endswith(f"/tma?test={public.id}"))

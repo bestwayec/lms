@@ -450,7 +450,7 @@ export default function AuthModal() {
               borderRadius: 12,
               fontSize: 12,
               fontWeight: 600,
-              color: '#f87171',
+              color: 'var(--danger-text)',
               background: 'rgba(239, 68, 68, 0.1)',
               border: '1px solid rgba(239, 68, 68, 0.25)',
               marginBottom: 16,
@@ -595,7 +595,7 @@ export default function AuthModal() {
                   gap: 8,
                   fontSize: 13,
                   fontWeight: 700,
-                  color: '#38bdf8',
+                  color: 'var(--info-text)',
                   marginBottom: 8,
                 }}
               >
@@ -621,7 +621,7 @@ export default function AuthModal() {
                   style={{
                     fontSize: 12,
                     fontWeight: 600,
-                    color: '#F59E0B',
+                    color: 'var(--warning-text)',
                     background: 'none',
                     border: 'none',
                     cursor: 'pointer',
@@ -672,7 +672,7 @@ export default function AuthModal() {
                   height: 40,
                   borderRadius: '50%',
                   background: 'rgba(56, 189, 248, 0.15)',
-                  color: '#38bdf8',
+                  color: 'var(--info-text)',
                   fontSize: 20,
                   marginBottom: 8,
                 }}
@@ -884,7 +884,7 @@ export default function AuthModal() {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -904,7 +904,7 @@ export default function AuthModal() {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}

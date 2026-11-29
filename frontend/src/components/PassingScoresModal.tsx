@@ -72,7 +72,7 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
 
         {/* 1. BMB Milliy Sertifikat Table */}
         <div style={{ marginBottom: 20 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 800, color: '#D97706', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 800, color: 'var(--warning-text)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>📖</span> Milliy Sertifikat (Ona tili va adabiyot)
           </h3>
           <div style={{ borderRadius: 14, border: '1px solid #E2E8F0', overflow: 'hidden' }}>
@@ -86,27 +86,27 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
               </thead>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 900, color: '#10B981' }}>A+</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 900, color: 'var(--success-text)' }}>A+</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>86% – 100%</td>
-                  <td style={{ padding: '8px 12px', color: '#059669', fontWeight: 700 }}>Maksimal 100% ball OTMga</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>Maksimal 100% ball OTMga</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 900, color: '#059669' }}>A</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 900, color: 'var(--success-text)' }}>A</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>75% – 85%</td>
-                  <td style={{ padding: '8px 12px', color: '#059669', fontWeight: 700 }}>Maksimal ball OTMga</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>Maksimal ball OTMga</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 800, color: '#0284C7' }}>B+</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--info-text)' }}>B+</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>68% – 74%</td>
-                  <td style={{ padding: '8px 12px', color: '#0284C7' }}>Tabaqalashtirilgan ball</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>Tabaqalashtirilgan ball</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 800, color: '#3B82F6' }}>B</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--info-text)' }}>B</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>60% – 67%</td>
-                  <td style={{ padding: '8px 12px', color: '#3B82F6' }}>Tabaqalashtirilgan ball</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>Tabaqalashtirilgan ball</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '8px 12px', fontWeight: 700, color: '#F59E0B' }}>C+ / C</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--warning-text)' }}>C+ / C</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>46% – 59%</td>
                   <td style={{ padding: '8px 12px', color: '#64748B' }}>Cheklangan imtiyoz</td>
                 </tr>
@@ -133,12 +133,12 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Oliy Toifa</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>80+ ball (50 tadan)</td>
-                  <td style={{ padding: '8px 12px', color: '#059669', fontWeight: 800 }}>+70% oylik maosh</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 800 }}>+70% oylik maosh</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Birinchi Toifa</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>70+ ball</td>
-                  <td style={{ padding: '8px 12px', color: '#059669', fontWeight: 700 }}>+50% ustama</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>+50% ustama</td>
                 </tr>
                 <tr>
                   <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Ikkinchi Toifa</td>

@@ -271,7 +271,7 @@ export default function Tma() {
           <div className="tma-auth-card" style={{ maxWidth: 360, textAlign: 'center', padding: '24px 20px' }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>⚠️</div>
             <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 8px' }}>{t('tma_error_title')}</h1>
-            <p style={{ color: '#f87171', fontSize: '0.9rem', marginBottom: 20, lineHeight: 1.5 }}>
+            <p style={{ color: 'var(--danger-text)', fontSize: '0.9rem', marginBottom: 20, lineHeight: 1.5 }}>
               {error || t('tma_auth_error_fallback')}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
