@@ -96,15 +96,23 @@ def validate_pre_checkout(
     payload: str,
     currency: str,
     total_amount: int,
+    payer_telegram_id: int | None = None,
 ) -> tuple[bool, str | None, TelegramOrder | None]:
     """Validate a ``pre_checkout_query``.
 
     Returns ``(ok, error_message, order)``. The pre-checkout stage never
     activates anything; it only rejects orders that could never be honoured.
+    ``payer_telegram_id`` (the query's ``from_user.id``) must own the order:
+    a forwarded invoice cannot be paid from another Telegram account.
     """
-    order = TelegramOrder.objects.filter(payload=payload).select_related("plan").first()
+    order = TelegramOrder.objects.filter(payload=payload).select_related("plan", "user").first()
     if order is None:
         return False, "Buyurtma topilmadi.", None
+    if payer_telegram_id is not None:
+        owner_tg = getattr(order.user, "telegram_chat_id", None)
+        if not owner_tg or int(owner_tg) != int(payer_telegram_id):
+            logger.warning("Stars pre-checkout by a non-owner for order %s", order.payload)
+            return False, "Bu buyurtma boshqa hisob uchun yaratilgan.", order
     if order.status not in {
         TelegramOrder.Status.CREATED,
         TelegramOrder.Status.INVOICE_SENT,

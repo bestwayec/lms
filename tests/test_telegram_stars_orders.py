@@ -204,6 +204,19 @@ class PreCheckoutTests(_StarsFixture):
         self.assertEqual(error, "Buyurtma topilmadi.")
         self.assertIsNone(order)
 
+    def test_payer_must_own_the_order(self):
+        self.student.telegram_chat_id = 4242
+        self.student.save(update_fields=["telegram_chat_id"])
+        ok, error, _order = validate_pre_checkout(
+            payload=self.order.payload, currency="XTR", total_amount=STARS, payer_telegram_id=9999,
+        )
+        self.assertFalse(ok)
+        self.assertIn("boshqa hisob", error)
+        ok, error, _order = validate_pre_checkout(
+            payload=self.order.payload, currency="XTR", total_amount=STARS, payer_telegram_id=4242,
+        )
+        self.assertTrue(ok, error)
+
     def test_wrong_currency_is_rejected(self):
         ok, error, _order = validate_pre_checkout(
             payload=self.order.payload,

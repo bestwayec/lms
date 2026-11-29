@@ -3493,6 +3493,7 @@ async def pre_checkout_handler(
         payload=query.invoice_payload,
         currency=query.currency,
         total_amount=query.total_amount,
+        payer_telegram_id=getattr(getattr(query, "from_user", None), "id", None),
     )
     try:
         if ok:
