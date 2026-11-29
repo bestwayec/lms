@@ -50,7 +50,8 @@
 - [ ] **Dashboard header overlap:** sticky/fixed header kontentni yopmoqda. Header balandligini CSS o'zgaruvchisiga chiqar va kontentga to'g'ri `padding-top`/`scroll-margin` ber. Mobil va desktopda tekshir.
 - [ ] **Smart Onboarding modali:** to'q fonda (`#0F172A`) qora matn ko'rinmayapti. Matn ranglarini tema tokenlaridan olsin; kontrast WCAG AA darajasida bo'lsin.
 - [ ] **Mobil landing, tungi rejim:** "AI Esse — BMB rasmiy tahlil" sariq kartasida oq sarlavha ko'rinmayapti. Rangli kartalarda matn rangini fonga qarab belgilash.
-- [ ] Butun loyiha bo'yicha "to'q fonda to'q matn / och fonda och matn" holatlarini qidirib, tema tokenlari bilan tuzat.
+- [x] Butun loyiha bo'yicha "to'q fonda to'q matn / och fonda och matn" holatlarini qidirib, tema tokenlari bilan tuzat.
+  - 2026-11-29: in-page WCAG audit, 120 sahifa×tema×kenglik — 0 xato. Sabablar va tuzatishlar: `docs/GRANDEC_UNIFIED_UX_REPORT.md` §2.
 
 ## 5-bosqich — i18n va fan (subject) ajratish
 - [ ] Tepadagi `UZ Ona tili / GB English` tugmasini **ikkiga ajrat:**
