@@ -162,7 +162,15 @@ class User(AbstractUser):
     )
 
     # -- Anti-fraud & Security ------------------------------------------------
-    session_version = models.PositiveBigIntegerField(default=0, editable=False)
+    # db_default keeps inserts from the previous release valid during a rolling deploy.
+    session_version = models.PositiveBigIntegerField(default=0, db_default=0, editable=False)
+    anonymized_at = models.DateTimeField(
+        _("anonimlashtirilgan vaqt"),
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_("Shaxsiy ma'lumotlar o'chirilib, akademik yozuvlar saqlangan vaqt."),
+    )
     fraud_strikes = models.PositiveIntegerField(
         _("fraud strikes"),
         default=0,
