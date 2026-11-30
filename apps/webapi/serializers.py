@@ -262,6 +262,11 @@ class UserAdminSerializer(serializers.ModelSerializer):
     plan = serializers.SerializerMethodField()
     has_pro = serializers.SerializerMethodField()
     subscription_expires_at = serializers.SerializerMethodField()
+    subscription_active = serializers.SerializerMethodField()
+    telegram_status = serializers.SerializerMethodField()
+    teacher_quota = serializers.SerializerMethodField()
+    center = serializers.CharField(source="learning_center.name", read_only=True, default="")
+    branch = serializers.CharField(source="branch.name", read_only=True, default="")
 
     class Meta:
         model = User
@@ -273,12 +278,19 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "full_name",
             "role",
             "is_active",
+            "is_superuser",
+            "center",
+            "branch",
             "date_joined",
             "plan",
             "has_pro",
             "subscription_expires_at",
+            "subscription_active",
+            "telegram_status",
+            "teacher_quota",
+            "anonymized_at",
         ]
-        read_only_fields = ["email", "date_joined"]
+        read_only_fields = ["email", "date_joined", "anonymized_at"]
 
     def get_plan(self, obj) -> str:
         # Same single tier as /me and quotas — never a stale Profile.plan.
@@ -294,6 +306,19 @@ class UserAdminSerializer(serializers.ModelSerializer):
         if sub and getattr(sub, "is_active", False) and sub.expires_at:
             return sub.expires_at.strftime("%Y-%m-%d")
         return None
+
+    def get_subscription_active(self, obj):
+        return bool(getattr(getattr(obj, "subscription", None), "is_active", False))
+
+    def get_telegram_status(self, obj):
+        if not obj.telegram_chat_id:
+            return "unlinked"
+        return "verified" if obj.telegram_identity_verified_at else "unverified"
+
+    def get_teacher_quota(self, obj):
+        if obj.role != User.Role.TEACHER:
+            return None
+        return {"pro": obj.pro_quota_balance, "premium": obj.premium_quota_balance}
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +358,7 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             "image_essay_weekly_limit",
             "text_essay_weekly_limit",
             "text_essay_cooldown_hours",
+            "premium_test_subjects",
             "test_limit",
             "is_unlimited_image_essays",
             "is_unlimited_text_essays",

@@ -9,25 +9,20 @@ import logging
 from urllib.parse import parse_qs
 
 from channels.db import database_sync_to_async
-from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
+
 logger = logging.getLogger(__name__)
-User = get_user_model()
 
 
 @database_sync_to_async
 def get_user_from_token(token_str: str):
     """Decode SimpleJWT access token and return the active User instance or AnonymousUser."""
     try:
-        token = AccessToken(token_str)
-        user_id = token["user_id"]
-        return (
-            User.objects.filter(id=user_id, is_active=True).first() or AnonymousUser()
-        )
-    except (InvalidToken, TokenError, Exception) as exc:
+        return SessionJWTAuthentication().get_user(AccessToken(token_str))
+    except Exception as exc:
         logger.debug("WebSocket JWT auth failed: %s", exc)
         return AnonymousUser()
 

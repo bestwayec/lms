@@ -286,59 +286,35 @@ def require_role(*roles: str):
 
 
 def _persistent_menu_keyboard(role: str = "student", is_admin: bool = False) -> ReplyKeyboardMarkup:
-    """Fixed reply keyboard buttons shown at the bottom of the screen according to role."""
+    """Fixed reply keyboard by role, labelled in the update's language (see menu_i18n)."""
+    from .menu_i18n import menu_label as _ml
+
+    def rows_of(*rows):
+        return [[KeyboardButton(_ml(label)) for label in row] for row in rows]
+
     norm_role = (role or "student").lower()
     if norm_role in ("admin", "superadmin"):
-        return ReplyKeyboardMarkup(
-            [
-                [
-                    KeyboardButton("📥 Yangi to'lov cheklari (Tasdiqlash)"),
-                    KeyboardButton("📈 Umumiy statistika"),
-                ],
-                [
-                    KeyboardButton("👨‍🏫 O'qituvchilarni tasdiqlash"),
-                    KeyboardButton("⚙️ Tizim sozlamalari"),
-                ],
-                [
-                    KeyboardButton("👨‍🎓 O'quvchi rejimi"),
-                    KeyboardButton("👨‍🏫 O'qituvchi rejimi"),
-                ],
-            ],
-            resize_keyboard=True,
+        return ReplyKeyboardMarkup(rows_of(
+            ("📥 Yangi to'lov cheklari (Tasdiqlash)", "📈 Umumiy statistika"),
+            ("👨‍🏫 O'qituvchilarni tasdiqlash", "⚙️ Tizim sozlamalari"),
+            ("👨‍🎓 O'quvchi rejimi", "👨‍🏫 O'qituvchi rejimi"),
+        ), resize_keyboard=True)
+    if norm_role == "teacher":
+        rows = rows_of(
+            ("📝 Yangi test yaratish (Smart Paste)", "📷 Titul varaqni tekshirish (OMR)"),
+            ("👥 Mening guruhlarim va davomat", "📌 Vazifa berish"),
+            ("📊 O'quvchilar natijalari (Excel)", "🌐 Web kabinetga kirish"),
         )
-    elif norm_role == "teacher":
-        rows = [
-            [
-                KeyboardButton("📝 Yangi test yaratish (Smart Paste)"),
-                KeyboardButton("📷 Titul varaqni tekshirish (OMR)"),
-            ],
-            [
-                KeyboardButton("👥 Mening guruhlarim va davomat"),
-                KeyboardButton("📊 O'quvchilar natijalari (Excel)"),
-            ],
-            [
-                KeyboardButton("🌐 Web kabinetga kirish"),
-            ],
-        ]
-        if is_admin:
-            rows.append([KeyboardButton("👑 Admin paneli")])
-        return ReplyKeyboardMarkup(rows, resize_keyboard=True)
     else:
-        # Default: STUDENT
-        rows = [
-            [KeyboardButton("📚 Mening vazifalarim"), KeyboardButton("📚 Test ishlash")],
-            [
-                KeyboardButton("📝 Mock Test (#kod)"),
-                KeyboardButton("✍️ Esse yozish"),
-            ],
-            [
-                KeyboardButton("👤 Natijalar / Profil"),
-                KeyboardButton("💳 Obunani yangilash / To'lov qilish"),
-            ],
-        ]
-        if is_admin:
-            rows.append([KeyboardButton("👑 Admin paneli")])
-        return ReplyKeyboardMarkup(rows, resize_keyboard=True)
+        rows = rows_of(
+            ("📚 Mening vazifalarim", "📚 Test ishlash"),
+            ("👥 Guruhlarim", "📝 Mock Test (#kod)"),
+            ("✍️ Esse yozish", "🏆 Reyting"),
+            ("👤 Natijalar / Profil", "💳 Obunani yangilash / To'lov qilish"),
+        )
+    if is_admin:
+        rows.append([KeyboardButton(_ml("👑 Admin paneli"))])
+    return ReplyKeyboardMarkup(rows, resize_keyboard=True)
 
 
 def _student_main_menu_keyboard(is_admin: bool = False) -> InlineKeyboardMarkup:
@@ -681,7 +657,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             from apps.accounts.models import User
 
             user = await _run_db(
-                lambda: User.objects.filter(telegram_chat_id=tg_user.id).first()
+                lambda: User.objects.filter(telegram_chat_id=tg_user.id, is_active=True).first()
             )
             if user:
                 role_label = (
@@ -1223,6 +1199,54 @@ async def _send_auth_code(
     )
 
 
+async def _student_classrooms_reply(update: Update, user) -> None:
+    """A student's active classrooms with open assignments and a link to each classroom."""
+    from asgiref.sync import sync_to_async
+
+    def build():
+        from django.conf import settings as dj_settings
+        from django.db.models import Count, Q
+        from django.utils import timezone
+
+        from apps.courses.models import Homework, StudentGroup
+
+        now = timezone.now()
+        groups = list(
+            StudentGroup.objects.filter(students=user, status=StudentGroup.Status.ACTIVE)
+            .select_related("teacher")
+            .annotate(open_work=Count(
+                "homeworks",
+                filter=Q(homeworks__status=Homework.Status.ACTIVE, homeworks__due_date__gte=now)
+                & (Q(homeworks__student__isnull=True) | Q(homeworks__student=user)),
+                distinct=True,
+            ))
+            .order_by("name")[:10]
+        )
+        site = getattr(dj_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
+        return groups, site
+
+    if user is None:
+        await update.message.reply_text("Hisobni aniqlab bo'lmadi. /start ni bosing.")
+        return
+    groups, site = await sync_to_async(build)()
+    if not groups:
+        await update.message.reply_text(
+            "👥 Siz hali hech qaysi guruhga qo'shilmagansiz.\nUstozingizdan taklif havolasi yoki guruh kodini so'rang.",
+            reply_markup=_persistent_menu_keyboard("student"),
+        )
+        return
+    lines = ["👥 <b>Guruhlarim</b>", ""]
+    buttons = []
+    for g in groups:
+        teacher = g.teacher.get_full_name() if g.teacher_id else ""
+        lines.append(f"• <b>{html.escape(g.name)}</b>" + (f" — {html.escape(teacher)}" if teacher else "")
+                     + (f"\n   📌 Ochiq vazifalar: {g.open_work}" if g.open_work else ""))
+        if site.startswith("https://"):
+            buttons.append([InlineKeyboardButton(f"🔗 {g.name[:40]}", url=f"{site}/groups/{g.pk}")])
+    buttons.append([InlineKeyboardButton("📚 Mening vazifalarim", callback_data="menu_homework")])
+    await update.message.reply_text("\n".join(lines), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(buttons))
+
+
 async def auth_conversation_handler(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
@@ -1238,7 +1262,30 @@ async def auth_conversation_handler(
     # -----------------------------------------------------------------------
     # Persistent Keyboard Button Taps & RBAC Enforcement
     # -----------------------------------------------------------------------
-    raw_text = (getattr(update.message, "text", "") or "").strip()
+    from .menu_i18n import canonical_menu_text
+
+    raw_text = canonical_menu_text((getattr(update.message, "text", "") or "").strip())
+
+    # --- Classroom, homework and ranking shortcuts (all roles) ---
+    if raw_text == "🏆 Reyting":
+        from .group_assistant import unified_leaderboard_handler
+
+        await unified_leaderboard_handler(update, context)
+        return
+    if raw_text == "📌 Vazifa berish":
+        user = await _get_or_create_user_async(update)
+        role = _get_user_role(user, update.effective_user.id if update.effective_user else None)
+        if role not in ("teacher", "admin"):
+            await update.message.reply_text("⛔️ Bu buyruq faqat o'qituvchilar uchun!", reply_markup=_persistent_menu_keyboard(role))
+            return
+        await new_homework_handler(update, context)
+        return
+    if raw_text == "👥 Guruhlarim":
+        user = await _get_or_create_user_async(update)
+        role = _get_user_role(user, update.effective_user.id if update.effective_user else None)
+        if role == "student":
+            await _student_classrooms_reply(update, user)
+            return
 
     # --- Student Persistent Buttons ---
     if raw_text in (
@@ -9814,6 +9861,11 @@ def setup_handlers(app) -> None:
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_chat_members))
 
     # Commands
+    from telegram.ext import TypeHandler
+
+    from .menu_i18n import remember_update_language
+
+    app.add_handler(TypeHandler(Update, remember_update_language), group=-1)
     app.add_handler(CommandHandler("start", start_handler))
     app.add_handler(CommandHandler("help", help_handler))
     app.add_handler(CommandHandler("profile", profile_handler))
@@ -10057,7 +10109,9 @@ async def finance_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     from asgiref.sync import sync_to_async
 
     user = await sync_to_async(
-        lambda: User.objects.filter(telegram_chat_id=update.effective_user.id).first()
+        lambda: User.objects.filter(
+            telegram_chat_id=update.effective_user.id, is_active=True, telegram_identity_verified_at__isnull=False,
+        ).first()
     )()
 
     if not user:
@@ -10182,7 +10236,9 @@ async def vocab_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     import random
 
     user = await sync_to_async(
-        lambda: User.objects.filter(telegram_chat_id=update.effective_user.id).first()
+        lambda: User.objects.filter(
+            telegram_chat_id=update.effective_user.id, is_active=True, telegram_identity_verified_at__isnull=False,
+        ).first()
     )()
 
     if not user:

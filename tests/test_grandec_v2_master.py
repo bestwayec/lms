@@ -362,7 +362,9 @@ class TestStudentGroupJoinFlows:
         preview_data = preview_resp.json()
         assert preview_data["id"] == self.group.id
         assert preview_data["name"] == self.group.name
-        assert preview_data["invite_code"] == self.group.invite_code
+        assert "invite_code" not in preview_data
+        assert "invite_token" not in preview_data
+        assert not preview_data["description"]
 
         # Authenticated POST join
         self.client.force_authenticate(user=self.student2)

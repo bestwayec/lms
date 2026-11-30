@@ -8,4 +8,5 @@ class AccountsConfig(AppConfig):
 
     def ready(self) -> None:
         # noqa: F811 — signals module imported inside ready()
+        import apps.accounts.schema  # noqa: F401
         import apps.accounts.signals  # noqa: F401

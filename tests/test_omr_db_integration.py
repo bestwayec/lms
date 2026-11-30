@@ -242,7 +242,7 @@ def test_cefr_omr_and_online_give_the_same_result(client, cefr_test, student):
     omr_attempt = TestAttempt.objects.get(pk=res.json()["attempt_id"])
 
     # The OMR sheet used the FREE plan's single test; compare grading, not quota.
-    with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {})), \
+    with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {"test": {"limit": None, "used": 0, "remaining": None}})), \
          mock.patch("apps.payments.entitlements.enforce_test_quota"):
         online = StartAttemptService.execute(test_id=cefr_test.id, student=student)
     for nq in chosen:

@@ -239,9 +239,9 @@ def google_auth_callback(request: HttpRequest) -> HttpResponseRedirect:
 
 def _jwt_pair_for(user) -> dict[str, str]:
     """Mint a SimpleJWT pair for *user*."""
-    from rest_framework_simplejwt.tokens import RefreshToken
+    from apps.accounts.services.session_tokens import SessionRefreshToken
 
-    refresh = RefreshToken.for_user(user)
+    refresh = SessionRefreshToken.for_user(user)
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
 
 

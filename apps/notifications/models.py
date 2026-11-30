@@ -460,6 +460,7 @@ class OutboxMessage(models.Model):
         GROUP_WELCOME = "group_welcome", _("Guruhga xush kelibsiz")
         ESSAY_APPEAL = "essay_appeal", _("Esse apellatsiyasi (ustozga)")
         ESSAY_REVIEWED = "essay_reviewed", _("Esse ustoz tomonidan tekshirildi")
+        RESULT_CORRECTED = "result_corrected", _("Natija tuzatildi yoki bekor qilindi")
 
     dedup_key = models.CharField(_("idempotentlik kaliti"), max_length=200, unique=True)
     recipient = models.ForeignKey(

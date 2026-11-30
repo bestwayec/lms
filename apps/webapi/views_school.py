@@ -7,11 +7,16 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Case, Count, F, FloatField, Max, Q, Value, When
 from django.db.models.functions import Coalesce, TruncDate
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
@@ -123,7 +128,14 @@ def groups_view(request):
 def group_detail_view(request, group_id: int):
     group = get_object_or_404(_teacher_groups(request.user), id=group_id)
     if request.method == "DELETE":
-        group.delete()
+        from apps.courses.group_service import delete_group_safely
+
+        try:
+            delete_group_safely(group, request.user)
+        except PermissionDenied as exc:
+            return Response({"detail": str(exc)}, status=403)
+        except ValidationError as exc:
+            return Response({"detail": " ".join(exc.messages)}, status=409)
         return Response(status=204)
     if request.method == "PATCH":
         if "name" in request.data:
@@ -140,6 +152,105 @@ def group_detail_view(request, group_id: int):
             _teacher_groups(request.user).prefetch_related("students").get(id=group.id)
         ).data
     )
+
+
+@api_view(["GET"])
+@permission_classes([IsTeacherOrAdmin])
+def group_content_view(request, group_id: int):
+    from apps.courses.models import Homework
+
+    group = get_object_or_404(_teacher_groups(request.user), pk=group_id)
+    assignments = group.homeworks.exclude(status=Homework.Status.CANCELLED)
+    tests = Test.objects.filter(Q(assigned_group=group) | Q(pk__in=assignments.values("test_id")))
+    return Response({
+        "tests": list(tests.order_by("title", "pk").values("id", "title", "status")[:100]),
+        "lessons": [
+            {**row, "has_attachment": bool(row.pop("lesson__attachment"))}
+            for row in assignments.filter(lesson__isnull=False).order_by("due_date", "pk").values(
+                "id", "lesson_id", "lesson__title", "lesson__content_body", "lesson__content_url", "lesson__attachment",
+                "due_date", "start_date", "status",
+            )[:100]
+        ],
+        "assignments": list(assignments.order_by("-due_date", "-pk").values("id", "title", "due_date", "status")[:100]),
+    })
+
+
+def _lesson_dates(data):
+    from django.utils.dateparse import parse_datetime
+
+    due = parse_datetime(str(data.get("due_date") or ""))
+    start = parse_datetime(str(data.get("start_date") or "")) if data.get("start_date") else None
+    if due is None or (data.get("start_date") and start is None):
+        raise DRFValidationError({"detail": "Muddatni to'g'ri kiriting."})
+    if timezone.is_naive(due):
+        due = timezone.make_aware(due)
+    if start is not None and timezone.is_naive(start):
+        start = timezone.make_aware(start)
+    return due, start
+
+
+@api_view(["POST"])
+@permission_classes([IsTeacherOrAdmin])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def group_lessons_view(request, group_id: int):
+    """Create a lesson (text, link and/or protected file) and publish it to this classroom."""
+    from apps.courses.lesson_service import LessonError, create_classroom_lesson
+
+    group = get_object_or_404(_teacher_groups(request.user), pk=group_id)
+    due, start = _lesson_dates(request.data)
+    try:
+        homework, created = create_classroom_lesson(
+            request.user, group,
+            title=str(request.data.get("title") or ""),
+            body=str(request.data.get("body") or ""),
+            url=str(request.data.get("url") or ""),
+            attachment=request.FILES.get("attachment"),
+            due_date=due,
+            start_date=start,
+            idempotency_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key"),
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except (LessonError, ValueError, DjangoValidationError) as exc:
+        return Response({"detail": getattr(exc, "messages", [str(exc)])[0]}, status=400)
+    return Response({"id": homework.pk, "lesson_id": homework.lesson_id, "created": created}, status=201 if created else 200)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsTeacherOrAdmin])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def lesson_detail_view(request, lesson_id: int):
+    from apps.courses.lesson_service import LessonError, update_lesson
+    from apps.courses.models import Lesson
+
+    lesson = get_object_or_404(Lesson.objects.select_related("module__course"), pk=lesson_id)
+    data = request.data
+    try:
+        update_lesson(
+            request.user, lesson,
+            title=data.get("title"), body=data.get("body"), url=data.get("url"),
+            attachment=request.FILES.get("attachment"),
+            remove_attachment=str(data.get("remove_attachment", "")).lower() in ("1", "true"),
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except (LessonError, DjangoValidationError) as exc:
+        return Response({"detail": getattr(exc, "messages", [str(exc)])[0]}, status=400)
+    return Response(status=204)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def lesson_attachment_view(request, lesson_id: int):
+    """Protected lesson material: authors, classroom staff and current recipients only."""
+    from apps.core.private_files import private_file_response
+    from apps.courses.lesson_service import lesson_attachment_allowed
+    from apps.courses.models import Lesson
+
+    lesson = get_object_or_404(Lesson.objects.select_related("module__course"), pk=lesson_id)
+    if not lesson.attachment or not lesson_attachment_allowed(request.user, lesson):
+        raise Http404
+    return private_file_response(lesson.attachment, request=request)
 
 
 @api_view(["POST"])
@@ -329,12 +440,15 @@ def group_broadcast_vedomost_view(request, group_id: int):
 def group_join_view(request):
     """O'quvchi taklif kodi (#GR-XXX) orqali guruhga qo'shiladi."""
     code = request.data.get("invite_code") or request.data.get("code", "")
-    if not code:
+    if not isinstance(code, str) or not code.strip():
         return Response({"error": "Taklif kodi kiritilmadi."}, status=400)
-    from apps.courses.group_service import join_group_by_invite_code
+    from apps.courses.invitation_service import join_group_by_reference
 
     try:
-        group = join_group_by_invite_code(request.user, code)
+        result = join_group_by_reference(request.user, code)
+        if result["status"] == "pending_approval":
+            return Response(result)
+        group = get_object_or_404(StudentGroup, pk=result["group_id"])
         return Response(
             {
                 "success": True,
@@ -342,8 +456,9 @@ def group_join_view(request):
                 "group": StudentGroupSerializer(group).data,
             }
         )
-    except ValueError as err:
-        return Response({"error": str(err)}, status=400)
+    except (ValidationError, ValueError) as err:
+        message = " ".join(err.messages) if isinstance(err, ValidationError) else str(err)
+        return Response({"error": message}, status=400)
 
 
 @api_view(["GET", "POST"])
@@ -354,9 +469,23 @@ def group_join_by_token_view(request, token: str):
     GET: Guruh nomi, ustoz F.I.Sh, fan va a'zolar sonini qaytaradi.
     POST: Foydalanuvchini ushbu guruhga o'quvchi sifatida biriktiradi.
     """
-    from apps.courses.group_service import find_group_by_token_or_code, join_group_by_token
+    from apps.courses.group_service import find_group_by_token_or_code
+    from apps.courses.invitation_service import find_invitation, join_group_by_reference
 
-    group = find_group_by_token_or_code(token)
+    try:
+        invitation = find_invitation(token)
+    except ValidationError as err:
+        return Response({"error": " ".join(err.messages)}, status=400)
+    if invitation is not None:
+        if invitation.target_student_id and not request.user.is_authenticated and request.method == "GET":
+            return Response({"requires_login": True})
+        if invitation.target_student_id and invitation.target_student_id != request.user.pk:
+            if request.user.is_authenticated:
+                return Response({"error": "Taklif havolasi topilmadi."}, status=404)
+            return Response({"detail": "Avval tizimga kiring.", "status": "UNAUTHORIZED"}, status=401)
+        if not invitation.is_usable:
+            return Response({"error": "Taklif havolasi faol emas."}, status=410)
+    group = invitation.group if invitation else find_group_by_token_or_code(token)
     if not group:
         return Response(
             {"error": "Taklif havolasi bo'yicha guruh topilmadi.", "status": "NOT_FOUND"},
@@ -383,13 +512,11 @@ def group_join_by_token_view(request, token: str):
             {
                 "id": group.id,
                 "name": group.name,
-                "description": group.description or "",
-                "teacher_name": group.teacher.get_full_name() or group.teacher.email,
+                "description": (group.description or "") if is_member else "",
+                "teacher_name": group.teacher.get_full_name(),
                 "subject": group.subject,
                 "subject_display": subject_display,
                 "student_count": group.student_count,
-                "invite_token": group.invite_token,
-                "invite_code": group.invite_code,
                 "is_member": is_member,
             }
         )
@@ -405,30 +532,20 @@ def group_join_by_token_view(request, token: str):
         )
 
     try:
-        status_code, joined_group = join_group_by_token(request.user, token)
-        if status_code == "ALREADY_MEMBER":
-            return Response(
-                {
-                    "status": "ALREADY_MEMBER",
-                    "group_id": joined_group.id,
-                    "name": joined_group.name,
-                    "message": f"Siz allaqachon '{joined_group.name}' guruhi a'zosisiz.",
-                },
-                status=200,
-            )
-
-        return Response(
-            {
-                "status": "SUCCESS",
-                "group_id": joined_group.id,
-                "name": joined_group.name,
-                "message": f"'{joined_group.name}' guruhiga muvaffaqiyatli qo'shildingiz!",
-                "group": StudentGroupSerializer(joined_group).data,
-            },
-            status=200,
-        )
-    except ValueError as err:
-        return Response({"error": str(err)}, status=400)
+        joined = join_group_by_reference(request.user, token)
+        if joined["status"] == "pending_approval":
+            return Response(joined)
+        already = joined["status"] == "already_member"
+        return Response({
+            "status": "ALREADY_MEMBER" if already else "SUCCESS",
+            "group_id": group.pk,
+            "name": group.name,
+            "message": joined["message"],
+            **({} if already else {"group": StudentGroupSerializer(group).data}),
+        })
+    except (ValidationError, ValueError) as err:
+        message = " ".join(err.messages) if isinstance(err, ValidationError) else str(err)
+        return Response({"error": message}, status=400)
 
 
 @api_view(["GET"])

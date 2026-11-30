@@ -49,8 +49,8 @@ KEY_HEADER_RE = re.compile(
 )
 SINGLE_ANSWER_RE = re.compile(
     r"^\s*(?:answer|ans|javob|kalit|to" + APOS + r"?g" + APOS + r"?ri\s+javob|жавоб|калит|тўғри\s+жавоб|"
-    r"правильный\s+ответ|ответ|correct(?:\s+answer)?)\s*[:=\-–]?\s*(?:(?:Q\s*)?\d{1,3}\s*[:.\-–]\s*)?"
-    r"([A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ0-9_|\s]+)$",
+    r"правильный\s+ответ|ответ|correct(?:\s+answer)?)(?:\s*[:=\-–]\s*|\s+)(?:(?:Q\s*)?\d{1,3}\s*[:.\-–]\s*)?"
+    r"(\S.*)$",
     re.IGNORECASE,
 )
 # "1: A, 2: bees" / "3=C"  (colon/equals: never a question line)
@@ -119,6 +119,14 @@ def normalize_letter(value: str, option_count: int) -> str:
     if len(v) == 1 and v in LETTERS[: max(option_count, 0)]:
         return v
     return ""
+
+
+def normalize_choices(value: str, option_count: int, russian_order: bool = False) -> str:
+    """Canonical comma-separated option letters, or empty for an invalid key."""
+    text = re.sub(r"\b(?:and|va|и)\b", ",", str(value or ""), flags=re.IGNORECASE)
+    parts = re.split(r"[,;/|+&\s]+", text.strip())
+    letters = [normalize_letter(latin_answer(item, russian_order), option_count) for item in parts]
+    return ",".join(sorted(set(letters))) if all(letters) else ""
 
 
 def parse_answer_pairs(text: str) -> dict[int, str]:
@@ -264,9 +272,11 @@ def _finalize(block: _Block) -> list[dict[str, Any]]:
         opts = q["options"]
         answer = q.get("answer", "")
         if btype == "mcq":
-            star = next((letter for letter, _, s in opts if s), "")
-            answer = answer or star
-            answer = normalize_letter(answer, len(opts))
+            marked = ",".join(letter for letter, _, star in opts if star)
+            answer = normalize_choices(answer, len(opts), q.get("russian_order", False)) if answer else marked
+            if answer and marked and answer != marked:
+                answer = ""
+                q["conflicting_answer"] = True
         elif btype == "matching":
             answer = normalize_letter(answer, len(options))
         elif btype == "tfng":
@@ -277,6 +287,7 @@ def _finalize(block: _Block) -> list[dict[str, Any]]:
                 "text": q["text"].strip(),
                 "options": [text for _, text, _ in opts] if btype == "mcq" else [],
                 "answer": answer,
+                **({"conflicting_answer": True} if q.get("conflicting_answer") else {}),
             }
         )
     out.append(
@@ -294,7 +305,9 @@ def _finalize(block: _Block) -> list[dict[str, Any]]:
     return out
 
 
-def apply_answer_key(blocks: list[dict[str, Any]], key: dict[int, str]) -> list[int]:
+def apply_answer_key(
+    blocks: list[dict[str, Any]], key: dict[int, str], russian_order: bool = False,
+) -> list[int]:
     """Fill unanswered questions from ``key``. Returns key numbers that matched nothing."""
     used: set[int] = set()
     for block in blocks:
@@ -303,16 +316,21 @@ def apply_answer_key(blocks: list[dict[str, Any]], key: dict[int, str]) -> list[
             if raw is None:
                 continue
             used.add(q["number"])
-            if q.get("answer"):
+            if q.get("conflicting_answer"):
                 continue
             if block["type"] == "mcq":
-                q["answer"] = normalize_letter(raw, len(q["options"]))
+                answer = normalize_choices(raw, len(q["options"]), russian_order)
             elif block["type"] == "matching":
-                q["answer"] = normalize_letter(raw, len(block["options"]))
+                answer = normalize_letter(raw, len(block["options"]))
             elif block["type"] == "tfng":
-                q["answer"] = normalize_tf(raw, block["options"] or TF_LABELS)
+                answer = normalize_tf(raw, block["options"] or TF_LABELS)
             else:
-                q["answer"] = raw.strip()
+                answer = raw.strip()
+            if q.get("answer") and answer and q["answer"] != answer:
+                q["answer"] = ""
+                q["conflicting_answer"] = True
+            elif not q.get("answer"):
+                q["answer"] = answer
     return sorted(set(key) - used)
 
 
@@ -340,26 +358,28 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
         last_q = None
         after_options = False
 
-    for lineno, raw_line in enumerate(text.split("\n"), start=1):
+    lines = [(lineno, raw) for lineno, raw in enumerate(text.split("\n"), 1) if raw.strip()]
+    last_number = 0
+    for index, (lineno, raw_line) in enumerate(lines):
         line = raw_line.strip()
-        if not line:
-            continue
+        next_option = OPTION_RE.match(lines[index + 1][1]) if index + 1 < len(lines) else None
 
         # Single-question answer indicator directly below a question/choices (e.g. "ANSWER: B", "Javob: B")
-        if last_q is not None:
+        header = KEY_HEADER_RE.match(line)
+        header_pairs = parse_answer_pairs(header.group(1)) if header else {}
+        if last_q is not None and not header_pairs:
             single_ans = SINGLE_ANSWER_RE.match(line)
             if single_ans:
                 ans_str = single_ans.group(1).strip()
                 if ans_str:
-                    last_q["answer"] = latin_answer(ans_str, russian_order)
+                    last_q["answer"] = latin_answer(ans_str, last_q.get("russian_order", russian_order))
                     after_options = True
                     key_mode = False
                     continue
 
-        header = KEY_HEADER_RE.match(line)
-        if header and (header.group(1) == "" or parse_answer_pairs(header.group(1)) or len(line) < 40):
+        if header and (header.group(1) == "" or header_pairs or len(line) < 40):
             key_mode = True
-            key.update(parse_answer_pairs(header.group(1)))
+            key.update(header_pairs)
             continue
         if key_mode:
             pairs = parse_answer_pairs(line)
@@ -402,6 +422,7 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
         q = QUESTION_RE.match(line)
         if q:
             number = int(q.group(1))
+            last_number = max(last_number, number)
             body = q.group(2).strip()
             if cur.tf_labels is not None:
                 # "1. Bees can see red. FALSE" — a trailing label is the answer.
@@ -437,6 +458,7 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                 expected = LETTERS[len(last_q["options"])] if len(last_q["options"]) < len(LETTERS) else ""
                 if letter == expected:
                     last_q["options"].append((letter, body, star))
+                    last_q["russian_order"] = last_q.get("russian_order", False) or raw_letter.upper() in "БГДЖ"
                     after_options = True
                     continue
             if not cur.questions:
@@ -447,6 +469,21 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                     continue
             warnings.append({"code": "option_out_of_order", "line": lineno})
             continue
+
+        if line.endswith("?") and next_option and option_letter(next_option.group(2), 0) == "A":
+            last_number += 1
+            last_q = {"number": last_number, "text": line, "options": [], "answer": ""}
+            cur.questions.append(last_q)
+            after_options = False
+            continue
+
+        if last_q and last_q["options"] and not last_q["answer"] and not INSTRUCTION_RE.match(line):
+            opts = last_q["options"]
+            wraps_to_next_option = next_option and bool(option_letter(next_option.group(2), len(opts)))
+            if raw_line[:1].isspace() or wraps_to_next_option:
+                letter, body, star = opts[-1]
+                opts[-1] = (letter, f"{body}\n{line}", star)
+                continue
 
         # Plain text.
         if (
@@ -471,13 +508,20 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
 
     blocks = [b for b in blocks if b["questions"] or b["passage"] or b["gap_text"]]
     key = {n: latin_answer(v, russian_order) for n, v in key.items()}
-    unmatched = apply_answer_key(blocks, key)
+    unmatched = apply_answer_key(blocks, key, russian_order)
     for num in unmatched:
         warnings.append({"code": "key_unmatched", "number": num})
 
     seen: set[int] = set()
+    seen_text: set[str] = set()
     for block in blocks:
         for qd in block["questions"]:
+            if qd.pop("conflicting_answer", False):
+                warnings.append({"code": "conflicting_answer", "number": qd["number"]})
+            normalized_text = " ".join(qd["text"].casefold().split())
+            if normalized_text and normalized_text in seen_text:
+                warnings.append({"code": "duplicate_question_text", "number": qd["number"]})
+            seen_text.add(normalized_text)
             if qd["number"] in seen:
                 warnings.append({"code": "duplicate_number", "number": qd["number"]})
             seen.add(qd["number"])

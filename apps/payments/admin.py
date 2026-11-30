@@ -117,7 +117,7 @@ class SubscriptionPlanAdmin(admin.ModelAdmin):
         ),
         (
             "Test kvotasi",
-            {"fields": ("test_limit",)},
+            {"fields": ("test_limit", "premium_test_subjects")},
         ),
         (
             "Cheksiz imkoniyatlar",

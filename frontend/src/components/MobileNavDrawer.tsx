@@ -1,3 +1,4 @@
+import { workspaceLanding } from '../lib/routeTitle';
 import { AnimatePresence, motion } from 'framer-motion';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
@@ -226,7 +227,7 @@ export default function MobileNavDrawer({
                   <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: isDark ? '#94A3B8' : '#64748B' }}>
                     {t('nav_sec_teacher')}
                   </p>
-                  <NavLink to="/dashboard" end style={linkStyle} onClick={onClose}>
+                  <NavLink to={workspaceLanding(workspace, user)} end style={linkStyle} onClick={onClose}>
                     <HomeIcon size={18} />
                     <span>{t('teacher_cabinet', "O'qituvchi Kabineti")}</span>
                   </NavLink>
@@ -272,7 +273,7 @@ export default function MobileNavDrawer({
                   <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: isDark ? '#94A3B8' : '#64748B' }}>
                     {t('nav_sec_main')}
                   </p>
-                  <NavLink to="/dashboard" style={linkStyle} onClick={onClose}>
+                  <NavLink to={workspaceLanding(workspace, user)} style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><HomeIcon size={18} /></span>
                     <span>{t('nav_home')}</span>
                   </NavLink>

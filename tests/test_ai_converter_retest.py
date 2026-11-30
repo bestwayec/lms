@@ -17,6 +17,7 @@ from django.test import TestCase
 
 from apps.courses.models import Course
 from apps.tests.models import Choice, Question, StudentAnswer, Test, TestAttempt
+from apps.tests.services import SubmitAttemptService
 
 User = get_user_model()
 
@@ -183,7 +184,7 @@ class AiConverterAndRetestTests(TestCase):
         attempt = TestAttempt.objects.create(
             test=self.test,
             student=self.student,
-            status=TestAttempt.Status.COMPLETED,
+            status=TestAttempt.Status.IN_PROGRESS,
         )
 
         c1 = self.q1.choices.filter(is_correct=True).first()
@@ -198,6 +199,7 @@ class AiConverterAndRetestTests(TestCase):
         )
         ans2.selected_choices.add(c2_wrong)
 
+        SubmitAttemptService.execute(attempt.pk, self.student)
         self.client.login(email="retest_student@test.com", password="testpass123")
         res = self.client.post(f"/api/v1/tests/attempts/{attempt.id}/generate-retest/")
         self.assertEqual(res.status_code, 201)
@@ -212,11 +214,23 @@ class AiConverterAndRetestTests(TestCase):
         self.assertEqual(retest_attempt.status, TestAttempt.Status.IN_PROGRESS)
         self.assertTrue("Xatolar ustida mashq" in retest_attempt.test.title)
 
+        from apps.tests.visibility import visible_tests
+
+        self.assertFalse(visible_tests(Test.objects.filter(pk=retest_attempt.test_id), self.student).exists())
+        again = self.client.post(f"/api/v1/tests/attempts/{attempt.id}/generate-retest/")
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json()["attempt_id"], retest_attempt.pk)
+        self.test.show_results_immediately = False
+        self.test.save(update_fields=["show_results_immediately"])
+        hidden = self.client.post(f"/api/v1/tests/attempts/{attempt.id}/generate-retest/")
+        self.assertEqual(hidden.status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/tests/mistake-vault/").json()["recent_mistakes"], [])
+
     def test_mistake_vault_api(self) -> None:
         attempt = TestAttempt.objects.create(
             test=self.test,
             student=self.student,
-            status=TestAttempt.Status.COMPLETED,
+            status=TestAttempt.Status.IN_PROGRESS,
         )
         c2_wrong = self.q2.choices.filter(is_correct=False).first()
         ans2 = StudentAnswer.objects.create(
@@ -224,6 +238,7 @@ class AiConverterAndRetestTests(TestCase):
         )
         ans2.selected_choices.add(c2_wrong)
 
+        SubmitAttemptService.execute(attempt.pk, self.student)
         self.client.login(email="retest_student@test.com", password="testpass123")
         res = self.client.get("/api/v1/tests/mistake-vault/")
         self.assertEqual(res.status_code, 200)

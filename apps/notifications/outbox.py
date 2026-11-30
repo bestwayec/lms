@@ -193,6 +193,7 @@ _PREF_FIELD = {
     Event.HOMEWORK_ASSIGNED: "homework_assigned_alerts",
     Event.HOMEWORK_REMINDER: "homework_deadline_alerts",
     Event.HOMEWORK_RESULT: "test_result_alerts",
+    Event.RESULT_CORRECTED: "test_result_alerts",
     Event.HOMEWORK_REVIEW: "teacher_homework_review",
     Event.JOIN_REQUEST_SUBMITTED: "teacher_homework_review",
     Event.JOIN_REQUEST_APPROVED: "homework_assigned_alerts",
@@ -277,6 +278,31 @@ def render(msg: OutboxMessage) -> Card | None:
         return Card(
             f"⚖️ <b>Yangi esse apellatsiyasi</b>\n\n{topic_name}\nO'quvchi: {who}",
             _open_buttons("/teacher/essays"),
+        )
+
+    if msg.event == Event.RESULT_CORRECTED:
+        from apps.results.models import Result
+        from apps.tests.models import TestAttempt
+
+        attempt = TestAttempt.objects.select_related("test").filter(
+            id=msg.payload.get("attempt_id"), student_id=msg.recipient_id,
+        ).first()
+        if attempt is None:
+            return None
+        title = html.escape(attempt.test.title)
+        if attempt.voided_at:
+            return Card(
+                f"⚠️ <b>Urinish bekor qilindi</b>\n\n{title}\nAdministrator bu urinishni bekor qildi. "
+                "Natija reytinglarda hisobga olinmaydi.",
+                _open_buttons("/results"),
+            )
+        result = Result.objects.filter(attempt=attempt).first()
+        if result is None:
+            return None
+        return Card(
+            f"🔁 <b>Natija qayta baholandi</b>\n\n{title}\nYangi natija: {result.score}/{result.max_score} "
+            f"({result.percentage}%)",
+            _open_buttons("/results"),
         )
 
     if msg.event == Event.ESSAY_REVIEWED:

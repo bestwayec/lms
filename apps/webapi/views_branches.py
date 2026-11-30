@@ -23,7 +23,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import Profile, User
 from apps.courses.group_service import get_group_full_analytics
-from apps.courses.models import StudentGroup
+from apps.courses.models import Homework, StudentGroup
 from apps.organizations.models import CenterBranch, LearningCenter
 from apps.results.models import Result
 from apps.tests.models import Test, TestAttempt
@@ -451,9 +451,14 @@ def panel_teachers_view(request):
 
 
 def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> Response:
+    from apps.accounts.services.admin_accounts import record_account_change, revoke_account_sessions
+
     data = request.data
     teacher_id = data.get("teacher_id")
     temp_password: str | None = None
+    active = data.get("is_active")
+    if "is_active" in data and not isinstance(active, bool):
+        return Response({"detail": "Active must be true or false."}, status=400)
 
     # Resolve the target branch first (and check the caller may place people there).
     branch_id = data.get("branch_id")
@@ -465,13 +470,16 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
             return Response({"detail": "Bu filialga ustoz biriktirishga ruxsatingiz yo'q."}, status=403)
 
     with transaction.atomic():
+        if target_branch is not None:
+            target_branch = get_object_or_404(CenterBranch.objects.select_for_update(), pk=target_branch.pk)
+        accounts = User.objects.select_for_update()
         if teacher_id:
-            teacher = get_object_or_404(User, id=teacher_id)
+            teacher = get_object_or_404(accounts, id=teacher_id)
         else:
             email = str(data.get("email", "")).strip().lower()
             if not email:
                 return Response({"error": "Ustoz emaili kiritilmadi."}, status=400)
-            teacher = User.objects.filter(email=email).first()
+            teacher = accounts.filter(email=email).first()
             if teacher is None:
                 if not is_global and target_branch is None:
                     return Response({"error": "Yangi ustoz uchun filial (branch_id) ko'rsatilishi shart."}, status=400)
@@ -506,11 +514,17 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
 
         if not is_global:
             in_scope = teacher.branch_id in (scope_ids or set())
-            unassigned_teacher = teacher.branch_id is None and teacher.role == "teacher"
+            unassigned_teacher = (
+                teacher.branch_id is None and teacher.role == "teacher"
+                and (teacher.learning_center_id is None or teacher.learning_center_id == getattr(target_branch, "center_id", None))
+            )
             if not (in_scope or unassigned_teacher):
                 # Hide the existence of users from other tenants.
                 return Response({"detail": "Ustoz topilmadi."}, status=404)
 
+        was_active = teacher.is_active
+        old_role = teacher.role
+        old_branch_id = teacher.branch_id
         teacher.role = "teacher"
 
         if unassign:
@@ -518,6 +532,7 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
         elif target_branch is not None and teacher.branch_id != target_branch.id:
             current = target_branch.users.filter(role="teacher", is_active=True).exclude(pk=teacher.pk).count()
             if current >= target_branch.max_teachers_limit:
+                transaction.set_rollback(True)
                 return Response(
                     {"error": f"Filialda ustozlar limiti to'lgan ({target_branch.max_teachers_limit})."},
                     status=400,
@@ -534,10 +549,18 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
         if "can_create_essay_topic" in data:
             teacher.can_create_essay_topic = bool(data["can_create_essay_topic"])
 
-        if "is_active" in data:
-            teacher.is_active = bool(data["is_active"])
+        if active is not None:
+            teacher.is_active = active
 
+        if (was_active and not teacher.is_active) or old_role != teacher.role:
+            revoke_account_sessions(teacher)
         teacher.save()
+        record_account_change(
+            request.user, teacher, "account.teacher_updated", previous_role=old_role,
+            previous_active=was_active, active=teacher.is_active, previous_branch_id=old_branch_id,
+            branch_id=teacher.branch_id, can_create_test=teacher.can_create_test,
+            can_create_essay_topic=teacher.can_create_essay_topic,
+        )
 
         subject = str(data.get("subject", "")).strip().lower()
         if subject in SUBJECT_SLUGS:
@@ -729,27 +752,21 @@ def student_group_detail_view(request, group_id: int):
         "qualification": "Oliy toifali ustoz / Mutaxassis",
     }
 
-    # 3. Assigned tests: ONE query for tests (+question counts), ONE for the
-    # student's results and ONE for open attempts (was 2-3 queries per test).
+    # Limit the classroom list to actual assignments. A teacher's unrelated
+    # tests can share the classroom subject without being assigned here.
+    homework = Homework.objects.filter(group=group, status=Homework.Status.ACTIVE, test__isnull=False)
+    if not can_see_emails:
+        homework = homework.filter(Homework.recipient_q(user))
     assigned_tests = list(
-        Test.objects.filter(
-            Q(assigned_group=group)
-            | Q(homework_assignments__group=group)
-            | Q(created_by=group.teacher, subject=group.subject)
-        )
-        .filter(is_active=True)
-        .distinct()
-        .annotate(stat_questions=Count("questions", distinct=True))
+        Test.objects.filter(Q(assigned_group=group) | Q(pk__in=homework.values("test_id")))
+        .filter(is_active=True, status=Test.Status.PUBLISHED)
+        .annotate(stat_questions=Count("questions", filter=Test.counted_questions_q()))
         .order_by("-created_at")[:10]
     )
     test_ids = [t.id for t in assigned_tests]
-    # Teacher Studio assignments carry a deadline (courses.Homework).
-    from apps.courses.models import Homework
-
-    due_by_test = {
-        hw.test_id: hw.due_date
-        for hw in Homework.objects.filter(group=group, test_id__in=test_ids).order_by("due_date")
-    }
+    due_by_test = {}
+    for hw in homework.filter(test_id__in=test_ids).order_by("due_date", "id"):
+        due_by_test.setdefault(hw.test_id, hw.due_date)
 
     latest_result: dict[int, Result] = {}
     for res in Result.objects.filter(test_id__in=test_ids, student=user).order_by("test_id", "-calculated_at"):

@@ -50,6 +50,7 @@ from apps.tests.studio_parser import (
     GAP_RE,
     gap_context,
     gap_sentence,
+    normalize_choices,
     normalize_letter,
     normalize_tf,
 )
@@ -291,7 +292,7 @@ def validate_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 non_empty = [o.strip().lower() for o in q["options"] if o.strip()]
                 if len(non_empty) != len(set(non_empty)):
                     add(bi, "duplicate_option", n)
-                if not normalize_letter(q["answer"], len(q["options"])):
+                if not normalize_choices(q["answer"], len(q["options"])):
                     add(bi, "missing_answer", n)
             elif b["type"] == "matching":
                 non_empty = [o.strip().lower() for o in b["options"] if o.strip()]
@@ -498,21 +499,22 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
                 config=config,
             )
             if b["type"] == "mcq":
-                correct = normalize_letter(q["answer"], len(q["options"]))
-                _choices(question, q["options"], LETTERS.index(correct) if correct else -1)
+                correct = normalize_choices(q["answer"], len(q["options"]))
+                indices = {LETTERS.index(letter) for letter in correct.split(",") if letter}
+                _choices(question, q["options"], indices)
             elif b["type"] == "matching":
                 correct = normalize_letter(q["answer"], len(b["options"]))
-                _choices(question, b["options"], LETTERS.index(correct) if correct else -1)
+                _choices(question, b["options"], {LETTERS.index(correct)} if correct else set())
             elif b["type"] == "tfng":
                 label = normalize_tf(q["answer"], b["options"])
-                _choices(question, b["options"], b["options"].index(label) if label else -1)
+                _choices(question, b["options"], {b["options"].index(label)} if label else set())
             else:
                 GapBlank.objects.bulk_create(
                     GapBlank(question=question, position=0, answer_text=a[:200]) for a in _answers(q["answer"])
                 )
 
 
-def _choices(question: Question, options: list[str], correct_index: int) -> None:
+def _choices(question: Question, options: list[str], correct_indices: set[int]) -> None:
     seen: set[str] = set()
     rows = []
     for i, text in enumerate(options):
@@ -523,7 +525,7 @@ def _choices(question: Question, options: list[str], correct_index: int) -> None
         while label in seen:
             label = f"{label} "
         seen.add(label)
-        rows.append(Choice(question=question, text=label[:500], is_correct=i == correct_index, position=i + 1))
+        rows.append(Choice(question=question, text=label[:500], is_correct=i in correct_indices, position=i + 1))
     Choice.objects.bulk_create(rows)
 
 
@@ -683,8 +685,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                 num = q.config.get("number") or q.position
                 answer = ""
                 if btype in ("mcq", "matching"):
-                    idx = next((i for i, c in enumerate(choices) if c.is_correct), -1)
-                    answer = LETTERS[idx] if idx >= 0 else ""
+                    correct_letters = [LETTERS[i] for i, c in enumerate(choices) if c.is_correct]
+                    answer = ",".join(correct_letters if btype == "mcq" else correct_letters[:1])
                 elif btype == "tfng":
                     answer = next((c.text for c in choices if c.is_correct), "")
                 else:
@@ -906,14 +908,9 @@ def student_has_assignment(student, test: Test) -> bool:
     """A student in any group the test is assigned to (Homework) may take it."""
     from apps.courses.models import Homework
 
-    from django.db.models import Q
-
-    return (
-        Homework.objects.filter(test=test)
-        .filter(Q(group__students=student) | Q(student=student))
-        .exclude(status=Homework.Status.CANCELLED)
-        .exists()
-    )
+    return Homework.objects.filter(
+        Homework.recipient_q(student), test=test, status=Homework.Status.ACTIVE,
+    ).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1082,13 +1079,17 @@ def duplicate_test(user, test: Test) -> Test:
 
 @transaction.atomic
 def delete_draft_test(user, test: Test) -> None:
-    """Delete a draft test if it has no real student answers."""
+    """Apply the same retention rules as the control panel."""
+    from apps.tests.admin_test_service import delete_test_content
+
+    test = Test.objects.select_for_update().get(pk=test.pk)
     if not owns_test(user, test):
         raise StudioError("unauthorized")
-    if has_real_answers(test):
-        raise StudioConflict("has_attempts")
-    _clear_content(test)
-    test.delete()
+    permitted, message, impact = delete_test_content(test, user)
+    if not permitted:
+        if impact["attempts_count"]:
+            raise StudioConflict("has_attempts")
+        raise StudioConflict(message)
 
 
 def parse_csv_test_file(content: str | bytes, default_section: str = "GENERAL") -> dict[str, Any]:
@@ -1182,8 +1183,9 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
         ans_raw = row[col_map["correct"]].strip().upper() if "correct" in col_map and len(row) > col_map["correct"] else ""
         ans_raw = latin_answer(ans_raw, russian_order).upper() if ans_raw else ""
         ans = ""
-        if ans_raw in LETTERS[:len(opts)]:
-            ans = ans_raw
+        choices = normalize_choices(ans_raw, len(opts), russian_order)
+        if choices:
+            ans = choices
         elif ans_raw.isdigit() and 1 <= int(ans_raw) <= len(opts):
             ans = LETTERS[int(ans_raw) - 1]
         elif ans_raw:
@@ -1309,3 +1311,50 @@ def import_test_file(data: bytes, filename: str = "", default_section: str = "GE
         "questions_count": sum(len(b["questions"]) for b in blocks),
         "detected_answers": sum(1 for b in blocks for q in b["questions"] if q.get("answer")),
     }
+
+
+# ---------------------------------------------------------------------------
+# Question Bank: reuse questions from the teacher's own Studio tests
+# ---------------------------------------------------------------------------
+BANK_TEST_LIMIT = 40
+BANK_ITEM_LIMIT = 200
+
+
+def question_bank(user, *, subject: str = "", query: str = "", block_type: str = "", exclude_test: int | None = None):
+    """Questions from the teacher's own Studio tests (platform admins: all), newest tests first.
+
+    Each item carries the block context it needs (type, shared options for
+    matching/TFNG, passage) so it can be inserted into another test as is.
+    Answer keys are returned because the caller owns the source test.
+    """
+    tests = teacher_tests(user).exclude(status=Test.Status.ARCHIVED).filter(
+        questions__config__has_key="studio_type",
+    ).distinct().order_by("-updated_at", "-pk")
+    if subject:
+        tests = tests.filter(subject=subject)
+    if exclude_test:
+        tests = tests.exclude(pk=exclude_test)
+    needle = (query or "").strip().lower()[:100]
+    items: list[dict[str, Any]] = []
+    for test in tests[:BANK_TEST_LIMIT]:
+        for block in load_blocks(test):
+            if block["type"] == "gap" or (block_type and block["type"] != block_type):
+                continue
+            for q in block["questions"]:
+                if needle and needle not in (q.get("text") or "").lower():
+                    continue
+                items.append({
+                    "id": f"{test.pk}:{q['number']}",
+                    "test_id": test.pk,
+                    "test_title": test.title,
+                    "subject": test.subject,
+                    "type": block["type"],
+                    "section": block.get("section") or "GENERAL",
+                    "topic": block.get("topic") or "",
+                    "block_options": block.get("options") or [],
+                    "passage": (block.get("passage") or "")[:2000],
+                    "question": {k: q.get(k) for k in ("text", "options", "answer", "multiple_answers", "points", "explanation")},
+                })
+                if len(items) >= BANK_ITEM_LIMIT:
+                    return items
+    return items

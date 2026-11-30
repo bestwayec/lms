@@ -33,10 +33,13 @@ export interface TmaQuestion {
   choices: TmaChoice[];
   selected_choice_ids: number[];
   text_answer: string;
+  revision?: number;
 }
 
 export interface TmaTestStart {
   attempt_id: number;
+  attempt_status?: string;
+  session_token?: string;
   test_title: string;
   test_description?: string;
   time_limit_minutes: number;
@@ -182,6 +185,17 @@ export const TmaApi = {
   results: () => api<{ results: TmaResultItem[] }>('/tma/api/results/'),
   startTest: (testId: number) =>
     api<TmaTestStart>(`/tma/api/tests/${testId}/start/`, { method: 'POST', body: '{}' }),
+  saveAnswer: (testId: number, attempt: TmaTestStart, questionId: number, answer: TmaAnswerValue, revision: number) =>
+    api<{ saved: boolean; revision: number }>(`/tma/api/tests/${testId}/answer/`, {
+      method: 'POST',
+      body: JSON.stringify({
+        attempt_id: attempt.attempt_id,
+        question_id: questionId,
+        expected_revision: revision,
+        session_token: attempt.session_token,
+        ...(Array.isArray(answer) ? { choice_ids: answer } : answer),
+      }),
+    }),
   submitTest: (testId: number, attemptId: number, answers: Record<number, TmaAnswerValue>) =>
     api<TmaSubmitResult>(`/tma/api/tests/${testId}/submit/`, {
       method: 'POST',

@@ -168,6 +168,10 @@ class TestAccessDeniedError(ValueError):
     pass
 
 
+class UnsupportedQuestionTypeError(ValueError):
+    """The channel cannot render every question in this test."""
+
+
 class StaleRevisionError(ValueError):
     """Raised when a client submits an answer with a lower revision than stored."""
 
@@ -233,14 +237,25 @@ class StartAttemptService:
     @staticmethod
     @transaction.atomic
     def execute(
-        test_id: int, student: Any, mode: str = "strict", pin: str = "", trial: bool = False
+        test_id: int,
+        student: Any,
+        mode: str = "strict",
+        pin: str = "",
+        trial: bool = False,
+        *,
+        supported_question_types: tuple[str, ...] | None = None,
     ) -> TestAttempt:
         """Yangi attempt yaratish.
 
         ``trial=True`` opens only the free trial part (apps.tests.trial):
         once per test, as a preview, bypassing the PRO-only lock.
         """
+        from django.contrib.auth import get_user_model
+
         from apps.accounts.access import is_platform_admin
+
+        # Serialize same-student starts before reading attempts or allowance.
+        student = get_user_model().objects.select_for_update().get(pk=student.pk)
 
         # -- Test mavjudligini tekshirish ---------------------------------
         try:
@@ -306,7 +321,7 @@ class StartAttemptService:
         # -- Resume first: an existing in-progress attempt is returned as-is.
         #    Resuming never consumes quota and is never blocked by it (the
         #    attempt was authorised when it started; a refresh must not paywall it).
-        active_attempt = TestAttempt.objects.filter(
+        active_attempt = TestAttempt.objects.select_for_update().filter(
             test=test,
             student=student,
             status=TestAttempt.Status.IN_PROGRESS,
@@ -318,25 +333,34 @@ class StartAttemptService:
                 "Avval uni yakunlang."
             )
         if active_attempt:
-            if getattr(active_attempt, "is_expired", False):
-                active_attempt.status = TestAttempt.Status.TIMEOUT
-                active_attempt.save(update_fields=["status"])
-            else:
-                if not active_attempt.session_token:
-                    active_attempt.session_token = uuid.uuid4().hex
-                    active_attempt.save(update_fields=["session_token"])
-                logger.info(
-                    "Returning active in-progress attempt=%d for student=%d",
-                    active_attempt.id,
-                    student.id,
-                )
+            if active_attempt.is_time_expired:
+                SubmitAttemptService.execute(attempt_id=active_attempt.pk, student=student)
+                active_attempt.refresh_from_db()
                 return active_attempt
+            StartAttemptService._check_question_types(test, supported_question_types)
+            if not active_attempt.session_token:
+                active_attempt.session_token = uuid.uuid4().hex
+                active_attempt.save(update_fields=["session_token"])
+            logger.info(
+                "Returning active in-progress attempt=%d for student=%d",
+                active_attempt.id,
+                student.id,
+            )
+            return active_attempt
 
         # -- Ruxsat turi va kirish huquqini tekshirish (Unified Access Policy 6.0) --
         from apps.tests.access_policy import resolve_test_access
         decision = resolve_test_access(student, test, action="start")
-        if not decision.allowed and not trial:
-            raise TestAccessDeniedError(decision.reason)
+        if not decision.allowed:
+            trial_eligible_denials = {"DENIED_QUOTA_EXCEEDED", "DENIED_SUBSCRIPTION_REQUIRED"}
+            if not trial_part or decision.reason_code not in trial_eligible_denials:
+                if decision.reason_code == "DENIED_QUOTA_EXCEEDED":
+                    from apps.payments.entitlements import QuotaDenied
+
+                    raise QuotaDenied("limit_exceeded", decision.reason, remaining=decision.quota)
+                raise TestAccessDeniedError(decision.reason)
+
+        StartAttemptService._check_question_types(test, supported_question_types)
 
         # -- Max attempts tekshirish ---------------------------------------
         if test.max_attempts > 0 and not is_admin_or_teacher and not trial_part:
@@ -440,6 +464,13 @@ class StartAttemptService:
         )
         return attempt
 
+    @staticmethod
+    def _check_question_types(test: Test, supported: tuple[str, ...] | None) -> None:
+        if supported is not None and test.questions.exclude(question_type__in=supported).exists():
+            raise UnsupportedQuestionTypeError(
+                "Bu testda ushbu kanalda ishlamaydigan savollar bor. Brauzerda davom eting."
+            )
+
 
 # ---------------------------------------------------------------------------
 # 2. SaveAnswerService
@@ -480,6 +511,7 @@ class SaveAnswerService:
         revision: int | None = None,
         session_token: str | None = None,
         annotations: dict | None = None,
+        expected_revision: int | None = None,
     ) -> StudentAnswer | None:
         """Save an answer and report timeout only after finalization commits."""
         answer = SaveAnswerService._execute_atomic(
@@ -495,6 +527,7 @@ class SaveAnswerService:
             revision=revision,
             session_token=session_token,
             annotations=annotations,
+            expected_revision=expected_revision,
         )
         if answer is SaveAnswerService._CLEARED:
             return None
@@ -519,6 +552,7 @@ class SaveAnswerService:
         revision: int | None = None,
         session_token: str | None = None,
         annotations: dict | None = None,
+        expected_revision: int | None = None,
     ) -> StudentAnswer | object | None:
         """Javobni saqlash yoki yangilash."""
         # -- Attempt ni olish va tekshirish --------------------------------
@@ -584,6 +618,12 @@ class SaveAnswerService:
             attempt=attempt,
             question=question,
         ).only("id", "revision").first()
+        current_revision = int(existing_ans.revision or 0) if existing_ans else 0
+        if expected_revision is not None and expected_revision != current_revision:
+            raise StaleRevisionError(
+                "Javob boshqa qurilmada yangilandi.",
+                server_revision=current_revision,
+            )
         if revision is not None and existing_ans is not None:
             if int(revision) < int(existing_ans.revision or 0):
                 raise StaleRevisionError(

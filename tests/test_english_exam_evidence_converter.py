@@ -276,7 +276,7 @@ class EnglishExamIntegrationTests(APITestCase):
         # so treat the plan as unlimited (this test is about modes, not quota).
         from unittest import mock
 
-        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {})), \
+        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {"test": {"limit": None, "used": 0, "remaining": None}})), \
              mock.patch("apps.payments.entitlements.enforce_test_quota"):
             attempt_practice = StartAttemptService.execute(
                 test_id=self.test.id,
@@ -285,7 +285,7 @@ class EnglishExamIntegrationTests(APITestCase):
             )
         self.assertEqual(attempt_practice.mode, TestAttempt.Mode.PRACTICE)
 
-    def test_anti_cheat_violation_and_auto_termination(self):
+    def test_focus_event_count_does_not_terminate(self):
         attempt = StartAttemptService.execute(
             test_id=self.test.id,
             student=self.user,
@@ -312,21 +312,19 @@ class EnglishExamIntegrationTests(APITestCase):
         self.assertEqual(resp2.data["violation_count"], 2)
         self.assertFalse(resp2.data["terminated"])
 
-        # 3rd violation -> automatic termination
+        # A third focus event must not terminate a live attempt.
         resp3 = self.client.post(
             f"/api/tests/attempts/{attempt.id}/report-violation/",
             {"type": "tab_switch"},
             format="json",
         )
         self.assertEqual(resp3.data["violation_count"], 3)
-        self.assertTrue(resp3.data["terminated"])
-        self.assertTrue(resp3.data["cheating_detected"])
+        self.assertFalse(resp3.data["terminated"])
+        self.assertFalse(resp3.data["cheating_detected"])
+        self.assertIsNone(resp3.data["result_id"])
 
         attempt.refresh_from_db()
-        self.assertIn(
-            attempt.status,
-            [TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT],
-        )
+        self.assertEqual(attempt.status, TestAttempt.Status.IN_PROGRESS)
 
     from unittest.mock import patch
 

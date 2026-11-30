@@ -3,6 +3,7 @@
  * (apps/tests/views_studio.py). Block shapes mirror apps/tests/studio_service.py.
  */
 import { api } from './api';
+import type { BankItem } from './studioBuilder';
 
 export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short';
 export type SectionCode = 'GENERAL' | 'READING' | 'LISTENING';
@@ -14,11 +15,19 @@ export const TF_LABELS = ['TRUE', 'FALSE', 'NOT GIVEN'];
 export const YN_LABELS = ['YES', 'NO', 'NOT GIVEN'];
 export const STUDIO_SUBJECTS = ['uzbek', 'english', 'biology', 'chemistry', 'law'] as const;
 
+export function toggleCorrectChoice(answer: string, choice: string): string {
+  const selected = new Set(answer.split(',').filter(Boolean));
+  if (selected.has(choice)) selected.delete(choice);
+  else selected.add(choice);
+  return [...selected].sort().join(',');
+}
+
 export interface StudioQuestion {
   number: number;
   text: string;
   options: string[];
   answer: string;
+  multiple_answers?: boolean;
   points?: number;
   explanation?: string;
   /** Import preview only (PPTX): the slide the question starts on. */
@@ -137,6 +146,7 @@ export interface StudioListItem {
 
 export interface ParseResult {
   blocks: StudioBlock[];
+  report: { total_questions: number; valid_questions: number; missing_answers: number };
   answer_key: Record<string, string>;
   warnings: { code: string; number?: number; line?: number }[];
 }
@@ -290,6 +300,11 @@ export const StudioApi = {
   },
   analysis: (id: number | string, groupId?: number | null) =>
     api.get<ItemAnalysis>(`${BASE}/tests/${id}/analysis/${groupId ? `?group=${groupId}` : ''}`),
+  bank: (params: { subject?: string; q?: string; type?: string; exclude_test?: number }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<{ results: BankItem[] }>(`/api/v1/teacher/studio/bank/?${sp.toString()}`);
+  },
   uploadMedia: (file: File, kind: 'audio' | 'image') => {
     const fd = new FormData();
     fd.append('file', file);
@@ -426,3 +441,8 @@ export function answerChoices(b: StudioBlock, q: StudioQuestion): string[] | nul
   if (b.type === 'tfng') return b.options.length ? b.options : TF_LABELS;
   return null;
 }
+
+
+
+export type { BankItem, SubjectTemplate } from './studioBuilder';
+export { blocksFromBank, blocksFromTemplate, SUBJECT_TEMPLATES } from './studioBuilder';

@@ -29,6 +29,7 @@ class IsTeacherOrAdmin(BasePermission):
         return bool(
             user
             and user.is_authenticated
+            and user.is_active
             and (
                 getattr(user, "role", None) in ("teacher", "center_admin")
                 or is_platform_admin(user)

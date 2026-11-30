@@ -22,15 +22,7 @@ export default function TestsTab({
 }) {
   const { t } = useLang();
   const [mode, setMode] = useState<Mode>('all');
-  const [tests, setTests] = useState<TmaTestSummary[] | null>(() => {
-    try {
-      const uid = localStorage.getItem('tma_cached_uid');
-      const raw = uid ? localStorage.getItem(`tma_cached_tests_${uid}`) : null;
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(!tests);
   const [error, setError] = useState<string | null>(null);
@@ -43,12 +35,7 @@ export default function TestsTab({
         if (!alive) return;
         const list = ts.tests ?? [];
         setTests(list);
-        try {
-          const uid = localStorage.getItem('tma_cached_uid');
-          if (uid) localStorage.setItem(`tma_cached_tests_${uid}`, JSON.stringify(list));
-        } catch {
-          /* ignore */
-        }
+
       } catch (e) {
         if (alive && !tests) setError(tmaErrorMessage(e, t('tma_loading_error')));
       } finally {

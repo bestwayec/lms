@@ -1,65 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/authState';
-import { PaymentsApi } from './api';
+import { PaymentsApi, type CardInfoResponse } from './api';
 
 export type CardStatus = 'loading' | 'ready' | 'login' | 'error';
 
-export const DEFAULT_CARD_NUMBER = '4916 9903 6325 9166';
-export const DEFAULT_CARD_NUMBER_RAW = '4916990363259166';
-export const DEFAULT_CARD_HOLDER = "GRAND EDUCATION (KOMILJON RO'ZIYEV)";
-
-export interface CardInfo {
-  card_number: string;
-  card_holder: string;
-  starter_price: number;
-  pro_price: number;
-  premium_price: number;
-}
-
-const DEFAULT_CARD_INFO: CardInfo = {
-  card_number: DEFAULT_CARD_NUMBER,
-  card_holder: DEFAULT_CARD_HOLDER,
-  starter_price: 7000,
-  pro_price: 15000,
-  premium_price: 27000,
-};
-
-/**
- * Payment card details with instant fallback to the official GRAND EDUCATION
- * card (4916 9903 6325 9166) so the card box never hangs on "Loading...".
- */
 export function useCardInfo(enabled = true) {
   const { user } = useAuth();
-  const [info, setInfo] = useState<CardInfo>(DEFAULT_CARD_INFO);
-  const [status, setStatus] = useState<CardStatus>('ready');
+  const [state, setState] = useState<{ key: string; info: CardInfoResponse | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const key = enabled && user ? `${user.id}:${attempt}` : null;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!key) return;
     let cancelled = false;
     PaymentsApi.cardInfo()
-      .then((d) => {
-        if (cancelled) return;
-        setInfo({
-          card_number: d?.card_number?.trim() || DEFAULT_CARD_NUMBER,
-          card_holder: d?.card_holder?.trim() || DEFAULT_CARD_HOLDER,
-          starter_price: d?.starter_price || 7000,
-          pro_price: d?.pro_price ?? d?.plans?.pro?.price ?? 15000,
-          premium_price: d?.premium_price || 27000,
-        });
-        setStatus('ready');
+      .then((info) => {
+        if (!cancelled) setState({ key, info: info.card_number && info.card_holder ? info : null });
       })
       .catch(() => {
-        if (!cancelled) {
-          setInfo(DEFAULT_CARD_INFO);
-          setStatus('ready');
-        }
+        if (!cancelled) setState({ key, info: null });
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, user, attempt]);
+    return () => { cancelled = true; };
+  }, [key]);
 
+  const current = state?.key === key ? state : null;
+  const status: CardStatus = !user ? 'login' : !current ? 'loading' : current.info ? 'ready' : 'error';
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { info, status, reload };
+  return { info: current?.info ?? null, status, reload };
 }

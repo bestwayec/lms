@@ -4,7 +4,7 @@ import { isPlatformAdmin } from '../lib/api';
 import Dashboard from './Dashboard';
 import TeacherDashboard from './TeacherDashboard';
 
-export default function DashboardRouter() {
+export default function DashboardRouter({ studentView = false }: { studentView?: boolean }) {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -23,7 +23,9 @@ export default function DashboardRouter() {
     );
   }
 
-  // 1. Admins & Center Admins route directly to the Admin Control Panel
+  if (studentView) return <Dashboard />;
+
+  // Keep the default landing behavior for login and legacy dashboard links.
   if (user?.role === 'center_admin' && !isPlatformAdmin(user)) return <Navigate to="/enterprise" replace />;
   if (isPlatformAdmin(user)) {
     return <Navigate to="/panel" replace />;

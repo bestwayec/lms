@@ -78,7 +78,7 @@ async function teacherImportsPublishesAssigns(page: Page, title: string, groupId
   await noOverflow(page);
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-  await page.locator('input[type=file]').setInputFiles(path.join(FX, 'ona_tili_20.docx'));
+  await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, 'ona_tili_20.docx'));
   const report = page.getByRole('list', { name: 'Import hisoboti' });
   await expect(report).toContainText('To‘liq savollar: 20');
   await expect(report).toContainText('Javob kaliti yo‘q: 0');
@@ -89,9 +89,9 @@ async function teacherImportsPublishesAssigns(page: Page, title: string, groupId
   // Correct the wrong key (D → A) in the answer matrix.
   await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
   const q20 = page.getByRole('radiogroup', { name: /20$/ });
-  await expect(q20.getByRole('radio', { name: 'D' })).toHaveAttribute('aria-checked', 'true');
+  await expect(q20.getByRole('radio', { name: 'D' })).toBeChecked();
   await q20.getByRole('radio', { name: 'A' }).click();
-  await expect(q20.getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true');
+  await expect(q20.getByRole('radio', { name: 'A' })).toBeChecked();
   await page.getByRole('button', { name: /Keyingisi: Tekshirish/ }).click();
   await page.getByRole('button', { name: /^E'lon qilish$/ }).first().click();
   await expect(page.getByRole('button', { name: 'Biriktirish' })).toBeVisible();
@@ -133,8 +133,8 @@ for (const teacherWidth of [1280, 360]) {
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash/ }).click();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-    const practice = sp.getByRole('button', { name: /Practice/ });
-    if (await practice.isVisible().catch(() => false)) await practice.click();
+    const practice = sp.getByRole('button', { name: /mashq|practice/i });
+    await practice.click();
     // Studio tests have section/part structure and run on the CD/BMB kiosk engine (by design, any subject).
     await expect(sp).toHaveURL(/\/english-exam\/\d+/);
     const runnerUrl = sp.url();
@@ -249,9 +249,11 @@ print(test.id)`]);
     await sp.goto('/my-homework');
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash|Davom ettirish/ }).click();
+    await expect(sp).toHaveURL(new RegExp(`/tests/${testId}(?:\\?|$)`));
+    await expect(sp.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-    const practice = sp.getByRole('button', { name: /Practice/ });
-    if (await practice.isVisible().catch(() => false)) await practice.click();
+    const practice = sp.getByRole('button', { name: /mashq|practice/i });
+    await practice.click();
     await expect(sp).toHaveURL(/\/take\/\d+/);
 
     await expect(sp.locator('aside.sidebar')).toHaveCount(0);
@@ -317,7 +319,7 @@ for (const file of ['ona_tili_20.csv', 'ona_tili_20.xlsx', 'ona_tili_20.pdf']) {
     await page.locator('main select').first().selectOption('uzbek');
     await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
     await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-    await page.locator('input[type=file]').setInputFiles(path.join(FX, file));
+    await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, file));
     const report = page.getByRole('list', { name: 'Import hisoboti' });
     await expect(report).toContainText('To‘liq savollar: 20');
     const preview = page.locator('.studio-file-import');
@@ -325,8 +327,8 @@ for (const file of ['ona_tili_20.csv', 'ona_tili_20.xlsx', 'ona_tili_20.pdf']) {
     await expect(preview).toContainText('Abdulla Qodiriy');
     await page.getByRole('button', { name: 'Tasdiqlash' }).click();
     await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
-    await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'B' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radiogroup', { name: /20$/ }).getByRole('radio', { name: 'D' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'B' })).toBeChecked();
+    await expect(page.getByRole('radiogroup', { name: /20$/ }).getByRole('radio', { name: 'D' })).toBeChecked();
     await page.context().close();
   });
 }
@@ -344,8 +346,8 @@ test('Scenario B: Smart Paste with Uzbek ‘ apostrophes and Cyrillic А/Б/В/�
   );
   await page.getByRole('button', { name: 'Bloklarga ajratish' }).click();
   await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
-  await expect(page.getByRole('radiogroup', { name: /\b1$/ }).getByRole('radio', { name: 'B' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radiogroup', { name: /\b1$/ }).getByRole('radio', { name: 'B' })).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'A' })).toBeChecked();
   await page.getByRole('tab', { name: 'Bloklar' }).click();
   await expect(page.locator('textarea').filter({ hasText: 'Қайси сўз от?' })).toHaveCount(1);
   await page.context().close();
@@ -360,7 +362,7 @@ test('Stage 1: at 360px a teacher starts a blank 20-question Ona tili test and t
   await page.locator('main select').first().selectOption('uzbek');
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Bloklar' }).click();
-  await page.getByRole('button', { name: '20 ta savol' }).click();
+  await page.getByRole('button', { name: '20 ta savol', exact: true }).click();
   await expect(page.getByRole('textbox', { name: /^Savol matni \d+$/ })).toHaveCount(20);
   await page.getByLabel('Mavzu (tahlil uchun)').first().selectOption('imlo');
   await noOverflow(page);

@@ -21,7 +21,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.accounts.access import is_platform_admin
@@ -62,7 +62,9 @@ def create_group_invitation(
         max_uses = 1
 
     token = secrets.token_urlsafe(32)
-    inv_code = (code or f"{group.invite_code or 'GR'}-{secrets.token_hex(2).upper()}").strip()
+    inv_code = (code or "").strip().removeprefix("#").strip()
+    if not inv_code:
+        inv_code = f"{group.invite_code or 'GR'}-{secrets.token_hex(2).upper()}"
     expires_at = timezone.now() + timedelta(days=max(1, expires_in_days)) if expires_in_days > 0 else None
 
     invitation = GroupInvitation.objects.create(
@@ -76,11 +78,10 @@ def create_group_invitation(
         requires_approval=requires_approval,
     )
     logger.info(
-        "Group invitation created: id=%d group=%s teacher=%s code=%s target=%s",
+        "Group invitation created: id=%d group=%d teacher=%d target=%s",
         invitation.id,
-        group.name,
-        teacher.email,
-        inv_code,
+        group.pk,
+        teacher.pk,
         getattr(target_student, "id", None),
     )
     return invitation
@@ -235,6 +236,42 @@ def join_group_by_token(student: Any, token: str) -> dict[str, Any]:
             "group_name": group.name,
             "teacher_name": group.teacher.get_full_name() or group.teacher.email,
         }
+
+
+def find_invitation(reference: str):
+    raw = reference.strip()
+    code = raw.removeprefix("#").strip()
+    if not code:
+        return None
+    invitations = GroupInvitation.objects.select_related("group__teacher")
+    token = invitations.filter(token=raw).first()
+    if token is not None:
+        return token
+    matches = list(invitations.filter(Q(code__iexact=code) | Q(code__iexact=f"#{code}"))[:2])
+    if len(matches) > 1:
+        raise ValidationError("Taklif kodi bir nechta guruhga mos. To'liq taklif havolasidan foydalaning.")
+    return matches[0] if matches else None
+
+
+def join_group_by_reference(student, reference: str) -> dict[str, Any]:
+    """Prefer modern invitation constraints, with legacy links still supported."""
+    from apps.courses.group_service import find_group_by_token_or_code, join_group_by_token as join_legacy
+
+    if not getattr(student, "is_authenticated", False) or not student.is_active:
+        raise ValidationError("Guruhga qo'shilish uchun faol hisob talab qilinadi.")
+    invitation = find_invitation(reference)
+    if invitation is not None:
+        return join_group_by_token(student, invitation.token)
+    group = find_group_by_token_or_code(reference)
+    if group is None:
+        raise ValidationError("Taklifnoma havolasi noto'g'ri yoki topilmadi.")
+    result, group = join_legacy(student, reference)
+    return {
+        "status": "already_member" if result == "ALREADY_MEMBER" else "joined",
+        "group_id": group.pk,
+        "group_name": group.name,
+        "message": f"'{group.name}' guruhiga qo'shildingiz.",
+    }
 
 
 def join_group_by_code(student: Any, code: str) -> dict[str, Any]:

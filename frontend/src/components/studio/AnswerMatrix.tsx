@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLang } from '../../i18n/LangContext';
 import {
   LETTERS,
+  toggleCorrectChoice,
   StudioApi,
   answerChoices,
   blockQuestions,
@@ -12,7 +13,12 @@ import {
 
 function normalizeFor(b: StudioBlock, optionCount: number, raw: string): string {
   const v = raw.trim();
-  if (b.type === 'mcq' || b.type === 'matching') {
+  if (b.type === 'mcq') {
+    const letters = v.toUpperCase().split(/[,;|+&/\s]+/).map((part) => part.replace(/[.)]/g, ''));
+    return letters.every((part) => part.length === 1 && LETTERS.slice(0, optionCount).includes(part))
+      ? [...new Set(letters)].sort().join(',') : '';
+  }
+  if (b.type === 'matching') {
     const letter = v.replace(/[.)]/g, '').toUpperCase();
     return letter.length === 1 && LETTERS.slice(0, optionCount).includes(letter) ? letter : '';
   }
@@ -156,6 +162,8 @@ export default function AnswerMatrix({ blocks, issues, onChange }: Props) {
         <div className="studio-matrix__grid" role="table" aria-label={t('studio_tab_key')}>
           {rows.map(({ b, bi, q }) => {
             const choices = answerChoices(b, q);
+            const multipleAnswers = b.type === 'mcq' && (q.multiple_answers || q.answer.includes(','));
+            const selected = q.answer.split(',');
             const missing = issues.some((i) => i.code === 'missing_answer' && i.number === q.number);
             return (
               <div key={`${bi}-${q.number}`} className={`studio-matrix__cell${missing ? ' is-invalid' : ''}`} role="row">
@@ -163,15 +171,15 @@ export default function AnswerMatrix({ blocks, issues, onChange }: Props) {
                   {q.number}
                 </span>
                 {choices ? (
-                  <div className="studio-matrix__choices" role="radiogroup" aria-label={`${t('studio_correct')} ${q.number}`}>
+                  <div className="studio-matrix__choices" role={multipleAnswers ? 'group' : 'radiogroup'} aria-label={`${t('studio_correct')} ${q.number}`}>
                     {choices.map((c) => (
                       <button
                         key={c}
                         type="button"
-                        role="radio"
-                        aria-checked={q.answer === c}
-                        className={q.answer === c ? 'is-on' : ''}
-                        onClick={() => setAnswer(bi, q.number, c)}
+                        role={multipleAnswers ? 'checkbox' : 'radio'}
+                        aria-checked={selected.includes(c)}
+                        className={selected.includes(c) ? 'is-on' : ''}
+                        onClick={() => setAnswer(bi, q.number, multipleAnswers ? toggleCorrectChoice(q.answer, c) : c)}
                         title={c}
                       >
                         {b.type === 'tfng' ? c.split(' ').map((w) => w[0]).join('') : c}

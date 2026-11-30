@@ -712,6 +712,7 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
     from django.db.models import F
     from django.utils import timezone
 
+    from apps.payments.entitlements import QuotaDenied
     from apps.tests.models import Test, TestAttempt
     from apps.tests.services import (
         SaveAnswerService,
@@ -729,7 +730,7 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
     if not attempt:
         try:
             attempt = StartAttemptService.execute(test_id=test.id, student=user)
-        except ValueError as exc:
+        except (QuotaDenied, ValueError) as exc:
             logger.warning("Quiz save: could not start attempt: %s", exc)
             last_attempt = (
                 TestAttempt.objects.filter(test=test, student=user)

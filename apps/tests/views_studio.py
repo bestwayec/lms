@@ -64,7 +64,10 @@ def studio_parse_view(request):
         return Response({"code": "text_required"}, status=400)
     if len(text) > MAX_TEXT_CHARS:
         return Response({"code": "text_too_long", "max": MAX_TEXT_CHARS}, status=400)
-    return Response(parse_smart_paste(text, str(request.data.get("section") or "GENERAL")))
+    from apps.tests.import_extract import build_report
+
+    result = parse_smart_paste(text, str(request.data.get("section") or "GENERAL"))
+    return Response({**result, "report": build_report(result["blocks"], result["warnings"])})
 
 
 @api_view(["POST"])
@@ -314,3 +317,16 @@ def studio_readiness_view(request, test_id: int):
     test = _own_test(request, test_id)
     issues = check_mock_publish_readiness(test)
     return Response({"ready": len(issues) == 0, "issues": issues}, status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_question_bank_view(request):
+    exclude = request.GET.get("exclude_test")
+    return Response({"results": svc.question_bank(
+        request.user,
+        subject=(request.GET.get("subject") or "")[:20],
+        query=request.GET.get("q") or "",
+        block_type=(request.GET.get("type") or "")[:20],
+        exclude_test=int(exclude) if exclude and exclude.isdecimal() and len(exclude) < 12 else None,
+    )})

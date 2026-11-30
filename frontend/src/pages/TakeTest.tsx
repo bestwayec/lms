@@ -565,65 +565,26 @@ export default function TakeTest() {
     [attempt, answers, saved, failed, attemptId, submitting, t],
   );
 
-  // Strict Exam Mode event listener (tab-switch & window blur tracking)
+  // Record visibility changes in strict mode for review without changing the exam state.
   useEffect(() => {
-    const isFinished =
-      !attempt ||
-      attempt.status === 'completed' ||
-      attempt.status === 'timeout' ||
-      attempt.status === 'cancelled' ||
-      attempt.status === 'pending_grading';
-    if (!attempt?.is_strict_mode || isFinished || submitting || result || cheatedModalOpen) return;
+    if (!attempt?.is_strict_mode || attempt.status !== 'in_progress' || submitting || result) return;
 
-    const reportTabViolation = async (reason: string) => {
+    const handleVisibility = async () => {
+      if (!document.hidden) return;
       const now = Date.now();
-      if (now - lastViolationTimeRef.current < 2500) return; // 2.5s debounce
+      if (now - lastViolationTimeRef.current < 2500) return;
       lastViolationTimeRef.current = now;
-
       try {
-        const rep = await TestsApi.reportViolation(attemptId, reason);
-        const count = rep.violation_count ?? (violationCount + 1);
-        setViolationCount(count);
-        if (rep.cheating_detected || count >= 3) {
-          setCheatedModalOpen(true);
-          submittedRef.current = true;
-          setSubmitting(true);
-          setTimeout(() => {
-            navigate('/results');
-          }, 3500);
-        } else {
-          setWarningModalOpen(true);
-        }
+        const report = await TestsApi.reportViolation(attemptId, 'tab_switch');
+        setViolationCount(report.violation_count ?? 0);
+        if (report.status === 'in_progress') setWarningModalOpen(true);
       } catch {
-        const next = violationCount + 1;
-        setViolationCount(next);
-        if (next >= 3) {
-          setCheatedModalOpen(true);
-          void doSubmit(true);
-        } else {
-          setWarningModalOpen(true);
-        }
+        // Failure to record an advisory event must never affect the attempt.
       }
     };
-
-    const handleVisibility = () => {
-      if (document.hidden) {
-        void reportTabViolation('tab_switch');
-      }
-    };
-
-    const handleBlur = () => {
-      void reportTabViolation('window_blur');
-    };
-
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('blur', handleBlur);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, [attempt, submitting, result, cheatedModalOpen, attemptId, violationCount, navigate, doSubmit]);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [attempt, submitting, result, attemptId]);
 
   useEffect(() => {
     const isTimedExam =
@@ -1898,7 +1859,7 @@ export default function TakeTest() {
                   borderColor: violationCount > 0 ? 'rgba(239, 68, 68, 0.4)' : 'rgba(245, 158, 11, 0.4)',
                 }}
               >
-                <ShieldAlert size={12} /> ({violationCount}/3)
+                <ShieldAlert size={12} /> {violationCount}
               </span>
             )}
           </div>
@@ -3073,10 +3034,10 @@ export default function TakeTest() {
               <AlertTriangle size={32} />
             </div>
             <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: 8, color: '#fef08a' }}>
-              ⚠️ Diqqat! Boshqa oynaga o'tish taqiqlanadi!
+              {t('exam_focus_event_title')}
             </h2>
             <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 16 }}>
-              Ushbu test <strong>Strict Exam Mode</strong> (qat'iy nazorat) rejimida o'tkazilmoqda. Siz test oynasidan chiqdingiz yoki boshqa ilovaga o'tdingiz.
+              {t('exam_focus_event_body')}
             </p>
             <div
               style={{
@@ -3091,18 +3052,15 @@ export default function TakeTest() {
                 marginBottom: 20,
               }}
             >
-              Qoidabuzarlik soni: {violationCount} / 3
+              {t('exam_focus_event_count').replace('{count}', String(violationCount))}
             </div>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 20 }}>
-              Ogohlantirish: 3-marta qoidabuzarlik sodir bo'lsa, imtihon avtomatik yakunlanadi va ko'chirish deb baholanadi!
-            </p>
             <button
               type="button"
               className="btn primary"
               onClick={() => setWarningModalOpen(false)}
               style={{ width: '100%', minHeight: 44, fontWeight: 700, fontSize: '0.95rem' }}
             >
-              Tushundim, testni davom ettirish
+              {t('exam_focus_event_continue')}
             </button>
           </div>
         </div>
@@ -3155,10 +3113,10 @@ export default function TakeTest() {
               <ShieldAlert size={36} />
             </div>
             <h2 style={{ fontSize: '1.3rem', fontWeight: 800, marginBottom: 8, color: 'var(--danger-text)' }}>
-              🚨 Ko'chirishga urinish qayd etildi! (3/3)
+              {t('exam_historical_review_flag')}
             </h2>
             <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 16 }}>
-              Siz 3 marta boshqa oyna yoki dasturlarga o'tdingiz. Tizim qoidabuzarlikni qayd etdi va testingiz avtomatik yakunlandi.
+              {t('exam_historical_review_body')}
             </p>
             <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
               Natijalar sahifasiga yo'naltirilmoqda…

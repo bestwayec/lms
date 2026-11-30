@@ -306,18 +306,20 @@ def omr_tests_queryset(user=None):
     author / staff) and PIN-protected tests are left out, so the scanner never
     lists or reads a test the student could not open online.
     """
-    from django.db.models import Q
-
+    from apps.tests.admin_test_service import get_scoped_tests_queryset
     from apps.tests.models import Test
+    from apps.tests.visibility import visible_tests
 
-    qs = Test.objects.filter(is_active=True).exclude(status=Test.Status.ARCHIVED)
-    if user is None or getattr(user, "is_superuser", False) or getattr(user, "role", "") in ("admin", "center_admin"):
+    qs = Test.objects.filter(is_active=True, access_pin="").exclude(status=Test.Status.ARCHIVED)
+    if user is None:
         return qs
-    visible = Q(access_type=Test.AccessType.PUBLIC) | Q(access_type=Test.AccessType.PRO_ONLY)
-    visible |= Q(access_type=Test.AccessType.STUDENTS_ONLY, assigned_group__students=user)
-    visible |= Q(created_by=user)
-    visible |= Q(assigned_group__teacher=user)
-    return qs.filter(visible).filter(Q(access_pin="") | Q(created_by=user)).distinct()
+    if not user.is_active:
+        return qs.none()
+    allowed = visible_tests(qs, user)
+    if user.role == "center_admin":
+        scoped = qs.filter(pk__in=get_scoped_tests_queryset(user).values("pk"))
+        return allowed | scoped
+    return allowed
 
 
 def resolve_test(test_id: int | None, mock_code: str | None, detected_code: str = "", user=None):
@@ -406,6 +408,7 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
     ``answers`` maps question_id → value ("B", "NG", "library", or "" for
     blank). No XP is awarded for OMR results.
     """
+    from apps.payments.entitlements import QuotaDenied
     from apps.tests.models import TestAttempt
     from apps.tests.services import SaveAnswerService, StartAttemptService, SubmitAttemptService
 
@@ -419,13 +422,6 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
             _("Bu test bo'yicha davom etayotgan onlayn urinishingiz bor. Avval uni yakunlang."),
             http_status=409,
         )
-
-    # Same plan limits as starting the test online (admins/teachers exempt).
-    from apps.subscriptions.services.quota import QuotaService
-
-    allowed, quota_msg, _details = QuotaService.check_test_quota(user, test_id=test.id)
-    if not allowed:
-        raise OmrError("LIMIT_EXCEEDED", quota_msg, http_status=403)
 
     numbered = {nq.question.id: nq for nq in number_questions(test)}
     clean: dict[int, str] = {}
@@ -449,6 +445,8 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
 
     try:
         attempt = StartAttemptService.execute(test_id=test.id, student=user)
+    except QuotaDenied as exc:
+        raise OmrError("LIMIT_EXCEEDED", exc.message, http_status=403) from exc
     except ValueError as exc:
         raise OmrError("start_denied", str(exc), http_status=403)
 

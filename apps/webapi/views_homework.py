@@ -76,7 +76,19 @@ def _answers_from(request):
 @permission_classes([IsAuthenticated])
 def student_homeworks_view(request):
     """GET /api/v1/school/student/homeworks/?status=all|pending|completed|overdue — read-only."""
-    items = get_student_homework_list(request.user, status_filter=request.GET.get("status"))
+    raw_group = request.GET.get("group")
+    try:
+        group_id = int(raw_group) if raw_group is not None else None
+        if group_id is not None and group_id <= 0:
+            raise ValueError
+    except ValueError:
+        return Response({"code": "invalid_group"}, status=status.HTTP_400_BAD_REQUEST)
+    items = get_student_homework_list(
+        request.user,
+        status_filter=request.GET.get("status"),
+        group_id=group_id,
+        lessons_only=request.GET.get("type") == "lesson",
+    )
     return Response({"results": items, "count": len(items)})
 
 

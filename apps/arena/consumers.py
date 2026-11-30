@@ -36,6 +36,8 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.utils import timezone
 
+from apps.accounts.services.session_tokens import account_socket_group
+
 from . import services
 
 logger = logging.getLogger(__name__)
@@ -54,6 +56,10 @@ class QuizArenaConsumer(AsyncWebsocketConsumer):
     # Connection lifecycle
     # ------------------------------------------------------------------
 
+    async def account_revoked(self, event):
+        """An administrator blocked the account or revoked its sessions."""
+        await self.close(code=4401)
+
     async def connect(self):
         self.user = self.scope.get("user")
         self.room_code: str | None = None
@@ -65,6 +71,8 @@ class QuizArenaConsumer(AsyncWebsocketConsumer):
 
         if self.user and self.user.is_authenticated:
             await self.accept()
+            # Administrators revoke sessions through this per-account group.
+            await self.channel_layer.group_add(account_socket_group(self.user.id), self.channel_name)
             await self.send(
                 text_data=json.dumps(
                     {
@@ -80,6 +88,8 @@ class QuizArenaConsumer(AsyncWebsocketConsumer):
 
     async def disconnect(self, code):
         await self._cancel_tasks()
+        if self.user and self.user.is_authenticated:
+            await self.channel_layer.group_discard(account_socket_group(self.user.id), self.channel_name)
 
         if self.room_group:
             await self.channel_layer.group_discard(

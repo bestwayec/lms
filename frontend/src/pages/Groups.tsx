@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
-import { School, WhiteLabelApi, ClassroomApi, api } from '../lib/api';
+import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from '../lib/api';
+import { useAuth } from '../auth/authState';
 import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
 import type {
@@ -19,6 +21,10 @@ import {
 } from '../lib/school';
 
 export default function Groups() {
+  const { managedGroupId } = useParams();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const overview = pathname.startsWith('/panel/') ? '/panel/groups' : '/groups';
   const activateQuota = async (groupId: number, studentId: number, planType: 'pro' | 'premium') => {
     setErr(null);
     setOk(null);
@@ -37,6 +43,8 @@ export default function Groups() {
   };
 
   const { t } = useLang();
+  const { user } = useAuth();
+  const [transferGroup, setTransferGroup] = useState<SchoolGroup | null>(null);
   const [groups, setGroups] = useState<SchoolGroup[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -60,8 +68,10 @@ export default function Groups() {
   const [editDesc, setEditDesc] = useState('');
 
   // Detail / members / history / analytics / attendance state.
-  const [openGroup, setOpenGroup] = useState<number | null>(null);
-  const [groupTabs, setGroupTabs] = useState<Record<number, 'members' | 'history' | 'analytics' | 'attendance'>>({});
+  const [groupQuery, setGroupQuery] = useState('');
+  const [groupStatus, setGroupStatus] = useState('');
+  const [groupSubject, setGroupSubject] = useState('');
+  const [groupTabs, setGroupTabs] = useState<Record<number, 'members' | 'history' | 'analytics' | 'attendance' | 'telegram' | 'tests' | 'lessons' | 'assignments' | 'reports' | 'settings'>>({});
   const [groupAttendance, setGroupAttendance] = useState<Record<string, 'present' | 'absent' | 'late' | 'excused'>>({});
   const [analyticsData, setAnalyticsData] = useState<Record<number, import('../lib/api').GroupFullAnalyticsResponse>>({});
   const [analyticsLoading, setAnalyticsLoading] = useState<number | null>(null);
@@ -194,7 +204,7 @@ export default function Groups() {
   const copyInviteLink = (group: SchoolGroup) => {
     const link = `https://grandec.uz/join/${group.invite_token || group.invite_code || group.id}`;
     void navigator.clipboard.writeText(link);
-    flash(`Guruh taklif havolasi nusxalandi: ${link}`);
+    flash(t('group_invite_copied', 'Invitation link copied.'));
   };
 
   const shareToTelegram = (group: SchoolGroup) => {
@@ -270,7 +280,6 @@ export default function Groups() {
   };
 
   const startEdit = (g: SchoolGroup) => {
-    setOpenGroup(null);
     setEditing(g.id);
     setEditName(g.name);
     setEditDesc(g.description ?? '');
@@ -360,7 +369,7 @@ export default function Groups() {
       const res = await ClassroomApi.deleteGroup(id);
       flash(res?.message || "Guruh muvaffaqiyatli o'chirildi.");
       setDepGroup(null);
-      if (openGroup === id) setOpenGroup(null);
+      if (Number(managedGroupId) === id) navigate(overview, { replace: true });
       await load();
     } catch (e: unknown) {
       setErr(errMessage(e));
@@ -470,16 +479,27 @@ export default function Groups() {
     }
   };
 
+  const visibleGroups = managedGroupId
+    ? groups.filter((group) => group.id === Number(managedGroupId))
+    : groups.filter((group) => (
+      (!groupStatus || (group.status || 'active') === groupStatus)
+      && (!groupSubject || group.subject === groupSubject)
+      && `${group.name} ${group.teacher_name || ''}`.toLocaleLowerCase().includes(groupQuery.trim().toLocaleLowerCase())
+    ));
+
   return (
-    <div>
+    <div className="group-workspace">
+      {transferGroup && <ClassroomTransfer key={transferGroup.id} group={transferGroup}
+        onClose={() => setTransferGroup(null)} onTransferred={(message) => { setTransferGroup(null); flash(message); void load(); }} />}
+
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
         <div>
           <h1 style={{ margin: 0 }}>
-            <FolderOpenIcon size={24} className="ico" /> {t('groups')}
+            <FolderOpenIcon size={24} className="ico" /> {managedGroupId ? visibleGroups[0]?.name || t('groups') : t('groups')}
           </h1>
-          <p className="muted small" style={{ margin: '4px 0 0' }}>{t('td_groups_hint')}</p>
+          {managedGroupId && <Link to={overview} className="muted small">{t('groups')}</Link>}
         </div>
-        <button
+        {!managedGroupId && <button
           type="button"
           onClick={openBrandingModal}
           className="btn sm"
@@ -494,15 +514,15 @@ export default function Groups() {
           }}
         >
           <SettingsIcon size={14} />
-          <span>🎨 Markaz brendi & muhri (White-Label)</span>
-        </button>
-        <button
+          <span>Markaz brendi va muhri</span>
+        </button>}
+        {!managedGroupId && <button
           type="button"
           onClick={() => setShowJoinForm((prev) => !prev)}
           className="btn sm ghost"
         >
-          {showJoinForm ? '✕ Kod shaklini yopish' : '🎯 Kod bilan guruhga kirish'}
-        </button>
+          {showJoinForm ? t('cancel') : t('jg_page_title')}
+        </button>}
       </div>
 
       {err && (
@@ -531,7 +551,7 @@ export default function Groups() {
       )}
 
       {/* Primary Group Create + Optional Join Code Form */}
-      <div style={{ display: 'grid', gridTemplateColumns: showJoinForm ? 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' : '1fr', gap: 16 }}>
+      {!managedGroupId && <div style={{ display: 'grid', gridTemplateColumns: showJoinForm ? 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' : '1fr', gap: 16 }}>
         <form onSubmit={create} className="card form" style={{ maxWidth: '100%', margin: 0 }}>
           <h2>{t('gf_new_short')}</h2>
           <div className="row">
@@ -586,29 +606,38 @@ export default function Groups() {
             </button>
           </form>
         )}
-      </div>
-
-      {/* List — parity with group_list.html cards + empty state. */}
+      </div>}
+      {!managedGroupId && groups.length > 0 && <div className="group-workspace__filters">
+        <input type="search" placeholder={t('group_list_search', 'Search groups')} aria-label={t('group_list_search', 'Search groups')}
+          value={groupQuery} onChange={(event) => setGroupQuery(event.target.value)} />
+        <select aria-label={t('status_header')} value={groupStatus} onChange={(event) => setGroupStatus(event.target.value)}>
+          <option value="">{t('status_header')}</option><option value="active">{t('panel_active')}</option><option value="archived">{t('pt_status_archived')}</option>
+        </select>
+        <select aria-label={t('subject')} value={groupSubject} onChange={(event) => setGroupSubject(event.target.value)}>
+          <option value="">{t('subject')}</option>
+          {[...new Set(groups.map((group) => group.subject).filter(Boolean))].map((subject) => <option key={subject} value={subject}>{t(`subject_${subject}`, subject)}</option>)}
+        </select>
+      </div>}
       {loadingGroups ? (
         <p className="muted" role="status" aria-live="polite">{t('loading')}</p>
-      ) : groups.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <div className="card" style={{ marginTop: 16 }}>
           <h3>{t('td_no_groups')}</h3>
           <p className="muted">{t('td_no_groups_hint')}</p>
         </div>
       ) : (
-        <div className="grid" style={{ marginTop: 16 }}>
-          {groups.map((g) => {
+        <div className={managedGroupId ? 'group-workspace__detail' : 'group-workspace__list'}>
+          {visibleGroups.map((g) => {
             const students = g.students ?? [];
-            const open = openGroup === g.id;
+            const open = Number(managedGroupId) === g.id;
             const isEditing = editing === g.id;
             const isLifecycleBusy = lifecycleBusyId === g.id;
-            const tab = groupTabs[g.id] ?? 'analytics';
+            const tab = groupTabs[g.id] ?? 'members';
             const analytics = analyticsData[g.id];
             const isLoadingAnalytics = analyticsLoading === g.id;
 
             return (
-              <div key={g.id} className="card">
+              <div key={g.id} className="card group-workspace__card">
                 {isEditing ? (
                   <form onSubmit={saveEdit} className="form">
                     <label>
@@ -640,67 +669,17 @@ export default function Groups() {
                         )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {g.telegram_chat_id ? (
-                          <span
-                            style={{
-                              padding: '3px 10px',
-                              borderRadius: 999,
-                              background: 'var(--success-bg)',
-                              color: 'var(--success-text)',
-                              fontWeight: 700,
-                              fontSize: '0.75rem',
-                              border: '1px solid var(--success-border)',
-                            }}
-                          >
-                            ✅ Telegram: {g.telegram_chat_title || g.telegram_chat_id}
-                          </span>
-                        ) : (
-                          <span
-                            style={{
-                              padding: '3px 10px',
-                              borderRadius: 999,
-                              background: 'var(--warning-bg)',
-                              color: 'var(--warning-text)',
-                              fontWeight: 700,
-                              fontSize: '0.75rem',
-                              border: '1px solid var(--warning-border)',
-                            }}
-                          >
-                            ⚠️ Telegram ulanmagan
-                          </span>
-                        )}
-                        {g.invite_code && (
-                          <span
-                            style={{
-                              padding: '2px 8px',
-                              borderRadius: 6,
-                              background: 'var(--info-bg)',
-                              color: 'var(--info-text)',
-                              fontWeight: 700,
-                              fontSize: '0.78rem',
-                              border: '1px solid var(--info-border)',
-                            }}
-                          >
-                            #{g.invite_code}
-                          </span>
-                        )}
+                        {g.telegram_chat_id && <span className="badge green">Telegram</span>}
                       </div>
                     </div>
                     <p className="muted small">
                       <UsersIcon size={12} className="ico" /> {g.student_count ?? students.length} {t('an_talaba_full')}
+                      {g.subject ? ` · ${t(`subject_${g.subject}`, g.subject)}` : ''}
                       {g.teacher_name ? ` · ${g.teacher_name}` : ''}
                     </p>
                     {g.description ? <p className="muted small">{g.description}</p> : null}
-                    <div style={{display:'flex', marginLeft:'-8px'}} className="muted small" aria-hidden>
-                      {students.slice(0, 5).map((s) => (
-                        <span key={s.id} title={s.full_name} style={{marginLeft:'8px'}}>
-                          {(s.first_name || s.full_name || '?').slice(0, 1)}·
-                        </span>
-                      ))}
-                    </div>
-
                     {/* Telegram 1-Click Link, Manual Fallback & Broadcast Vedomost Box */}
-                    {(() => {
+                    {open && tab === 'telegram' && (() => {
                       const code = g.invite_code || g.group_code || String(g.id);
                       const studentJoinLink = `https://grandec.uz/join/${code}`;
                       const manualCmd = `/ulash ${code}`;
@@ -822,30 +801,9 @@ export default function Groups() {
                       );
                     })()}
                     <div className="row" style={{ marginTop: 12, justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn sm secondary"
-                          onClick={() => {
-                            setEditing(null);
-                            const nextOpen = open ? null : g.id;
-                            setOpenGroup(nextOpen);
-                            if (nextOpen && !analyticsData[g.id]) {
-                              void loadAnalytics(g.id);
-                            }
-                          }}
-                        >
-                          {open ? t('back') : 'Tahlil va A‘zolar'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm ghost"
-                          disabled={isLifecycleBusy}
-                          onClick={() => startEdit(g)}
-                        >
-                          {t('edit')}
-                        </button>
-                      </div>
+                      {!open && <Link className="btn sm secondary" to={`${overview}/manage/${g.id}`}>
+                        {t('group_open', 'Open classroom')}
+                      </Link>}
 
                       <Dropdown
                         trigger={
@@ -854,32 +812,33 @@ export default function Groups() {
                           </span>
                         }
                         items={[
+                          { id: 'edit', label: t('edit'), disabled: isLifecycleBusy, onClick: () => startEdit(g) },
                           {
                             id: 'copy-link',
-                            label: '📋 Taklif havolasini nusxalash',
+                            label: t('group_copy_invite', 'Copy invite link'),
                             onClick: () => copyInviteLink(g),
                           },
                           {
                             id: 'share-tg',
-                            label: '✈️ Telegramda ulashish',
+                            label: t('group_share_telegram', 'Share in Telegram'),
                             onClick: () => shareToTelegram(g),
                           },
                           g.status === 'archived'
                             ? {
                                 id: 'restore',
-                                label: '♻️ Guruhni faollashtirish',
+                                label: t('group_restore', 'Restore classroom'),
                                 disabled: isLifecycleBusy,
                                 onClick: () => void handleRestore(g.id),
                               }
                             : {
                                 id: 'archive',
-                                label: '📦 Guruhni arxivlash',
+                                label: t('group_archive', 'Archive classroom'),
                                 disabled: isLifecycleBusy,
                                 onClick: () => void handleArchive(g.id),
                               },
                           {
                             id: 'delete',
-                            label: `🗑️ ${t('delete')}`,
+                            label: t('delete'),
                             danger: true,
                             disabled: isLifecycleBusy,
                             onClick: () => void checkDependencies(g),
@@ -893,13 +852,13 @@ export default function Groups() {
                 {/* Detail — Tabs for Members, History, Attendance and Analytics */}
                 {open && !isEditing && (
                   <div style={{ marginTop: 14, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 12 }}>
-                    <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                    <div className="group-workspace__tabs">
                       <button
                         type="button"
                         className={`btn sm ${tab === 'members' ? 'primary' : 'ghost'}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'members' }))}
                       >
-                        👥 {t('grp_members')} ({students.length})
+                        {t('grp_members')} ({students.length})
                       </button>
                       <button
                         type="button"
@@ -909,14 +868,14 @@ export default function Groups() {
                           if (!historyData[g.id]) void loadHistory(g.id);
                         }}
                       >
-                        📜 {t('grp_history')}
+                        {t('grp_history')}
                       </button>
                       <button
                         type="button"
                         className={`btn sm ${tab === 'attendance' ? 'primary' : 'ghost'}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'attendance' }))}
                       >
-                        📅 1-Click Davomat
+                        {t('attendance', 'Attendance')}
                       </button>
                       <button
                         type="button"
@@ -926,63 +885,36 @@ export default function Groups() {
                           if (!analyticsData[g.id]) void loadAnalytics(g.id);
                         }}
                       >
-                        📊 Monitoring & BMB
+                        {t('analytics')}
                       </button>
+                      <button type="button" className={`btn sm ${tab === 'telegram' ? 'primary' : 'ghost'}`}
+                        onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: 'telegram' }))}>Telegram</button>
+                      {(['tests', 'lessons', 'assignments', 'reports', 'settings'] as const).map((item) => (
+                        <button key={item} type="button" className={`btn sm ${tab === item ? 'primary' : 'ghost'}`}
+                          aria-pressed={tab === item} onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: item }))}>
+                          {t(`group_workspace_${item}`, item.charAt(0).toUpperCase() + item.slice(1))}
+                        </button>
+                      ))}
                     </div>
+                    {(tab === 'tests' || tab === 'lessons' || tab === 'assignments') && <ClassroomContent groupId={g.id} tab={tab} />}
+                    {tab === 'reports' && <div className="group-workspace__tabs">
+                      <a href={School.exportExcelUrl(g.id)} target="_blank" rel="noreferrer" className="btn sm">Excel (.xlsx)</a>
+                      <a href={ClassroomApi.exportGroupReportUrl(g.id)} target="_blank" rel="noreferrer" className="btn sm">{t('grp_export_csv')}</a>
+                      <a href={School.exportPdfUrl(g.id)} target="_blank" rel="noreferrer" className="btn sm">PDF</a>
+                      <a href={WhiteLabelApi.monthlyReportPdfUrl(g.id)} target="_blank" rel="noreferrer" className="btn sm">{t('group_monthly_report', 'Branded monthly PDF')}</a>
+                    </div>}
+                    {tab === 'settings' && <div className="group-workspace__tabs">
+                      <button type="button" className="btn" onClick={() => startEdit(g)}>{t('edit')}</button>
+                      {isPlatformAdmin(user) && <button type="button" className="btn" onClick={() => setTransferGroup(g)}>
+                        {t('group_transfer_teacher', 'Transfer classroom to another teacher')}
+                      </button>}
+                    </div>}
 
                     {tab === 'analytics' && (
                       <div>
                         {isLoadingAnalytics && <p className="muted small">Guruh tahlili yuklanmoqda…</p>}
                         {analytics && (
                           <div style={{ display: 'grid', gap: 12 }}>
-                            {/* Export actions */}
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                              <a
-                                href={School.exportExcelUrl(g.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#10b981', color: 'var(--success-text)' }}
-                              >
-                                <span>📥</span> Excel (.xlsx)
-                              </a>
-                              <a
-                                href={ClassroomApi.exportGroupReportUrl(g.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#38bdf8', color: 'var(--info-text)' }}
-                              >
-                                <span>📊</span> {t('grp_export_csv')}
-                              </a>
-                              <a
-                                href={School.exportPdfUrl(g.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#ef4444', color: 'var(--danger-text)' }}
-                              >
-                                <span>📄</span> PDF Hisobot
-                              </a>
-                              <a
-                                href={WhiteLabelApi.monthlyReportPdfUrl(g.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn sm"
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 6,
-                                  background: 'rgba(99, 102, 241, 0.15)',
-                                  borderColor: '#6366f1',
-                                  color: 'var(--info-text)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                <span>📑</span> Oylik A4 Hisobot (White-Label)
-                              </a>
-                            </div>
-
                             {/* Summary stats */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
                               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '8px 10px', borderRadius: '6px' }}>
@@ -1635,4 +1567,175 @@ export default function Groups() {
       </Modal>
     </div>
   );
+}
+
+
+type ContentTab = 'tests' | 'lessons' | 'assignments';
+type ClassroomItem = {
+  id: number;
+  title?: string;
+  lesson_id?: number;
+  lesson__title?: string;
+  lesson__content_body?: string;
+  lesson__content_url?: string;
+  has_attachment?: boolean;
+  status: string;
+  due_date?: string;
+  start_date?: string | null;
+};
+
+function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }) {
+  const { t } = useLang();
+  const [data, setData] = useState<Record<ContentTab, ClassroomItem[]>>();
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [editor, setEditor] = useState<ClassroomItem | 'new' | null>(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    let current = true;
+    api<Record<ContentTab, ClassroomItem[]>>(`/api/v1/school/groups/${groupId}/content/`).then((result) => {
+      if (current) setData(result);
+    }).catch((err: unknown) => { if (current) setError(errMessage(err)); });
+    return () => { current = false; };
+  }, [groupId, reload]);
+  if (error) return <Alert tone="danger">{error}</Alert>;
+  if (!data) return <p role="status">{t('loading')}</p>;
+  const items = data[tab];
+  return <div className="group-workspace__lessons">
+    {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
+    {tab === 'lessons' && <div className="group-workspace__toolbar">
+      <button type="button" className="btn primary sm" onClick={() => setEditor('new')}>{t('lesson_new')}</button>
+    </div>}
+    {!items.length ? <p className="muted">{t(tab === 'lessons' ? 'lesson_empty' : 'group_content_empty', 'No items have been assigned.')}</p>
+      : <ul className="group-workspace__content">{items.map((item) => <li key={item.id}>
+        <div className="group-workspace__item-main">
+          <strong>{item.lesson__title || item.title}</strong>
+          <span className="muted small">{t(`pt_status_${item.status}`, item.status)}
+            {item.start_date && ` · ${t('lesson_opens')} ${new Date(item.start_date).toLocaleDateString()}`}
+            {item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}
+            {item.has_attachment && ` · ${t('lesson_has_file')}`}</span>
+        </div>
+        {tab === 'lessons' && item.lesson_id && <button type="button" className="btn ghost sm" onClick={() => setEditor(item)}>{t('edit')}</button>}
+      </li>)}</ul>}
+    {editor && <LessonEditor groupId={groupId} item={editor === 'new' ? null : editor}
+      onClose={() => setEditor(null)}
+      onSaved={(message) => { setEditor(null); setNotice(message); setReload((n) => n + 1); }} />}
+  </div>;
+}
+
+function LessonEditor({ groupId, item, onClose, onSaved }: {
+  groupId: number; item: ClassroomItem | null; onClose: () => void; onSaved: (message: string) => void;
+}) {
+  const { t } = useLang();
+  const [title, setTitle] = useState(item?.lesson__title ?? '');
+  const [body, setBody] = useState(item?.lesson__content_body ?? '');
+  const [url, setUrl] = useState(item?.lesson__content_url ?? '');
+  const [due, setDue] = useState(() => {
+    const next = new Date(Date.now() + 7 * 86400000);
+    next.setMinutes(next.getMinutes() - next.getTimezoneOffset());
+    return next.toISOString().slice(0, 16);
+  });
+  const [start, setStart] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [removeFile, setRemoveFile] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(makeRequestId());
+  const formId = `lesson-editor-${groupId}`;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const form = new FormData();
+    form.set('title', title);
+    form.set('body', body);
+    form.set('url', url);
+    if (file) form.set('attachment', file);
+    try {
+      if (item?.lesson_id) {
+        if (removeFile) form.set('remove_attachment', 'true');
+        await api(`/api/v1/school/lessons/${item.lesson_id}/`, { method: 'PATCH', body: form });
+        onSaved(t('lesson_saved'));
+      } else {
+        form.set('due_date', new Date(due).toISOString());
+        if (start) form.set('start_date', new Date(start).toISOString());
+        form.set('idempotency_key', requestId.current);
+        await api(`/api/v1/school/groups/${groupId}/lessons/`, { method: 'POST', body: form });
+        onSaved(t('lesson_published'));
+      }
+    } catch (err: unknown) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal open title={t(item ? 'lesson_edit' : 'lesson_new')} maxWidth={620}
+    onClose={() => { if (!busy) onClose(); }}
+    footer={<><button className="btn" type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
+      <button className="btn primary" type="submit" form={formId} disabled={busy || !title.trim()}>
+        {busy ? t('loading') : t(item ? 'save' : 'lesson_publish')}</button></>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form id={formId} className="pu-form lesson-editor" onSubmit={submit}>
+      <label>{t('lesson_title')}
+        <input required maxLength={255} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      <label>{t('lesson_body')}
+        <textarea rows={6} maxLength={20000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+      <label>{t('lesson_link')}
+        <input type="url" inputMode="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+      <label>{t('lesson_file')}
+        <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+      <p className="muted small">{t('lesson_file_private')}</p>
+      {item?.has_attachment && <label className="lesson-editor__check">
+        <input type="checkbox" checked={removeFile} onChange={(e) => setRemoveFile(e.target.checked)} /> {t('lesson_remove_file')}</label>}
+      {!item && <div className="lesson-editor__dates">
+        <label>{t('lesson_opens')}
+          <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label>{t('lesson_due')}
+          <input type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} /></label>
+      </div>}
+    </form>
+  </Modal>;
+}
+
+function ClassroomTransfer({ group, onClose, onTransferred }: {
+  group: SchoolGroup; onClose: () => void; onTransferred: (message: string) => void;
+}) {
+  const { t } = useLang();
+  const [teachers, setTeachers] = useState<Awaited<ReturnType<typeof Panel.teachers>>['results']>([]);
+  const [teacher, setTeacher] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let current = true;
+    Panel.teachers().then((data) => { if (current) setTeachers(data.results.filter((item) => item.id !== group.teacher && item.role === 'teacher')); })
+      .catch((err: unknown) => { if (current) setError(errMessage(err)); });
+    return () => { current = false; };
+  }, [group.teacher]);
+  return <Modal open title={t('group_transfer_teacher', 'Transfer classroom to another teacher')} subtitle={group.name}
+    onClose={() => { if (!busy) onClose(); }}
+    footer={<><button className="btn" type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
+      <button className="btn primary" type="submit" form="classroom-transfer" disabled={busy || !teacher}>{t('save')}</button></>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <p>{t('group_transfer_effect', 'The new teacher will manage this group. Student memberships, results, and assignments stay with the classroom.')}</p>
+    <form id="classroom-transfer" className="pu-form" onSubmit={async (event) => {
+      event.preventDefault();
+      if (busy || !teacher) return;
+      setBusy(true);
+      try {
+        const result = await api<{ message: string }>(`/api/classroom/teacher/groups/${group.id}/transfer/`, {
+          method: 'POST', body: JSON.stringify({ new_teacher_id: Number(teacher) }),
+        });
+        onTransferred(result.message);
+      } catch (err) { setError(errMessage(err)); }
+      finally { setBusy(false); }
+    }}>
+      <label>{t('workspace_mode_teacher', 'Teacher')}<select value={teacher} onChange={(event) => setTeacher(event.target.value)}>
+        <option value="">{t('select_teacher', 'Select a teacher')}</option>
+        {teachers.map((item) => <option key={item.id} value={item.id}>{item.full_name || item.email}</option>)}
+      </select></label>
+    </form>
+  </Modal>;
 }

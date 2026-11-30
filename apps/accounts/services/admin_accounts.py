@@ -1,0 +1,245 @@
+"""Authorization and audit for platform-level role and account status changes."""
+
+from django.db import router, transaction
+from django.db.models import Q, QuerySet
+from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+from django.http import Http404
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+from apps.accounts.access import is_platform_admin
+from apps.accounts.models import AdministrativeAuditEvent, User
+
+
+def lock_account_mutation(actor_id, target_id, *, new_role=None):
+    """Call inside a transaction. Serialize changes to platform-admin accounts."""
+    platform_users = Q(role=User.Role.ADMIN) | Q(is_superuser=True)
+    accounts = {
+        user.pk: user for user in User.objects.select_for_update().filter(
+            platform_users | Q(pk__in=(actor_id, target_id)),
+        ).order_by("pk")
+    }
+    actor = accounts.get(actor_id)
+    if not is_platform_admin(actor):
+        raise PermissionDenied()
+    target = accounts.get(target_id)
+    if target is None:
+        raise Http404
+    if actor.pk == target.pk:
+        raise ValidationError({"detail": "You cannot change your own administrative role or account status."})
+    if (target.role == User.Role.ADMIN or target.is_superuser or new_role == User.Role.ADMIN) and not actor.is_superuser:
+        raise PermissionDenied("Only a platform superuser can change platform administrator accounts.")
+    if target.is_superuser and target.is_active:
+        remaining = [u for u in accounts.values() if u.is_superuser and u.is_active and u.pk != target.pk]
+        if not remaining:
+            raise ValidationError({"detail": "The last active platform superuser must be kept."})
+    return actor, target
+
+
+def revoke_account_sessions(user):
+    """Persist this version with the account change in the same transaction."""
+    from apps.accounts.services.session_tokens import disconnect_account_sockets
+
+    user.session_version += 1
+    transaction.on_commit(lambda: disconnect_account_sockets(user.pk))
+    token_ids = OutstandingToken.objects.filter(user=user, blacklistedtoken__isnull=True).values_list("pk", flat=True)
+    BlacklistedToken.objects.bulk_create(
+        [BlacklistedToken(token_id=token_id) for token_id in token_ids], ignore_conflicts=True,
+    )
+
+
+def record_account_change(actor, target, action, **details):
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=target.pk, action=action, details=details,
+    )
+
+
+_REMOVABLE_ACCOUNT_DATA = {
+    "accounts.user", "accounts.profile", "accounts.teacherprofile",
+    "accounts.telegramlinkchallenge", "attendance.notificationpreference",
+    "notifications.pushsubscription", "notifications.telegramauthtoken",
+    "accounts.user_groups", "accounts.user_user_permissions",
+}
+
+
+def account_removal_review(target):
+    """Allow removal of inactive, unused teacher/student accounts only."""
+    from apps.courses.models import Homework, StudentGroup
+    from apps.tests.models import Test
+
+    groups = StudentGroup.objects.filter(Q(teacher=target) | Q(students=target)).distinct()
+    impact = {
+        "groups": groups.count(),
+        "tests": Test.objects.filter(Q(created_by=target) | Q(course__teacher=target)).distinct().count(),
+        "assignments": Homework.objects.filter(Q(created_by=target) | Q(student=target) | Q(group__in=groups)).distinct().count(),
+        "students": User.objects.filter(student_groups__in=groups.filter(teacher=target)).distinct().count(),
+    }
+    if target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
+        return None, impact, "protected_account"
+    if target.is_active:
+        return None, impact, "account_active"
+    if any(impact.values()):
+        return None, impact, "retained_history"
+
+    profile = getattr(target, "teacher_profile", None)
+    if profile and (profile.pro_quota_balance or profile.premium_quota_balance):
+        return None, impact, "retained_history"
+
+    collector = Collector(using=router.db_for_write(User, instance=target))
+    try:
+        collector.collect([target])
+    except (ProtectedError, RestrictedError):
+        return None, impact, "retained_history"
+    if any(model._meta.label_lower not in _REMOVABLE_ACCOUNT_DATA for model in collector.data):
+        return None, impact, "retained_history"
+    fast_deletes = []
+    for queryset in collector.fast_deletes:
+        if queryset.model._meta.label_lower in _REMOVABLE_ACCOUNT_DATA:
+            fast_deletes.append(queryset)
+        elif queryset.exists():
+            return None, impact, "retained_history"
+    collector.fast_deletes = fast_deletes
+    for (field, value), batches in list(collector.field_updates.items()):
+        if field.model._meta.label_lower == "token_blacklist.outstandingtoken":
+            continue
+        if any(batch.exists() if isinstance(batch, QuerySet) else bool(batch) for batch in batches):
+            return None, impact, "retained_history"
+        del collector.field_updates[(field, value)]
+    return collector, impact, "eligible"
+
+
+# ---------------------------------------------------------------------------
+# Teacher resource reassignment and account anonymization
+# ---------------------------------------------------------------------------
+def owned_resources(user):
+    """Resources a teacher must hand over before their account can be removed or anonymized."""
+    from apps.courses.models import Course, StudentGroup
+    from apps.tests.models import Test
+
+    return {
+        "groups": StudentGroup.objects.filter(teacher=user).count(),
+        "tests": Test.objects.filter(created_by=user).count(),
+        "courses": Course.objects.filter(teacher=user).count(),
+    }
+
+
+def retained_records(user):
+    """Academic and financial history kept when an account is anonymized."""
+    from apps.courses.models import HomeworkSubmission
+    from apps.payments.models import PaymentHistory
+    from apps.results.models import Result
+    from apps.tests.models import TestAttempt
+
+    return {
+        "attempts": TestAttempt.objects.filter(student=user).count(),
+        "results": Result.objects.filter(student=user).count(),
+        "submissions": HomeworkSubmission.objects.filter(student=user).count(),
+        "payments": PaymentHistory.objects.filter(user=user).count(),
+    }
+
+
+def _center_of(user):
+    return user.learning_center_id or (user.branch.center_id if user.branch_id else None)
+
+
+def reassign_teacher_resources(source, destination, actor, *, reason):
+    """Move classrooms, authored tests and courses to another teacher. Call inside a transaction."""
+    from apps.courses.group_service import transfer_group_teacher
+    from apps.courses.models import Course, StudentGroup
+    from apps.essays.models import EssaySubmission
+    from apps.tests.admin_test_service import transfer_test_ownership
+    from apps.tests.models import Test
+
+    if source.pk == destination.pk:
+        raise ValidationError({"detail": "Choose a different teacher."})
+    if destination.role != User.Role.TEACHER or not destination.is_active or destination.anonymized_at:
+        raise ValidationError({"detail": "Resources can only be assigned to an active teacher."})
+    source_center, destination_center = _center_of(source), _center_of(destination)
+    if source_center and destination_center and source_center != destination_center:
+        raise ValidationError({"detail": "The receiving teacher belongs to another learning center."})
+    moved = {"groups": 0, "tests": 0, "courses": 0, "reviews": 0}
+    for group in StudentGroup.objects.select_for_update().filter(teacher=source).order_by("pk"):
+        try:
+            transfer_group_teacher(group, destination, actor)
+        except Exception as exc:  # Django ValidationError/PermissionDenied carry the user-facing reason.
+            raise ValidationError({"detail": f"{group.name}: {getattr(exc, 'messages', [str(exc)])[0]}"}) from exc
+        moved["groups"] += 1
+    # Courses first so course-scoped tests follow their course.
+    moved["courses"] = Course.objects.filter(teacher=source).update(teacher=destination)
+    for test in Test.objects.select_for_update().select_related("course").filter(created_by=source).order_by("pk"):
+        try:
+            transfer_test_ownership(test, destination, actor, reason=reason)
+        except ValueError as exc:
+            raise ValidationError({"detail": f"{test.title}: {exc}"}) from exc
+        moved["tests"] += 1
+    moved["reviews"] = EssaySubmission.objects.filter(
+        status=EssaySubmission.Status.PENDING_TEACHER, assigned_reviewer=source,
+    ).update(assigned_reviewer=destination)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=source.pk, action="account.resources_reassigned", reason=reason,
+        details={"destination_id": destination.pk, **moved},
+    )
+    return moved
+
+
+def anonymization_review(target):
+    """Explain whether personal data can be removed while history is retained."""
+    owned = owned_resources(target)
+    if target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
+        code = "protected_account"
+    elif target.anonymized_at:
+        code = "already_anonymized"
+    elif any(owned.values()):
+        code = "owns_resources"
+    else:
+        code = "eligible"
+    return {"eligible": code == "eligible", "code": code, "owned": owned, "retained": retained_records(target)}
+
+
+def anonymize_account(target, actor, *, reason):
+    """Remove personal data, keep academic, payment and audit history. Call with target locked."""
+    from django.utils import timezone
+
+    from apps.courses.group_service import remove_student_from_group
+    from apps.notifications.models import PushSubscription, TelegramAuthToken
+
+    review = anonymization_review(target)
+    if not review["eligible"]:
+        raise ValidationError({"detail": "This account cannot be anonymized.", "code": review["code"]})
+    for group in target.student_groups.all():
+        remove_student_from_group(group, target, actor=actor, reason="account_anonymized")
+    TelegramAuthToken.objects.filter(user=target).delete()
+    target.telegram_link_challenges.all().delete()
+    PushSubscription.objects.filter(user=target).delete()
+    profile = getattr(target, "profile", None)
+    if profile is not None:
+        for image in ("avatar", "center_logo"):
+            field = getattr(profile, image, None)
+            if field:
+                field.delete(save=False)
+        profile.phone = ""
+        profile.bio = ""
+        profile.date_of_birth = None
+        profile.leaderboard_pseudonym = ""
+        profile.leaderboard_opt_in = False
+        profile.center_name = ""
+        profile.save()
+    target.first_name = ""
+    target.last_name = ""
+    target.email = f"anonymized-{target.pk}@deleted.invalid"
+    target.telegram_chat_id = None
+    target.telegram_username = None
+    target.telegram_identity_verified_at = None
+    target.google_id = None
+    target.referral_code = None
+    target.ban_reason = ""
+    target.is_active = False
+    target.anonymized_at = timezone.now()
+    target.set_unusable_password()
+    revoke_account_sessions(target)
+    target.save()
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=target.pk, action="account.anonymized", reason=reason,
+        details={"role": target.role, "retained": review["retained"]},
+    )
+    return review["retained"]

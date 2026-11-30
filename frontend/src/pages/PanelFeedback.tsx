@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { FeedbackApi, type AdminFeedbackItem, type AdminFeedbackList, type QuestionIssueGroup } from '../lib/api';
 import { useVisualViewport } from '../lib/useVisualViewport';
@@ -16,7 +17,7 @@ export default function PanelFeedback() {
   const [data, setData] = useState<AdminFeedbackList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<number | null>(null);
+  const [context, setContext] = useState<AdminFeedbackItem | null>(null);
   const [tab, setTab] = useState<'all' | 'questions'>('all');
   const [groups, setGroups] = useState<QuestionIssueGroup[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -203,19 +204,9 @@ export default function PanelFeedback() {
                 )}
               </p>
             )}
-            <button type="button" className="btn ghost sm" onClick={() => setOpen(open === item.id ? null : item.id)}>
-              {open === item.id ? t('fbi_hide_context') : t('fbi_show_context')}
+            <button type="button" className="btn ghost sm fbi-context-button" onClick={() => setContext(item)}>
+              {t('fbi_show_context')}
             </button>
-            {open === item.id && (
-              <dl className="fbi-context">
-                {Object.entries(item.context).map(([k, v]) => (
-                  <div key={k}>
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
             <div className="fbi-controls">
               <label>
                 <span className="muted small">{t('fbi_status')}</span>
@@ -240,6 +231,14 @@ export default function PanelFeedback() {
         ))}
       </div>
 
+      <Modal open={Boolean(context)} title={t('fbi_show_context')} onClose={() => setContext(null)}>
+        {context && <dl className="fbi-context">
+          {Object.entries(context.context).filter(([, value]) => Boolean(value)).map(([key, value]) => (
+            <div key={key}><dt>{key}</dt><dd>{value}</dd></div>
+          ))}
+        </dl>}
+      </Modal>
+
       {data && pages > 1 && (
         <div className="toolbar">
           <button className="btn sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>←</button>
@@ -251,13 +250,17 @@ export default function PanelFeedback() {
   );
 }
 
-function ReplyBox({ item, onSave }: { item: AdminFeedbackItem; onSave: (reply: string) => void }) {
+function ReplyBox({ item, onSave }: { item: AdminFeedbackItem; onSave: (reply: string) => Promise<void> }) {
   const { t } = useLang();
   const [reply, setReply] = useState(item.admin_reply);
+  const [saving, setSaving] = useState(false);
   return (
     <div className="fbi-reply">
       <textarea rows={2} value={reply} maxLength={2000} placeholder={t('fbi_reply_ph')} onChange={(e) => setReply(e.target.value)} aria-label={t('fbi_reply')} />
-      <button type="button" className="btn primary sm" disabled={reply.trim() === item.admin_reply.trim()} onClick={() => onSave(reply)}>
+      <button type="button" className="btn primary sm" disabled={saving || reply.trim() === item.admin_reply.trim()} onClick={async () => {
+        setSaving(true);
+        try { await onSave(reply); } finally { setSaving(false); }
+      }}>
         {t('fbi_reply_send')}
       </button>
       {item.replied_at && <span className="muted small">{t('fbi_replied')}: {new Date(item.replied_at).toLocaleString()}</span>}

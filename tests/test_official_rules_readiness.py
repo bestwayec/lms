@@ -1039,7 +1039,7 @@ class ResultStateTests(TestCase):
         # certificate states, so the plan is treated as unlimited.
         from unittest import mock
 
-        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {})), \
+        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {"test": {"limit": None, "used": 0, "remaining": None}})), \
              mock.patch("apps.payments.entitlements.enforce_test_quota"):
             attempt2 = StartAttemptService.execute(test_id=ex["test"].id, student=student)
         SaveAnswerService.execute(

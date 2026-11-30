@@ -57,12 +57,10 @@ def member_q(user) -> Q:
         Q(assigned_group_id__in=my_groups.values("pk"))
         | Q(
             pk__in=Homework.objects.filter(
-                (Q(group__students=user) & Q(group__status=StudentGroup.Status.ACTIVE))
-                | Q(student=user),
+                Homework.recipient_q(user),
                 test__isnull=False,
-            )
-            .exclude(status=Homework.Status.CANCELLED)
-            .values("test_id")
+                status=Homework.Status.ACTIVE,
+            ).values("test_id")
         )
     )
 
@@ -72,7 +70,7 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     if _is_admin(user):
         return queryset
 
-    from .access_policy import effective_audience_q
+    from .access_policy import effective_audience_q, premium_test_subjects
 
     # The effective audience (legacy access_type wins for STUDENTS_ONLY / PRO_ONLY),
     # computed exactly like access_policy.normalize_audience_mode — OR-ing the raw
@@ -87,8 +85,11 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     classroom = published_active & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"]) & members
     paid_catalog = published_active & (aud["GROUP_AND_SUBSCRIBERS"] | aud["SUBSCRIBERS_ONLY"])
     allowed = public_free | classroom
-    if bool(getattr(user, "has_pro_access", False)):
-        allowed = allowed | paid_catalog
+    subjects = premium_test_subjects(user)
+    if subjects is None:
+        allowed |= paid_catalog
+    elif subjects:
+        allowed |= paid_catalog & Q(subject__in=subjects)
     return queryset.filter(allowed | staff_q(user))
 
 

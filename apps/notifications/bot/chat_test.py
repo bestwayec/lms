@@ -5,8 +5,7 @@ Yakunlash → natija.
 
 Everything that matters lives on the server, never in bot memory:
 - the test list is ``visible_tests`` for the sender (group/PRO/audience policy);
-- starting goes through ``QuotaService.check_test_quota`` and
-  ``StartAttemptService`` (one IN_PROGRESS attempt per test, so a test begun on
+- starting goes through ``StartAttemptService`` (one IN_PROGRESS attempt per test, so a test begun on
   the web continues here and vice versa);
 - answers go through ``SaveAnswerService`` (deadline, ownership, upsert);
 - finishing goes through ``SubmitAttemptService`` with a deterministic
@@ -46,7 +45,7 @@ SUBJECTS: list[tuple[str, str]] = [
     ("law", "⚖️ Huquq"),
     ("uzbek", "🇺🇿 Ona tili"),
 ]
-CHAT_QUESTION_TYPES = {"single", "multiple", "SINGLE", "MULTIPLE"}
+CHAT_QUESTION_TYPES = {"single", "SINGLE"}
 PAGE_SIZE = 8
 
 
@@ -75,24 +74,36 @@ def _user_for(telegram_id: int):
 
 
 def _visible_qs(user):
-    from apps.tests.models import Test
+    from django.db.models import Q
+
+    from apps.tests.models import Test, TestAttempt
     from apps.tests.visibility import visible_tests
 
-    return visible_tests(Test.objects.filter(is_active=True, status="published"), user)
+    catalogue = Test.objects.filter(is_active=True, status="published")
+    owned_attempts = TestAttempt.objects.filter(
+        student=user, status=TestAttempt.Status.IN_PROGRESS, trial_part__isnull=True,
+    )
+    return catalogue.filter(
+        Q(pk__in=visible_tests(catalogue, user).values("pk"))
+        | Q(pk__in=owned_attempts.values("test_id"))
+    )
 
 
-def _list_tests(user, subject: str) -> list[dict]:
+def _list_tests(user, subject: str, page: int) -> tuple[list[dict], bool]:
     from apps.tests.models import TestAttempt
 
+    offset = page * PAGE_SIZE
     tests = list(
-        _visible_qs(user).filter(subject=subject).order_by("-created_at")[:PAGE_SIZE]
+        _visible_qs(user).filter(subject=subject).order_by("-created_at", "-id")[offset:offset + PAGE_SIZE + 1]
     )
+    has_next = len(tests) > PAGE_SIZE
+    tests = tests[:PAGE_SIZE]
     open_ids = set(
         TestAttempt.objects.filter(
             student=user, status=TestAttempt.Status.IN_PROGRESS, test_id__in=[t.id for t in tests]
         ).values_list("test_id", flat=True)
     )
-    return [{"id": t.id, "title": t.title, "resume": t.id in open_ids} for t in tests]
+    return [{"id": t.id, "title": t.title, "resume": t.id in open_ids} for t in tests], has_next
 
 
 def _is_chat_compatible(test) -> bool:
@@ -128,24 +139,17 @@ def _start(user, test_id: int) -> tuple[int | None, str]:
     from django.db import transaction
 
     from apps.payments.entitlements import QuotaDenied
-    from apps.subscriptions.services.quota import QuotaService
-    from apps.tests.models import TestAttempt
     from apps.tests.services import (
         StartAttemptService,
         TestAccessDeniedError,
         TestPinRequiredError,
     )
 
-    if not _visible_qs(user).filter(id=test_id).exists():
+    test = _visible_qs(user).filter(id=test_id).first()
+    if not test:
         return None, "Test topilmadi yoki sizga ochiq emas."
-    resuming = TestAttempt.objects.filter(
-        test_id=test_id, student=user, status=TestAttempt.Status.IN_PROGRESS, trial_part__isnull=True
-    ).exists()
-    staff = getattr(user, "role", "") in ("admin", "teacher", "center_admin") or user.is_superuser
-    if not staff and not resuming:
-        allowed, message, _details = QuotaService.check_test_quota(user, test_id=test_id)
-        if not allowed:
-            return None, message or "Test limiti tugagan. Tariflar bo'limini oching."
+    if not _is_chat_compatible(test):
+        return None, "Bu testni Mini App yoki saytda oching."
     try:
         with transaction.atomic():
             attempt = StartAttemptService.execute(test_id=test_id, student=user, mode="practice")
@@ -168,7 +172,8 @@ def _attempt_view(user, attempt_id: int) -> dict | None:
     attempt = TestAttempt.objects.select_related("test").filter(id=attempt_id, student=user).first()
     if not attempt:
         return None
-    data = AttemptDetailSerializer(attempt).data
+    chat_ok = _is_chat_compatible(attempt.test)
+    data = AttemptDetailSerializer(attempt).data if chat_ok else {}
     questions = [
         {
             "id": q["id"],
@@ -184,6 +189,7 @@ def _attempt_view(user, attempt_id: int) -> dict | None:
         "test_id": attempt.test_id,
         "title": attempt.test.title,
         "status": attempt.status,
+        "chat_ok": chat_ok,
         "questions": questions,
     }
 
@@ -209,6 +215,8 @@ def _submit(user, attempt_id: int) -> dict:
     if not attempt:
         return {"error": "Urinish topilmadi."}
     if attempt.status == TestAttempt.Status.IN_PROGRESS:
+        if not _is_chat_compatible(attempt.test):
+            return {"continue_test_id": attempt.test_id}
         try:
             result = SubmitAttemptService.execute(
                 attempt_id=attempt_id, student=user, idempotency_key=f"tg-chat-{attempt_id}"
@@ -308,6 +316,18 @@ async def _need_account(update: Update) -> None:
     )
 
 
+async def _continue_full_exam(update: Update, test_id: int) -> None:
+    await _edit_or_send(
+        update,
+        "Bu test chatda ishlamaydi. Mavjud urinishni to'liq imtihon oynasida davom ettiring.",
+        InlineKeyboardMarkup([
+            [InlineKeyboardButton("📱 Mini App’da ochish", web_app=WebAppInfo(url=f"{_site()}/tma?test={test_id}"))],
+            [InlineKeyboardButton("🌐 Imtihon oynasi", url=f"{_site()}/tests/{test_id}")],
+            _back_row(),
+        ]),
+    )
+
+
 async def _show_question(update: Update, user, attempt_id: int, idx: int | None = None, note: str = "") -> None:
     view = await _run(_attempt_view)(user, attempt_id)
     if not view:
@@ -315,6 +335,9 @@ async def _show_question(update: Update, user, attempt_id: int, idx: int | None 
         return
     if view["status"] != "in_progress":
         await _show_result(update, user, attempt_id)
+        return
+    if not view["chat_ok"]:
+        await _continue_full_exam(update, view["test_id"])
         return
     qs = view["questions"]
     if not qs:
@@ -355,6 +378,9 @@ async def _show_question(update: Update, user, attempt_id: int, idx: int | None 
 
 async def _show_result(update: Update, user, attempt_id: int) -> None:
     res = await _run(_submit)(user, attempt_id)
+    if res.get("continue_test_id"):
+        await _continue_full_exam(update, res["continue_test_id"])
+        return
     if res.get("error"):
         await _edit_or_send(
             update,
@@ -409,19 +435,30 @@ async def chat_test_callback(
             await _need_account(update)
         elif action == "s":
             subject = parts[2]
-            tests = await _run(_list_tests)(user, subject)
-            label = dict(SUBJECTS).get(subject, subject)
+            page = max(0, min(1000, int(parts[3]))) if len(parts) > 3 else 0
+            label = dict(SUBJECTS).get(subject)
+            if not label:
+                await show_subjects(update, context)
+                return True
+            tests, has_next = await _run(_list_tests)(user, subject, page)
             if not tests:
                 await _edit_or_send(
                     update,
                     f"{_e(label)}: hozircha sizga ochiq test yo'q.",
-                    InlineKeyboardMarkup([_back_row()]),
+                    InlineKeyboardMarkup([_back_row(f"ct:s:{subject}:{page - 1}" if page else "ct:home")]),
                 )
                 return True
             rows = [
                 [InlineKeyboardButton(("▶️ " if t["resume"] else "") + t["title"][:48], callback_data=f"ct:t:{t['id']}")]
                 for t in tests
             ]
+            navigation = []
+            if page:
+                navigation.append(InlineKeyboardButton("⬅️ Oldingi", callback_data=f"ct:s:{subject}:{page - 1}"))
+            if has_next:
+                navigation.append(InlineKeyboardButton("Keyingi ➡️", callback_data=f"ct:s:{subject}:{page + 1}"))
+            if navigation:
+                rows.append(navigation)
             rows.append(_back_row())
             await _edit_or_send(update, f"<b>{_e(label)}</b> — testni tanlang:", InlineKeyboardMarkup(rows))
         elif action == "t":
@@ -446,7 +483,12 @@ async def chat_test_callback(
             rows.append(_back_row())
             await _edit_or_send(update, text, InlineKeyboardMarkup(rows))
         elif action == "go":
-            attempt_id, error = await _run(_start)(user, int(parts[2]))
+            test_id = int(parts[2])
+            card = await _run(_test_card)(user, test_id)
+            if card and not card["chat_ok"]:
+                await _continue_full_exam(update, test_id)
+                return True
+            attempt_id, error = await _run(_start)(user, test_id)
             if not attempt_id:
                 await _edit_or_send(
                     update,
@@ -460,7 +502,7 @@ async def chat_test_callback(
         elif action == "a":
             attempt_id, idx, choice_id = int(parts[2]), int(parts[3]), int(parts[4])
             view = await _run(_attempt_view)(user, attempt_id)
-            if not view or view["status"] != "in_progress" or idx >= len(view["questions"]):
+            if not view or view["status"] != "in_progress" or not 0 <= idx < len(view["questions"]):
                 await _show_question(update, user, attempt_id)  # late callback → current state/result
                 return True
             question = view["questions"][idx]
@@ -481,6 +523,9 @@ async def chat_test_callback(
                 return True
             if view["status"] != "in_progress":
                 await _show_result(update, user, attempt_id)
+                return True
+            if not view["chat_ok"]:
+                await _continue_full_exam(update, view["test_id"])
                 return True
             total = len(view["questions"])
             done = sum(1 for q in view["questions"] if q["picked"])

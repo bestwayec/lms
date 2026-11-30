@@ -55,6 +55,7 @@ export interface GroupMembershipHistoryItem {
 export interface SchoolGroup {
   id: number;
   name: string;
+  subject: string;
   description: string;
   status?: 'active' | 'archived';
   invite_code?: string;
@@ -134,6 +135,12 @@ export interface AttendanceTodaySummary {
 
 export interface TeacherOverview {
   groups: SchoolGroup[];
+  active_student_count?: number;
+  active_classroom_count?: number;
+  active_assignment_count?: number;
+  pending_exam_count?: number;
+  today_result_count?: number;
+  today_result_average?: number | null;
   student_count: number;
   published_tests: number;
   active_topics: number;
@@ -366,6 +373,13 @@ export interface StudentHomeworkItem {
   action_url: string;
   action_id: number | null;
   submission_id: number | null;
+  content_details?: {
+    lesson_title?: string;
+    lesson_text?: string;
+    lesson_url?: string;
+    lesson_attachment?: string;
+    lesson_attachment_name?: string;
+  };
   created_at: string;
 }
 
@@ -398,8 +412,12 @@ export interface HomeworkCatalogResponse {
 }
 
 export const HomeworkAPI = {
-  getStudentHomeworks: (status?: string) => {
-    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  getStudentHomeworks: (status?: string, group?: string, lessonsOnly = false) => {
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (group) query.set('group', group);
+    if (lessonsOnly) query.set('type', 'lesson');
+    const qs = query.size ? `?${query}` : '';
     return api<{ results: StudentHomeworkItem[]; count: number }>(`/api/v1/school/student/homeworks/${qs}`);
   },
   getStudentHomeworkDetail: (id: number) =>

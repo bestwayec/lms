@@ -153,3 +153,33 @@ class ChatTestFlowTests(TestCase):
         User.objects.filter(pk=self.student.pk).update(telegram_identity_verified_at=None)
         text, _ = _press("ct:s:english")
         self.assertIn("tasdiqlangan", text)
+
+    def test_catalogue_paginates_without_repeating_items(self):
+        from apps.notifications.bot.chat_test import PAGE_SIZE
+
+        for i in range(PAGE_SIZE + 2):
+            Test.objects.create(
+                title=f"Catalogue {i}", course=self.course, subject="law",
+                status="published", audience_mode="PUBLIC_FREE",
+            )
+        _, first = _press("ct:s:law")
+        _, second = _press("ct:s:law:1")
+        first_tests = {c for c in _callbacks(first) if c.startswith("ct:t:")}
+        second_tests = {c for c in _callbacks(second) if c.startswith("ct:t:")}
+        self.assertEqual(len(first_tests), PAGE_SIZE)
+        self.assertTrue(second_tests)
+        self.assertFalse(first_tests & second_tests)
+        self.assertIn("ct:s:law:1", _callbacks(first))
+        self.assertIn("ct:s:law:0", _callbacks(second))
+
+    def test_stale_chat_callback_cannot_submit_unsupported_exam(self):
+        test = self.tests["law"]
+        question = test.questions.first()
+        question.question_type = Question.QuestionType.MULTIPLE_CHOICE
+        question.save(update_fields=["question_type"])
+        attempt = StartAttemptService.execute(test_id=test.id, student=self.student)
+        _, markup = _press(f"ct:fc:{attempt.pk}")
+        self.assertTrue(any(button.web_app for row in markup.inline_keyboard for button in row))
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, TestAttempt.Status.IN_PROGRESS)
+        self.assertFalse(Result.objects.filter(attempt=attempt).exists())

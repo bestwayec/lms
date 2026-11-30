@@ -27,24 +27,8 @@ export default function Home({
   onNavigateClassroom?: () => void;
 }) {
   const { t } = useLang();
-  const [tests, setTests] = useState<TmaTestSummary[] | null>(() => {
-    try {
-      const uid = localStorage.getItem('tma_cached_uid');
-      const raw = uid ? localStorage.getItem(`tma_cached_tests_${uid}`) : null;
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [results, setResults] = useState<TmaResultItem[] | null>(() => {
-    try {
-      const uid = localStorage.getItem('tma_cached_uid');
-      const raw = uid ? localStorage.getItem(`tma_cached_results_${uid}`) : null;
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
+  const [results, setResults] = useState<TmaResultItem[] | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [error, setError] = useState<string | null>(null);
 
@@ -63,16 +47,7 @@ export default function Home({
         const newResults = rs.results ?? [];
         setTests(newTests);
         setResults(newResults);
-        try {
-          const uid = String(p?.user?.id || localStorage.getItem('tma_cached_uid') || '');
-          if (uid) {
-            localStorage.setItem('tma_cached_uid', uid);
-            localStorage.setItem(`tma_cached_tests_${uid}`, JSON.stringify(newTests));
-            localStorage.setItem(`tma_cached_results_${uid}`, JSON.stringify(newResults));
-          }
-        } catch {
-          /* ignore storage quota */
-        }
+
       } catch (e) {
         if (alive && !tests) setError(tmaErrorMessage(e, t('tma_loading_error')));
       }

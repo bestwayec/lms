@@ -163,7 +163,7 @@ export default function StudentGroupDetail() {
       {/* Main Group Header Card */}
       <div
         style={{
-          background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%)',
+          background: 'linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-elevated) 100%)',
           borderRadius: 22,
           padding: '24px 28px',
           border: '1px solid rgba(200, 146, 42, 0.25)',
@@ -351,8 +351,17 @@ export default function StudentGroupDetail() {
         </div>
       </div>
 
+      <nav aria-label={t('classroom_group_navigation')} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 24 }}>
+        <Link className="btn secondary" to={`/my-homework?group=${group.id}&type=lesson`}>
+          <BookOpen size={16} aria-hidden="true" /> {t('classroom_lessons')}
+        </Link>
+        <Link className="btn secondary" to={`/my-homework?group=${group.id}`}>
+          <GraduationCap size={16} aria-hidden="true" /> {t('classroom_homework')}
+        </Link>
+      </nav>
+
       {/* Main Content: 2-column on desktop */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))', gap: 24 }}>
         {/* Left Column: Assigned Homework Tests */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
@@ -365,7 +374,7 @@ export default function StudentGroupDetail() {
           {assigned_tests.length === 0 ? (
             <div
               style={{
-                background: 'var(--card-bg, #1E293B)',
+                background: 'var(--card-bg)',
                 borderRadius: 16,
                 padding: '30px 20px',
                 textAlign: 'center',
@@ -392,7 +401,7 @@ export default function StudentGroupDetail() {
                   <div
                     key={testItem.id}
                     style={{
-                      background: 'var(--card-bg, #1E293B)',
+                      background: 'var(--card-bg)',
                       borderRadius: 16,
                       padding: '18px',
                       border: '1px solid rgba(255,255,255,0.08)',
@@ -512,7 +521,7 @@ export default function StudentGroupDetail() {
                             ? 'rgba(255,255,255,0.08)'
                             : isInProgress
                             ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
-                            : 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
+                            : 'var(--brand-gold-gradient)',
                           color: isCompleted || isInProgress ? '#fff' : '#0F172A',
                           fontWeight: 800,
                           fontSize: 13,
@@ -560,7 +569,7 @@ export default function StudentGroupDetail() {
           {leaderboard.length === 0 ? (
             <div
               style={{
-                background: 'var(--card-bg, #1E293B)',
+                background: 'var(--card-bg)',
                 borderRadius: 18,
                 padding: '30px 20px',
                 textAlign: 'center',
@@ -576,7 +585,7 @@ export default function StudentGroupDetail() {
               {/* 3D Group Podium (Top 3 Students) */}
               <div
                 style={{
-                  background: 'linear-gradient(180deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%)',
+                  background: 'linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-elevated) 100%)',
                   borderRadius: 22,
                   padding: '22px 14px 0',
                   border: '1.5px solid rgba(245, 158, 11, 0.3)',
@@ -648,7 +657,7 @@ export default function StudentGroupDetail() {
                           title={top2.student_name}
                         >
                           <span>{top2.student_name.split(' ')[0]} {top2.is_me && '(Siz)'}</span>
-                          <span style={{ fontSize: 10, color: '#F97316' }}>🔥{top2.streak_days || top2.streak || 0}</span>
+                          <span style={{ fontSize: 10, color: 'var(--warning-text)' }}>🔥{top2.streak_days || top2.streak || 0}</span>
                         </div>
                         <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--info-text)', marginBottom: 8 }}>
                           {top2.avg_test_pct}% ({top2.bmb_grade})
@@ -690,7 +699,7 @@ export default function StudentGroupDetail() {
                             height: 62,
                             borderRadius: '50%',
                             background: 'linear-gradient(135deg, #B45309, #78350F)',
-                            border: '3px solid #F59E0B',
+                            border: '3px solid var(--brand-gold)',
                             boxShadow: '0 0 25px rgba(245, 158, 11, 0.7)',
                             display: 'flex',
                             alignItems: 'center',
@@ -721,7 +730,7 @@ export default function StudentGroupDetail() {
                           title={top1.student_name}
                         >
                           <span>{top1.student_name.split(' ')[0]} {top1.is_me && '(Siz)'}</span>
-                          <span style={{ fontSize: 11, color: '#F97316' }}>🔥{top1.streak_days || top1.streak || 0}</span>
+                          <span style={{ fontSize: 11, color: 'var(--warning-text)' }}>🔥{top1.streak_days || top1.streak || 0}</span>
                         </div>
                         <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--warning-text)', marginBottom: 8 }}>
                           🔥 {top1.avg_test_pct}% ({top1.bmb_grade})
@@ -737,7 +746,7 @@ export default function StudentGroupDetail() {
                         width: '100%',
                         height: 125,
                         background: 'linear-gradient(180deg, rgba(245, 158, 11, 0.55) 0%, rgba(180, 83, 9, 0.85) 100%)',
-                        border: '2.5px solid #F59E0B',
+                        border: '2.5px solid var(--brand-gold)',
                         borderBottom: 'none',
                         borderRadius: '16px 16px 0 0',
                         display: 'flex',
@@ -794,9 +803,9 @@ export default function StudentGroupDetail() {
                           title={top3.student_name}
                         >
                           <span>{top3.student_name.split(' ')[0]} {top3.is_me && '(Siz)'}</span>
-                          <span style={{ fontSize: 10, color: '#F97316' }}>🔥{top3.streak_days || top3.streak || 0}</span>
+                          <span style={{ fontSize: 10, color: 'var(--warning-text)' }}>🔥{top3.streak_days || top3.streak || 0}</span>
                         </div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: '#F97316', marginBottom: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--warning-text)', marginBottom: 8 }}>
                           {top3.avg_test_pct}% ({top3.bmb_grade})
                         </div>
                       </>
@@ -868,7 +877,7 @@ export default function StudentGroupDetail() {
               {restStudents.length > 0 && (
                 <div
                   style={{
-                    background: 'var(--card-bg, #1E293B)',
+                    background: 'var(--card-bg)',
                     borderRadius: 18,
                     border: '1px solid rgba(255,255,255,0.08)',
                     overflow: 'hidden',
@@ -902,7 +911,7 @@ export default function StudentGroupDetail() {
                           background: item.is_me
                             ? 'linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.08) 100%)'
                             : undefined,
-                          borderLeft: item.is_me ? '3px solid #F59E0B' : undefined,
+                          borderLeft: item.is_me ? '3px solid var(--brand-gold)' : undefined,
                         }}
                       >
                         {/* Rank & Name */}
@@ -925,13 +934,13 @@ export default function StudentGroupDetail() {
                           </span>
 
                           <div>
-                            <div style={{ fontSize: 14, fontWeight: 700, color: item.is_me ? '#F59E0B' : '#F8FAFC', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ fontSize: 14, fontWeight: 700, color: item.is_me ? 'var(--accent)' : 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <span>{item.student_name}</span>
                               <span
                                 style={{
                                   fontSize: 11,
                                   fontWeight: 800,
-                                  color: '#F97316',
+                                  color: 'var(--warning-text)',
                                   background: 'rgba(249, 115, 22, 0.12)',
                                   border: '1px solid rgba(249, 115, 22, 0.25)',
                                   padding: '1px 6px',
@@ -947,7 +956,7 @@ export default function StudentGroupDetail() {
                                 <span
                                   style={{
                                     fontSize: 11,
-                                    background: '#F59E0B',
+                                    background: 'var(--brand-gold)',
                                     color: '#0F172A',
                                     padding: '1px 6px',
                                     borderRadius: 6,

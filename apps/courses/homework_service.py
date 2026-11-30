@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from html import unescape
+from urllib.parse import urlsplit
 from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from apps.accounts.access import is_platform_admin
 from apps.courses.models import Homework, HomeworkSubmission, Lesson, StudentGroup
@@ -396,15 +399,15 @@ class HomeworkConflict(ValueError):
 
 
 def _recipient_q(student) -> Q:
-    return Q(group__students=student) | Q(student=student)
+    return Homework.recipient_q(student)
 
 
 def _is_current_recipient(hw: Homework, student) -> bool:
-    if hw.student_id is not None:
-        return hw.student_id == student.pk
-    if hw.group_id is None:
+    if hw.student_id is not None and hw.student_id != student.pk:
         return False
-    return hw.group.students.filter(pk=student.pk).exists()
+    if hw.group_id is None:
+        return hw.student_id == student.pk
+    return hw.group.status == StudentGroup.Status.ACTIVE and hw.group.students.filter(pk=student.pk).exists()
 
 
 def _readable_homework_ids(student):
@@ -718,7 +721,9 @@ _LIST_FILTERS = {
 }
 
 
-def get_student_homework_list(student, *, status_filter: str | None = None) -> list[dict[str, Any]]:
+def get_student_homework_list(
+    student, *, status_filter: str | None = None, group_id: int | None = None, lessons_only: bool = False,
+) -> list[dict[str, Any]]:
     """All homework the student may see, with derived status. Read-only."""
     now = timezone.now()
     homework_qs = (
@@ -727,6 +732,10 @@ def get_student_homework_list(student, *, status_filter: str | None = None) -> l
         .select_related("group", "student", "test", "essay_topic", "vocabulary_pack", "lesson", "created_by")
         .order_by("due_date", "-created_at")
     )
+    if group_id is not None:
+        homework_qs = homework_qs.filter(group_id=group_id)
+    if lessons_only:
+        homework_qs = homework_qs.filter(content_type=Homework.ContentType.LESSON)
     homeworks = list(homework_qs)
     submissions = {
         sub.homework_id: sub
@@ -734,7 +743,9 @@ def get_student_homework_list(student, *, status_filter: str | None = None) -> l
             student=student, homework_id__in=[h.id for h in homeworks]
         ).select_related("result", "essay_submission", "test_attempt")
     }
-    current_ids = set(Homework.objects.filter(_recipient_q(student)).values_list("id", flat=True))
+    current_ids = set(
+        homework_qs.filter(_recipient_q(student)).values_list("id", flat=True)
+    )
     norm = (status_filter or "").lower().strip()
     out: list[dict[str, Any]] = []
     for hw in homeworks:
@@ -796,6 +807,23 @@ def get_student_homework_detail(student, homework_id: int) -> dict[str, Any]:
         }
     elif hw.content_type == Homework.ContentType.LESSON and hw.lesson:
         content_details = {"lesson_id": hw.lesson.id, "lesson_title": hw.lesson.title}
+        if (
+            data["is_current_recipient"]
+            and hw.status == Homework.Status.ACTIVE
+            and (hw.start_date is None or hw.start_date <= now)
+        ):
+            raw_url = hw.lesson.content_url
+            try:
+                url = urlsplit(raw_url)
+                safe_url = raw_url if url.scheme in ("http", "https") and url.hostname else ""
+            except ValueError:
+                safe_url = ""
+            content_details.update({
+                "lesson_text": unescape(strip_tags(hw.lesson.content_body)),
+                "lesson_url": safe_url,
+                "lesson_attachment": f"/api/v1/lessons/{hw.lesson_id}/attachment/" if hw.lesson.attachment else "",
+                "lesson_attachment_name": hw.lesson.attachment.name.rsplit("/", 1)[-1] if hw.lesson.attachment else "",
+            })
 
     data.update(
         {

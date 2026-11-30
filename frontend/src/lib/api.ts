@@ -668,6 +668,19 @@ export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blo
   return res.blob();
 }
 
+/** Download an authenticated private file (JWT header) and save it under `filename`. */
+export async function downloadPrivateFile(path: string, filename: string): Promise<void> {
+  const blob = await apiBlob(path);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export type SubjectSlug = 'uzbek' | 'english' | 'biology' | 'chemistry' | 'law';
 
 export interface SubjectItem {
@@ -1700,12 +1713,107 @@ export interface PanelAiMetricsResponse {
   >;
 }
 
+export interface PanelUser {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+  is_superuser: boolean;
+  center: string;
+  branch: string;
+  date_joined: string;
+  plan: string;
+  subscription_expires_at: string | null;
+  subscription_active: boolean;
+  telegram_status?: 'unlinked' | 'unverified' | 'verified';
+  teacher_quota?: { pro: number; premium: number } | null;
+  anonymized_at?: string | null;
+}
+
+export interface AccountAnonymizationReview {
+  eligible: boolean;
+  code: 'eligible' | 'protected_account' | 'already_anonymized' | 'owns_resources';
+  owned: { groups: number; tests: number; courses: number };
+  retained: { attempts: number; results: number; submissions: number; payments: number };
+}
+
+export interface TeacherReassignmentPreview {
+  owned: { groups: number; tests: number; courses: number };
+  candidates: { id: number; name: string; email: string }[];
+}
+
+export interface ManagedPerson {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export interface AdminAttemptRow {
+  id: number;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  voided_at: string | null;
+  student: { id: number; name: string; email: string };
+  score: string | null;
+  max_score: string | null;
+  percentage: string | null;
+  grading_status: string | null;
+}
+
+export interface AdminAttemptPage {
+  test: { id: number; title: string };
+  results: AdminAttemptRow[];
+  page: number;
+  total_pages: number;
+  total: number;
+}
+
+export interface AdminAttemptReview {
+  attempt: {
+    id: number; status: string; voided_at: string | null; void_reason: string; started_at: string; completed_at: string | null;
+    student: { id: number; name: string }; test: { id: number; title: string; subject: string };
+  };
+  result: Record<string, string | number | boolean> | null;
+  answers: { question_id: number; position: number; question: string; type: string; selected: string[]; text_answer: string; is_correct: boolean | null }[];
+  history: { action: string; reason: string; actor_id: number; created_at: string; details: Record<string, unknown> }[];
+  can_void: boolean;
+  can_regrade: boolean;
+}
+
+export interface TestManagementPlan {
+  test: { id: number; title: string; status: string; subject: string };
+  owner: ManagedPerson | null;
+  impact: {
+    questions_count: number;
+    attempts_count: number;
+    results_count: number;
+    assignments_count: number;
+    in_progress_attempts: number;
+    removable_assignments: number;
+    retained_assignments: number;
+    classroom_link: boolean;
+  };
+  removable_assignments: { id: number; title: string; group: string | null; status: string }[];
+  blockers: string[];
+  options: Record<
+    'archive' | 'restore' | 'unpublish' | 'transfer_owner' | 'new_version' | 'remove_assignments' | 'permanent_delete',
+    boolean
+  >;
+  delete_detail: string;
+  candidate_owners: ManagedPerson[];
+}
+
 export const Panel = {
   dashboard: () => api<PanelDashboardResponse>('/api/v1/panel/dashboard/'),
   aiMetrics: () => api<PanelAiMetricsResponse>('/api/v1/panel/ai-metrics/'),
   cohorts: () => api<CohortAnalyticsResponse>('/api/v1/panel/analytics/cohorts/'),
   tests: (
-    qOrParams: string | { q?: string; status?: string; subject?: string; page?: number; page_size?: number } = '',
+    qOrParams: string | { q?: string; status?: string; subject?: string; audience?: string; creator_id?: string; page?: number; page_size?: number } = '',
     status = '',
   ) => {
     let qs = '';
@@ -1714,6 +1822,8 @@ export const Panel = {
       if (qOrParams.q) sp.set('q', qOrParams.q);
       if (qOrParams.status) sp.set('status', qOrParams.status);
       if (qOrParams.subject) sp.set('subject', qOrParams.subject);
+      if (qOrParams.audience) sp.set('audience', qOrParams.audience);
+      if (qOrParams.creator_id) sp.set('creator_id', qOrParams.creator_id);
       if (qOrParams.page) sp.set('page', String(qOrParams.page));
       if (qOrParams.page_size) sp.set('page_size', String(qOrParams.page_size));
       qs = sp.toString() ? `?${sp.toString()}` : '';
@@ -1725,6 +1835,7 @@ export const Panel = {
     }
     return api<{
       results: Record<string, unknown>[];
+      authors?: { id: number; first_name: string; last_name: string; email: string }[];
       statuses: { value: string; label: string }[];
       stats?: {
         total_count: number;
@@ -1782,13 +1893,60 @@ export const Panel = {
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteTest: (id: number | string) =>
     api<unknown>(`/api/v1/panel/tests/${id}/`, { method: 'DELETE' }),
+  permanentDeletionPreview: (id: number) => api<{
+    eligible: boolean;
+    detail: string;
+    impact: { questions_count: number; attempts_count: number; results_count: number; assignments_count: number };
+  }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
+  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  testAttempts: (id: number | string, params: { status?: string; q?: string; page?: number } = {}) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<AdminAttemptPage>(`/api/v1/panel/tests/${id}/attempts/?${sp.toString()}`);
+  },
+  attemptReview: (id: number) => api<AdminAttemptReview>(`/api/v1/panel/attempts/${id}/`),
+  attemptAction: (id: number, payload: { action: 'void' | 'regrade'; reason: string; confirmation: string; password: string; notify: boolean }) =>
+    api<{ review: AdminAttemptReview }>(`/api/v1/panel/attempts/${id}/`, { method: 'POST', body: JSON.stringify(payload) }),
+  correctAnswerKey: (testId: number | string, questionId: number | string, payload: {
+    correct_choice_ids?: number[]; correct_text?: string; reason: string; confirmation: string; password: string; notify: boolean;
+  }) => api<{ regraded: number; changed: number }>(`/api/v1/panel/tests/${testId}/questions/${questionId}/correct-key/`, {
+    method: 'POST', body: JSON.stringify(payload),
+  }),
+  testManagement: (id: number) => api<TestManagementPlan>(`/api/v1/panel/tests/${id}/management/`),
+  transferTestOwner: (id: number, payload: { owner_id: number; reason: string }) =>
+    api<TestManagementPlan>(`/api/v1/panel/tests/${id}/transfer-owner/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeTestAssignments: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<{ outcome: { removed: number; retained: number; detached_group: boolean }; plan: TestManagementPlan }>(
+      `/api/v1/panel/tests/${id}/remove-assignments/`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  accountAnonymization: (id: number) => api<AccountAnonymizationReview>(`/api/v1/panel/users/${id}/anonymize/`),
+  anonymizeAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<unknown>(`/api/v1/panel/users/${id}/anonymize/`, { method: 'POST', body: JSON.stringify(payload) }),
+  teacherReassignment: (id: number) =>
+    api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
+  reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
+    api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
+  accountDeletionPreview: (id: number) => api<{
+    eligible: boolean; code: string; impact: { groups: number; tests: number; assignments: number; students: number };
+  }>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   setStatus: (id: number | string, status: string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, {
       method: 'POST',
       body: JSON.stringify({ status }),
     }),
   questions: (testId: number | string) =>
-    api<{ test: Record<string, unknown>; results: Record<string, unknown>[] }>(
+    api<{
+      test: Record<string, unknown>;
+      results: Record<string, unknown>[];
+      content_lock?: { code: string; attempts: { in_progress: number; total: number } } | null;
+    }>(
       `/api/v1/panel/tests/${testId}/questions/`,
     ),
   visibilityAudit: () =>
@@ -1846,7 +2004,7 @@ export const Panel = {
   deleteTopic: (id: number | string) =>
     api<unknown>(`/api/v1/panel/topics/${id}/`, { method: 'DELETE' }),
   users: (params: Record<string, string> = {}) =>
-    api<{ results: Record<string, unknown>[]; roles: { value: string; label: string }[] }>(
+    api<{ results: PanelUser[]; roles: { value: string; label: string }[]; centers: { id: number; name: string }[]; page: number; total_pages: number; total: number }>(
       `/api/v1/panel/users/?${new URLSearchParams(params).toString()}`,
     ),
   setRole: (id: number | string, role: string) =>
@@ -1854,16 +2012,36 @@ export const Panel = {
       method: 'POST',
       body: JSON.stringify({ role }),
     }),
-  toggleBlock: (id: number | string) =>
-    api<Record<string, unknown>>(`/api/v1/panel/users/${id}/block/`, { method: 'POST' }),
-  grantSubscription: (id: number | string, planType: string = 'pro', days: number = 30) =>
-    api<{ status: string; message: string; plan_type: string; expires_at: string; user: Record<string, unknown> }>(
+  updateUser: (id: number, changes: { first_name?: string; last_name?: string; role?: string }) =>
+    api<PanelUser>(`/api/v1/panel/users/${id}/`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  setUserActive: (id: number, active: boolean) =>
+    api<PanelUser>(`/api/v1/panel/users/${id}/block/`, { method: 'POST', body: JSON.stringify({ active }) }),
+  studentTransferOptions: (id: number) =>
+    api<{ memberships: { id: number; name: string }[]; destinations: { id: number; name: string }[] }>(`/api/v1/panel/users/${id}/transfer-classroom/`),
+  transferStudent: (id: number, sourceId: number, destinationId: number, reason: string) =>
+    api<void>(`/api/v1/panel/users/${id}/transfer-classroom/`, {
+      method: 'POST', body: JSON.stringify({ source_id: sourceId, destination_id: destinationId, reason }),
+    }),
+  disconnectTelegram: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/disconnect-telegram/`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
+  allocateTeacherQuota: (id: number, payload: { quota_type: string; amount: number; reason: string; request_id: string }) =>
+    api<{ message: string }>(`/api/v1/panel/teachers/${id}/allocate-quota/`, { method: 'POST', body: JSON.stringify(payload) }),
+  grantSubscription: (id: number, payload: { plan_type: string; days: number; reason: string; request_id: string }) =>
+    api<{ status: string; message: string; user: PanelUser }>(
       `/api/v1/panel/users/${id}/grant-subscription/`,
       {
         method: 'POST',
-        body: JSON.stringify({ plan_type: planType, days }),
+        body: JSON.stringify(payload),
       },
     ),
+  subscriptionHistory: (id: number) => api<{
+    history: { action: string; created_at: string; details: { plan?: string; reason?: string } }[];
+    verified_payments: { id: number; plan_name: string; amount: string; currency: string; status: 'completed' | 'refunded'; created_at: string }[];
+  }>(`/api/v1/panel/users/${id}/subscription/`),
+  revokeSubscription: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/subscription/`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
   groups: () => api<{ results: PanelGroupItem[] }>('/api/v1/panel/groups/'),
   createGroup: (payload: { name: string; subject: string; teacher_id: number; monthly_fee?: number }) =>
     api<PanelGroupItem & { message?: string }>('/api/v1/panel/groups/', {
@@ -3260,8 +3438,16 @@ export interface LeagueLeaderboardResponse {
   resets_in_hours: number;
 }
 
+// Layout and Dashboard both ask for the streak on first paint: share one request.
+let streakInFlight: Promise<StreakInfoResponse> | null = null;
+
 export const GamificationApi = {
-  streak: () => api<StreakInfoResponse>('/api/v1/gamification/streak/'),
+  streak: () => {
+    streakInFlight ??= api<StreakInfoResponse>('/api/v1/gamification/streak/').finally(() => {
+      streakInFlight = null;
+    });
+    return streakInFlight;
+  },
   league: () => api<LeagueLeaderboardResponse>('/api/v1/gamification/league/'),
 };
 
@@ -3295,8 +3481,6 @@ export interface GroupJoinPreview {
   subject: string;
   subject_display: string;
   student_count: number;
-  invite_token: string;
-  invite_code: string;
   is_member?: boolean;
 }
 
@@ -3310,7 +3494,7 @@ export interface GroupJoinResult {
 
 export const GroupInviteApi = {
   preview: (token: string) =>
-    api<GroupJoinPreview>(`/api/v1/groups/join/${encodeURIComponent(token)}/`),
+    api<GroupJoinPreview | { requires_login: true }>(`/api/v1/groups/join/${encodeURIComponent(token)}/`),
   join: (token: string) =>
     api<GroupJoinResult>(`/api/v1/groups/join/${encodeURIComponent(token)}/`, {
       method: 'POST',
@@ -3390,7 +3574,7 @@ export const ClassroomApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  studentJoin: (payload: { code?: string; token?: string }) =>
+  studentJoin: (payload: { code?: string; token?: string; reference?: string }) =>
     api<StudentJoinResponse>('/api/classroom/student/join/', {
       method: 'POST',
       body: JSON.stringify(payload),

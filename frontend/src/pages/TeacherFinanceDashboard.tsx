@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellRing, CreditCard, Sparkles, Users, Wallet } from 'lucide-react';
 
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { apiFetch } from '../lib/api';
+import { ConfirmDialog } from '../components/ui';
 
 interface StudentFinanceRow {
   id: number;
@@ -62,6 +63,8 @@ export default function TeacherFinanceDashboard() {
   const [failed, setFailed] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [rowBusy, setRowBusy] = useState<number | null>(null);
+  const [confirmation, setConfirmation] = useState<{ student: StudentFinanceRow; action: 'tuition' | 'pro' | 'premium'; requestId: string }>();
+  const submitting = useRef(false);
   const [reload, setReload] = useState(0);
   const financeKey = `${selectedGroupId}:${reload}`;
   const loading = selectedGroupId !== null && financeLoadedKey !== financeKey;
@@ -94,11 +97,6 @@ export default function TeacherFinanceDashboard() {
     return () => { active = false; };
   }, []);
 
-  const loadFinance = useCallback(async (groupId: number) => {
-    const data = await apiFetch<GroupFinanceData>(`/api/v1/courses/groups/${groupId}/finance-summary/`);
-    setFinanceData(data);
-  }, []);
-
   useEffect(() => {
     if (!selectedGroupId) return;
     let alive = true;
@@ -127,38 +125,33 @@ export default function TeacherFinanceDashboard() {
     }
   };
 
-  const handleRecordPayment = async (studentId: number) => {
-    if (!selectedGroupId) return;
+  const handleFinanceAction = async () => {
+    if (!selectedGroupId || !confirmation || submitting.current) return;
+    const studentId = confirmation.student.student_id;
+    const tuition = confirmation.action === 'tuition';
+    const path = `/api/v1/courses/groups/${selectedGroupId}`;
+    submitting.current = true;
     setRowBusy(studentId);
     try {
       const res = await apiFetch<{ status: string; message: string }>(
-        `/api/v1/courses/groups/${selectedGroupId}/record-payment/`,
-        { method: 'POST', body: JSON.stringify({ student_id: studentId, extend_days: 30 }) },
+        tuition ? `${path}/record-payment/` : `${path}/students/${studentId}/activate-quota/`,
+        { method: 'POST', body: JSON.stringify(tuition
+          ? { student_id: studentId, extend_days: 30, request_id: confirmation.requestId }
+          : { plan_type: confirmation.action, request_id: confirmation.requestId }) },
       );
-      toast.success(res.message || t('tf_paid_saved'));
-      await loadFinance(selectedGroupId);
+      toast.success(res.message || t(tuition ? 'tf_paid_saved' : 'tf_quota_done'));
+      setConfirmation(undefined);
+      setReload((current) => current + 1);
     } catch (err) {
-      toast.error(errText(err, 'tf_paid_failed'));
+      toast.error(errText(err, tuition ? 'tf_paid_failed' : 'tf_quota_failed'));
     } finally {
+      submitting.current = false;
       setRowBusy(null);
     }
   };
 
-  const handleActivateQuota = async (studentId: number, planType: 'pro' | 'premium') => {
-    if (!selectedGroupId) return;
-    setRowBusy(studentId);
-    try {
-      const res = await apiFetch<{ status: string; message: string }>(
-        `/api/v1/courses/groups/${selectedGroupId}/students/${studentId}/activate-quota/`,
-        { method: 'POST', body: JSON.stringify({ plan_type: planType }) },
-      );
-      toast.success(res.message || t('tf_quota_done'));
-      await loadFinance(selectedGroupId);
-    } catch (err) {
-      toast.error(errText(err, 'tf_quota_failed'));
-    } finally {
-      setRowBusy(null);
-    }
+  const confirmFinanceAction = (student: StudentFinanceRow, action: 'tuition' | 'pro' | 'premium') => {
+    setConfirmation({ student, action, requestId: crypto.randomUUID() });
   };
 
   const debtors = financeData ? financeData.overdue_count + financeData.due_soon_count : 0;
@@ -325,7 +318,7 @@ export default function TeacherFinanceDashboard() {
                       <button
                         type="button"
                         className="ui-btn ui-btn--sm"
-                        onClick={() => void handleRecordPayment(st.student_id)}
+                        onClick={() => confirmFinanceAction(st, 'tuition')}
                         disabled={rowBusy === st.student_id}
                         title={t('tf_mark_paid_hint')}
                       >
@@ -334,7 +327,7 @@ export default function TeacherFinanceDashboard() {
                       <button
                         type="button"
                         className="ui-btn ui-btn--sm"
-                        onClick={() => void handleActivateQuota(st.student_id, 'pro')}
+                        onClick={() => confirmFinanceAction(st, 'pro')}
                         disabled={financeData.pro_quota_balance <= 0 || rowBusy === st.student_id}
                         title={t('tf_give_hint').replace('{plan}', 'PRO')}
                       >
@@ -343,7 +336,7 @@ export default function TeacherFinanceDashboard() {
                       <button
                         type="button"
                         className="ui-btn ui-btn--sm"
-                        onClick={() => void handleActivateQuota(st.student_id, 'premium')}
+                        onClick={() => confirmFinanceAction(st, 'premium')}
                         disabled={financeData.premium_quota_balance <= 0 || rowBusy === st.student_id}
                         title={t('tf_give_hint').replace('{plan}', 'PREMIUM')}
                       >
@@ -359,6 +352,13 @@ export default function TeacherFinanceDashboard() {
           </section>
         </>
       )}
+      <ConfirmDialog open={Boolean(confirmation)} loading={rowBusy !== null}
+        title={confirmation?.action === 'tuition' ? t('tf_mark_paid') : t('pu_subscription', 'Subscription')}
+        message={confirmation?.action === 'tuition'
+          ? t('tf_confirm_tuition', 'Record tuition for {student} and extend the tuition due date by 30 days.').replace('{student}', confirmation.student.full_name)
+          : t('tf_confirm_license', 'Use one {plan} license to grant {student} 30 days of platform access.')
+            .replace('{plan}', confirmation?.action.toUpperCase() ?? '').replace('{student}', confirmation?.student.full_name ?? '')}
+        onClose={() => { if (!submitting.current) setConfirmation(undefined); }} onConfirm={() => void handleFinanceAction()} />
     </div>
   );
 }

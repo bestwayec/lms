@@ -2,32 +2,52 @@
 
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
 from apps.accounts.access import is_platform_admin
-from apps.accounts.models import Profile, User
+from apps.accounts.models import AdministrativeAuditEvent, Profile, User
+from apps.accounts.services.admin_accounts import (
+    account_removal_review,
+    anonymization_review,
+    anonymize_account,
+    lock_account_mutation,
+    owned_resources,
+    reassign_teacher_resources,
+    record_account_change,
+    revoke_account_sessions,
+)
 from apps.essays.models import EssaySubmission, EssayTopic
-from apps.payments.models import PaymentRequest, UserSubscription
+from apps.organizations.models import LearningCenter
+from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentRequest, SubscriptionPlan, UserSubscription
 from apps.tests.admin_test_service import (
     annotate_test_metrics,
     apply_studio_tests_visibility_transition,
+    build_test_management_plan,
     archive_test,
     audit_public_studio_tests,
     calculate_test_stats,
     check_safe_deletion,
+    delete_test_content,
     duplicate_test,
     execute_bulk_action,
     get_scoped_tests_queryset,
     log_test_audit,
     preview_bulk_action,
+    remove_unused_assignments,
     restore_test,
+    transfer_test_ownership,
     unpublish_test,
 )
+from apps.tests.content_integrity import ContentLocked, assert_content_editable, assert_settings_editable
 from apps.tests.models import (
     Choice,
     GapBlank,
@@ -46,6 +66,7 @@ from .permissions import (
 )
 from .serializers import (
     EssayTopicSerializer,
+    PaymentHistorySerializer,
     QuestionAdminSerializer,
     TestAdminSerializer,
     UserAdminSerializer,
@@ -226,6 +247,28 @@ def cohort_analytics_view(request):
 # ---------------------------------------------------------------------------
 # Tests — Admin Test Control Center 4.0
 # ---------------------------------------------------------------------------
+def _test_course_in_scope(user, course):
+    if is_platform_admin(user) or course.teacher_id == user.pk:
+        return True
+    if user.role != "center_admin":
+        return False
+
+    from apps.tests.access_policy import user_center_ids
+
+    return bool(user_center_ids(user) & user_center_ids(course.teacher))
+
+
+def _test_scope_error(serializer, user, instance=None):
+    course = serializer.validated_data.get("course")
+    module = serializer.validated_data.get("module", instance.module if instance else None)
+    if course is not None and not _test_course_in_scope(user, course):
+        return Response({"code": "course_out_of_scope"}, status=403)
+    effective_course = course or (instance.course if instance else None)
+    if module is not None and (effective_course is None or module.course_id != effective_course.pk):
+        return Response({"code": "module_course_mismatch"}, status=400)
+    return None
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsTeacherOrAdmin])
 def tests_view(request):
@@ -233,6 +276,9 @@ def tests_view(request):
         ser = TestAdminSerializer(data=request.data)
         if not ser.is_valid():
             return Response(ser.errors, status=400)
+        failure = _test_scope_error(ser, request.user)
+        if failure is not None:
+            return failure
         test = ser.save(created_by=request.user)
         return Response(TestAdminSerializer(test).data, status=201)
 
@@ -245,6 +291,7 @@ def tests_view(request):
     subject = (request.GET.get("subject") or "").strip()
     creator_id = request.GET.get("creator_id")
     center_id = request.GET.get("center_id")
+    audience = (request.GET.get("audience") or "").strip().upper()
 
     if q:
         qs = qs.filter(
@@ -282,6 +329,14 @@ def tests_view(request):
         except (ValueError, TypeError):
             pass
 
+    if audience:
+        from apps.tests.access_policy import effective_audience_q
+
+        audience_filter = effective_audience_q().get(audience)
+        if audience_filter is None:
+            return Response({"code": "invalid_audience"}, status=400)
+        qs = qs.filter(audience_filter)
+
     qs = annotate_test_metrics(qs)
     total_filtered = qs.count()
 
@@ -295,12 +350,16 @@ def tests_view(request):
         page_size = 25
 
     offset = (page - 1) * page_size
-    tests = list(qs.order_by("-created_at")[offset : offset + page_size])
+    tests = list(qs.order_by("-created_at", "-id")[offset : offset + page_size])
     total_pages = (total_filtered + page_size - 1) // page_size if total_filtered else 1
 
     return Response(
         {
             "results": TestAdminSerializer(tests, many=True).data,
+            "authors": list(
+                User.objects.filter(pk__in=base_qs.order_by().values("created_by_id"))
+                .order_by("first_name", "last_name", "pk").values("id", "first_name", "last_name", "email")
+            ),
             "statuses": [
                 {"value": "", "label": "Barchasi"},
                 {"value": "published", "label": "E'lon qilingan"},
@@ -326,19 +385,13 @@ def test_detail_view(request, test_id: int):
         return Response({"detail": "Sizda ushbu testni boshqarish huquqi yo'q."}, status=403)
 
     if request.method == "DELETE":
-        is_safe, reason, details = check_safe_deletion(test)
-        if not is_safe:
-            return Response(
-                {
-                    "detail": reason,
-                    "can_archive": True,
-                    "details": details,
-                },
-                status=409,
-            )
-        from apps.tests.admin_test_service import DELETION
-        log_test_audit(request.user, test, DELETION, f"Test o'chirildi: #{test.id}")
-        test.delete()
+        with transaction.atomic():
+            test = get_object_or_404(Test.objects.select_for_update(), id=test_id)
+            if not scoped_qs.filter(id=test.id).exists():
+                return Response({"detail": "Sizda ushbu testni boshqarish huquqi yo'q."}, status=403)
+            is_safe, reason, details = delete_test_content(test, request.user)
+            if not is_safe:
+                return Response({"detail": reason, "can_archive": True, "details": details}, status=409)
         return Response(status=204)
 
     ser = TestAdminSerializer(
@@ -349,10 +402,136 @@ def test_detail_view(request, test_id: int):
     if request.method == "PATCH":
         if not ser.is_valid():
             return Response(ser.errors, status=400)
+        failure = _test_scope_error(ser, request.user, test)
+        if failure is not None:
+            return failure
+        changed = [field for field, value in ser.validated_data.items() if getattr(test, field, None) != value]
+        try:
+            assert_settings_editable(test, changed)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser.save()
     return Response(
         TestAdminSerializer(test).data if request.method == "GET" else ser.data
     )
+
+
+class PermanentDeletionThrottle(UserRateThrottle):
+    scope = "permanent-deletion-reauth"
+    rate = "5/min"
+
+    def allow_request(self, request, view):
+        return request.method == "GET" or super().allow_request(request, view)
+
+
+def _deletion_credentials(request, phrase):
+    reason = request.data.get("reason")
+    confirmation = request.data.get("confirmation")
+    password = request.data.get("password")
+    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 500:
+        raise ValidationError({"detail": "O'chirish sababi 10–500 belgidan iborat bo'lishi kerak."})
+    if confirmation != phrase:
+        raise ValidationError({"detail": "Tasdiqlash matni noto'g'ri."})
+    if not isinstance(password, str) or not password or len(password) > 4096:
+        raise ValidationError({"detail": "Joriy parolni kiriting."})
+    return reason.strip(), password
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def test_permanent_delete_view(request, test_id: int):
+    if request.method == "GET":
+        test = get_object_or_404(Test, pk=test_id)
+        permitted, message, impact = check_safe_deletion(test, allow_archived=True)
+        return Response({"eligible": permitted, "detail": message, "impact": impact})
+
+    reason, password = _deletion_credentials(request, f"DELETE {test_id}")
+
+    with transaction.atomic():
+        actor = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
+        if not is_platform_admin(actor) or not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        permitted, message, impact = delete_test_content(test, actor, reason=reason, allow_archived=True)
+        if not permitted:
+            return Response({"detail": message, "impact": impact}, status=409)
+    return Response(status=204)
+
+
+def _admin_reason(request):
+    reason = request.data.get("reason")
+    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 500:
+        raise ValidationError({"detail": "Ma'muriy sabab 10–500 belgidan iborat bo'lishi kerak."})
+    return reason.strip()
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def test_management_view(request, test_id: int):
+    """Dependency review and the lifecycle options a platform admin may use."""
+    test = get_object_or_404(Test.objects.select_related("created_by", "course"), pk=test_id)
+    return Response(build_test_management_plan(test))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def test_transfer_owner_view(request, test_id: int):
+    reason = _admin_reason(request)
+    owner_id = request.data.get("owner_id")
+    if type(owner_id) is not int or not 0 < owner_id < 2**63:
+        return Response({"detail": "Yangi egani tanlang."}, status=400)
+    with transaction.atomic():
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        new_owner = get_object_or_404(User.objects.select_for_update(), pk=owner_id)
+        try:
+            transfer_test_ownership(test, new_owner, request.user, reason=reason)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=409)
+    return Response(build_test_management_plan(test))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def test_remove_assignments_view(request, test_id: int):
+    reason, password = _deletion_credentials(request, f"REMOVE ASSIGNMENTS {test_id}")
+    with transaction.atomic():
+        actor = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
+        if not is_platform_admin(actor) or not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        try:
+            outcome = remove_unused_assignments(test, actor, reason=reason)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=409)
+    return Response({"outcome": outcome, "plan": build_test_management_plan(test)})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_permanent_delete_view(request, user_id: int):
+    if request.method == "GET":
+        target = get_object_or_404(User, pk=user_id)
+        collector, impact, code = account_removal_review(target)
+        return Response({"eligible": collector is not None, "impact": impact, "code": code})
+
+    reason, password = _deletion_credentials(request, f"DELETE ACCOUNT {user_id}")
+    with transaction.atomic():
+        actor, target = lock_account_mutation(request.user.pk, user_id)
+        if not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        collector, impact, code = account_removal_review(target)
+        if collector is None:
+            return Response({"detail": "This account must be retained.", "code": code, "impact": impact}, status=409)
+        revoke_account_sessions(target)
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
+            details={"role": target.role, **impact},
+        )
+        collector.delete()
+    return Response(status=204)
 
 
 @api_view(["POST"])
@@ -562,6 +741,10 @@ def _save_matching(question: Question, payload: dict | None) -> None:
 def questions_view(request, test_id: int):
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = QuestionAdminSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
@@ -581,10 +764,16 @@ def questions_view(request, test_id: int):
             _save_matching(question, request.data.get("matching"))
         return Response(QuestionAdminSerializer(question).data, status=201)
     questions = test.questions.prefetch_related("choices").order_by("position")
+    try:
+        assert_content_editable(test)
+        lock = None
+    except ContentLocked as exc:
+        lock = {"code": exc.code, "attempts": exc.state}
     return Response(
         {
             "test": TestAdminSerializer(test).data,
             "results": QuestionAdminSerializer(questions, many=True).data,
+            "content_lock": lock,
         }
     )
 
@@ -592,7 +781,11 @@ def questions_view(request, test_id: int):
 @api_view(["PATCH", "DELETE"])
 @permission_classes([IsPanelAdmin])
 def question_detail_view(request, test_id: int, question_id: int):
-    question = get_object_or_404(Question, id=question_id, test_id=test_id)
+    question = get_object_or_404(Question.objects.select_related("test"), id=question_id, test_id=test_id)
+    try:
+        assert_content_editable(question.test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     if request.method == "DELETE":
         question.delete()
         return Response(status=204)
@@ -621,6 +814,10 @@ def sections_view(request, test_id: int):
 
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = ExamSectionSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
@@ -637,6 +834,10 @@ def passages_view(request, test_id: int):
 
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = ReadingPassageSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
@@ -698,12 +899,215 @@ def topic_detail_view(request, topic_id: int):
 # ---------------------------------------------------------------------------
 @api_view(["GET"])
 @permission_classes([IsPanelAdmin])
+def billing_plans_view(request):
+    from apps.payments.billing_admin import list_plans
+
+    subjects = [{"value": v, "label": str(label)} for v, label in Test._meta.get_field("subject").choices]
+    return Response({"results": list_plans(), "subjects": subjects})
+
+
+@api_view(["PATCH"])
+@permission_classes([IsPanelAdmin])
+def billing_plan_detail_view(request, plan_id: int):
+    from apps.payments.billing_admin import BillingError, plan_payload, update_plan
+
+    reason = _admin_reason(request)
+    get_object_or_404(SubscriptionPlan, pk=plan_id)
+    try:
+        plan = update_plan(plan_id, request.data, request.user, reason=reason)
+    except BillingError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    except DjangoValidationError as exc:
+        return Response({"detail": "; ".join(exc.messages)}, status=400)
+    return Response(plan_payload(plan))
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def billing_payments_view(request):
+    from apps.payments.billing_admin import payment_history
+
+    page = request.GET.get("page", "1")
+    return Response(payment_history(
+        status=request.GET.get("status") or "", method=request.GET.get("method") or "",
+        query=request.GET.get("q") or "", page=int(page) if page.isdecimal() and len(page) < 6 else 1,
+    ))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def billing_refund_view(request, payment_id: int):
+    from apps.payments.billing_admin import BillingError, record_refund
+
+    reason, password = _deletion_credentials(request, f"REFUND {payment_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    get_object_or_404(PaymentHistory, pk=payment_id)
+    try:
+        outcome = record_refund(payment_id, request.user, reason=reason, revoke=request.data.get("revoke") is True)
+    except BillingError as exc:
+        return Response({"detail": str(exc)}, status=409)
+    return Response(outcome)
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def test_attempts_admin_view(request, test_id: int):
+    """Real attempts of one test with their counted or voided result, newest first."""
+    from apps.results.models import Result
+
+    test = get_object_or_404(Test, pk=test_id)
+    attempts = TestAttempt.objects.filter(test=test, is_preview=False).select_related("student").order_by("-started_at")
+    status = request.GET.get("status")
+    if status == "voided":
+        attempts = attempts.filter(voided_at__isnull=False)
+    elif status in {c for c, _ in TestAttempt.Status.choices}:
+        attempts = attempts.filter(status=status, voided_at__isnull=True)
+    q = (request.GET.get("q") or "").strip()
+    if q:
+        attempts = attempts.filter(Q(student__email__icontains=q) | Q(student__first_name__icontains=q)
+                                   | Q(student__last_name__icontains=q))
+    from django.core.paginator import Paginator
+
+    page = Paginator(attempts, 25).get_page(request.GET.get("page", 1))
+    results = {r.attempt_id: r for r in Result.all_objects.filter(attempt__in=list(page.object_list))}
+    return Response({
+        "test": {"id": test.pk, "title": test.title},
+        "results": [{
+            "id": a.pk, "status": a.status, "started_at": a.started_at, "completed_at": a.completed_at,
+            "voided_at": a.voided_at,
+            "student": {"id": a.student_id, "name": a.student.get_full_name() or a.student.email, "email": a.student.email},
+            "score": str(results[a.pk].score) if a.pk in results else None,
+            "max_score": str(results[a.pk].max_score) if a.pk in results else None,
+            "percentage": str(results[a.pk].percentage) if a.pk in results else None,
+            "grading_status": results[a.pk].grading_status if a.pk in results else None,
+        } for a in page.object_list],
+        "page": page.number, "total_pages": page.paginator.num_pages, "total": page.paginator.count,
+    })
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def attempt_admin_view(request, attempt_id: int):
+    """GET review; POST {action: void|regrade, reason, confirmation, password}."""
+    from apps.tests.attempt_admin_service import AttemptAdminError, attempt_review, regrade_attempt, void_attempt
+
+    attempt = get_object_or_404(TestAttempt.objects.select_related("test", "student"), pk=attempt_id)
+    if request.method == "GET":
+        return Response(attempt_review(attempt))
+    action = request.data.get("action")
+    if action not in ("void", "regrade"):
+        return Response({"detail": "Unknown action."}, status=400)
+    reason, password = _deletion_credentials(request, f"{action.upper()} {attempt_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    try:
+        outcome = (void_attempt if action == "void" else regrade_attempt)(
+            attempt_id, request.user, reason=reason, notify=request.data.get("notify", True) is not False,
+        )
+    except AttemptAdminError as exc:
+        return Response({"detail": exc.detail, "code": exc.code}, status=409)
+    attempt.refresh_from_db()
+    return Response({"outcome": outcome, "review": attempt_review(attempt)})
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def question_key_correction_view(request, test_id: int, question_id: int):
+    """Correct a wrong answer key in place and regrade every finished attempt."""
+    from apps.tests.attempt_admin_service import AttemptAdminError, correct_answer_key
+
+    get_object_or_404(Question, pk=question_id, test_id=test_id)
+    reason, password = _deletion_credentials(request, f"CORRECT KEY {question_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    choice_ids = request.data.get("correct_choice_ids")
+    if choice_ids is not None and (not isinstance(choice_ids, list) or not all(type(i) is int for i in choice_ids)):
+        return Response({"detail": "correct_choice_ids must be a list of IDs."}, status=400)
+    try:
+        outcome = correct_answer_key(
+            question_id, request.user, reason=reason, correct_choice_ids=choice_ids,
+            correct_text=request.data.get("correct_text"), notify=request.data.get("notify", True) is not False,
+        )
+    except AttemptAdminError as exc:
+        return Response({"detail": exc.detail, "code": exc.code}, status=409)
+    return Response(outcome)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_anonymize_view(request, user_id: int):
+    """Remove personal data but keep attempts, results, submissions, payments and audit history."""
+    if request.method == "GET":
+        return Response(anonymization_review(get_object_or_404(User, pk=user_id)))
+    reason, password = _deletion_credentials(request, f"ANONYMIZE {user_id}")
+    with transaction.atomic():
+        actor, target = lock_account_mutation(request.user.pk, user_id)
+        if not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        retained = anonymize_account(target, actor, reason=reason)
+    return Response({"retained": retained, "user": UserAdminSerializer(target).data})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+def user_reassign_resources_view(request, user_id: int):
+    """Hand a teacher's classrooms, tests and courses to another active teacher."""
+    if request.method == "GET":
+        source = get_object_or_404(User, pk=user_id)
+        center_id = source.learning_center_id or (source.branch.center_id if source.branch_id else None)
+        candidates = User.objects.filter(role=User.Role.TEACHER, is_active=True, anonymized_at__isnull=True).exclude(
+            pk=source.pk,
+        )
+        if center_id:
+            candidates = candidates.filter(
+                Q(learning_center_id=center_id) | Q(branch__center_id=center_id)
+                | Q(learning_center__isnull=True, branch__isnull=True)
+            )
+        return Response({
+            "owned": owned_resources(source),
+            "candidates": [
+                {"id": u.pk, "name": u.get_full_name() or u.email, "email": u.email}
+                for u in candidates.order_by("first_name", "last_name", "email")[:200]
+            ],
+        })
+    reason = _admin_reason(request)
+    destination_id = request.data.get("destination_id")
+    if type(destination_id) is not int or not 0 < destination_id < 2**63:
+        return Response({"detail": "Choose the receiving teacher."}, status=400)
+    with transaction.atomic():
+        actor, source = lock_account_mutation(request.user.pk, user_id)
+        destination = get_object_or_404(User.objects.select_for_update(), pk=destination_id)
+        moved = reassign_teacher_resources(source, destination, actor, reason=reason)
+    return Response({"moved": moved, "owned": owned_resources(source)})
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
 def users_view(request):
-    qs = User.objects.all()
+    qs = User.objects.select_related("subscription__plan", "branch", "learning_center", "teacher_profile")
     q = (request.GET.get("q") or "").strip()
     role = (request.GET.get("role") or "").strip()
     status = (request.GET.get("status") or "").strip()
     joined = (request.GET.get("joined") or "").strip()
+    plan = (request.GET.get("plan") or "").strip().lower()
+    active_subscription = Q(subscription__status=UserSubscription.Status.ACTIVE) & (
+        Q(subscription__expires_at__isnull=True) | Q(subscription__expires_at__gt=timezone.now())
+    )
+    if plan in {SubscriptionPlan.PlanType.PRO, SubscriptionPlan.PlanType.PREMIUM}:
+        qs = qs.filter(active_subscription, subscription__plan__plan_type=plan)
+    elif plan == "free":
+        qs = qs.exclude(active_subscription & ~Q(subscription__plan__plan_type="free"))
+    center_id = request.GET.get("center")
+    if center_id and center_id.isdecimal() and len(center_id) <= 15:
+        qs = qs.filter(Q(learning_center_id=int(center_id)) | Q(branch__center_id=int(center_id)))
+    subject = request.GET.get("subject")
+    if subject in {value for value, _ in Profile._meta.get_field("active_subject").choices}:
+        qs = qs.filter(profile__active_subject=subject)
     if q:
         qs = qs.filter(
             Q(first_name__icontains=q)
@@ -722,56 +1126,166 @@ def users_view(request):
         qs = qs.filter(date_joined__gte=timezone.now() - timezone.timedelta(days=7))
     elif joined == "30d":
         qs = qs.filter(date_joined__gte=timezone.now() - timezone.timedelta(days=30))
+    from django.core.paginator import Paginator
+
+    page = Paginator(qs.order_by("-date_joined", "-pk"), 25).get_page(request.GET.get("page", 1))
     return Response(
         {
             "results": UserAdminSerializer(
-                qs.order_by("-date_joined")[:100], many=True
+                page.object_list, many=True
             ).data,
             "roles": [{"value": v, "label": l} for v, l in User.Role.choices],
+            "centers": list(LearningCenter.objects.order_by("name", "pk").values("id", "name")),
+            "page": page.number,
+            "total_pages": page.paginator.num_pages,
+            "total": page.paginator.count,
         }
     )
 
 
+@api_view(["PATCH"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
+def user_details_view(request, user_id: int):
+    new_role = request.data.get("role")
+    if new_role is not None and new_role not in User.Role.values:
+        return Response({"detail": "Invalid role."}, status=400)
+    actor, target = lock_account_mutation(request.user.pk, user_id, new_role=new_role)
+    fields = ("first_name", "last_name")
+    edits = {field: request.data[field] for field in fields if field in request.data}
+    if (not edits and new_role is None) or any(not isinstance(value, str) or len(value.strip()) > 150 for value in edits.values()):
+        return Response({"detail": "Names must be text and may contain up to 150 characters."}, status=400)
+    for field, value in edits.items():
+        setattr(target, field, value.strip())
+    update_fields = list(edits)
+    if new_role is not None and new_role != target.role:
+        record_account_change(actor, target, "account.role_changed", previous=target.role, role=new_role)
+        target.role = new_role
+        revoke_account_sessions(target)
+        update_fields.extend(("role", "session_version"))
+    if update_fields:
+        target.save(update_fields=update_fields)
+    if edits:
+        record_account_change(actor, target, "account.profile_updated", fields=sorted(edits))
+    return Response(UserAdminSerializer(target).data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
+def student_classroom_transfer_view(request, user_id: int):
+    from apps.courses.group_service import add_student_to_group, remove_student_from_group
+    from apps.courses.models import StudentGroup
+
+    locked = {}
+    reason = ""
+    if request.method == "POST":
+        source_id, destination_id = request.data.get("source_id"), request.data.get("destination_id")
+        reason = request.data.get("reason")
+        if any(type(pk) is not int or not 0 < pk < 2**63 for pk in (source_id, destination_id)) or source_id == destination_id:
+            return Response({"detail": "Select two different classrooms."}, status=400)
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+            return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+        locked = {group.pk: group for group in StudentGroup.objects.select_for_update().filter(
+            pk__in=(source_id, destination_id),
+        ).order_by("pk")}
+
+    accounts = User.objects.select_for_update() if request.method == "POST" else User.objects.all()
+    student = get_object_or_404(accounts, pk=user_id, role=User.Role.STUDENT, is_active=True)
+    if student.is_superuser or student.is_staff:
+        return Response({"detail": "Protected account."}, status=403)
+    center_id = student.learning_center_id or (student.branch.center_id if student.branch_id else None)
+    groups = StudentGroup.objects.filter(
+        Q(branch__isnull=False, branch__center_id=center_id)
+        | Q(branch__isnull=True, teacher__learning_center_id=center_id),
+    )
+    destinations = groups.filter(status=StudentGroup.Status.ACTIVE).exclude(students=student)
+    memberships = student.student_groups.all()
+    if request.method == "GET":
+        return Response({"memberships": list(memberships.order_by("name").values("id", "name")),
+                         "destinations": list(destinations.order_by("name").values("id", "name"))})
+
+    if source_id not in locked or not memberships.filter(pk=source_id).exists():
+        return Response({"detail": "The student is no longer in the source classroom."}, status=409)
+    if destination_id not in locked or not destinations.filter(pk=destination_id).exists():
+        return Response({"detail": "The destination classroom is unavailable."}, status=409)
+    try:
+        add_student_to_group(locked[destination_id], student, actor=request.user, reason="administrative_transfer")
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=409)
+    remove_student_from_group(locked[source_id], student, actor=request.user, reason="administrative_transfer")
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk, subject_id=student.pk, action="account.classroom_transferred", reason=reason.strip(),
+        details={"source_id": source_id, "destination_id": destination_id},
+    )
+    return Response(status=204)
+
+
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@transaction.atomic
+def user_disconnect_telegram_view(request, user_id: int):
+    from apps.notifications.models import TelegramAuthToken
+
+    reason = request.data.get("reason")
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+        return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+    actor, target = lock_account_mutation(request.user.pk, user_id)
+    if not target.telegram_chat_id:
+        return Response(UserAdminSerializer(target).data)
+    if not (target.has_usable_password() or target.google_id):
+        return Response({"detail": "The account needs another sign-in method before removing Telegram."}, status=409)
+    TelegramAuthToken.objects.filter(user=target, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    target.telegram_link_challenges.all().delete()
+    target.telegram_chat_id = None
+    target.telegram_username = None
+    target.telegram_identity_verified_at = None
+    revoke_account_sessions(target)
+    target.save(update_fields=["telegram_chat_id", "telegram_username", "telegram_identity_verified_at", "session_version"])
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=target.pk, action="account.telegram_disconnected", reason=reason.strip(),
+    )
+    return Response(UserAdminSerializer(target).data)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
 def user_role_view(request, user_id: int):
-    target = get_object_or_404(User, id=user_id)
     new_role = str(request.data.get("role", "")).strip()
     if new_role not in {c[0] for c in User.Role.choices}:
         return Response({"detail": "Invalid role."}, status=400)
-    if target == request.user and new_role != User.Role.ADMIN:
-        return Response({"detail": "You cannot demote yourself."}, status=400)
+    actor, target = lock_account_mutation(request.user.pk, user_id, new_role=new_role)
+    if target.role == new_role:
+        return Response(UserAdminSerializer(target).data)
+    previous = target.role
     target.role = new_role
-    target.save(update_fields=["role"])
+    revoke_account_sessions(target)
+    target.save(update_fields=["role", "session_version"])
+    record_account_change(actor, target, "account.role_changed", previous=previous, role=new_role)
     return Response(UserAdminSerializer(target).data)
 
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@transaction.atomic
 def user_block_view(request, user_id: int):
-    target = get_object_or_404(User, id=user_id)
-    if target == request.user:
-        return Response({"detail": "You cannot block yourself."}, status=400)
-    was_active = target.is_active
-    target.is_active = not target.is_active
-    target.save(update_fields=["is_active"])
-    # Revoke all refresh tokens when deactivating — 7-day OutstandingToken would otherwise stay valid
-    if was_active and not target.is_active:
-        try:
-            from rest_framework_simplejwt.token_blacklist.models import (
-                BlacklistedToken,
-                OutstandingToken,
-            )
-
-            for tok in OutstandingToken.objects.filter(user=target):
-                BlacklistedToken.objects.get_or_create(token=tok)
-        except Exception:
-            # token_blacklist must stay non-fatal for the admin action
-            pass
+    actor, target = lock_account_mutation(request.user.pk, user_id)
+    active = request.data.get("active", not target.is_active)
+    if not isinstance(active, bool):
+        return Response({"detail": "Active must be true or false."}, status=400)
+    if active == target.is_active:
+        return Response(UserAdminSerializer(target).data)
+    target.is_active = active
+    if not active:
+        revoke_account_sessions(target)
+    target.save(update_fields=["is_active", "session_version"])
+    record_account_change(actor, target, "account.reactivated" if active else "account.blocked")
     return Response(UserAdminSerializer(target).data)
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@transaction.atomic
 def user_grant_subscription_view(request, user_id: int):
     """
     POST /api/v1/panel/users/<user_id>/grant-subscription/
@@ -783,23 +1297,38 @@ def user_grant_subscription_view(request, user_id: int):
         "reason": "Admin direct grant"
       }
     """
-    target = get_object_or_404(User, id=user_id)
+    target = get_object_or_404(User.objects.select_for_update(), id=user_id)
     plan_type = str(request.data.get("plan_type", "pro")).lower().strip()
     try:
         days = int(request.data.get("days", 30))
-        if days <= 0:
-            days = 30
     except (TypeError, ValueError):
-        days = 30
+        return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+    if not 1 <= days <= 3650:
+        return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
 
     reason = str(request.data.get("reason", "Admin direct grant")).strip()
+    if not 1 <= len(reason) <= 500:
+        return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+    request_id = request.data.get("request_id")
+    if request_id is not None:
+        from uuid import UUID
 
-    from apps.payments.models import SubscriptionPlan, UserSubscription
+        try:
+            request_id = str(UUID(request_id))
+        except (AttributeError, TypeError, ValueError):
+            return Response({"detail": "Invalid request identifier."}, status=400)
+        prior = AdministrativeAuditEvent.objects.filter(
+            actor_id=request.user.pk, subject_id=target.pk, action="account.subscription_granted",
+            details__request_id=request_id,
+        ).first()
+        if prior is not None:
+            if prior.details["plan"] != plan_type or prior.details["days"] != days or prior.reason != reason:
+                return Response({"detail": "This request identifier was used with different information."}, status=409)
+            return Response({"status": "success", "message": "This subscription grant was already recorded.", "user": UserAdminSerializer(target).data})
+
     from apps.payments.subscriptions import grant_subscription
 
-    plan = SubscriptionPlan.objects.filter(plan_type=plan_type).first()
-    if not plan:
-        plan = SubscriptionPlan.objects.filter(plan_type="pro").first()
+    plan = SubscriptionPlan.objects.filter(plan_type=plan_type, is_active=True).first()
     if not plan:
         return Response({"detail": f"'{plan_type}' obuna rejasi topilmadi."}, status=400)
 
@@ -816,8 +1345,12 @@ def user_grant_subscription_view(request, user_id: int):
     )
 
     if hasattr(target, "profile") and target.profile:
-        target.profile.plan = plan.plan_type
+        target.profile.plan = sub.plan.plan_type
         target.profile.save(update_fields=["plan"])
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk, subject_id=target.pk, action="account.subscription_granted", reason=reason,
+        details={"plan": plan_type, "days": days, "request_id": request_id},
+    )
 
     display_name = target.get_full_name() or target.email or f"Foydalanuvchi #{target.id}"
     return Response(
@@ -825,8 +1358,8 @@ def user_grant_subscription_view(request, user_id: int):
             "status": "success",
             "message": f"{display_name} ga {days} kunlik {plan.name or plan_type.upper()} obunasi muvaffaqiyatli berildi.",
             "user_id": target.id,
-            "plan_type": plan.plan_type,
-            "plan_name": plan.name,
+            "plan_type": sub.plan.plan_type,
+            "plan_name": sub.plan.name,
             "days": days,
             "expires_at": sub.expires_at.strftime("%Y-%m-%d %H:%M"),
             "is_active": sub.is_active,
@@ -834,6 +1367,31 @@ def user_grant_subscription_view(request, user_id: int):
         }
     )
 
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
+def user_subscription_view(request, user_id: int):
+    from apps.payments.subscriptions import revoke_subscription
+
+    users = User.objects.select_for_update() if request.method == "POST" else User.objects.all()
+    target = get_object_or_404(users, pk=user_id)
+    if request.method == "POST":
+        reason = request.data.get("reason")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+            return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+        revoke_subscription(target, actor=request.user, reason=reason.strip())
+        return Response(UserAdminSerializer(target).data)
+    history = EntitlementAuditLog.objects.filter(student=target, action__in=(
+        EntitlementAuditLog.Action.ACTIVATE_SUBSCRIPTION,
+        EntitlementAuditLog.Action.REVOKE_SUBSCRIPTION,
+        EntitlementAuditLog.Action.EXPIRE_SUBSCRIPTION,
+    )).order_by("-created_at", "-pk")
+    payments = PaymentHistory.objects.filter(user=target, status__in=(
+        PaymentHistory.PaymentStatus.COMPLETED, PaymentHistory.PaymentStatus.REFUNDED,
+    )).select_related("plan").order_by("-created_at", "-pk")
+    return Response({"history": list(history.values("action", "created_at", "details")[:40]),
+                     "verified_payments": PaymentHistorySerializer(payments[:40], many=True).data})
 
 
 @api_view(["POST"])
@@ -1208,32 +1766,50 @@ def panel_attendance_export_view(request):
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@transaction.atomic
 def allocate_teacher_quota_view(request, teacher_id):
     """
     Superadmin ustoz hisobiga PRO yoki PREMIUM litsenziyalar kvotasini yuklaydi.
     POST /api/v1/panel/teachers/<id>/allocate-quota/
     """
     from apps.accounts.models import TeacherProfile
+    from uuid import UUID
 
-    teacher = get_object_or_404(User, id=teacher_id)
-    profile, _ = TeacherProfile.objects.get_or_create(teacher=teacher)
+    teacher = get_object_or_404(User.objects.select_for_update(), id=teacher_id, role=User.Role.TEACHER, is_active=True)
+    quota_type = str(request.data.get("quota_type", "pro")).lower()
+    reason = request.data.get("reason", "Platform license allocation")
+    keys = ("amount", "pro_quota", "premium_quota")
+    try:
+        amount, pro_quota, premium_quota = (int(request.data.get(key, 0)) for key in keys)
+        request_id = request.data.get("request_id")
+        request_id = str(UUID(request_id)) if request_id is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return Response({"detail": "Enter a whole-number quota and a valid request identifier."}, status=400)
+    if quota_type not in {"pro", "premium"} or any(not 0 <= value <= 100000 for value in (amount, pro_quota, premium_quota)):
+        return Response({"detail": "Choose a supported plan and a quota from 0 to 100,000."}, status=400)
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+        return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+    pro_quota += amount if quota_type == "pro" else 0
+    premium_quota += amount if quota_type == "premium" else 0
+    if not pro_quota and not premium_quota:
+        return Response({"detail": "Allocate at least one license."}, status=400)
 
-    quota_type = request.data.get("quota_type", "pro").lower()
-    amount = int(request.data.get("amount", 0))
-    pro_quota = int(request.data.get("pro_quota", 0))
-    premium_quota = int(request.data.get("premium_quota", 0))
-
-    if amount > 0:
-        if quota_type == "premium":
-            profile.premium_quota_balance += amount
-        else:
-            profile.pro_quota_balance += amount
-    if pro_quota > 0:
+    profile, _ = TeacherProfile.objects.select_for_update().get_or_create(teacher=teacher)
+    change = {"request_id": request_id, "pro_quota": pro_quota, "premium_quota": premium_quota}
+    prior = AdministrativeAuditEvent.objects.filter(
+        actor_id=request.user.pk, subject_id=teacher.pk, action="account.teacher_quota_allocated",
+        details__request_id=request_id,
+    ).first() if request_id is not None else None
+    if prior is not None and (prior.details != change or prior.reason != reason.strip()):
+        return Response({"detail": "This request identifier was used with different information."}, status=409)
+    if prior is None:
         profile.pro_quota_balance += pro_quota
-    if premium_quota > 0:
         profile.premium_quota_balance += premium_quota
-
-    profile.save()
+        profile.save(update_fields=["pro_quota_balance", "premium_quota_balance"])
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk, subject_id=teacher.pk, action="account.teacher_quota_allocated",
+            reason=reason.strip(), details=change,
+        )
     return Response(
         {
             "status": "success",
@@ -1260,10 +1836,19 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
         TeacherSponsorship,
     )
     from apps.accounts.models import TeacherProfile
+    from uuid import UUID
 
     g_id = group_id or request.data.get("group_id")
     s_id = student_id or request.data.get("student_id")
-    plan_type = request.data.get("plan_type", "pro").lower()
+    plan_type = str(request.data.get("plan_type", "pro")).lower()
+    if plan_type not in {"pro", "premium"}:
+        return Response({"detail": "Choose PRO or Premium."}, status=400)
+    request_id = request.data.get("request_id")
+    if request_id is not None:
+        try:
+            request_id = str(UUID(request_id))
+        except (AttributeError, TypeError, ValueError):
+            return Response({"detail": "Invalid request identifier."}, status=400)
 
     group = get_object_or_404(StudentGroup, id=g_id)
     student = get_object_or_404(User, id=s_id)
@@ -1271,7 +1856,7 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
     # Ruxsat tekshiruvi: faqat guruh egasi (ustoz) yoki admin
     if (
         group.teacher != request.user
-        and not request.user.is_superuser
+        and not is_platform_admin(request.user)
     ):
         return Response(
             {"error": "Faqat guruh ustozi talabaga kvota biriktira oladi."}, status=403
@@ -1289,6 +1874,17 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
         teacher_prof, _ = TeacherProfile.objects.select_for_update().get_or_create(
             teacher=group.teacher
         )
+
+        if request_id:
+            existing = AdministrativeAuditEvent.objects.filter(
+                subject_id=student.pk, action="account.teacher_quota_granted",
+                details__request_id=request_id, details__teacher_id=group.teacher_id,
+            ).first()
+            if existing:
+                if existing.details["plan"] != plan_type or existing.details["group_id"] != group.pk:
+                    return Response({"detail": "This request identifier was used with different information."}, status=409)
+                return Response({"status": "success", "message": "This license grant was already recorded.",
+                                 "expires_at": existing.details["expires_at"]})
 
         if plan_type == "premium":
             if teacher_prof.premium_quota_balance <= 0:
@@ -1310,9 +1906,10 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
                 )
             teacher_prof.pro_quota_balance -= 1
 
+        plan_obj = SubscriptionPlan.objects.filter(plan_type=plan_type, is_active=True).first()
+        if plan_obj is None:
+            return Response({"error": "The requested plan is unavailable."}, status=400)
         teacher_prof.save(update_fields=["pro_quota_balance", "premium_quota_balance"])
-
-        plan_obj = SubscriptionPlan.objects.filter(plan_type=plan_type).first()
 
         # UserSubscription aktivlashtirish
         from apps.payments.subscriptions import grant_subscription
@@ -1332,7 +1929,7 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
 
         # Profil tarifini yangilash
         if hasattr(student, "profile"):
-            student.profile.plan = plan_type
+            student.profile.plan = sub.plan.plan_type
             student.profile.save(update_fields=["plan"])
 
         # Ustoz homiyligi
@@ -1344,6 +1941,11 @@ def activate_student_quota_view(request, group_id=None, student_id=None):
                 "approved_by": group.teacher,
                 "expires_at": expires_at,
             },
+        )
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk, subject_id=student.pk, action="account.teacher_quota_granted",
+            details={"request_id": request_id, "plan": plan_type, "group_id": group.pk,
+                     "teacher_id": group.teacher_id, "expires_at": expires_at.isoformat()},
         )
 
     return Response(

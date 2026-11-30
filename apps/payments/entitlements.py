@@ -261,6 +261,11 @@ def _subscription_for(user) -> UserSubscription | None:
     )
 
 
+def get_active_subscription(user) -> UserSubscription | None:
+    subscription = _subscription_for(user)
+    return subscription if subscription is not None and subscription.is_active else None
+
+
 def _active_override(user) -> SubscriptionOverride | None:
     override = SubscriptionOverride.objects.filter(user=user, is_active=True).first()
     if override is None:
@@ -485,13 +490,14 @@ def _used_tests(user, period_start: datetime | None) -> int:
     qs = TestAttempt.objects.filter(
         student=user,
         is_preview=False,
+        is_classroom_entitlement=False,
         status__in=[
             TestAttempt.Status.IN_PROGRESS,
             TestAttempt.Status.COMPLETED,
             TestAttempt.Status.TIMEOUT,
             TestAttempt.Status.PENDING_GRADING,
         ],
-    )
+    ).exclude(access_source="revision")
     if period_start is not None:
         qs = qs.filter(started_at__gte=period_start)
     return qs.count()

@@ -62,7 +62,7 @@ class AttemptRaceTests(TestCase):
         # plan is treated as unlimited here.
         from unittest import mock
 
-        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {})), \
+        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {"test": {"limit": None, "used": 0, "remaining": None}})), \
              mock.patch("apps.payments.entitlements.enforce_test_quota"):
             a = StartAttemptService.execute(test_id=test.id, student=student)
         self.assertEqual(a.status, "in_progress")

@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal
+from uuid import UUID
+
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -14,7 +17,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.accounts.models import ParentStudentRelation
+from apps.accounts.access import is_platform_admin
+from apps.accounts.models import AdministrativeAuditEvent, ParentStudentRelation
 from apps.courses.models import StudentGroup, GroupEnrollment
 
 
@@ -171,21 +175,40 @@ def group_finance_summary_view(request, group_id):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def record_group_payment_view(request, group_id):
     """
     Ustoz o'quvchidan to'lov qabul qilganda to'lov sanasini 30 kunga uzaytirish.
     POST /api/v1/courses/groups/<group_id>/record-payment/
     """
     group = get_object_or_404(StudentGroup, id=group_id)
-    if group.teacher != request.user and not request.user.is_superuser:
+    if group.teacher_id != request.user.pk and not is_platform_admin(request.user):
         return Response({"error": "Ruxsat etilmagan."}, status=403)
 
     student_id = request.data.get("student_id")
     amount = request.data.get("amount")
-    extend_days = int(request.data.get("extend_days", 30))
+    try:
+        extend_days = int(request.data.get("extend_days", 30))
+        request_id = request.data.get("request_id")
+        request_id = str(UUID(request_id)) if request_id is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return Response({"detail": "Invalid payment duration or request identifier."}, status=400)
+    if not 1 <= extend_days <= 365:
+        return Response({"detail": "Payment duration must be between 1 and 365 days."}, status=400)
 
-    enrollment = get_object_or_404(GroupEnrollment, group=group, student_id=student_id)
-    enrollment.record_payment(amount=amount, extend_days=extend_days)
+    enrollment = get_object_or_404(GroupEnrollment.objects.select_for_update(), group=group, student_id=student_id)
+    event = AdministrativeAuditEvent.objects.filter(
+        subject_id=enrollment.pk, action="tuition.payment_recorded", details__request_id=request_id,
+    ).first() if request_id is not None else None
+    if event is not None and event.details["extend_days"] != extend_days:
+        return Response({"detail": "This payment identifier was used with a different duration."}, status=409)
+    if event is None:
+        enrollment.record_payment(amount=amount, extend_days=extend_days)
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk, subject_id=enrollment.pk, action="tuition.payment_recorded",
+            details={"request_id": request_id, "extend_days": extend_days, "group_id": group.pk,
+                     "next_payment_due": enrollment.next_payment_due.isoformat()},
+        )
 
     return Response(
         {

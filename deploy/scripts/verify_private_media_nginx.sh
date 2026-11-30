@@ -11,9 +11,10 @@ command -v nginx >/dev/null || { echo "nginx is required"; exit 2; }
 W="$(mktemp -d /var/tmp/lms-nginx-verify.XXXXXX)"; chmod 755 "$W"
 cleanup() { [ -f "$W/nginx.pid" ] && nginx -c "$W/nginx.conf" -s stop 2>/dev/null || true; [ -f "$W/stub.pid" ] && kill "$(cat "$W/stub.pid")" 2>/dev/null || true; rm -rf "$W"; }
 trap cleanup EXIT
-mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/avatars" "$W/logs"
+mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/lessons/attachments/2026/11" "$W/media/avatars" "$W/logs"
 echo -n SECRET-RECEIPT > "$W/media/receipts/2026/11/a.png"; echo -n SECRET-AUDIO > "$W/media/speaking/audio/v.wav"
 echo -n SECRET-PROOF > "$W/media/tuition/proofs/p.pdf";     echo -n SECRET-ESSAY-AUDIO > "$W/media/essays/audio/2026/11/f.wav"
+echo -n SECRET-LESSON > "$W/media/lessons/attachments/2026/11/l.pdf"
 echo -n PUBLIC-AVATAR > "$W/media/avatars/me.png"
 chmod -R a+rX "$W"
 python3 - "$CONF" "$W" <<'PY'
@@ -27,7 +28,7 @@ def block(start):
             depth-=1
             if depth==0: return src[i:k+1]
         k+=1
-parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio)/"),block("location /media/ {"),block("location /_private_media/")]
+parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|lessons/attachments)/"),block("location /media/ {"),block("location /_private_media/")]
 body="\n".join(parts).replace("/app/media/",W+"/media/")
 open(W+"/nginx.conf","w").write(f"""worker_processes 1; pid {W}/nginx.pid; error_log {W}/logs/error.log;
 events {{ worker_connections 32; }}
@@ -64,6 +65,10 @@ check /media/tuition/proofs/p.pdf 404
 check /media/essays/audio/2026/11/f.wav 404
 check //media//receipts//2026/11/a.png 404
 check //media//essays/audio/2026/11/f.wav 404
+check /media/lessons/attachments/2026/11/l.pdf 404
+check //media//lessons/attachments/2026/11/l.pdf 404
+check '/media/%6cessons/attachments/2026/11/l.pdf' 404
+check /_private_media/lessons/attachments/2026/11/l.pdf 404
 check /media/receipts/../receipts/2026/11/a.png 404
 check /media/essays/../essays/audio/2026/11/f.wav 404
 check '/media/%72eceipts/2026/11/a.png' 404

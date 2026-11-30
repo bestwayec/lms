@@ -729,6 +729,7 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
   outline: none;
 }
 .g-modal__head {
+  flex-shrink: 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -737,10 +738,11 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
   border-bottom: 1px solid var(--border-subtle);
 }
 .g-modal__title { margin: 0; font-size: 1.125rem; font-weight: 800; color: var(--text-primary); }
-.g-modal__sub { margin: 4px 0 0; font-size: 0.85rem; color: var(--text-muted); }
-.g-modal__body { padding: 18px 20px; overflow-y: auto; flex: 1 1 auto; }
+.g-modal__sub { margin: 4px 0 0; font-size: 0.85rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.g-modal__body { padding: 18px 20px; min-height: 0; overflow-y: auto; flex: 1 1 auto; }
 .g-modal__foot {
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
@@ -783,6 +785,28 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
 .g-dropdown__item:hover:not(:disabled) { background: var(--dropdown-hover); }
 .g-dropdown__item.is-danger { color: var(--danger-text); }
 .g-dropdown__item:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Phones: long row menus open as a bottom sheet above the bottom navigation
+   so every action stays reachable, scrollable and finger-sized. */
+@media (max-width: 640px) {
+  .g-dropdown__menu,
+  .g-dropdown__menu.is-left,
+  .g-dropdown__menu.is-right {
+    position: fixed;
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    min-width: 0;
+    max-height: min(70vh, 480px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 70;
+    padding: 8px;
+    box-shadow: var(--shadow-3, var(--shadow-2));
+  }
+  .g-dropdown__item { min-height: 44px; padding: 12px 14px; font-size: 0.95rem; }
+}
 
 .g-tabs {
   display: flex;

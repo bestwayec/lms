@@ -678,3 +678,45 @@ def test_live_board_reports_real_progress_with_etag_and_isolation(api, teacher, 
     assert api.get(url).status_code == 404
     api.force_authenticate(student)
     assert api.get(url).status_code == 403
+
+
+@pytest.mark.django_db
+def test_classroom_lesson_content_is_visible_only_to_current_recipient(api, teacher, student, outsider, group):
+    course = Course.objects.create(teacher=teacher, title="Classroom lessons")
+    module = Module.objects.create(course=course, title="Module")
+    lesson = Lesson.objects.create(
+        module=module, title="First lesson",
+        content_body="<p>Read &amp; review.</p>",
+        content_url="https://example.test/lesson",
+    )
+    now = timezone.now()
+    active, _ = create_unified_homework(
+        teacher, title="Assigned lesson", group_id=group.pk, lesson_id=lesson.pk,
+        due_date=now + timedelta(days=2),
+    )
+    future, _ = create_unified_homework(
+        teacher, title="Future lesson", group_id=group.pk, lesson_id=lesson.pk,
+        start_date=now + timedelta(days=1), due_date=now + timedelta(days=2),
+    )
+    create_unified_homework(
+        teacher, title="Unrelated homework", group_id=group.pk, due_date=now + timedelta(days=2),
+    )
+
+    api.force_authenticate(student)
+    listed = api.get(f"{BASE}/?group={group.pk}&type=lesson")
+    assert listed.status_code == 200
+    assert {item["id"] for item in listed.data["results"]} == {active.pk, future.pk}
+    details = api.get(f"{BASE}/{active.pk}/").data["content_details"]
+    assert details["lesson_text"] == "Read & review."
+    assert details["lesson_url"] == "https://example.test/lesson"
+    assert "lesson_text" not in api.get(f"{BASE}/{future.pk}/").data["content_details"]
+    assert api.post(f"{BASE}/{active.pk}/start/").status_code == 200
+    assert api.post(f"{BASE}/{active.pk}/submit/", {}, format="json").status_code == 200
+
+    api.force_authenticate(outsider)
+    assert api.get(f"{BASE}/{active.pk}/").status_code == 404
+    remove_student_from_group(group, student, actor=teacher)
+    api.force_authenticate(student)
+    historical = api.get(f"{BASE}/{active.pk}/")
+    assert historical.status_code == 200
+    assert "lesson_text" not in historical.data["content_details"]

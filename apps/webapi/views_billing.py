@@ -15,7 +15,7 @@ from rest_framework.decorators import (
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
 logger = logging.getLogger(__name__)
 
@@ -190,65 +190,31 @@ def card_info_view(request):
             status=503,
         )
     card_number, card_holder, card_bank = card.number, card.holder, card.bank
-    starter_price = getattr(settings, "PLAN_STARTER_PRICE", 0) or 7000
-    pro_price = getattr(settings, "PLAN_PRO_PRICE", 0) or 15000
-    premium_price = getattr(settings, "PLAN_PREMIUM_PRICE", 0) or 27000
-    return Response(
-        {
-            "card_number": card_number,
-            "card_holder": card_holder,
-            "card_bank": card_bank,
-            "card_type": "visa",
-            "starter_price": starter_price,
-            "pro_price": pro_price,
-            "premium_price": premium_price,
-            "tariffs": [
-                {
-                    "id": "STARTER",
-                    "code": "starter",
-                    "name": "Starter",
-                    "price": starter_price,
-                    "label": f"{starter_price:,} so'm/oy".replace(",", " "),
-                },
-                {
-                    "id": "PRO",
-                    "code": "pro",
-                    "name": "Pro",
-                    "price": pro_price,
-                    "label": f"{pro_price:,} so'm/oy".replace(",", " "),
-                },
-                {
-                    "id": "PREMIUM",
-                    "code": "premium",
-                    "name": "Premium",
-                    "price": premium_price,
-                    "label": f"{premium_price:,} so'm/oy".replace(",", " "),
-                },
-            ],
-            "plans": {
-                "starter": {
-                    "name": "Starter",
-                    "price": starter_price,
-                    "label": f"{starter_price:,} so'm/oy".replace(",", " "),
-                },
-                "pro": {
-                    "name": "Pro",
-                    "price": pro_price,
-                    "label": f"{pro_price:,} so'm/oy".replace(",", " "),
-                },
-                "premium": {
-                    "name": "Premium",
-                    "price": premium_price,
-                    "label": f"{premium_price:,} so'm/oy".replace(",", " "),
-                },
-            },
+    from apps.payments.services import card_transfer_plans
+
+    plans = {
+        code: {
+            "name": plan.name,
+            "price": plan.price_monthly,
+            "label": f"{plan.price_monthly:,.0f} so'm".replace(",", " "),
         }
-    )
+        for code, plan in card_transfer_plans().items()
+    }
+    return Response({
+        "card_number": card_number,
+        "card_holder": card_holder,
+        "card_bank": card_bank,
+        "card_type": "visa",
+        **{f"{code}_price": plans.get(code, {}).get("price", 0) for code in ("starter", "pro", "premium")},
+        "tariffs": [{"id": code.upper(), "code": code, **quote} for code, quote in plans.items()],
+        "plans": plans,
+    })
+
 
 
 @csrf_exempt
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, CsrfExemptSessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 @parser_classes([MultiPartParser, FormParser])
 def payment_receipt_upload_view(request):
@@ -261,19 +227,23 @@ def payment_receipt_upload_view(request):
             status=400,
         )
 
+    from apps.payments.services import card_transfer_plans
+
+    quote = card_transfer_plans().get(plan)
+    if not quote:
+        return Response({"code": "plan_unavailable", "detail": "Tarif savdoda mavjud emas."}, status=400)
+    amount = quote.price_monthly
     amount_val = request.data.get("amount")
-    default_amounts = {
-        "starter": getattr(settings, "PLAN_STARTER_PRICE", 7000),
-        "pro": getattr(settings, "PLAN_PRO_PRICE", 15000),
-        "premium": getattr(settings, "PLAN_PREMIUM_PRICE", 27000),
-    }
-    if amount_val:
+    if amount_val is not None:
         try:
-            amount = Decimal(str(amount_val))
+            claimed = Decimal(str(amount_val))
         except (InvalidOperation, ValueError):
-            amount = Decimal(default_amounts.get(plan, 7000))
-    else:
-        amount = Decimal(default_amounts.get(plan, 15000))
+            claimed = None
+        if claimed is None or not claimed.is_finite() or claimed != amount:
+            return Response({
+                "code": "amount_mismatch",
+                "detail": "Summa joriy tarifga mos kelmadi. Narxni yangilang.",
+            }, status=400)
 
     receipt_image = request.FILES.get("receipt_image")
     if not receipt_image:
@@ -317,7 +287,7 @@ def payment_receipt_upload_view(request):
 
 @csrf_exempt
 @api_view(["GET"])
-@authentication_classes([JWTAuthentication, CsrfExemptSessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 def my_payment_receipts_view(request):
     """GET /api/v1/payments/my-receipts/ — User's uploaded payment receipts."""
@@ -328,7 +298,7 @@ def my_payment_receipts_view(request):
 @api_view(["POST"])
 # Approving a receipt grants a paid plan, so a *session* caller must pass Django's CSRF
 # check (SessionAuthentication enforces it); JWT callers are unaffected by CSRF.
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def receipt_review_view(request, receipt_id: int):
     """
@@ -353,13 +323,17 @@ def receipt_review_view(request, receipt_id: int):
     from apps.payments.services import approve_payment_receipt, reject_payment_receipt
 
     if action == "approve":
-        approve_payment_receipt(receipt, admin_user=user)
+        try:
+            subscription = approve_payment_receipt(receipt, admin_user=user)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(
             {
                 "success": True,
                 "status": "APPROVED",
                 "receipt_id": receipt.id,
-                "detail": f"Chek tasdiqlandi. Foydalanuvchiga {receipt.plan.upper()} tarifi 30 kunga faollashtirildi.",
+                "detail": "Chek tasdiqlandi.",
+                "expires_at": subscription.expires_at.isoformat() if subscription.expires_at else None,
             },
             status=status.HTTP_200_OK,
         )

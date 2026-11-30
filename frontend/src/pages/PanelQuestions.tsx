@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Panel } from '../lib/api';
+import KeyCorrection from './KeyCorrection';
 import { num, str } from '../lib/billingPanelGames';
 
 interface Choice {
@@ -58,12 +59,17 @@ export default function PanelQuestions() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | string | null>(null);
   const [form, setForm] = useState<QForm>(EMPTY);
+  const [lock, setLock] = useState<{ code: string; attempts: { in_progress: number; total: number } } | null>(null);
+  const [versioning, setVersioning] = useState(false);
+  const [keyTarget, setKeyTarget] = useState<Record<string, unknown> | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(() => {
     Panel.questions(id)
       .then((r) => {
         setTest(r.test as unknown as Record<string, unknown>);
         setQuestions(r.results as unknown as Record<string, unknown>[]);
+        setLock(r.content_lock ?? null);
         setErr(null);
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Failed.'));
@@ -174,6 +180,7 @@ export default function PanelQuestions() {
       load();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : 'Save failed.');
+      if ((e2 as { status?: number }).status === 409) load();
     }
   };
 
@@ -184,6 +191,18 @@ export default function PanelQuestions() {
       load();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed.');
+    }
+  };
+
+  const createVersion = async () => {
+    setVersioning(true);
+    try {
+      const copy = await Panel.duplicateTest(id);
+      navigate(`/panel/tests/${String(copy.id)}/questions`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed.');
+    } finally {
+      setVersioning(false);
     }
   };
 
@@ -203,8 +222,25 @@ export default function PanelQuestions() {
         </p>
       )}
       {err && <p className="error">{err}</p>}
+      {lock && (
+        <div className="card" role="status" style={{ background: 'var(--warning-bg)', borderColor: 'var(--warning-border)', color: 'var(--warning-text)', marginBottom: 12 }}>
+          <strong>{t(lock.code === 'active_attempts' ? 'pq_lock_active_title' : 'pq_lock_history_title')}</strong>
+          <p className="muted small" style={{ margin: '6px 0 10px' }}>
+            {t('pq_lock_body')
+              .replace('{active}', String(lock.attempts.in_progress))
+              .replace('{total}', String(lock.attempts.total))}
+          </p>
+          <button className="btn sm" onClick={createVersion} disabled={versioning}>
+            {versioning ? t('loading') : t('pq_new_version')}
+          </button>
+        </div>
+      )}
       <div className="toolbar">
-        <button className="btn primary sm" onClick={showForm ? () => setShowForm(false) : startCreate}>
+        <button
+          className="btn primary sm"
+          onClick={showForm ? () => setShowForm(false) : startCreate}
+          disabled={Boolean(lock) && !showForm}
+        >
           {showForm ? t('cancel') : t('panel_new_question')}
         </button>
       </div>
@@ -430,10 +466,13 @@ export default function PanelQuestions() {
               </p>
             )}
             <div className="row">
-              <button className="btn sm ghost" onClick={() => startEdit(q)}>
+              {lock?.code === 'has_attempts' && (
+                <button className="btn sm" onClick={() => setKeyTarget(q)}>{t('kc_open')}</button>
+              )}
+              <button className="btn sm ghost" onClick={() => startEdit(q)} disabled={Boolean(lock)}>
                 {t('edit')}
               </button>
-              <button className="btn sm danger" onClick={() => remove(q.id as number)}>
+              <button className="btn sm danger" onClick={() => remove(q.id as number)} disabled={Boolean(lock)}>
                 {t('delete')}
               </button>
             </div>
@@ -447,6 +486,14 @@ export default function PanelQuestions() {
           </p>
           <p className="muted small">{t('panel_no_questions_hint')}</p>
         </div>
+      )}
+      {keyTarget && (
+        <KeyCorrection
+          testId={id}
+          question={keyTarget}
+          onClose={() => setKeyTarget(null)}
+          onDone={() => { setKeyTarget(null); load(); }}
+        />
       )}
     </div>
   );

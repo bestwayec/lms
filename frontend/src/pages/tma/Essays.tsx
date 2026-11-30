@@ -14,15 +14,7 @@ export default function Essays({
 }) {
   const { t } = useLang();
   const [view, setView] = useState<View>('topics');
-  const [topics, setTopics] = useState<TmaEssayTopic[] | null>(() => {
-    try {
-      const uid = localStorage.getItem('tma_cached_uid');
-      const raw = uid ? localStorage.getItem(`tma_cached_topics_${uid}`) : null;
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [topics, setTopics] = useState<TmaEssayTopic[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [passwordFor, setPasswordFor] = useState<number | null>(null);
   const [password, setPassword] = useState('');
@@ -60,12 +52,7 @@ export default function Essays({
       const data = await TmaApi.essayTopics();
       const newTopics = data.topics ?? [];
       setTopics(newTopics);
-      try {
-        const uid = localStorage.getItem('tma_cached_uid');
-        if (uid) localStorage.setItem(`tma_cached_topics_${uid}`, JSON.stringify(newTopics));
-      } catch {
-        /* ignore storage quota */
-      }
+
     } catch (e) {
       if (!topics) setError(tmaErrorMessage(e, t('tma_loading_error')));
     }

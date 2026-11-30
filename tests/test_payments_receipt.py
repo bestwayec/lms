@@ -46,6 +46,9 @@ def test_card_info_view(url_name, settings):
     # The card comes from the environment only; set fake values so CI (no .env) behaves like dev.
     settings.PAYMENT_CARD_NUMBER = "0000 0000 0000 0000"
     settings.PAYMENT_CARD_HOLDER = "TEST HOLDER"
+    premium, _ = SubscriptionPlan.objects.get_or_create(
+        plan_type="premium", defaults={"name": "Premium", "price_monthly": Decimal("27599")},
+    )
     user = User.objects.create_user(email="card_viewer@grandec.uz", password="ValidPassword123!", role="student")
     Profile.objects.get_or_create(user=user)
     client = APIClient()
@@ -60,11 +63,11 @@ def test_card_info_view(url_name, settings):
     assert "premium_price" in data
     assert data["starter_price"] in (5000, 7000, 15000)
     assert data["pro_price"] in (15000, 49000)
-    assert data["premium_price"] in (27000, 60000, 89000)
+    assert data["premium_price"] == premium.price_monthly
     assert "plans" in data
     assert data["plans"]["starter"]["price"] in (5000, 7000, 15000)
     assert data["plans"]["pro"]["price"] in (15000, 49000)
-    assert data["plans"]["premium"]["price"] in (27000, 60000, 89000)
+    assert data["plans"]["premium"]["price"] == premium.price_monthly
 
 
 @pytest.mark.django_db
@@ -83,11 +86,15 @@ def test_receipt_upload_and_my_receipts():
     upload_url = reverse("webapi:payments-receipt-upload")
     test_img = _create_test_image()
 
+    from apps.payments.services import card_transfer_plans
+
+    starter_price = card_transfer_plans()["starter"].price_monthly
+    pro_price = SubscriptionPlan.objects.get(plan_type="pro").price_monthly
     response = client.post(
         upload_url,
         {
             "plan": "starter",
-            "amount": "15000",
+            "amount": str(starter_price),
             "receipt_image": test_img,
         },
         format="multipart",
@@ -102,7 +109,7 @@ def test_receipt_upload_and_my_receipts():
     receipt = PaymentReceipt.objects.get(id=res_data["id"])
     assert receipt.user == user
     assert receipt.plan == "starter"
-    assert receipt.amount == Decimal("15000.00")
+    assert receipt.amount == starter_price
     assert receipt.status == PaymentReceipt.Status.PENDING
 
     # Test uploading 'pro' tier
@@ -110,7 +117,7 @@ def test_receipt_upload_and_my_receipts():
         upload_url,
         {
             "plan": "pro",
-            "amount": "49000",
+            "amount": str(pro_price),
             "receipt_image": _create_test_image(
                 color="green", filename="receipt_pro.jpg"
             ),
@@ -146,6 +153,9 @@ def test_approve_payment_receipt():
         last_name="User",
     )
 
+    SubscriptionPlan.objects.get_or_create(
+        plan_type="premium", defaults={"name": "Premium", "price_monthly": Decimal("60000")},
+    )
     test_img = _create_test_image()
     receipt = PaymentReceipt.objects.create(
         user=user,
@@ -409,3 +419,36 @@ def test_ai_daily_quota_and_rate_limiting():
     for _ in range(30):
         ok_prem, _ = check_and_consume_ai_quota(prem_user)
         assert ok_prem is True
+
+
+@pytest.mark.django_db
+def test_manual_quote_and_approval_preserve_configured_plan():
+    plan = SubscriptionPlan.objects.get(plan_type="pro")
+    plan.name = "Law access"
+    plan.price_monthly = Decimal("18123")
+    plan.duration_days = 17
+    plan.premium_test_subjects = ["law"]
+    plan.save(update_fields=["name", "price_monthly", "duration_days", "premium_test_subjects"])
+    student = User.objects.create_user(email="configured-quote@grandec.test", password="test-pass")
+    admin = User.objects.create_superuser(email="configured-review@grandec.test", password="test-pass")
+    client = Client()
+    client.force_login(student)
+
+    url = reverse("webapi:payments-receipt-upload")
+    wrong = client.post(url, {"plan": "pro", "amount": "1", "receipt_image": _create_test_image()})
+    assert wrong.status_code == 400
+    assert wrong.json()["code"] == "amount_mismatch"
+    uploaded = client.post(url, {"plan": "pro", "amount": "18123", "receipt_image": _create_test_image()})
+    assert uploaded.status_code == 201, uploaded.json()
+    receipt = PaymentReceipt.objects.get(pk=uploaded.json()["id"])
+    assert receipt.amount == Decimal("18123")
+    assert receipt.status == PaymentReceipt.Status.PENDING
+    assert not UserSubscription.objects.filter(user=student).exists()
+
+    activated = approve_payment_receipt(receipt, admin_user=admin)
+    assert activated.entitlement_snapshot["premium_test_subjects"] == ["law"]
+    assert activated.entitlement_snapshot["duration_days"] == 17
+    assert approve_payment_receipt(receipt, admin_user=admin).expires_at == activated.expires_at
+    plan.refresh_from_db()
+    assert (plan.name, plan.price_monthly, plan.duration_days) == ("Law access", Decimal("18123"), 17)
+    assert PaymentHistory.objects.filter(user=student).count() == 1

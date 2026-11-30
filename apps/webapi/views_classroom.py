@@ -35,15 +35,13 @@ from apps.courses.group_service import get_group_analytics
 from apps.courses.homework_service import create_unified_homework
 from apps.courses.invitation_service import (
     create_group_invitation,
-    join_group_by_code,
-    join_group_by_token,
     list_teacher_pending_requests,
     review_join_request,
     revoke_group_invitation,
     rotate_group_invitation,
 )
 from apps.courses.models import GroupInvitation, GroupJoinRequest, Homework, StudentGroup
-from apps.tests.access_policy import resolve_test_access
+from apps.tests.access_policy import resolve_test_access, test_access_payload
 from apps.tests.models import Test
 
 logger = logging.getLogger(__name__)
@@ -334,16 +332,14 @@ def teacher_assign_test_wizard_view(request: HttpRequest) -> JsonResponse:
 def student_join_group_view(request: HttpRequest) -> JsonResponse:
     """Student joins a group via code or invitation token."""
     payload = _parse_body(request)
-    code = payload.get("code")
-    token = payload.get("token")
+    reference = payload.get("reference") or payload.get("token") or payload.get("code")
+    if not isinstance(reference, str) or not reference.strip():
+        return JsonResponse({"error": "Kod yoki havola tokeni kiritilmadi."}, status=400)
+
+    from apps.courses.invitation_service import join_group_by_reference
 
     try:
-        if token:
-            res = join_group_by_token(request.user, token)
-        elif code:
-            res = join_group_by_code(request.user, code)
-        else:
-            return JsonResponse({"error": "Kod yoki havola tokeni kiritilmadi."}, status=400)
+        res = join_group_by_reference(request.user, reference)
         return JsonResponse(res)
     except Exception as exc:
         return _error_response(exc)
@@ -361,7 +357,7 @@ def student_my_groups_view(request: HttpRequest) -> JsonResponse:
 
     # Single batch query for all active group & personal homeworks
     all_hws = list(
-        Homework.objects.filter(Q(group_id__in=group_ids) | Q(student=user), status=Homework.Status.ACTIVE)
+        Homework.objects.filter(Homework.recipient_q(user), status=Homework.Status.ACTIVE)
         .select_related("test", "test__course")
         .order_by("due_date")
     )
@@ -411,8 +407,7 @@ def test_access_check_view(request: HttpRequest, test_id: int) -> JsonResponse:
     if not test:
         return JsonResponse({"error": "Test topilmadi."}, status=404)
 
-    decision = resolve_test_access(request.user if request.user.is_authenticated else None, test, action="start")
-    return JsonResponse(decision.to_dict())
+    return JsonResponse(test_access_payload(request.user, test))
 
 
 # ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ from rest_framework.decorators import (
     permission_classes,
 )
 from rest_framework.permissions import IsAuthenticated
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ def telegram_webhook_view(request: HttpRequest) -> HttpResponse:
 
 
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def push_subscribe_view(request: HttpRequest) -> HttpResponse:
     """
@@ -186,7 +186,7 @@ def push_subscribe_view(request: HttpRequest) -> HttpResponse:
 
 
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def push_unsubscribe_view(request: HttpRequest) -> HttpResponse:
     """

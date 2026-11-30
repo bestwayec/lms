@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import {
   HomeworkAPI,
   type StudentHomeworkItem,
   type HomeworkOfficialResult,
 } from '../lib/school';
+import { downloadPrivateFile } from '../lib/api';
 import {
   BookOpen,
   Calendar,
@@ -23,6 +24,9 @@ import {
 export default function MyHomework() {
   const { t } = useLang();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const group = params.get('group') || undefined;
+  const lessonsOnly = params.get('type') === 'lesson';
 
   const [homeworks, setHomeworks] = useState<StudentHomeworkItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,7 +58,7 @@ export default function MyHomework() {
     setLoading(true);
     setError(null);
     try {
-      const resp = await HomeworkAPI.getStudentHomeworks(filter === 'all' ? undefined : filter);
+      const resp = await HomeworkAPI.getStudentHomeworks(filter === 'all' ? undefined : filter, group, lessonsOnly);
       setHomeworks(resp.results || []);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -67,7 +71,7 @@ export default function MyHomework() {
   useEffect(() => {
     fetchHomeworks(statusFilter);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter]);
+  }, [group, lessonsOnly, statusFilter]);
 
   const handleStartOrResume = async (hw: StudentHomeworkItem) => {
     setSubmittingAction(true);
@@ -83,8 +87,9 @@ export default function MyHomework() {
         navigate(`/vocabulary/packs/${hw.action_id}`);
       } else {
         // Custom or lesson task - open internal interactive modal
-        setActiveHw(hw);
-        setCustomAnswer(hw.score_display || '');
+        const detail = hw.content_type === 'lesson' ? await HomeworkAPI.getStudentHomeworkDetail(hw.id) : hw;
+        setActiveHw(detail);
+        setCustomAnswer(hw.content_type === 'lesson' ? '' : hw.score_display || '');
         setDetailModalOpen(true);
       }
     } catch (err: unknown) {
@@ -150,13 +155,14 @@ export default function MyHomework() {
 
   const handleSubmitCustom = async () => {
     if (!activeHw) return;
-    if (!customAnswer.trim()) {
+    const isLesson = activeHw.content_type === 'lesson';
+    if (!isLesson && !customAnswer.trim()) {
       alert('Iltimos, javobingizni kiriting.');
       return;
     }
     setSubmittingAction(true);
     try {
-      await HomeworkAPI.submitStudentHomework(activeHw.id, { text: customAnswer });
+      await HomeworkAPI.submitStudentHomework(activeHw.id, isLesson ? {} : { text: customAnswer });
       setDetailModalOpen(false);
       fetchHomeworks();
       alert('Vazifangiz muvaffaqiyatli topshirildi!');
@@ -897,26 +903,56 @@ export default function MyHomework() {
               </div>
             )}
 
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
-                {t('hw_your_answer') || 'Javobingiz:'}
-              </label>
-              <textarea
-                rows={6}
-                value={customAnswer}
-                onChange={(e) => setCustomAnswer(e.target.value)}
-                placeholder={t('hw_answer_placeholder') || 'Javob matnini bu yerga yozing...'}
-                style={{
-                  width: '100%',
-                  padding: 10,
-                  borderRadius: 8,
-                  border: '1px solid #D1D5DB',
-                  fontFamily: 'inherit',
-                  fontSize: 14,
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+            {activeHw.content_type === 'lesson' ? (
+              <section aria-label={t('classroom_lessons')} style={{ marginBottom: 16 }}>
+                {activeHw.content_details?.lesson_text && (
+                  <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{activeHw.content_details.lesson_text}</p>
+                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {activeHw.content_details?.lesson_url && (
+                    <a className="btn sm secondary" href={activeHw.content_details.lesson_url} target="_blank" rel="noopener noreferrer">
+                      {t('classroom_open_lesson_link')}
+                    </a>
+                  )}
+                  {activeHw.content_details?.lesson_attachment && (
+                    <button
+                      type="button"
+                      className="btn sm secondary"
+                      onClick={() => {
+                        const details = activeHw.content_details;
+                        if (!details?.lesson_attachment) return;
+                        downloadPrivateFile(details.lesson_attachment, details.lesson_attachment_name || 'lesson')
+                          .catch((e: unknown) => setError(e instanceof Error ? e.message : t('error')));
+                      }}
+                    >
+                      {t('lesson_download_material')}
+                    </button>
+                  )}
+                </div>
+              </section>
+            ) : (
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+                  {t('hw_your_answer') || 'Javobingiz:'}
+                </label>
+                <textarea
+                  rows={6}
+                  value={customAnswer}
+                  onChange={(e) => setCustomAnswer(e.target.value)}
+                  placeholder={t('hw_answer_placeholder') || 'Javob matnini bu yerga yozing...'}
+                  style={{
+                    width: '100%',
+                    padding: 10,
+                    borderRadius: 8,
+                    border: '1px solid #D1D5DB',
+                    fontFamily: 'inherit',
+                    fontSize: 14,
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+            )}
 
             {saveSuccess && (
               <div style={{ color: 'var(--success-text)', fontSize: 12, fontWeight: 700, marginBottom: 10 }}>
@@ -925,16 +961,19 @@ export default function MyHomework() {
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <button
-                type="button"
-                onClick={handleSaveDraft}
-                disabled={savingProgress || submittingAction}
-                className="btn sm"
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-              >
-                <Clock size={13} />
-                <span>{savingProgress ? 'Saqlanmoqda...' : t('hw_save_draft') || 'Qoralamani saqlash'}</span>
-              </button>
+              {activeHw.content_type !== 'lesson' && (
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  disabled={savingProgress || submittingAction}
+                  className="btn sm"
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Clock size={13} />
+                  <span>{savingProgress ? 'Saqlanmoqda...' : t('hw_save_draft') || 'Qoralamani saqlash'}</span>
+                </button>
+              )}
+
 
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
@@ -947,12 +986,12 @@ export default function MyHomework() {
                 <button
                   type="button"
                   onClick={handleSubmitCustom}
-                  disabled={submittingAction || !customAnswer.trim()}
+                  disabled={submittingAction || (activeHw.content_type !== 'lesson' && !customAnswer.trim())}
                   className="btn sm primary"
                   style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
                 >
                   <CheckCircle size={14} />
-                  <span>{submittingAction ? 'Yuborilmoqda...' : t('hw_submit_now') || 'Topshirish'}</span>
+                  <span>{submittingAction ? t('loading') : t(activeHw.content_type === 'lesson' ? 'classroom_complete_lesson' : 'hw_submit_now')}</span>
                 </button>
               </div>
             </div>

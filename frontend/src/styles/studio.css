@@ -301,3 +301,19 @@ html.dark .studio-block__num { color: var(--accent); }
     grid-template-columns: 48px minmax(0, 1fr) auto;
   }
 }
+
+/* Smart Builder 3.0: ordering, bulk actions and question bank */
+.studio-q__select { width: 18px; height: 18px; flex: none; margin-top: 8px; accent-color: var(--accent); }
+.studio-q__grip { cursor: grab; flex: none; touch-action: none; }
+.studio-q__grip:active { cursor: grabbing; }
+.studio-q.is-drop { box-shadow: inset 0 3px 0 var(--accent); }
+.studio-q.is-selected { background: var(--accent-soft, var(--bg-elevated)); }
+.studio-bulk { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .75rem; margin-bottom: .5rem; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-surface); box-shadow: var(--shadow-1, none); }
+.studio-bulk__points { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
+.studio-bulk__points input { width: 4.5rem; }
+.studio-bank { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; max-height: min(55vh, 520px); overflow-y: auto; }
+.studio-bank li label { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem .7rem; border: 1px solid var(--border-subtle); border-radius: var(--r-md); cursor: pointer; }
+.studio-bank li input { margin-top: 3px; flex: none; }
+.studio-bank__body { display: grid; gap: .2rem; min-width: 0; }
+.studio-bank__text { overflow-wrap: anywhere; color: var(--text-primary); }
+.studio-bank__all { margin-top: .5rem; }

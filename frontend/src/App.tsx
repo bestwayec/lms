@@ -14,7 +14,7 @@ import type { ComponentType } from 'react';
 const lazyPage = (load: () => Promise<{ default: ComponentType }>) => lazy(load);
 const Analytics = lazyPage(() => import('./pages/Analytics'));
 const Arena = lazyPage(() => import('./pages/Arena'));
-const DashboardRouter = lazyPage(() => import('./pages/DashboardRouter'));
+const DashboardRouter = lazy(() => import('./pages/DashboardRouter'));
 const DuelRoom = lazyPage(() => import('./pages/DuelRoom'));
 const EssayLeaderboard = lazyPage(() => import('./pages/EssayLeaderboard'));
 const EssayResult = lazyPage(() => import('./pages/EssayResult'));
@@ -37,11 +37,13 @@ const MyHomework = lazyPage(() => import('./pages/MyHomework'));
 const Onboarding = lazyPage(() => import('./pages/Onboarding'));
 const PanelDashboard = lazyPage(() => import('./pages/PanelDashboard'));
 const PanelQuestions = lazyPage(() => import('./pages/PanelQuestions'));
+const PanelTestAttempts = lazyPage(() => import('./pages/PanelTestAttempts'));
 const PanelTestForm = lazyPage(() => import('./pages/PanelTestForm'));
 const PanelTests = lazyPage(() => import('./pages/PanelTests'));
 const PanelTopics = lazyPage(() => import('./pages/PanelTopics'));
 const PanelFeedback = lazyPage(() => import('./pages/PanelFeedback'));
 const PanelTuition = lazyPage(() => import('./pages/PanelTuition'));
+const PanelBilling = lazyPage(() => import('./pages/PanelBilling'));
 const PanelUsers = lazyPage(() => import('./pages/PanelUsers'));
 const ParentPortal = lazyPage(() => import('./pages/ParentPortal'));
 const PasswordReset = lazyPage(() => import('./pages/PasswordReset'));
@@ -52,6 +54,7 @@ const PublicPlans = lazyPage(() => import('./pages/PublicPlans'));
 const Profile = lazyPage(() => import('./pages/Profile'));
 const Register = lazyPage(() => import('./pages/Register'));
 const Results = lazyPage(() => import('./pages/Results'));
+const LearningPath = lazyPage(() => import('./pages/LearningPath'));
 const Subscribe = lazyPage(() => import('./pages/Subscribe'));
 const TakeTest = lazyPage(() => import('./pages/TakeTest'));
 const TeacherDashboard = lazyPage(() => import('./pages/TeacherDashboard'));
@@ -60,6 +63,26 @@ const TeacherGradebook = lazyPage(() => import('./pages/TeacherGradebook'));
 const Tests = lazyPage(() => import('./pages/Tests'));
 const SmartTestCreate = lazyPage(() => import('./pages/SmartTestCreate'));
 const Tma = lazyPage(() => import('./pages/Tma'));
+
+// Start downloading the entry route's chunk while /api/auth/me is in flight,
+// instead of after it (the lazy route otherwise waits for auth to resolve).
+// Dynamic imports share one module record, so React.lazy reuses this fetch.
+const ROUTE_PRELOADS: [RegExp, () => Promise<unknown>][] = [
+  [/^\/dashboard(\/|$)/, () => import('./pages/DashboardRouter')],
+  [/^\/tma(\/|$)/, () => import('./pages/Tma')],
+];
+if (typeof window !== 'undefined') {
+  const path = window.location.pathname;
+  let signedIn = false;
+  try {
+    signedIn = Boolean(window.sessionStorage.getItem('lms_access') || window.localStorage.getItem('lms_access'));
+  } catch {
+    signedIn = false;
+  }
+  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(path))
+    ?? (path === '/' && signedIn ? ROUTE_PRELOADS[0] : undefined);
+  if (match) void match[1]().catch(() => undefined);
+}
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
 const TournamentLive = lazyPage(() => import('./pages/TournamentLive'));
 const EnterpriseDashboard = lazyPage(() => import('./pages/EnterpriseDashboard'));
@@ -188,7 +211,12 @@ function AnimatedRoutes() {
                 </ErrorBoundary>
               }
             />
+            <Route
+              path="/dashboard/student"
+              element={<ErrorBoundary backTo="/" backKey="error_boundary_home"><DashboardRouter studentView /></ErrorBoundary>}
+            />
             <Route path="/groups" element={<GroupsRouter />} />
+            <Route path="/groups/manage/:managedGroupId" element={<GroupsRouter />} />
             <Route path="/groups/:groupId" element={<StudentGroupDetail />} />
             <Route path="/my-homework" element={<MyHomework />} />
             <Route path="/homework" element={<Navigate to="/my-homework" replace />} />
@@ -217,6 +245,7 @@ function AnimatedRoutes() {
             <Route path="/scan-omr" element={<Navigate to="/tests/scan-omr" replace />} />
             <Route path="/titul-scanner" element={<TitulScanner />} />
             <Route path="/results" element={<Results />} />
+            <Route path="/learning" element={<LearningPath />} />
             {/* Legacy /results/<id>/ deep link */}
             <Route path="/results/:id" element={<Results />} />
             <Route path="/certificates" element={<MyCertificates />} />
@@ -322,6 +351,7 @@ function AnimatedRoutes() {
               <Route path="/teacher/analytics" element={<Navigate to="/analytics" replace />} />
               <Route path="/teacher/groups" element={<Groups />} />
               <Route path="/panel/groups" element={<Groups />} />
+              <Route path="/panel/groups/manage/:managedGroupId" element={<Groups />} />
               {/* Legacy group CRUD pages → Groups hub (modal states) */}
               <Route path="/groups/create" element={<Navigate to="/groups" replace />} />
               <Route path="/groups/:groupId/edit" element={<Navigate to="/groups" replace />} />
@@ -363,6 +393,7 @@ function AnimatedRoutes() {
               <Route path="/panel/tests/smart-create" element={<SmartTestCreate />} />
               <Route path="/panel/tests/:id/edit" element={<PanelTestForm />} />
               <Route path="/panel/tests/:id/questions" element={<PanelQuestions />} />
+              <Route path="/panel/tests/:id/attempts" element={<PanelTestAttempts />} />
               <Route path="/panel/topics" element={<PanelTopics />} />
               <Route path="/panel/feedback" element={<PanelFeedback />} />
               <Route path="/panel/branches" element={<PanelBranches />} />
@@ -370,6 +401,7 @@ function AnimatedRoutes() {
               <Route path="/control-panel/branches" element={<Navigate to="/panel/branches" replace />} />
               <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />
               <Route path="/panel/tuition" element={<PanelTuition />} />
+              <Route path="/panel/billing" element={<PanelBilling />} />
               <Route path="/panel/users" element={<PanelUsers />} />
             </Route>
           </Route>

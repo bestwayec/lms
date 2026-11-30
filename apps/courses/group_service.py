@@ -270,7 +270,9 @@ def find_group_by_token_or_code(token_or_code: str) -> StudentGroup | None:
     if not token_or_code:
         return None
     raw = token_or_code.strip()
-    clean_code = raw.removeprefix("#").upper()
+    clean_code = raw.removeprefix("#").strip().upper()
+    if not clean_code:
+        return None
     return (
         StudentGroup.objects.filter(invite_token=raw).first()
         or StudentGroup.objects.filter(invite_code__iexact=clean_code).first()
@@ -1079,6 +1081,7 @@ def restore_group(group: StudentGroup, actor: Any) -> StudentGroup:
     return locked_group
 
 
+@transaction.atomic
 def delete_group_safely(group: StudentGroup, actor: Any) -> bool:
     """
     Attempts to permanently delete an empty StudentGroup without academic history.
@@ -1088,9 +1091,10 @@ def delete_group_safely(group: StudentGroup, actor: Any) -> bool:
     from django.core.exceptions import PermissionDenied, ValidationError
     from apps.accounts.access import is_platform_admin
 
-    if actor is None or not getattr(actor, "is_authenticated", False):
+    if actor is None or not getattr(actor, "is_authenticated", False) or not actor.is_active:
         raise PermissionDenied("Foydalanuvchi tizimga kirmagan.")
-    if not (is_platform_admin(actor) or getattr(actor, "is_superuser", False) or group.teacher_id == actor.id):
+    group = StudentGroup.objects.select_for_update().get(pk=group.pk)
+    if not (is_platform_admin(actor) or group.teacher_id == actor.id):
         raise PermissionDenied("Guruhni o'chirish huquqiga ega emassiz.")
 
     deps = get_group_dependencies(group)
@@ -1123,6 +1127,7 @@ def delete_group_safely(group: StudentGroup, actor: Any) -> bool:
     return True
 
 
+@transaction.atomic
 def transfer_group_teacher(group: StudentGroup, new_teacher: User, actor: Any) -> StudentGroup:
     """
     Transfers responsibility of an authorized group to a new teacher.
@@ -1130,16 +1135,22 @@ def transfer_group_teacher(group: StudentGroup, new_teacher: User, actor: Any) -
     """
     from django.core.exceptions import PermissionDenied, ValidationError
     from apps.accounts.access import is_platform_admin
+    from apps.accounts.models import AdministrativeAuditEvent
+    from apps.essays.models import EssaySubmission
 
-    if actor is None or not getattr(actor, "is_authenticated", False):
+    if actor is None or not getattr(actor, "is_authenticated", False) or not actor.is_active:
         raise PermissionDenied("Foydalanuvchi tizimga kirmagan.")
-    if not (is_platform_admin(actor) or getattr(actor, "is_superuser", False) or group.teacher_id == actor.id):
+    if new_teacher is None:
+        raise ValidationError("Yangi tayinlanayotgan o'qituvchi topilmadi.")
+    new_teacher = User.objects.select_for_update().get(pk=new_teacher.pk)
+    group = StudentGroup.objects.select_for_update().get(pk=group.pk)
+    if not (is_platform_admin(actor) or group.teacher_id == actor.id):
         raise PermissionDenied("Guruh o'qituvchisini o'zgartirish huquqiga ega emassiz.")
 
-    if not new_teacher or not new_teacher.is_active:
+    if not new_teacher.is_active:
         raise ValidationError("Yangi tayinlanayotgan o'qituvchi topilmadi yoki hisob faol emas.")
 
-    if getattr(new_teacher, "role", "") != "teacher" and not getattr(new_teacher, "is_teacher", False) and not getattr(new_teacher, "is_staff", False):
+    if new_teacher.role != User.Role.TEACHER:
         raise ValidationError("Faqat tasdiqlangan o'qituvchiga guruh mas'uliyatini o'tkazish mumkin.")
 
     # Cross-center tenant check
@@ -1150,22 +1161,21 @@ def transfer_group_teacher(group: StudentGroup, new_teacher: User, actor: Any) -
         if new_teacher.branch_id and getattr(new_teacher.branch, "center_id", None) != target_center_id:
             raise ValidationError("Yangi o'qituvchi boshqa o'quv markaziga biriktirilgan.")
 
-    with transaction.atomic():
-        locked_group = StudentGroup.objects.select_for_update().get(id=group.id)
-        old_teacher_id = locked_group.teacher_id
-        locked_group.teacher = new_teacher
-        locked_group.save(update_fields=["teacher", "updated_at"])
+    old_teacher_id = group.teacher_id
+    if old_teacher_id == new_teacher.pk:
+        return group
+    group.teacher = new_teacher
+    group.save(update_fields=["teacher", "updated_at"])
 
-        # Re-route pending essay reviews for this group's assignments from old teacher to new teacher
-        try:
-            from apps.essays.models import EssaySubmission
-            EssaySubmission.objects.filter(
-                assignment__group=locked_group,
-                status=EssaySubmission.Status.PENDING_TEACHER,
-                assigned_reviewer_id=old_teacher_id,
-            ).update(assigned_reviewer=new_teacher)
-        except Exception:
-            pass
+    EssaySubmission.objects.filter(
+        assignment__group=group,
+        status=EssaySubmission.Status.PENDING_TEACHER,
+        assigned_reviewer_id=old_teacher_id,
+    ).update(assigned_reviewer=new_teacher)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=group.pk, action="classroom.teacher_transferred",
+        details={"previous_teacher_id": old_teacher_id, "teacher_id": new_teacher.pk},
+    )
 
     logger.info(
         "Group %d (%s) teacher transferred from %s to %s by user %s",
@@ -1175,5 +1185,5 @@ def transfer_group_teacher(group: StudentGroup, new_teacher: User, actor: Any) -
         new_teacher.id,
         getattr(actor, "id", None),
     )
-    return locked_group
+    return group
 
