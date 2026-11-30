@@ -209,127 +209,78 @@ def delete_test_content(test: Test, actor, *, reason="", allow_archived=False):
     return True, message, impact
 
 
+def _copy_row(instance, **overrides):
+    """Copy every concrete field except the primary key, applying FK overrides."""
+    model = type(instance)
+    values = {}
+    for field in model._meta.concrete_fields:
+        if field.primary_key or getattr(field, "auto_now", False) or getattr(field, "auto_now_add", False):
+            continue
+        values[field.attname] = getattr(instance, field.attname)
+    values.update(overrides)
+    return model.objects.create(**values)
+
+
 @transaction.atomic
-def duplicate_test(test: Test, user: Any) -> Test:
+def duplicate_test(test: Test, user: Any, *, title: str | None = None) -> Test:
     """
-    Creates a deep duplicate of a test including sections, passages,
-    questions, choices, blanks, and matching pairs/prompts/options.
-    The cloned test starts in 'draft' status owned by the current user.
+    Deep-copy a test as a new draft version owned by ``user``.
+
+    Every authoring field is copied, including answer keys (choices, accepted
+    text, gap answers and matching pairs), Studio configuration, sections,
+    parts, question groups and passages. Attempts, answers, results and
+    assignments stay with the original, so a revised version never alters
+    historical grading.
     """
-    new_title = f"{test.title} (Nusxa)"[:250]
-    new_test = Test.objects.create(
-        title=new_title,
-        description=test.description,
-        course=test.course,
-        module=test.module,
-        subject=test.subject,
-        difficulty=test.difficulty,
-        time_limit_minutes=test.time_limit_minutes,
-        max_attempts=test.max_attempts,
-        pass_percentage=test.pass_percentage,
-        scoring_profile=test.scoring_profile,
-        scoring_type=test.scoring_type,
-        exam_type=test.exam_type,
-        assessment_category=getattr(test, "assessment_category", "classroom_quiz"),
-        available_from=test.available_from,
-        available_until=test.available_until,
-        audience_mode=getattr(test, "audience_mode", "GROUP_ONLY"),
-        status="draft",
+    from apps.tests.models import ExamPart, QuestionGroup
+
+    new_test = _copy_row(
+        test,
+        title=(title or f"{test.title} (Nusxa)")[:255],
+        status=Test.Status.DRAFT,
         is_active=True,
-        show_results_immediately=test.show_results_immediately,
-        shuffle_questions=test.shuffle_questions,
-        shuffle_choices=test.shuffle_choices,
-        audio_url=test.audio_url,
-        is_strict_mode=test.is_strict_mode,
-        strict_anti_cheat=test.strict_anti_cheat,
-        access_type=test.access_type,
-        access_pin=test.access_pin,
-        created_by=user,
-        assigned_group=None,
+        mock_code=None,
+        created_by_id=user.pk,
+        assigned_group_id=None,
     )
 
-    # 1. Duplicate ExamSections
-    section_map: dict[int, ExamSection] = {}
-    for sec in test.sections.all().order_by("order"):
-        old_id = sec.id
-        sec_copy = ExamSection.objects.create(
-            test=new_test,
-            name=sec.name,
-            code=sec.code,
-            order=sec.order,
-            duration_minutes=sec.duration_minutes,
-            weight=sec.weight,
+    sections = {sec.pk: _copy_row(sec, test_id=new_test.pk) for sec in test.sections.order_by("order", "pk")}
+    passages = {
+        p.pk: _copy_row(p, test_id=new_test.pk, section_id=sections[p.section_id].pk if p.section_id else None)
+        for p in test.passages.order_by("order", "pk")
+    }
+    parts = {
+        part.pk: _copy_row(part, section_id=sections[part.section_id].pk)
+        for part in ExamPart.objects.filter(section__test=test).order_by("order", "pk")
+    }
+    groups = {
+        group.pk: _copy_row(
+            group,
+            part_id=parts[group.part_id].pk,
+            passage_id=passages[group.passage_id].pk if group.passage_id in passages else None,
         )
-        section_map[old_id] = sec_copy
+        for group in QuestionGroup.objects.filter(part__section__test=test).order_by("order", "pk")
+    }
 
-    # 2. Duplicate ReadingPassages
-    for p in test.passages.all().order_by("order"):
-        new_sec = section_map.get(p.section_id) if p.section_id else None
-        ReadingPassage.objects.create(
-            test=new_test,
-            section=new_sec,
-            title=p.title,
-            content=p.content,
-            order=p.order,
+    for q in test.questions.order_by("position", "pk"):
+        new_q = _copy_row(
+            q,
+            test_id=new_test.pk,
+            section_id=sections[q.section_id].pk if q.section_id in sections else None,
+            group_id=groups[q.group_id].pk if q.group_id in groups else None,
+            reading_passage_id=passages[q.reading_passage_id].pk if q.reading_passage_id in passages else None,
+            total_attempts=0,
+            correct_attempts=0,
         )
-
-    # 3. Duplicate Questions
-    for q in test.questions.all().order_by("position"):
-        new_sec = section_map.get(q.section_id) if q.section_id else None
-        new_q = Question.objects.create(
-            test=new_test,
-            section=new_sec,
-            text=q.text,
-            question_type=q.question_type,
-            points=q.points,
-            position=q.position,
-            explanation=q.explanation,
-        )
-
-        # Choices
-        for c in q.choices.all().order_by("position"):
-            Choice.objects.create(
-                question=new_q,
-                text=c.text,
-                is_correct=c.is_correct,
-                position=c.position,
-            )
-
-        # GapBlanks
-        for gb in q.gap_blanks.all().order_by("position"):
-            GapBlank.objects.create(
-                question=new_q,
-                position=gb.position,
-                answer_text=gb.answer_text,
-            )
-
-        # Matching Prompts, Options & Pairs
-        prompt_map: dict[int, MatchingPrompt] = {}
-        for mp in q.matching_prompts.all().order_by("position"):
-            old_p_id = mp.id
-            new_mp = MatchingPrompt.objects.create(
-                question=new_q,
-                text=mp.text,
-                position=mp.position,
-            )
-            prompt_map[old_p_id] = new_mp
-
-        option_map: dict[int, MatchingOption] = {}
-        for mo in q.matching_options.all().order_by("position"):
-            old_o_id = mo.id
-            new_mo = MatchingOption.objects.create(
-                question=new_q,
-                text=mo.text,
-                position=mo.position,
-            )
-            option_map[old_o_id] = new_mo
-
+        for choice in q.choices.order_by("position", "pk"):
+            _copy_row(choice, question_id=new_q.pk)
+        for blank in q.gap_blanks.order_by("position", "pk"):
+            _copy_row(blank, question_id=new_q.pk)
+        prompts = {mp.pk: _copy_row(mp, question_id=new_q.pk) for mp in q.matching_prompts.order_by("position", "pk")}
+        options = {mo.pk: _copy_row(mo, question_id=new_q.pk) for mo in q.matching_options.order_by("position", "pk")}
         for pair in MatchingPair.objects.filter(prompt__question=q):
-            if pair.prompt_id in prompt_map and pair.option_id in option_map:
-                MatchingPair.objects.create(
-                    prompt=prompt_map[pair.prompt_id],
-                    option=option_map[pair.option_id],
-                )
+            if pair.prompt_id in prompts and pair.correct_option_id in options:
+                _copy_row(pair, prompt_id=prompts[pair.prompt_id].pk, correct_option_id=options[pair.correct_option_id].pk)
 
     log_test_audit(user, new_test, ADDITION, f"Duplicated from test #{test.id} ({test.title})")
     return new_test

@@ -1822,7 +1822,11 @@ export const Panel = {
       body: JSON.stringify({ status }),
     }),
   questions: (testId: number | string) =>
-    api<{ test: Record<string, unknown>; results: Record<string, unknown>[] }>(
+    api<{
+      test: Record<string, unknown>;
+      results: Record<string, unknown>[];
+      content_lock?: { code: string; attempts: { in_progress: number; total: number } } | null;
+    }>(
       `/api/v1/panel/tests/${testId}/questions/`,
     ),
   visibilityAudit: () =>

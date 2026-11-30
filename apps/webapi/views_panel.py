@@ -36,6 +36,7 @@ from apps.tests.admin_test_service import (
     restore_test,
     unpublish_test,
 )
+from apps.tests.content_integrity import ContentLocked, assert_content_editable, assert_settings_editable
 from apps.tests.models import (
     Choice,
     GapBlank,
@@ -393,6 +394,11 @@ def test_detail_view(request, test_id: int):
         failure = _test_scope_error(ser, request.user, test)
         if failure is not None:
             return failure
+        changed = [field for field, value in ser.validated_data.items() if getattr(test, field, None) != value]
+        try:
+            assert_settings_editable(test, changed)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser.save()
     return Response(
         TestAdminSerializer(test).data if request.method == "GET" else ser.data
@@ -675,6 +681,10 @@ def _save_matching(question: Question, payload: dict | None) -> None:
 def questions_view(request, test_id: int):
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = QuestionAdminSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
@@ -694,10 +704,16 @@ def questions_view(request, test_id: int):
             _save_matching(question, request.data.get("matching"))
         return Response(QuestionAdminSerializer(question).data, status=201)
     questions = test.questions.prefetch_related("choices").order_by("position")
+    try:
+        assert_content_editable(test)
+        lock = None
+    except ContentLocked as exc:
+        lock = {"code": exc.code, "attempts": exc.state}
     return Response(
         {
             "test": TestAdminSerializer(test).data,
             "results": QuestionAdminSerializer(questions, many=True).data,
+            "content_lock": lock,
         }
     )
 
@@ -705,7 +721,11 @@ def questions_view(request, test_id: int):
 @api_view(["PATCH", "DELETE"])
 @permission_classes([IsPanelAdmin])
 def question_detail_view(request, test_id: int, question_id: int):
-    question = get_object_or_404(Question, id=question_id, test_id=test_id)
+    question = get_object_or_404(Question.objects.select_related("test"), id=question_id, test_id=test_id)
+    try:
+        assert_content_editable(question.test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     if request.method == "DELETE":
         question.delete()
         return Response(status=204)
@@ -734,6 +754,10 @@ def sections_view(request, test_id: int):
 
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = ExamSectionSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
@@ -750,6 +774,10 @@ def passages_view(request, test_id: int):
 
     test = get_object_or_404(Test, id=test_id)
     if request.method == "POST":
+        try:
+            assert_content_editable(test)
+        except ContentLocked as exc:
+            return Response(exc.payload(), status=409)
         ser = ReadingPassageSerializer(data={**request.data, "test": test.id})
         if not ser.is_valid():
             return Response(ser.errors, status=400)
