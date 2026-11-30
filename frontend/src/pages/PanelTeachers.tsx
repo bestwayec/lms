@@ -217,7 +217,7 @@ export default function PanelTeachers() {
             display: 'flex',
             alignItems: 'center',
             gap: 10,
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 12,
             padding: '10px 14px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -246,7 +246,7 @@ export default function PanelTeachers() {
             display: 'flex',
             alignItems: 'center',
             gap: 10,
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 12,
             padding: '10px 14px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -281,7 +281,7 @@ export default function PanelTeachers() {
             display: 'flex',
             alignItems: 'center',
             gap: 10,
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 12,
             padding: '10px 14px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -321,7 +321,7 @@ export default function PanelTeachers() {
           style={{
             textAlign: 'center',
             padding: '60px 20px',
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 18,
             border: '1px dashed var(--border-color, rgba(255,255,255,0.15))',
           }}
@@ -358,7 +358,7 @@ export default function PanelTeachers() {
             <div
               key={t.id}
               style={{
-                background: 'var(--card-bg, #1E293B)',
+                background: 'var(--card-bg)',
                 borderRadius: 18,
                 padding: '20px',
                 border: '1px solid var(--border-color, rgba(255,255,255,0.08))',

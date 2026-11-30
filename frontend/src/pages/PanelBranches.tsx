@@ -288,7 +288,7 @@ export default function PanelBranches() {
       >
         <div
           style={{
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -321,7 +321,7 @@ export default function PanelBranches() {
 
         <div
           style={{
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -354,7 +354,7 @@ export default function PanelBranches() {
 
         <div
           style={{
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -387,7 +387,7 @@ export default function PanelBranches() {
 
         <div
           style={{
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
             border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -425,7 +425,7 @@ export default function PanelBranches() {
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          background: 'var(--card-bg, #1E293B)',
+          background: 'var(--card-bg)',
           borderRadius: 14,
           padding: '10px 16px',
           border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -467,7 +467,7 @@ export default function PanelBranches() {
           style={{
             textAlign: 'center',
             padding: '60px 20px',
-            background: 'var(--card-bg, #1E293B)',
+            background: 'var(--card-bg)',
             borderRadius: 18,
             border: '1px dashed var(--border-color, rgba(255,255,255,0.15))',
           }}
@@ -504,7 +504,7 @@ export default function PanelBranches() {
             <div
               key={b.id}
               style={{
-                background: 'var(--card-bg, #1E293B)',
+                background: 'var(--card-bg)',
                 borderRadius: 18,
                 padding: '22px',
                 border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
@@ -836,7 +836,7 @@ export default function PanelBranches() {
                           gap: 6,
                           background: active ? 'rgba(200,146,42,0.2)' : 'rgba(255,255,255,0.05)',
                           border: active ? '1px solid #C8922A' : '1px solid rgba(255,255,255,0.1)',
-                          color: active ? '#F59E0B' : '#94A3B8',
+                          color: active ? 'var(--accent)' : 'var(--text-muted)',
                         }}
                       >
                         {active && <CheckCircle2 size={14} />}
@@ -916,7 +916,7 @@ export default function PanelBranches() {
         >
           <div
             style={{
-              background: 'var(--card-bg, #1E293B)',
+              background: 'var(--card-bg)',
               width: '100%',
               maxWidth: 920,
               borderRadius: 20,
