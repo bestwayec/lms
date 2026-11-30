@@ -129,7 +129,7 @@ test('Scenario E: FREE group member takes the assigned private test with no payw
   const before = shell(`from apps.payments.models import SubscriptionUsage as U; print(U.objects.filter(user__email='e2e-student1@example.test').count())`);
   const mp = await pageAs(browser, c.member.tokens, 390);
   await mp.goto('/my-homework');
-  await mp.locator(`[data-homework-id="${c.homeworkId}"]`).getByRole('button', { name: /Boshlash/ }).click();
+  await mp.locator(`[data-homework-id="${c.homeworkId}"]`).getByRole('button', { name: /boshlash/i }).click();
   await mp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
   const practice = mp.getByRole('button', { name: /Practice/ });
   if (await practice.isVisible().catch(() => false)) await practice.click();
@@ -206,4 +206,31 @@ test('Scenario D: a scanned (image-only) PDF is refused with guidance, nothing i
   await expect(page.locator('.studio-file-import [role=alert]')).toContainText('skaner');
   await expect(page.getByRole('list', { name: 'Import hisoboti' })).toHaveCount(0);
   await page.context().close();
+});
+
+test('Mini App deep link resumes and autosaves to the same web attempt at 390px', async ({ browser, request }) => {
+  const classroomSetup = await classroom(request, Date.now());
+  const { member, testId } = classroomSetup;
+  const headers = auth(member.tokens);
+  const start = await request.post(`${API}/api/tests/${testId}/start/`, { headers, data: { mode: 'practice' } });
+  expect(start.status()).toBe(201);
+  const attemptId = (await start.json()).id;
+  const page = await pageAs(browser, member.tokens, 390);
+  try {
+    await page.route('https://telegram.org/**', (route) => route.abort());
+    await page.goto(`/tma?test=${testId}`);
+    await page.getByRole('button', { name: /boshlash/i }).click();
+    const autosaved = page.waitForResponse((response) =>
+      response.url().endsWith(`/tma/api/tests/${testId}/answer/`) && response.ok(),
+    );
+    await page.getByRole('button', { name: 'a', exact: true }).click();
+    await autosaved;
+    const web = await request.get(`${API}/api/tests/attempts/${attemptId}/`, { headers });
+    expect(web.status()).toBe(200);
+    const saved = await web.json();
+    expect(saved.questions[0].selected_choice_ids).toHaveLength(1);
+    expect(attempts(testId, 'e2e-student1@example.test')).toBe('1');
+  } finally {
+    await page.context().close();
+  }
 });

@@ -61,6 +61,7 @@ export default function PanelTests() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [subject, setSubject] = useState('');
+  const [audience, setAudience] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -92,7 +93,7 @@ export default function PanelTests() {
 
   const load = useCallback(() => {
     setLoading(true);
-    Panel.tests({ q, status, subject, page, page_size: 25 })
+    Panel.tests({ q, status, subject, audience, page, page_size: 25 })
       .then((r) => {
         setTests(r.results as unknown as TestItem[]);
         if (r.statuses) setStatuses(r.statuses);
@@ -103,7 +104,7 @@ export default function PanelTests() {
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Yuklashda xatolik.'))
       .finally(() => setLoading(false));
-  }, [q, status, subject, page]);
+  }, [q, status, subject, audience, page]);
 
   useEffect(() => {
     const id = setTimeout(load, 250);
@@ -395,6 +396,17 @@ export default function PanelTests() {
           value={subject}
           onChange={(e) => { setSubject(e.target.value); setPage(1); }}
         />
+        <select
+          aria-label={t('panel_audience_filter')}
+          value={audience}
+          onChange={(e) => { setAudience(e.target.value); setPage(1); }}
+          style={{ maxWidth: '100%' }}
+        >
+          <option value="">{t('panel_audience_filter')}</option>
+          {['GROUP_ONLY', 'GROUP_AND_SUBSCRIBERS', 'SUBSCRIBERS_ONLY', 'PUBLIC_FREE'].map((mode) => (
+            <option key={mode} value={mode}>{t(`panel_audience_${mode.toLowerCase()}`)}</option>
+          ))}
+        </select>
       </div>
 
       {/* Bulk Action Toolbar */}

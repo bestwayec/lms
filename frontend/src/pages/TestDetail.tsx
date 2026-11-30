@@ -339,10 +339,10 @@ export default function TestDetail() {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--danger-text)' }}>
-                  <span>🛑 Strict Exam Mode (Rasmiy Imtihon)</span>
+                  <span>{t('exam_mode_strict')}</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>
-                  To'liq ekran (F11), 3 marta boshqa oynaga o'tishda avto-yakunlash (Anti-Cheat), audioni bir marta eshitish (Audio Lock), yordamsiz qat'iy sinov.
+                  {t('exam_mode_strict_body')}
                 </p>
               </button>
 
@@ -362,10 +362,10 @@ export default function TestDetail() {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--success-text)' }}>
-                  <span>💡 Practice / Study Mode (O'rganish)</span>
+                  <span>{t('exam_mode_practice')}</span>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>
-                  Cheklovlarsiz erkin format: audio qayta eshitilishi, savollar o'rtasida erkin o'tish va har bir savol ostida [ 💡 AI Tushuntirish ] tugmasi.
+                  {t('exam_mode_practice_body')}
                 </p>
               </button>
             </div>

@@ -216,7 +216,7 @@ def test_grade_ielts_essay_unit(student_user):
 
 
 @pytest.mark.django_db
-def test_strict_mode_violation_auto_submit(api_client, student_user, strict_test):
+def test_strict_mode_focus_events_are_advisory(api_client, student_user, strict_test):
     api_client.force_authenticate(user=student_user)
 
     # Start attempt
@@ -244,17 +244,18 @@ def test_strict_mode_violation_auto_submit(api_client, student_user, strict_test
     assert data2["violation_count"] == 2
     assert data2["cheating_detected"] is False
 
-    # 3rd violation -> triggers automatic submission and marks cheating_detected
+    # A third focus event is still advisory.
     res3 = api_client.post(url, {"type": "tab_switch"}, format="json")
     assert res3.status_code == 200
     data3 = res3.json()
     assert data3["violation_count"] == 3
-    assert data3["cheating_detected"] is True
-    assert data3["terminated"] is True
+    assert data3["cheating_detected"] is False
+    assert data3["terminated"] is False
+    assert data3["result_id"] is None
 
     attempt.refresh_from_db()
-    assert attempt.cheating_detected is True
-    assert attempt.status == TestAttempt.Status.COMPLETED
+    assert attempt.cheating_detected is False
+    assert attempt.status == TestAttempt.Status.IN_PROGRESS
     assert len(attempt.violation_logs) == 3
 
 

@@ -13,6 +13,7 @@ import logging
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -20,9 +21,41 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.tests.ai_tutor import _detect_question_topic
-from apps.tests.models import Choice, Question, StudentAnswer, Test, TestAttempt
+from apps.tests.models import Choice, Question, ReadingPassage, StudentAnswer, Test, TestAttempt
 
 logger = logging.getLogger(__name__)
+
+
+RELEASED_STATUSES = (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
+PRACTICE_QUESTION_TYPES = (
+    Question.QuestionType.SINGLE_CHOICE,
+    Question.QuestionType.MULTIPLE_CHOICE,
+    Question.QuestionType.LEGACY_MULTIPLE,
+    Question.QuestionType.TRUE_FALSE_NOT_GIVEN,
+    Question.QuestionType.TEXT_MATCH,
+)
+
+
+def _topic(question, subject: str) -> str:
+    tagged_topic = (question.config or {}).get("topic")
+    if isinstance(tagged_topic, str) and tagged_topic:
+        return tagged_topic
+    section = question.section
+    return _detect_question_topic(
+        question.text, question.explanation, subject=subject,
+        section_code=section.code if section else "",
+        section_name=section.name if section else "",
+    )
+
+
+def _practice_response(attempt, weak_topics, response_status):
+    return Response({
+        "has_mistakes": True,
+        "retest_test_id": attempt.test_id,
+        "attempt_id": attempt.id,
+        "total_questions": attempt.test.questions.count(),
+        "weak_topics": sorted(weak_topics),
+    }, status=response_status)
 
 
 class GenerateRetestView(APIView):
@@ -38,13 +71,14 @@ class GenerateRetestView(APIView):
 
     @transaction.atomic
     def post(self, request: Request, attempt_id: int) -> Response:
-        attempt = TestAttempt.objects.filter(pk=attempt_id).first()
+        attempts = TestAttempt.objects.select_for_update()
+        attempt = attempts.filter(pk=attempt_id).first()
         if not attempt:
             from apps.results.models import Result
 
             res_obj = Result.objects.filter(pk=attempt_id).first()
             if res_obj:
-                attempt = res_obj.attempt
+                attempt = attempts.filter(pk=res_obj.attempt_id).first()
 
         if not attempt:
             return Response(
@@ -64,107 +98,86 @@ class GenerateRetestView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Xato javoblarni qidirish
-        wrong_answers = (
-            StudentAnswer.objects.filter(attempt=attempt, is_correct=False)
-            .select_related("question")
-            .prefetch_related("question__choices")
-        )
-
-        wrong_questions = [a.question for a in wrong_answers if a.question]
-
-        if not wrong_questions:
-            return Response(
-                {
-                    "has_mistakes": False,
-                    "message": "Tabriklaymiz! Siz ushbu testdagi barcha savollarni to'g'ri yechgansiz. Qayta mashq talab etilmaydi.",
-                },
-                status=status.HTTP_200_OK,
-            )
+        if (
+            attempt.status not in RELEASED_STATUSES
+            or attempt.is_preview
+            or not attempt.test.show_results_immediately
+            or not hasattr(attempt, "result")
+        ):
+            return Response({"code": "result_not_released"}, status=status.HTTP_403_FORBIDDEN)
 
         orig_test = attempt.test
-        weak_topics = set()
-        for q in wrong_questions:
-            test_sub = getattr(orig_test, 'subject', 'uzbek') if orig_test else 'uzbek'
-            q_sec = getattr(q, 'section', None)
-            t = _detect_question_topic(
-                q.text,
-                q.explanation,
-                subject=test_sub,
-                section_code=getattr(q_sec, 'code', '') if q_sec else '',
-                section_name=getattr(q_sec, 'name', '') if q_sec else '',
-            )
-            weak_topics.add(t)
+        wrong_questions = [
+            answer.question
+            for answer in StudentAnswer.objects.filter(
+                attempt=attempt, is_correct=False, question__question_type__in=PRACTICE_QUESTION_TYPES,
+            ).select_related("question__section", "question__reading_passage").prefetch_related(
+                "question__choices"
+            ).order_by("question__position", "id")
+        ]
+        if not wrong_questions:
+            return Response({
+                "has_mistakes": False,
+                "message": "Qayta mashq uchun mos savollar topilmadi.",
+            })
 
-        # Savollar ro'yxatini shakllantirish (kamida 5 ta bo'lishi uchun tegishli mavzulardan qo'shimcha savollar)
-        selected_questions = list(wrong_questions)
-
-        if len(selected_questions) < 5 and orig_test:
-            # Shu kurs yoki fanning boshqa savollaridan qo'shish
-            extra_qs = (
-                Question.objects.filter(test__subject=orig_test.subject)
-                .exclude(id__in=[q.id for q in selected_questions])
-                .prefetch_related("choices")[: 5 - len(selected_questions)]
-            )
-            selected_questions.extend(list(extra_qs))
-
-        # Yangi maqsadli mashq Testini yaratish
-        retest_title = f"Xatolar ustida mashq: {orig_test.title}"
-        if len(retest_title) > 250:
-            retest_title = retest_title[:247] + "..."
+        weak_topics = {_topic(question, orig_test.subject) for question in wrong_questions}
+        existing = TestAttempt.objects.filter(
+            student=request.user, status=TestAttempt.Status.IN_PROGRESS,
+            access_source="revision", media_state__revision_of=attempt.pk,
+        ).select_related("test").first()
+        if existing and not existing.is_time_expired:
+            return _practice_response(existing, weak_topics, status.HTTP_200_OK)
 
         retest = Test.objects.create(
             course=orig_test.course,
             subject=orig_test.subject,
-            title=retest_title,
-            description=f"'{orig_test.title}' testida xato qilingan mavzular bo'yicha maxsus tuzilgan mashq.",
-            time_limit_minutes=max(10, len(selected_questions) * 2),
+            title=f"Xatolar ustida mashq: {orig_test.title}"[:250],
+            description="Avvalgi urinishdagi xatolar bo'yicha shaxsiy mashq.",
+            time_limit_minutes=max(10, len(wrong_questions) * 2),
             pass_percentage=70,
             difficulty=orig_test.difficulty,
             status=Test.Status.PUBLISHED,
             is_active=True,
+            access_type=Test.AccessType.STUDENTS_ONLY,
+            audience_mode=Test.AudienceMode.GROUP_ONLY,
             shuffle_choices=False,
         )
 
-        # Savollarni klonlash
-        for pos, src_q in enumerate(selected_questions, start=1):
-            cloned_q = Question.objects.create(
-                test=retest,
-                text=src_q.text,
-                reading_passage=src_q.reading_passage,
-                passage=src_q.passage,
-                question_type=src_q.question_type,
-                points=src_q.points or 1,
-                explanation=src_q.explanation
-                or "Ushbu savol o'tgan testdagi xato bo'yicha mustahkamlash uchun berildi.",
-                position=pos,
-            )
-            for c in src_q.choices.all():
-                Choice.objects.create(
-                    question=cloned_q,
-                    text=c.text,
-                    is_correct=c.is_correct,
-                    position=c.position,
+        passages = {}
+        for pos, src in enumerate(wrong_questions, start=1):
+            source_passage = src.reading_passage
+            if source_passage and source_passage.pk not in passages:
+                passages[source_passage.pk] = ReadingPassage.objects.create(
+                    test=retest, title=source_passage.title, content=source_passage.content,
+                    audio_url=source_passage.audio_url, source=source_passage.source,
                 )
+            cloned = Question.objects.create(
+                test=retest,
+                text=src.text,
+                reading_passage=passages.get(src.reading_passage_id),
+                passage=src.passage,
+                question_type=src.question_type,
+                points=src.points or 1,
+                explanation=src.explanation,
+                correct_text=src.correct_text,
+                position=pos,
+                config={"topic": _topic(src, orig_test.subject)},
+            )
+            Choice.objects.bulk_create([
+                Choice(
+                    question=cloned, text=choice.text, is_correct=choice.is_correct,
+                    position=choice.position,
+                )
+                for choice in src.choices.all()
+            ])
 
-        # Yangi TestAttempt ochish
-        new_attempt = TestAttempt.objects.create(
-            test=retest,
-            student=request.user,
-            status=TestAttempt.Status.IN_PROGRESS,
+        revision_attempt = TestAttempt.objects.create(
+            test=retest, student=request.user, status=TestAttempt.Status.IN_PROGRESS,
+            mode="practice", study_mode="practice", access_source="revision",
+            media_state={"revision_of": attempt.pk},
         )
-
-        return Response(
-            {
-                "has_mistakes": True,
-                "retest_test_id": retest.id,
-                "attempt_id": new_attempt.id,
-                "total_questions": len(selected_questions),
-                "weak_topics": list(weak_topics),
-                "message": f"Xatolaringiz bo'yicha {len(selected_questions)} ta savoldan iborat yangi mashq yaratildi!",
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        return _practice_response(revision_attempt, weak_topics, status.HTTP_201_CREATED)
 
 
 class MistakeVaultView(APIView):
@@ -180,10 +193,24 @@ class MistakeVaultView(APIView):
 
     def get(self, request: Request) -> Response:
         student = request.user
+        subject = request.query_params.get("subject", "").strip().lower()
+        released = StudentAnswer.objects.filter(
+            attempt__student=student,
+            attempt__status__in=RELEASED_STATUSES,
+            attempt__result__isnull=False,
+            attempt__is_preview=False,
+            attempt__test__show_results_immediately=True,
+        )
+        if subject:
+            released = released.filter(attempt__test__subject=subject)
         wrong_answers = (
-            StudentAnswer.objects.filter(attempt__student=student, is_correct=False)
-            .select_related("question", "attempt__test")
-            .order_by("-answered_at")[:100]
+            released.filter(is_correct=False)
+            .select_related("question__section", "attempt__test")
+            .prefetch_related(Prefetch(
+                "question__choices", queryset=Choice.objects.filter(is_correct=True),
+                to_attr="review_correct_choices",
+            ))
+            .order_by("-answered_at", "-id")[:100]
         )
 
         topic_counts: dict[str, int] = {}
@@ -194,19 +221,11 @@ class MistakeVaultView(APIView):
             if not a.question or a.question.id in seen_q:
                 continue
             seen_q.add(a.question.id)
-            test_sub = getattr(a.attempt.test, 'subject', 'uzbek') if (a.attempt and a.attempt.test) else 'uzbek'
-            q_sec = getattr(a.question, 'section', None)
-            topic = _detect_question_topic(
-                a.question.text,
-                a.question.explanation,
-                subject=test_sub,
-                section_code=getattr(q_sec, 'code', '') if q_sec else '',
-                section_name=getattr(q_sec, 'name', '') if q_sec else '',
-            )
+            topic = _topic(a.question, a.attempt.test.subject)
             topic_counts[topic] = topic_counts.get(topic, 0) + 1
 
-            correct_choice = a.question.choices.filter(is_correct=True).first()
             if len(recent_mistakes) < 10:
+                choices = [c.text for c in a.question.review_correct_choices]
                 recent_mistakes.append(
                     {
                         "question_id": a.question.id,
@@ -215,9 +234,7 @@ class MistakeVaultView(APIView):
                         "test_title": a.attempt.test.title
                         if a.attempt and a.attempt.test
                         else "Test",
-                        "correct_answer": correct_choice.text
-                        if correct_choice
-                        else "Kalit",
+                        "correct_answer": " / ".join(choices) or a.question.correct_text,
                         "explanation": a.question.explanation,
                         "date": a.answered_at,
                     }
@@ -225,7 +242,7 @@ class MistakeVaultView(APIView):
 
         # To'g'ri ishlangan (o'zlashtirilgan) savollar soni
         correct_count = (
-            StudentAnswer.objects.filter(attempt__student=student, is_correct=True)
+            released.filter(is_correct=True)
             .values("question_id")
             .distinct()
             .count()

@@ -226,6 +226,28 @@ def cohort_analytics_view(request):
 # ---------------------------------------------------------------------------
 # Tests — Admin Test Control Center 4.0
 # ---------------------------------------------------------------------------
+def _test_course_in_scope(user, course):
+    if is_platform_admin(user) or course.teacher_id == user.pk:
+        return True
+    if user.role != "center_admin":
+        return False
+
+    from apps.tests.access_policy import user_center_ids
+
+    return bool(user_center_ids(user) & user_center_ids(course.teacher))
+
+
+def _test_scope_error(serializer, user, instance=None):
+    course = serializer.validated_data.get("course")
+    module = serializer.validated_data.get("module", instance.module if instance else None)
+    if course is not None and not _test_course_in_scope(user, course):
+        return Response({"code": "course_out_of_scope"}, status=403)
+    effective_course = course or (instance.course if instance else None)
+    if module is not None and (effective_course is None or module.course_id != effective_course.pk):
+        return Response({"code": "module_course_mismatch"}, status=400)
+    return None
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsTeacherOrAdmin])
 def tests_view(request):
@@ -233,6 +255,9 @@ def tests_view(request):
         ser = TestAdminSerializer(data=request.data)
         if not ser.is_valid():
             return Response(ser.errors, status=400)
+        failure = _test_scope_error(ser, request.user)
+        if failure is not None:
+            return failure
         test = ser.save(created_by=request.user)
         return Response(TestAdminSerializer(test).data, status=201)
 
@@ -245,6 +270,7 @@ def tests_view(request):
     subject = (request.GET.get("subject") or "").strip()
     creator_id = request.GET.get("creator_id")
     center_id = request.GET.get("center_id")
+    audience = (request.GET.get("audience") or "").strip().upper()
 
     if q:
         qs = qs.filter(
@@ -282,6 +308,14 @@ def tests_view(request):
         except (ValueError, TypeError):
             pass
 
+    if audience:
+        from apps.tests.access_policy import effective_audience_q
+
+        audience_filter = effective_audience_q().get(audience)
+        if audience_filter is None:
+            return Response({"code": "invalid_audience"}, status=400)
+        qs = qs.filter(audience_filter)
+
     qs = annotate_test_metrics(qs)
     total_filtered = qs.count()
 
@@ -295,7 +329,7 @@ def tests_view(request):
         page_size = 25
 
     offset = (page - 1) * page_size
-    tests = list(qs.order_by("-created_at")[offset : offset + page_size])
+    tests = list(qs.order_by("-created_at", "-id")[offset : offset + page_size])
     total_pages = (total_filtered + page_size - 1) // page_size if total_filtered else 1
 
     return Response(
@@ -349,6 +383,9 @@ def test_detail_view(request, test_id: int):
     if request.method == "PATCH":
         if not ser.is_valid():
             return Response(ser.errors, status=400)
+        failure = _test_scope_error(ser, request.user, test)
+        if failure is not None:
+            return failure
         ser.save()
     return Response(
         TestAdminSerializer(test).data if request.method == "GET" else ser.data

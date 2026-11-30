@@ -748,7 +748,7 @@ export default function TeacherDashboard() {
               <span>{t('td_today_lessons')} ({data.today_lessons.length})</span>
             </h2>
             <span className="muted small">
-              {todayStr} · {data.attendance_today_summary?.finalized_count ?? 0} yakunlandi, {data.attendance_today_summary?.not_started_count ?? 0} kutilmoqda
+              {data.today_lessons[0].lesson_date} · {data.attendance_today_summary?.finalized_count ?? 0} yakunlandi, {data.attendance_today_summary?.not_started_count ?? 0} kutilmoqda
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>

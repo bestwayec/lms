@@ -1657,110 +1657,43 @@ class MockLeaderboardView(APIView):
 
 
 class ReportViolationView(APIView):
-    """
-    POST /api/tests/attempts/<int:attempt_id>/report-violation/
-
-    Strict Exam Mode: O'quvchi boshqa oynaga o'tganda (visibilitychange / blur)
-    ogohlantirish sonini oshiradi. 3 marta takrorlansa (3/3), test avtomatik
-    yakunlanadi va 'cheating_detected = True' belgisi qo'yiladi.
-    """
+    """Record a bounded focus-event history for authorized review."""
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request: Request, attempt_id: int) -> Response:
         from django.utils import timezone
 
-        attempt = (
-            TestAttempt.objects.select_related("test")
-            .filter(id=attempt_id, student=request.user)
-            .first()
-        )
+        attempt = TestAttempt.objects.select_for_update().filter(pk=attempt_id, student=request.user).first()
         if not attempt:
-            return Response(
-                {"error": "Urinish topilmadi."}, status=status.HTTP_404_NOT_FOUND
-            )
+            return Response({"error": "Urinish topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
-        violation_type = str(request.data.get("type", "tab_switch") or "tab_switch")[
-            :64
-        ]
-        max_violations = 3
+        event = request.data.get("type", "tab_switch")
+        if event not in ("tab_switch", "window_blur"):
+            return Response({"code": "invalid_focus_event"}, status=status.HTTP_400_BAD_REQUEST)
 
-        if attempt.status != TestAttempt.Status.IN_PROGRESS:
-            res_obj = getattr(attempt, "result", None)
-            return Response(
-                {
-                    "attempt_id": attempt.id,
-                    "violation_count": attempt.violation_count,
-                    "max_violations": max_violations,
-                    "cheating_detected": attempt.cheating_detected,
-                    "terminated": attempt.cheating_detected
-                    or attempt.violation_count >= max_violations,
-                    "status": attempt.status,
-                    "result_id": res_obj.id if res_obj else None,
-                    "message": "Test allaqachon yakunlangan.",
-                }
-            )
-
-        attempt.violation_count = int(attempt.violation_count or 0) + 1
-        logs = list(attempt.violation_logs or [])
-        logs.append(
-            {
-                "type": violation_type,
+        active = attempt.status == TestAttempt.Status.IN_PROGRESS
+        if active and attempt.mode == "strict" and not attempt.is_time_expired:
+            attempt.violation_count += 1
+            logs = list(attempt.violation_logs or [])[-49:]
+            logs.append({
+                "type": event,
                 "count": attempt.violation_count,
                 "timestamp": timezone.now().isoformat(),
-            }
-        )
-        attempt.violation_logs = logs
-
-        terminated = False
-        result_id = None
-
-        if attempt.violation_count >= max_violations:
-            attempt.cheating_detected = True
-            terminated = True
-            attempt.save(
-                update_fields=["violation_count", "cheating_detected", "violation_logs"]
-            )
-            try:
-                from apps.results.models import Result
-
-                result = SubmitAttemptService.execute(
-                    attempt_id=attempt.id,
-                    student=request.user,
-                )
-                result_id = (
-                    Result.objects.filter(attempt_id=result.attempt_id)
-                    .values_list("id", flat=True)
-                    .first()
-                )
-                attempt.refresh_from_db()
-            except Exception as exc:
-                logger.warning(
-                    "Auto-submit on 3rd violation failed for attempt %s: %s",
-                    attempt.id,
-                    exc,
-                )
-        else:
+            })
+            attempt.violation_logs = logs
             attempt.save(update_fields=["violation_count", "violation_logs"])
-
-        if terminated:
-            msg = "🚨 Ko'chirishga urinish qayd etildi (3/3 urinish). Test avtomatik yakunlandi!"
-        else:
-            msg = f"⚠️ Diqqat! Boshqa oynaga o'tish taqiqlanadi ({attempt.violation_count}/{max_violations} urinish)"
-
-        return Response(
-            {
-                "attempt_id": attempt.id,
-                "violation_count": attempt.violation_count,
-                "max_violations": max_violations,
-                "cheating_detected": attempt.cheating_detected,
-                "terminated": terminated,
-                "status": attempt.status,
-                "result_id": result_id,
-                "message": msg,
-            },
-            status=status.HTTP_200_OK,
-        )
+        result = getattr(attempt, "result", None) if not active else None
+        return Response({
+            "attempt_id": attempt.id,
+            "violation_count": attempt.violation_count,
+            "max_violations": None,
+            "cheating_detected": attempt.cheating_detected,
+            "terminated": not active and attempt.cheating_detected,
+            "status": attempt.status,
+            "result_id": result.id if result else None,
+        })
 
 
 class EvaluateWritingView(APIView):

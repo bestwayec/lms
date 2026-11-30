@@ -497,7 +497,7 @@ def _used_tests(user, period_start: datetime | None) -> int:
             TestAttempt.Status.TIMEOUT,
             TestAttempt.Status.PENDING_GRADING,
         ],
-    )
+    ).exclude(access_source="revision")
     if period_start is not None:
         qs = qs.filter(started_at__gte=period_start)
     return qs.count()

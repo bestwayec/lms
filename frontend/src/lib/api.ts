@@ -1705,7 +1705,7 @@ export const Panel = {
   aiMetrics: () => api<PanelAiMetricsResponse>('/api/v1/panel/ai-metrics/'),
   cohorts: () => api<CohortAnalyticsResponse>('/api/v1/panel/analytics/cohorts/'),
   tests: (
-    qOrParams: string | { q?: string; status?: string; subject?: string; page?: number; page_size?: number } = '',
+    qOrParams: string | { q?: string; status?: string; subject?: string; audience?: string; page?: number; page_size?: number } = '',
     status = '',
   ) => {
     let qs = '';
@@ -1714,6 +1714,7 @@ export const Panel = {
       if (qOrParams.q) sp.set('q', qOrParams.q);
       if (qOrParams.status) sp.set('status', qOrParams.status);
       if (qOrParams.subject) sp.set('subject', qOrParams.subject);
+      if (qOrParams.audience) sp.set('audience', qOrParams.audience);
       if (qOrParams.page) sp.set('page', String(qOrParams.page));
       if (qOrParams.page_size) sp.set('page_size', String(qOrParams.page_size));
       qs = sp.toString() ? `?${sp.toString()}` : '';

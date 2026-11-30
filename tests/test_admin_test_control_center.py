@@ -357,3 +357,31 @@ def test_purge_all_tests_production_safeguard():
         assert exc.value.code == 1
         assert "XAVFSIZLIK CHEKLOVI" in err.getvalue()
         assert "XAVFSIZLIK CHEKLOVI" in err.getvalue()
+
+
+@pytest.mark.django_db
+def test_audience_filter_respects_legacy_privacy_and_teacher_scope(api, teacher_1, teacher_2, course_1, course_2):
+    def private(course, owner, title):
+        return Test.objects.create(
+            course=course, created_by=owner, title=title,
+            access_type=Test.AccessType.STUDENTS_ONLY, audience_mode="PUBLIC_FREE",
+        )
+
+    own = private(course_1, teacher_1, "Own group test")
+    private(course_2, teacher_2, "Other teacher group test")
+    api.force_authenticate(teacher_1)
+    response = api.get("/api/v1/panel/tests/?audience=GROUP_ONLY")
+    assert response.status_code == 200
+    assert {row["id"] for row in response.data["results"]} == {own.pk}
+    assert api.get("/api/v1/panel/tests/?audience=unknown").status_code == 400
+
+
+@pytest.mark.django_db
+def test_admin_test_create_and_move_require_course_scope(api, teacher_1, course_1, course_2):
+    api.force_authenticate(teacher_1)
+    assert api.post("/api/v1/panel/tests/", {"title": "Wrong course", "course": course_2.pk}).status_code == 403
+    test = Test.objects.create(course=course_1, created_by=teacher_1, title="Teacher test")
+    response = api.patch(f"/api/v1/panel/tests/{test.pk}/", {"course": course_2.pk}, format="json")
+    assert response.status_code == 403
+    test.refresh_from_db()
+    assert test.course_id == course_1.pk

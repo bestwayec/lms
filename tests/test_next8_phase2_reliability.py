@@ -13,6 +13,7 @@ from apps.tests.models import (
     MatchingPrompt,
     Question,
     Test,
+    TestAttempt,
 )
 from apps.tests.serializers import _student_question_payload
 
@@ -138,7 +139,7 @@ def test_monotonic_revision_and_session_takeover_and_idempotent_submit():
 
 
 @pytest.mark.django_db
-def test_n8_001_report_violation_auto_submit_returns_valid_result_id():
+def test_n8_001_focus_events_leave_exam_active():
     teacher = User.objects.create_user(email="t_v@example.com", password="StrongPassword123!", role="teacher")
     student = User.objects.create_user(email="s_v@example.com", password="StrongPassword123!", role="student")
     course = Course.objects.create(title="Strict English", teacher=teacher)
@@ -163,5 +164,8 @@ def test_n8_001_report_violation_auto_submit_returns_valid_result_id():
     assert r1.status_code == 200 and not r1.data["terminated"]
     assert r2.status_code == 200 and not r2.data["terminated"]
     assert r3.status_code == 200
-    assert r3.data["terminated"] is True
-    assert r3.data["result_id"] is not None
+    assert r3.data["terminated"] is False
+    assert r3.data["cheating_detected"] is False
+    assert r3.data["result_id"] is None
+    assert r3.data["violation_count"] == 3
+    assert TestAttempt.objects.get(pk=attempt_id).status == TestAttempt.Status.IN_PROGRESS

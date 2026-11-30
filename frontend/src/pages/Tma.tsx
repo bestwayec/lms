@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useTheme } from '../theme/themeState';
@@ -14,14 +14,14 @@ import Brand from '../components/Brand';
 const TestFlow = lazy(() => import('./tma/TestFlow'));
 const TestsTab = lazy(() => import('./tma/TestsTab'));
 const ClassroomTab = lazy(() => import('./tma/ClassroomTab'));
-const LeaderboardTab = lazy(() => import('./tma/LeaderboardTab'));
+const ResultsTab = lazy(() => import('./tma/ResultsTab'));
 const ProfileTab = lazy(() => import('./tma/ProfileTab'));
 
 /** Bot username fallback for the "open in Telegram" link (mirrors settings.TELEGRAM_BOT_NAME default). */
 const BOT_USERNAME = 'uz_essaygrader_bot';
 
 type Boot = 'boot' | 'outside' | 'authing' | 'ready' | 'error';
-type Tab = 'home' | 'tests' | 'classroom' | 'leaderboard' | 'profile';
+type Tab = 'home' | 'tests' | 'classroom' | 'results' | 'profile';
 
 /**
  * Dedicated Telegram Mini App (routes /tma + /tma/, public).
@@ -30,14 +30,18 @@ type Tab = 'home' | 'tests' | 'classroom' | 'leaderboard' | 'profile';
  */
 export default function Tma() {
   const { user, loginWithTelegram } = useAuth();
+  const { hash, search } = useLocation();
   const { t, setLang } = useLang();
   const { resolvedTheme: appThemeResolved } = useTheme();
   const [tgColorScheme, setTgColorScheme] = useState<'light' | 'dark' | null>(() => tg()?.colorScheme ?? null);
   const [boot, setBoot] = useState<Boot>('boot');
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<TmaProfile | null>(null);
-  const [tab, setTab] = useState<Tab>('home');
-  const [activeTestId, setActiveTestId] = useState<number | null>(null);
+  const [tab, setTab] = useState<Tab>(() => hash === '#/tests' ? 'tests' : 'home');
+  const [activeTestId, setActiveTestId] = useState<number | null>(() => {
+    const id = Number(new URLSearchParams(search).get('test'));
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  });
   const backHandlerRef = useRef<(() => void) | null>(null);
 
   const isDark = (tgColorScheme ?? appThemeResolved) === 'dark';
@@ -133,31 +137,8 @@ export default function Tma() {
         });
         setBoot('ready');
 
-        // Clear stale un-scoped or previous-account caches on Telegram session bind
-        try {
-          const prevUid = localStorage.getItem('tma_cached_uid');
-          const nextUid = String(u.id || '');
-          if (prevUid && prevUid !== nextUid) {
-            localStorage.removeItem('tma_cached_tests');
-            localStorage.removeItem('tma_cached_results');
-            localStorage.removeItem('tma_cached_topics');
-            localStorage.removeItem('tma_cached_profile');
-          }
-          if (nextUid) localStorage.setItem('tma_cached_uid', nextUid);
-        } catch {
-          /* ignore storage quota */
-        }
-
-        // Refresh stats concurrently in background without blocking screen render
         TmaApi.profile().then((prof) => {
-          if (!cancelled && prof) {
-            setProfile(prof);
-            try {
-              localStorage.setItem('tma_cached_profile', JSON.stringify(prof));
-            } catch {
-              /* ignore storage quota */
-            }
-          }
+          if (!cancelled) setProfile(prof);
         }).catch(() => undefined);
       } catch (e) {
         if (cancelled) return;
@@ -214,7 +195,7 @@ export default function Tma() {
     );
   }
 
-  if (boot === 'outside') {
+  if (boot === 'outside' && !user) {
     return (
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
@@ -336,8 +317,8 @@ export default function Tma() {
               <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
             ) : tab === 'classroom' ? (
               <ClassroomTab onOpenTest={openTest} />
-            ) : tab === 'leaderboard' ? (
-              <LeaderboardTab />
+            ) : tab === 'results' ? (
+              <ResultsTab />
             ) : (
               <ProfileTab profile={profile} />
             )}
@@ -359,9 +340,9 @@ export default function Tma() {
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
                 <span>{t('tma_nav_classroom')}</span>
               </button>
-              <button className={tab === 'leaderboard' ? 'on' : ''} onClick={() => switchTab('leaderboard')}>
+              <button className={tab === 'results' ? 'on' : ''} onClick={() => switchTab('results')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-                <span>{t('tma_nav_rating')}</span>
+                <span>{t('tma_nav_results')}</span>
               </button>
               <button className={tab === 'profile' ? 'on' : ''} onClick={() => switchTab('profile')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
