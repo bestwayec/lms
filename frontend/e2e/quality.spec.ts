@@ -37,11 +37,21 @@ for (const path of ['/tests', '/essays', '/pricing']) {
       if (path.endsWith('/session/status/')) return route.fulfill({ json: { authenticated: false, user: null, tokens: null } });
       return route.fulfill({ json: { results: [], count: 0, my_plan_id: null, enabled: false } });
     });
+    // Public /pricing stays put; protected pages send the guest to /login and
+    // keep the requested page in ?next= so login returns there.
+    const expectGuestLanding = async () => {
+      if (path === '/pricing') {
+        await expect(page).toHaveURL(/\/pricing$/);
+        return;
+      }
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
+      expect(new URL(page.url()).searchParams.get('next')).toBe(path);
+    };
     await page.goto('/');
     await page.locator(`a[href="${path}"]`).first().click();
-    await expect(page).toHaveURL(path === '/pricing' ? /\/pricing$/ : /\/login$/);
+    await expectGuestLanding();
     await page.goto(path);
-    await expect(page).toHaveURL(path === '/pricing' ? /\/pricing$/ : /\/login$/);
+    await expectGuestLanding();
     await expect(page.locator('.error-boundary')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
