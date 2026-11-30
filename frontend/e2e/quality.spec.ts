@@ -77,11 +77,38 @@ test('landing navigation opens and closes by keyboard at 320px', async ({ page }
   await expect(menu).not.toHaveAttribute('open', '');
   await expect(trigger).toBeFocused();
   await trigger.click();
+  const language = menu.getByRole('button', { name: 'Language' });
+  await language.click();
+  const english = menu.getByRole('option', { name: 'English' });
+  await expect(english).toBeVisible();
+  const option = await english.evaluate((element) => {
+    const { left, right, height } = element.getBoundingClientRect();
+    return { left, right, height };
+  });
+  expect(option.left).toBeGreaterThanOrEqual(0);
+  expect(option.right).toBeLessThanOrEqual(320);
+  expect(option.height).toBeGreaterThanOrEqual(44);
+  await english.click();
   await menu.locator('a[href="#pricing"]').click();
   await expect(page).toHaveURL(/#pricing$/);
   await expect(menu).not.toHaveAttribute('open', '');
   expect(await page.locator('.lp2-nav').evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBe(0);
   await expect(page.locator('.lp2-subject')).toHaveCount(5);
+});
+
+test('landing product previews show localized headings', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  await page.goto('/');
+  for (const [locale, heading] of [
+    ['EN', 'Inside GRANDEC'],
+    ['UZ', 'GRANDEC qanday ishlaydi'],
+    ['RU', 'Как работает GRANDEC'],
+  ]) {
+    const language = page.getByRole('group', { name: 'Language' }).getByRole('button', { name: locale, exact: true });
+    await language.click();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  }
 });
 
 test('onboarding rejection preserves selections, retry saves once and survives refresh', async ({ page }) => {

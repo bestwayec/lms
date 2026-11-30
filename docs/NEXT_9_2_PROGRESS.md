@@ -14,6 +14,6 @@
 | 9. Mini App | Audited | Existing phone layout and a real preview are included. Dedicated native redesign awaits approval. |
 | 10. Motion and performance | Pilot | Light CSS transitions, reduced motion and responsive WebP images. See the performance report. |
 | 11. QA | Pilot | Eight widths, both themes and three locales for the landing slice. Baseline captures and regression outcomes are in the visual QA report. |
-| 12. Handoff | Draft | The branch `feat/grandec-next-9-2-premium-redesign` is based on v5.2.0. Owner review is required before the authenticated redesign. |
+| 12. Handoff | Draft | [PR #156](https://github.com/bestwayec/lms/pull/156) was opened from `feat/grandec-next-9-2-premium-redesign` on v5.2.0. Owner review is required before the authenticated redesign. |
 
 PRs #154 and #155 were already merged upstream when this branch was created. Earlier local evidence is preserved in the existing workspace stash. The saved onboarding setup continues to target `main`. Production and deployment policy remain under owner control.
