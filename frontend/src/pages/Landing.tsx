@@ -23,13 +23,14 @@ const YEAR = new Date().getFullYear();
 
 /* Inline 24px stroke icons (no icon-font / extra chunk on the public page). */
 const ICONS: Record<string, string> = {
+  arrow: 'M4 12h15m-6-6 6 6-6 6',
+  people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm5-3.9a4 4 0 0 1 0 7.8',
   book: 'M3 5c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2ZM12 7v14',
   flask: 'M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3M7 15h10',
   leaf: 'M5 19c0-8 6-14 15-14 0 9-6 15-14 15H5Zm0 0 8-8',
   cap: 'm2 9 10-5 10 5-10 5Zm4 2v5c4 3 8 3 12 0v-5m4-2v6',
   pen: 'm4 16 12-12 4 4L8 20H4Zm10-10 4 4',
   file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
-  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
   check: 'm4 12 5 5L20 6',
   send: 'm3 10 18-6-5 16-5-6-8-4Zm8 4L21 4',
   menu: 'M4 6h16M4 12h16M4 18h16',
@@ -137,7 +138,6 @@ export default function Landing() {
   return (
     <div className="lp2">
       <SEO title={t('lp2_seo_title')} description={t('lp2_seo_desc')} canonical="https://grandec.uz/" />
-      <a className="lp2-skip" href="#lp2-main">{t('lp2_skip')}</a>
 
       <header className="lp2-header">
         <div className="lp2-wrap lp2-nav">
@@ -158,7 +158,14 @@ export default function Landing() {
             <Link className="lp2-btn lp2-btn--ghost lp2-login" to={cabinetTo}>
               {user ? t('lp2_cabinet') : t('lp2_login')}
             </Link>
-            <details className="lp2-menu">
+            <details className="lp2-menu" onKeyDown={(event) => {
+              if (event.key === 'Escape' && event.currentTarget.open) {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary')?.focus();
+              }
+            }} onClick={(event) => {
+              if (event.target instanceof Element && event.target.closest('a')) event.currentTarget.open = false;
+            }}>
               <summary className="lp2-icon-btn" aria-label={t('lp2_nav_menu')}><Icon name="menu" /></summary>
               <nav aria-label={t('lp2_nav_menu')}>
                 {navLinks}
@@ -169,7 +176,7 @@ export default function Landing() {
         </div>
       </header>
 
-      <main id="lp2-main">
+      <main id="main-content" tabIndex={-1}>
         <section className="lp2-hero">
           <div className="lp2-wrap lp2-hero__inner">
             <div className="lp2-hero__copy">
@@ -179,46 +186,62 @@ export default function Landing() {
               </h1>
               <p className="lp2-lead">{t('lp2_lead')}</p>
               <div className="lp2-hero__cta">
-                <Link className="lp2-btn lp2-btn--gold" to="/tests"><Icon name="book" />{t('lp2_cta_tests')}</Link>
-                <a className="lp2-btn lp2-btn--outline" href={BOT_URL} target="_blank" rel="noreferrer">
+                <Link className="lp2-btn lp2-btn--primary" to="/tests">{t('lp2_cta_tests')}<Icon name="arrow" /></Link>
+                <a className="lp2-btn lp2-btn--ghost" href={BOT_URL} target="_blank" rel="noreferrer">
                   <Icon name="send" />{t('lp2_cta_bot')}
                 </a>
               </div>
             </div>
-            <figure className="lp2-sample" aria-label={t('lp2_sample_label')}>
-              <div className="lp2-sample__top">
-                <strong><Icon name="file" /> {t('lp2_sample_subject')}</strong>
-                <span className="lp2-tabular"><Icon name="clock" /> 24:08</span>
-              </div>
-              <div className="lp2-sample__body">
-                <p className="lp2-sample__meta">{t('lp2_sample_meta')}</p>
-                <p className="lp2-sample__q">{t('lp2_sample_q')}</p>
-                {(['a', 'b', 'c', 'd'] as const).map((k) => (
-                  <div key={k} className={`lp2-choice${k === 'b' ? ' is-on' : ''}`}>
-                    <b>{k.toUpperCase()}</b>
-                    <span>{t(`lp2_sample_${k}`)}</span>
-                    {k === 'b' && <Icon name="check" />}
-                  </div>
-                ))}
-              </div>
-              <figcaption className="lp2-sample__foot">
-                <span className="lp2-boxes" aria-hidden="true"><i className="is-on">4</i><i>5</i><i>6</i><i>7</i></span>
-                <span>{t('lp2_sample_label')}</span>
-              </figcaption>
-            </figure>
+            <img className="lp2-hero__image" src="/brand/landing/study-840.webp"
+              srcSet="/brand/landing/study-480.webp 480w, /brand/landing/study-840.webp 840w, /brand/landing/study-1120.webp 1120w"
+              sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1280px) 45vw, 552px"
+              width={840} height={655} fetchPriority="high" alt="" />
           </div>
         </section>
 
         <section className="lp2-section lp2-wrap" aria-labelledby="lp2-subjects">
           <h2 id="lp2-subjects">{t('lp2_subjects_title')}</h2>
-          <div className="lp2-grid lp2-grid--5">
+          <div className="lp2-subject-list">
             {SUBJECT_ORDER.filter((s) => VALID_SUBJECTS.includes(s)).map((s) => (
-              <button key={s} type="button" className="lp2-card" onClick={() => openSubject(s)}>
+              <button key={s} type="button" className="lp2-subject" onClick={() => openSubject(s)}>
                 <span className="lp2-tile"><Icon name={SUBJECT_ICON[s]} /></span>
-                <span className="lp2-card__title">{t(`subject_${s}`)}</span>
-                <span className="lp2-card__desc">{t(`lp2_subj_${s}_d`)}</span>
+                <span className="lp2-subject__copy"><span className="lp2-card__title">{t(`subject_${s}`)}</span>
+                  <span className="lp2-card__desc">{t(`lp2_subj_${s}_d`)}</span></span>
+                <Icon name="arrow" />
               </button>
             ))}
+          </div>
+        </section>
+
+        <section className="lp2-section lp2-wrap" aria-labelledby="lp2-platform">
+          <h2 id="lp2-platform">{t('lp92_platform_title')}</h2>
+          <div className="lp2-products">
+            <article className="lp2-product lp2-product--exam">
+              <div className="lp2-product__copy">
+                <h3>{t('lp92_exam_title')}</h3>
+                <p>{t('lp92_exam_body')}</p>
+                <Link className="lp2-text-link" to="/tests">{t('lp2_cta_tests')} <Icon name="arrow" /></Link>
+              </div>
+              <img className="lp2-product__shot" src="/brand/landing/preview-exam.webp" width={1050} height={592}
+                loading="lazy" decoding="async" alt={t('lp92_exam_alt')} />
+            </article>
+            <article className="lp2-product lp2-product--telegram">
+              <div className="lp2-product__copy">
+                <h3>{t('lp92_telegram_title')}</h3>
+                <p>{t('lp92_telegram_body')}</p>
+                <Link className="lp2-text-link" to="/tma">{t('lp92_open_mini_app')} <Icon name="arrow" /></Link>
+              </div>
+              <img className="lp2-product__shot" src="/brand/landing/preview-mini-app.webp" width={349} height={760}
+                loading="lazy" decoding="async" alt={t('lp92_telegram_alt')} />
+            </article>
+            <article className="lp2-product lp2-product--classroom">
+              <span className="lp2-tile"><Icon name="people" /></span>
+              <div className="lp2-product__copy">
+                <h3>{t('lp92_classroom_title')}</h3>
+                <p>{t('lp92_classroom_body')}</p>
+              </div>
+              <Link className="lp2-text-link" to="/join">{t('lp92_join_classroom')} <Icon name="arrow" /></Link>
+            </article>
           </div>
         </section>
 

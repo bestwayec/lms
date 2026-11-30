@@ -57,6 +57,33 @@ for (const path of ['/tests', '/essays', '/pricing']) {
   });
 }
 
+test('landing navigation opens and closes by keyboard at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  await page.goto('/');
+  const menu = page.locator('.lp2-menu');
+  const trigger = menu.locator('summary');
+  await expect(trigger).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await menu.locator('a[href="#pricing"]').click();
+  await expect(page).toHaveURL(/#pricing$/);
+  await expect(menu).not.toHaveAttribute('open', '');
+  expect(await page.locator('.lp2-nav').evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBe(0);
+  await expect(page.locator('.lp2-subject')).toHaveCount(5);
+});
+
 test('onboarding rejection preserves selections, retry saves once and survives refresh', async ({ page }) => {
   const errors = await mockApp(page, { onboarded: false });
   await page.goto('/onboarding');
