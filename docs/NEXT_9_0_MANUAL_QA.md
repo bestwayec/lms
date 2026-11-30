@@ -1,0 +1,13 @@
+# GRANDEC NEXT 9.0 owner acceptance
+
+Use a staging copy with test accounts and configured sandbox payments.
+
+- [ ] In Android and iOS Telegram, authenticate from a fresh Mini App session. Try an invalid or expired signed payload and confirm protected content remains unavailable.
+- [ ] Open a bot classroom invite, assigned test and a full-exam handoff. Check return navigation, the keyboard, color scheme and safe-area layout.
+- [ ] Begin an exam on web, resume on Telegram and confirm the attempt ID and answer history. Test connection loss, an outdated tab and a timer expiry.
+- [ ] Import 10, 40 and 100 prepared questions, correct a missing or conflicting key, then publish. Test that an active attempt remains intact while a teacher revises the exam.
+- [ ] Confirm that classmates, unrelated teachers and out-of-scope administrators cannot open private groups, drafts, files, individual assignments or results.
+- [ ] Test subject-specific Stars purchases with controlled fixtures, including amount mismatch, forwarded invoice, duplicate confirmation, refund and entitlement revocation.
+- [ ] Verify bank-transfer instructions display the assigned administrator's configuration. Reject a changed quote and confirm a receipt grants nothing before review.
+- [ ] Check the full role and viewport matrix in both themes, with keyboard focus, touch targets and screen-reader navigation.
+- [ ] Review remaining product items and publication prerequisites in the feature matrix. Confirm the migration match count and backup before any production rollout.

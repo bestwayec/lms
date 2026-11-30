@@ -59,3 +59,20 @@ The 85-test billing and Stars suite passed. Frontend lint and build passed. Revi
 ## Phase 8
 
 Teacher overview now returns database-calculated active classrooms, active students, current assignments, ungraded exams and today's result counts and average. The dashboard no longer substitutes recent results for a day with no submissions. Teacher and center-admin exam counts use their respective course and classroom scopes. The 26-test teacher workspace and tenant suite passed. Broader teacher tooling and grading acceptance remain open.
+
+## Phases 9 to 12
+
+- Admin exam lists filter by the effective test audience, including the legacy meaning of `STUDENTS_ONLY`. Creation and reassignment validate course scope and module ownership.
+- Focus events are recorded for strict exams as advisory events. They do not change the attempt state or set a cheating flag. The stored event tail is bounded. Existing flags remain visible as historical flags.
+- Revision reads are limited to the student's released results. Correct answers and explanations remain unavailable until release. New practice sets use supported questions from that result, stay private and reuse an active practice attempt on retry. Legacy generated revision tests matching the old generator's signature are made private by a data migration.
+- The Mini App uses a real Results tab, retains the leaderboard, and routes valid bot test links into the authorized exam flow. Removed the legacy persistent caches that could show results or catalogues from a different login on a shared browser. Exam mode choices are localized to Uzbek, Russian and English.
+
+The expanded cross-tenant, revision and exam-policy test slice passed 41 tests before the final additional scope assertions. The complete new SQLite and PostgreSQL runs provide the final coverage totals. The broad product requirements in the feature matrix remain open.
+
+## Production feedback continuation
+
+Recovered the eight existing implementation commits and uncommitted reports on the same branch. Confirmed origin/main at `f7da250` and PR #154 open. Completed controlled archived-test deletion with a transactional audit and retention checks, account privilege protection and revocation, a paginated users UI, and subscription and tuition retry protection. Added explicit workspace navigation, compact group overview and detail tabs, authoritative invite joining, shared branch and teacher dialogs, and feedback and OMR fixes.
+
+The [production feedback report](NEXT_9_0_PRODUCTION_FEEDBACK.md) maps each request to the relevant files and validation. The original and additional scope are still tracked in the [feature matrix](NEXT_9_0_FEATURE_MATRIX.md). The first continuation PostgreSQL test run exposed a fixture that expected a one-test quota with an unlimited default. Its focused PostgreSQL rerun passed after setting that limit in the test.
+
+For a cold browser rerun, create a disposable `E2E_DB_PATH`, migrate with `config.settings.e2e`, and run `seed_e2e_journey`. Run Django on 127.0.0.1:8000 and Vite on 127.0.0.1:5173. Set `E2E_PYTHON` to the project virtual environment's Python and use a different Playwright `--output` directory for each parallel configuration. The scripts assume a disposable test database and synthetic accounts.
