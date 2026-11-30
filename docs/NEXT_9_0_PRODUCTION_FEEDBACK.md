@@ -50,3 +50,17 @@ The [test results](NEXT_9_0_TEST_RESULTS.md) record the prior run and the produc
 ## F. Handoff
 
 Use the [progress ledger](NEXT_9_0_PROGRESS.md), [final report](NEXT_9_0_FINAL_REPORT.md), and [feature matrix](NEXT_9_0_FEATURE_MATRIX.md) to review remaining work. The draft PR is the review boundary. The repository owner retains final production and native-device acceptance.
+
+## G. Opus continuation
+
+| Request | Change | Evidence |
+|---|---|---|
+| A1. Tests — ownership transfer, dependency explanation, lawful options | `build_test_management_plan`, `transfer_test_ownership`, `remove_unused_assignments` in `apps/tests/admin_test_service.py`; `TestManagementReview.tsx` | `tests/test_superadmin_test_management.py`; `ux-evidence/next9/opus-continuation/tests-manage-*` |
+| A1. Editing a published test during an attempt | `apps/tests/content_integrity.py`; panel question, section, passage and settings endpoints; lock banner in `PanelQuestions.tsx` | `tests/test_assessment_versioning.py` |
+| A2. Student deletion/anonymization with record retention | `anonymize_account` in `apps/accounts/services/admin_accounts.py`; `AccountRetentionDialog.tsx` | `tests/test_superadmin_account_lifecycle.py`; `users-anonymize-*` |
+| A3. Teacher reassignment before removal | `reassign_teacher_resources` | Same test file, including cross-center rejection |
+| A5. Existing sockets stayed connected | `disconnect_account_sockets` on commit; Arena consumer closes with 4401 | Same test file |
+| B3. Teacher lesson authoring and protected attachments | `apps/courses/lesson_service.py`; Lessons tab editor in `Groups.tsx`; private prefix and nginx rules | `tests/test_classroom_lessons.py`; `group-lesson-*` |
+| Mobile actions hidden under bottom navigation | Bottom-sheet `Dropdown` below 640 px | `tests-manage-390-*` |
+
+Visual evidence reconciliation: the committed Codex report records 280 render samples, and 84 screenshots are committed (`ux-evidence/next9/` 12, `production-feedback/` 72). No committed record backs the later 312-sample figure, so it is not cited as evidence. This continuation adds 12 screenshots (3 dialogs × 390/1366 px × light/dark), all without document overflow, with visible dialog footers and no page errors. The full 8-width matrix was not rerun.

@@ -76,3 +76,46 @@ Recovered the eight existing implementation commits and uncommitted reports on t
 The [production feedback report](NEXT_9_0_PRODUCTION_FEEDBACK.md) maps each request to the relevant files and validation. The original and additional scope are still tracked in the [feature matrix](NEXT_9_0_FEATURE_MATRIX.md). The first continuation PostgreSQL test run exposed a fixture that expected a one-test quota with an unlimited default. Its focused PostgreSQL rerun passed after setting that limit in the test.
 
 For a cold browser rerun, create a disposable `E2E_DB_PATH`, migrate with `config.settings.e2e`, and run `seed_e2e_journey`. Run Django on 127.0.0.1:8000 and Vite on 127.0.0.1:5173. Set `E2E_PYTHON` to the project virtual environment's Python and use a different Playwright `--output` directory for each parallel configuration. The scripts assume a disposable test database and synthetic accounts.
+
+## Opus continuation
+
+### Handoff recovery
+
+- Fetched GitHub refs on 2026-11-30. PR #155 (`feat/grandec-next-9-0-unified-platform`) was still draft at `0a537c5b3934bb8c0d171f7823ee1f4eae147856`, matching the documented handoff. No later commits existed. PR #154 was open (head `a62bd01`), not merged.
+- Codex's original environment (`/workspace/lms`) is not reachable from this session. Any uncommitted Codex work there is not available and is not assumed.
+- This session may only push to `claude/stoic-fermi-dzfyjy`. That branch was reset to the PR #155 head and every continuation commit sits on top of it, so it fast-forwards `feat/grandec-next-9-0-unified-platform`. Integration: `git fetch origin claude/stoic-fermi-dzfyjy && git checkout feat/grandec-next-9-0-unified-platform && git merge --ff-only FETCH_HEAD && git push`.
+- Baseline at `0a537c5`: Ruff, `manage.py check`, migration drift and the full SQLite suite (2,110 passed, 15 PostgreSQL-only skips) passed.
+
+### Commits
+
+| Commit | Scope |
+|---|---|
+| `aa0fdd8` | Lock answered assessment content; full-fidelity new versions |
+| `8d0ec9e` | `accounts.0031`: DB default for `session_version`, nullable `anonymized_at` |
+| `bf6fa64` | Superadmin test dependency review, ownership transfer, unused-assignment removal |
+| `7bb53bc` | Account anonymization, teacher reassignment, live-socket revocation, bot active checks |
+| `dbf6ce2` | Classroom lesson authoring and protected lesson materials |
+| `d6983fd` | Teacher reassignment stays inside one learning center |
+| `f986449` | Mobile bottom-sheet row menus; browser evidence |
+
+### Findings fixed
+
+1. **Data loss risk.** The admin question editor deleted and recreated questions, choices, gaps and matching rows on any test. `StudentAnswer` cascades from `Question`, so editing an answered test erased answers. Content is now locked once real attempts exist.
+2. **Exam changes underneath students.** Attempt deadlines read `Test.time_limit_minutes` live. Timing and scoring changes are rejected while real attempts are in progress.
+3. **Broken duplication.** `duplicate_test` referenced `MatchingPair.option` (no such field) and dropped accepted text answers, Studio config, exam parts, question groups and passage links.
+4. **Deploy outage window.** `accounts.0030` left `session_version` NOT NULL without a DB default; previous-release containers failed every user insert after `migrate`. Reproduced on PostgreSQL 16, fixed by `accounts.0031`.
+5. **Blocked accounts in the bot.** Several commands, including a teacher command that syncs classroom members, resolved accounts by chat ID without checking `is_active`.
+6. **Public lesson files.** Lesson attachments were stored under the public `/media/` mapping.
+7. **Unreachable mobile actions.** Long row menus ran under the fixed bottom navigation at 390 px.
+
+### Migration rehearsal
+
+Disposable PostgreSQL 16 database: migrated with `origin/main` code, seeded synthetic users, a published test, an attempt and a classroom, then migrated with this branch (`accounts.0029`–`0031`, `payments.0018`, `tests.0028`). All rows were preserved; `migrate --check` was clean; a user inserted with `main` code after the upgrade succeeded. Rolling back to `0030` reproduced the previous-release insert failure.
+
+### Remaining work (prioritized)
+
+1. P0: administrative attempt void/regrade workflow; bulk deletion of archived tests.
+2. P1: consolidated admin billing page (plans, payment history, refunds); bot role menus and localization; audit-log viewer; lesson publication notifications.
+3. P1: Question Bank, subject template catalogue, drag-and-drop ordering and bulk edit in Studio.
+4. P1: persistent learning goals, spaced repetition and difficulty progression.
+5. P2: LCP measurement against the PR #153 baseline; i18n of remaining hard-coded legacy copy (`PanelTests.tsx`).

@@ -9,3 +9,12 @@
 - Revision practice uses mistakes from released results and stays private.
 
 See the [feature matrix](NEXT_9_0_FEATURE_MATRIX.md) for open requirements and the [manual checklist](NEXT_9_0_MANUAL_QA.md) for owner acceptance.
+
+## Opus continuation
+
+- Superadmins can review a test's dependencies, transfer ownership, remove unused assignments and create a new version from one dialog.
+- Answered tests can no longer be edited in place; questions and answer keys stay stable for students and history. Edit a new version instead.
+- Accounts can be anonymized while keeping academic and payment history. Departing teachers' classrooms, courses and tests can be handed over first.
+- Blocking an account now closes its live Arena connection and stops bot commands.
+- Teachers can create lessons with text, links and files directly in a classroom. Files are visible only to the classroom.
+- Row menus open as a bottom sheet on phones.

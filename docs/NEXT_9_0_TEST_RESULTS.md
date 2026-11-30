@@ -20,3 +20,28 @@ The [progress ledger](NEXT_9_0_PROGRESS.md) includes intermediate checks and the
 | Responsive render checks | Eight widths and two themes for the sampled homework, Studio and Mini App routes. See the screenshot directory. |
 
 Production payment providers and actual Telegram devices were outside the local test runs.
+
+## Opus continuation run (final branch state)
+
+Run on 2026-11-30 in this session's Linux container (Python 3.13, Node 22, PostgreSQL 16 local instance), against the final continuation commits. Earlier Codex figures above are prior evidence only.
+
+| Check | Observed outcome |
+|---|---|
+| `ruff check .` | Passed |
+| `manage.py check`, `makemigrations --check --dry-run` | Passed (development and PostgreSQL profiles) |
+| Full SQLite pytest | **2,134 passed**, 15 skipped (PostgreSQL-only). Baseline at `0a537c5`: 2,110 passed |
+| Full PostgreSQL pytest (`config.settings.postgres_test`) | **2,149 passed**, 0 skipped |
+| Django test runner (`manage.py test tests`) | **1,311 tests OK**, 3 skipped |
+| New continuation tests | 32: `test_assessment_versioning.py` (5), `test_superadmin_test_management.py` (7), `test_superadmin_account_lifecycle.py` (8), `test_classroom_lessons.py` (4), plus existing suites re-run |
+| Frontend `npm run lint`, `tsc -b`, `npm test`, `npm run build` | Passed; 39 unit tests passed |
+| Standard Playwright suite (Chromium) | **23 passed** |
+| Real-Django Playwright suite (fresh `seed_e2e_journey` DB) | **26 passed** |
+| New dialogs visual check | 12/12 renders (3 dialogs × 390/1366 px × light/dark): no document overflow, footer visible, no page errors |
+| Migration upgrade rehearsal (PostgreSQL 16, synthetic rows) | Passed; previous-release insert verified after upgrade |
+| Bandit (high severity, `apps config`) | No findings |
+| pip-audit | Not rerun: no dependency files changed in the continuation |
+| nginx private-media verifier | **Passed** on `deploy/nginx/nginx.conf`, `nginx-ssl.conf`, `nginx-http.conf` and root `nginx.conf` with a locally installed nginx, including the new lesson-attachment cases |
+| Docker runtime verifier | Not run: no Docker daemon in this container. CI's build job runs it |
+| gitleaks | Not run locally; no credential files were added |
+
+Playwright's pinned headless shell is not installed in this container, so both suites ran with an uncommitted local config that points at the preinstalled Chromium (`/opt/pw-browsers/chromium`). The repository configs are unchanged.

@@ -11,3 +11,14 @@ Use a staging copy with test accounts and configured sandbox payments.
 - [ ] Verify bank-transfer instructions display the assigned administrator's configuration. Reject a changed quote and confirm a receipt grants nothing before review.
 - [ ] Check the full role and viewport matrix in both themes, with keyboard focus, touch targets and screen-reader navigation.
 - [ ] Review remaining product items and publication prerequisites in the feature matrix. Confirm the migration match count and backup before any production rollout.
+
+## Opus continuation checks
+
+- [ ] As a superadmin, open *Manage dependencies* on a test with assignments and results. Transfer ownership to a teacher in the same center; confirm the previous author loses access and results remain.
+- [ ] Remove unused assignments with the wrong password (rejected), then correctly; confirm assignments with student work remain.
+- [ ] Start an attempt as a student, then try to edit a question and the time limit as an admin. Both are rejected; create a new version and edit the copy.
+- [ ] Reassign a departing teacher's resources, then anonymize the account. Confirm classrooms, results and payments remain and the person can no longer sign in on web, Mini App or bot.
+- [ ] Block a student who has the Arena open; the socket closes immediately.
+- [ ] Publish a lesson with a PDF to a classroom. Open it as a member on a phone (download works), as a non-member (not found), and via the direct `/media/lessons/...` URL on staging (404 from nginx).
+- [ ] On a phone, open the row menu on the test and user lists; every action is reachable above the bottom navigation.
+- [ ] Before production `migrate`, confirm `accounts.0031` is included so the old containers keep accepting sign-ups during the rollout.

@@ -27,3 +27,19 @@ Review the [test results](NEXT_9_0_TEST_RESULTS.md), [security report](NEXT_9_0_
 ## Production feedback update
 
 The [production feedback report](NEXT_9_0_PRODUCTION_FEEDBACK.md) describes the continuation, captured browser evidence, and work still open. `accounts.0029` creates the operational audit table and `accounts.0030` adds a zero-default account session version. Preserve both on application rollback to keep audit events and revocation state available. Older server versions do not check the new revocation state. The production draft must be reviewed before any release decision.
+
+## Opus continuation
+
+The continuation branch `claude/stoic-fermi-dzfyjy` starts at PR #155 head `0a537c5` and fast-forwards it. It adds the superadmin test management workflow, safe assessment versioning, account anonymization and teacher reassignment, live-socket revocation, classroom lesson authoring with private materials and a mobile menu fix. It fixes seven defects listed in the [progress ledger](NEXT_9_0_PROGRESS.md#opus-continuation), including a deploy-time sign-up outage caused by `accounts.0030`.
+
+### Migrations
+
+`accounts.0031_session_version_db_default_and_anonymization` sets a database default of 0 on `accounts_user.session_version` and adds nullable `accounts_user.anonymized_at`. Both are additive; no rows are changed. Apply it together with `0029` and `0030`. A code rollback can leave both in place.
+
+### Deployment and upstream
+
+PR #154 (deployment fix) remains open and independent; it was not merged or modified. Recommended order: review and merge PR #154 first, rebuild an immutable image, then merge PR #155 (after fast-forwarding it to this continuation), rebuild, deploy to staging with version-aware smoke checks and the private-media verifier, and only then promote the verified immutable tag. Confirm the deployed image tag before smoke checks, so the earlier `sha-b36076c` versus `sha-f7da250` mix-up cannot recur. Nothing was deployed from this session. `VERSION` and release tags were not changed.
+
+### Status
+
+This is a release candidate for owner review, not a complete delivery of every requested phase. The [feature matrix](NEXT_9_0_FEATURE_MATRIX.md) lists what is verified, partial or blocked.
