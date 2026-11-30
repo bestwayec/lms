@@ -25,3 +25,9 @@ Files changed include the test access policy and visibility, web, bot and Mini A
 - Existing subscription prices and catalogue tiers are unchanged. A plan can specify a list of premium-test subject codes in Django admin. New subscriptions snapshot the list and catalogues filter by it. Expiry and revocation block new paid attempts. A student's supported active chat attempt stays resumable while the test remains active and published.
 - The focused PostgreSQL run passed all 13 tests, including competing starts. The focused SQLite run passed 17 tests, with the PostgreSQL-only race skipped. The earlier full SQLite run exposed an extra Mini App entitlement query. The focused SQLite run verified the query-budget fix.
 - The expanded Phase 1 SQLite slice passed 62 tests with 2 PostgreSQL-only skips. It included recipient isolation, TMA query budgets, the classroom access matrix and homework integrity.
+
+## Phase 2
+
+Classroom overview now lists published tests explicitly assigned to that classroom and respects the target of individual assignments. Students can open their own classroom's lesson and homework lists. Lesson text and links are read from existing Lesson and Homework records. The homework engine checks current membership, assignment state and opening time before returning lesson content. The completion action uses the existing submission endpoint. No new models were required.
+
+Validated 70 scoped classroom, homework and tenant tests with one PostgreSQL-only skip. Frontend lint, type checking and production build passed. The teacher lesson-authoring UI, protected file attachments and the full classroom tab set remain open.

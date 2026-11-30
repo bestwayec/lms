@@ -23,7 +23,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import Profile, User
 from apps.courses.group_service import get_group_full_analytics
-from apps.courses.models import StudentGroup
+from apps.courses.models import Homework, StudentGroup
 from apps.organizations.models import CenterBranch, LearningCenter
 from apps.results.models import Result
 from apps.tests.models import Test, TestAttempt
@@ -729,27 +729,21 @@ def student_group_detail_view(request, group_id: int):
         "qualification": "Oliy toifali ustoz / Mutaxassis",
     }
 
-    # 3. Assigned tests: ONE query for tests (+question counts), ONE for the
-    # student's results and ONE for open attempts (was 2-3 queries per test).
+    # Limit the classroom list to actual assignments. A teacher's unrelated
+    # tests can share the classroom subject without being assigned here.
+    homework = Homework.objects.filter(group=group, status=Homework.Status.ACTIVE, test__isnull=False)
+    if not can_see_emails:
+        homework = homework.filter(Homework.recipient_q(user))
     assigned_tests = list(
-        Test.objects.filter(
-            Q(assigned_group=group)
-            | Q(homework_assignments__group=group)
-            | Q(created_by=group.teacher, subject=group.subject)
-        )
-        .filter(is_active=True)
-        .distinct()
-        .annotate(stat_questions=Count("questions", distinct=True))
+        Test.objects.filter(Q(assigned_group=group) | Q(pk__in=homework.values("test_id")))
+        .filter(is_active=True, status=Test.Status.PUBLISHED)
+        .annotate(stat_questions=Count("questions", filter=Test.counted_questions_q()))
         .order_by("-created_at")[:10]
     )
     test_ids = [t.id for t in assigned_tests]
-    # Teacher Studio assignments carry a deadline (courses.Homework).
-    from apps.courses.models import Homework
-
-    due_by_test = {
-        hw.test_id: hw.due_date
-        for hw in Homework.objects.filter(group=group, test_id__in=test_ids).order_by("due_date")
-    }
+    due_by_test = {}
+    for hw in homework.filter(test_id__in=test_ids).order_by("due_date", "id"):
+        due_by_test.setdefault(hw.test_id, hw.due_date)
 
     latest_result: dict[int, Result] = {}
     for res in Result.objects.filter(test_id__in=test_ids, student=user).order_by("test_id", "-calculated_at"):

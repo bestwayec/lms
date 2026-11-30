@@ -366,6 +366,11 @@ export interface StudentHomeworkItem {
   action_url: string;
   action_id: number | null;
   submission_id: number | null;
+  content_details?: {
+    lesson_title?: string;
+    lesson_text?: string;
+    lesson_url?: string;
+  };
   created_at: string;
 }
 
@@ -398,8 +403,12 @@ export interface HomeworkCatalogResponse {
 }
 
 export const HomeworkAPI = {
-  getStudentHomeworks: (status?: string) => {
-    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  getStudentHomeworks: (status?: string, group?: string, lessonsOnly = false) => {
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (group) query.set('group', group);
+    if (lessonsOnly) query.set('type', 'lesson');
+    const qs = query.size ? `?${query}` : '';
     return api<{ results: StudentHomeworkItem[]; count: number }>(`/api/v1/school/student/homeworks/${qs}`);
   },
   getStudentHomeworkDetail: (id: number) =>

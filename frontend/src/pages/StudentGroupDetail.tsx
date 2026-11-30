@@ -351,8 +351,17 @@ export default function StudentGroupDetail() {
         </div>
       </div>
 
+      <nav aria-label={t('classroom_group_navigation')} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 24 }}>
+        <Link className="btn secondary" to={`/my-homework?group=${group.id}&type=lesson`}>
+          <BookOpen size={16} aria-hidden="true" /> {t('classroom_lessons')}
+        </Link>
+        <Link className="btn secondary" to={`/my-homework?group=${group.id}`}>
+          <GraduationCap size={16} aria-hidden="true" /> {t('classroom_homework')}
+        </Link>
+      </nav>
+
       {/* Main Content: 2-column on desktop */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 330px), 1fr))', gap: 24 }}>
         {/* Left Column: Assigned Homework Tests */}
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
