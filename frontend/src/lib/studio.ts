@@ -14,11 +14,19 @@ export const TF_LABELS = ['TRUE', 'FALSE', 'NOT GIVEN'];
 export const YN_LABELS = ['YES', 'NO', 'NOT GIVEN'];
 export const STUDIO_SUBJECTS = ['uzbek', 'english', 'biology', 'chemistry', 'law'] as const;
 
+export function toggleCorrectChoice(answer: string, choice: string): string {
+  const selected = new Set(answer.split(',').filter(Boolean));
+  if (selected.has(choice)) selected.delete(choice);
+  else selected.add(choice);
+  return [...selected].sort().join(',');
+}
+
 export interface StudioQuestion {
   number: number;
   text: string;
   options: string[];
   answer: string;
+  multiple_answers?: boolean;
   points?: number;
   explanation?: string;
   /** Import preview only (PPTX): the slide the question starts on. */
@@ -137,6 +145,7 @@ export interface StudioListItem {
 
 export interface ParseResult {
   blocks: StudioBlock[];
+  report: { total_questions: number; valid_questions: number; missing_answers: number };
   answer_key: Record<string, string>;
   warnings: { code: string; number?: number; line?: number }[];
 }

@@ -247,3 +247,34 @@ def test_pptx_extension_must_match_content():
     with pytest.raises(ImportError_) as e:
         sniff(fx.docx_bytes(), "a.pptx")
     assert e.value.code == "extension_mismatch"
+
+
+@pytest.mark.parametrize("count", [10, 40, 100])
+def test_import_prepared_question_sets(count):
+    questions = [
+        f"{n}. {n} g‘ suv: H₂O molekulasi haqida qaysi fikrlar to‘g‘ri?\n"
+        "A) Birinchi xossa\n   izohi keyingi qatorda\n"
+        "B) Ikkinchi xossa\nC) Uchinchi xossa"
+        for n in range(1, count + 1)
+    ]
+    key = "\n".join(f"{n}: A, C" for n in range(1, count + 1))
+    text = "\n\n".join(questions) + "\n\nJavoblar:\n" + key
+    result = svc.import_test_file(text.encode(), "savollar.txt")
+    parsed = _questions(result)
+    assert len(parsed) == count
+    assert result["report"]["valid_questions"] == count
+    assert not result["warnings"]
+    assert all(q["answer"] == "A,C" for q in parsed)
+    assert "H₂O" in parsed[0]["text"]
+    assert parsed[-1]["options"][0] == "Birinchi xossa\nizohi keyingi qatorda"
+
+
+def test_unnumbered_questions_and_conflicting_answer_cues_require_review():
+    result = parse_smart_paste(
+        "Qaysi variant?\n*A) First\nB) Second\nJavob: B\n\n"
+        "Qaysi variant?\nA) Third\nB) Fourth\n\nJavoblar:\n1-A"
+    )
+    assert [q["number"] for q in _questions(result)] == [1, 2]
+    assert [q["answer"] for q in _questions(result)] == ["", ""]
+    assert {"code": "conflicting_answer", "number": 1} in result["warnings"]
+    assert {"code": "duplicate_question_text", "number": 2} in result["warnings"]

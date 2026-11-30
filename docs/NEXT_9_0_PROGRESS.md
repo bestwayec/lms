@@ -31,3 +31,9 @@ Files changed include the test access policy and visibility, web, bot and Mini A
 Classroom overview now lists published tests explicitly assigned to that classroom and respects the target of individual assignments. Students can open their own classroom's lesson and homework lists. Lesson text and links are read from existing Lesson and Homework records. The homework engine checks current membership, assignment state and opening time before returning lesson content. The completion action uses the existing submission endpoint. No new models were required.
 
 Validated 70 scoped classroom, homework and tenant tests with one PostgreSQL-only skip. Frontend lint, type checking and production build passed. The teacher lesson-authoring UI, protected file attachments and the full classroom tab set remain open.
+
+## Phase 3
+
+The existing Studio parser, validation, editor and exam engine now preserve multiple correct options from paste and file input to the saved question and grading. Smart Paste supports unnumbered question prompts followed by choices and wrapped options. It reports conflicting answer cues and duplicate question text. Parse counts and warnings stay visible after the editor switches to the imported questions. It leaves absent or conflicting keys for teacher review.
+
+The 85-test Studio and import run passed. It includes real 10-, 40- and 100-question UTF-8 imports, multiline options, Uzbek Unicode, a chemical formula, a separate answer key and a parse-to-publish-to-grade exercise. Frontend lint, type checking, production build and all 39 unit tests passed. Fixed the active-attempt detail check discovered in the first real browser run. The full subject template catalogue, question bank improvements, published version snapshots and the remaining editor controls are still open.

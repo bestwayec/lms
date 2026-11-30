@@ -419,18 +419,12 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
       }
       const parsed = withKeys(res.blocks);
       editBlocks(mode === 'replace' ? parsed : [...blocks, ...parsed]);
-      setNotice(
-        t('studio_parse_done', '{n} ta savol muvaffaqiyatli import qilindi').replace(
-          '{n}',
-          String(
-            parsed.reduce(
-              (a, b) =>
-                a + (b.type === 'gap' ? (b.gap_text.match(/\[\d+/g) ?? []).length : b.questions.length),
-              0,
-            ),
-          ),
-        ),
-      );
+      const { total_questions, valid_questions, missing_answers } = res.report;
+      setNotice([
+        t('studio_parse_done').replace('{n}', String(total_questions)),
+        `${t('studio_report_valid')}: ${valid_questions}`,
+        `${t('studio_report_missing')}: ${missing_answers}`,
+      ].join(' · '));
       setTab('blocks');
     } catch (e) {
       setErr(errText(e, t));
@@ -672,6 +666,20 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
         <div className="studio-alert is-bad" role="alert">
           <AlertTriangle size={18} aria-hidden="true" /> {err}
         </div>
+      )}
+      {parseInfo && parseInfo.length > 0 && (
+        <details className="card" style={{ padding: 12, marginBottom: 12 }} open>
+          <summary>{t('studio_import_warnings')} ({parseInfo.length})</summary>
+          <ul className="studio-warnings">
+            {parseInfo.map((w, i) => (
+              <li key={i}>
+                {t(`studio_warn_${w.code}`, w.code)}
+                {w.number != null && ` (${w.number})`}
+                {w.line != null && ` · ${t('studio_line')} ${w.line}`}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {notice && !err && (
         <div className="studio-alert is-ok" role="status">
@@ -1090,17 +1098,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
                     )}
                   </div>
 
-                  {parseInfo && parseInfo.length > 0 && (
-                    <ul className="studio-warnings">
-                      {parseInfo.map((w, i) => (
-                        <li key={i}>
-                          {t(`studio_warn_${w.code}`, w.code)}
-                          {w.number != null && ` (${w.number})`}
-                          {w.line != null && ` · ${t('studio_line', 'Qator')} ${w.line}`}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+
                 </div>
               )}
 

@@ -50,6 +50,7 @@ from apps.tests.studio_parser import (
     GAP_RE,
     gap_context,
     gap_sentence,
+    normalize_choices,
     normalize_letter,
     normalize_tf,
 )
@@ -291,7 +292,7 @@ def validate_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 non_empty = [o.strip().lower() for o in q["options"] if o.strip()]
                 if len(non_empty) != len(set(non_empty)):
                     add(bi, "duplicate_option", n)
-                if not normalize_letter(q["answer"], len(q["options"])):
+                if not normalize_choices(q["answer"], len(q["options"])):
                     add(bi, "missing_answer", n)
             elif b["type"] == "matching":
                 non_empty = [o.strip().lower() for o in b["options"] if o.strip()]
@@ -498,21 +499,22 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
                 config=config,
             )
             if b["type"] == "mcq":
-                correct = normalize_letter(q["answer"], len(q["options"]))
-                _choices(question, q["options"], LETTERS.index(correct) if correct else -1)
+                correct = normalize_choices(q["answer"], len(q["options"]))
+                indices = {LETTERS.index(letter) for letter in correct.split(",") if letter}
+                _choices(question, q["options"], indices)
             elif b["type"] == "matching":
                 correct = normalize_letter(q["answer"], len(b["options"]))
-                _choices(question, b["options"], LETTERS.index(correct) if correct else -1)
+                _choices(question, b["options"], {LETTERS.index(correct)} if correct else set())
             elif b["type"] == "tfng":
                 label = normalize_tf(q["answer"], b["options"])
-                _choices(question, b["options"], b["options"].index(label) if label else -1)
+                _choices(question, b["options"], {b["options"].index(label)} if label else set())
             else:
                 GapBlank.objects.bulk_create(
                     GapBlank(question=question, position=0, answer_text=a[:200]) for a in _answers(q["answer"])
                 )
 
 
-def _choices(question: Question, options: list[str], correct_index: int) -> None:
+def _choices(question: Question, options: list[str], correct_indices: set[int]) -> None:
     seen: set[str] = set()
     rows = []
     for i, text in enumerate(options):
@@ -523,7 +525,7 @@ def _choices(question: Question, options: list[str], correct_index: int) -> None
         while label in seen:
             label = f"{label} "
         seen.add(label)
-        rows.append(Choice(question=question, text=label[:500], is_correct=i == correct_index, position=i + 1))
+        rows.append(Choice(question=question, text=label[:500], is_correct=i in correct_indices, position=i + 1))
     Choice.objects.bulk_create(rows)
 
 
@@ -683,8 +685,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                 num = q.config.get("number") or q.position
                 answer = ""
                 if btype in ("mcq", "matching"):
-                    idx = next((i for i, c in enumerate(choices) if c.is_correct), -1)
-                    answer = LETTERS[idx] if idx >= 0 else ""
+                    correct_letters = [LETTERS[i] for i, c in enumerate(choices) if c.is_correct]
+                    answer = ",".join(correct_letters if btype == "mcq" else correct_letters[:1])
                 elif btype == "tfng":
                     answer = next((c.text for c in choices if c.is_correct), "")
                 else:
@@ -906,14 +908,9 @@ def student_has_assignment(student, test: Test) -> bool:
     """A student in any group the test is assigned to (Homework) may take it."""
     from apps.courses.models import Homework
 
-    from django.db.models import Q
-
-    return (
-        Homework.objects.filter(test=test)
-        .filter(Q(group__students=student) | Q(student=student))
-        .exclude(status=Homework.Status.CANCELLED)
-        .exists()
-    )
+    return Homework.objects.filter(
+        Homework.recipient_q(student), test=test, status=Homework.Status.ACTIVE,
+    ).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1182,8 +1179,9 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
         ans_raw = row[col_map["correct"]].strip().upper() if "correct" in col_map and len(row) > col_map["correct"] else ""
         ans_raw = latin_answer(ans_raw, russian_order).upper() if ans_raw else ""
         ans = ""
-        if ans_raw in LETTERS[:len(opts)]:
-            ans = ans_raw
+        choices = normalize_choices(ans_raw, len(opts), russian_order)
+        if choices:
+            ans = choices
         elif ans_raw.isdigit() and 1 <= int(ans_raw) <= len(opts):
             ans = LETTERS[int(ans_raw) - 1]
         elif ans_raw:

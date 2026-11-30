@@ -64,7 +64,10 @@ def studio_parse_view(request):
         return Response({"code": "text_required"}, status=400)
     if len(text) > MAX_TEXT_CHARS:
         return Response({"code": "text_too_long", "max": MAX_TEXT_CHARS}, status=400)
-    return Response(parse_smart_paste(text, str(request.data.get("section") or "GENERAL")))
+    from apps.tests.import_extract import build_report
+
+    result = parse_smart_paste(text, str(request.data.get("section") or "GENERAL"))
+    return Response({**result, "report": build_report(result["blocks"], result["warnings"])})
 
 
 @api_view(["POST"])

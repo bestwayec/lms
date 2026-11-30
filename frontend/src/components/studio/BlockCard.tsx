@@ -4,6 +4,7 @@ import { useLang } from '../../i18n/LangContext';
 import {
   BLOCK_TYPES,
   LETTERS,
+  toggleCorrectChoice,
   SECTION_CODES,
   StudioApi,
   TOPICS_BY_SUBJECT,
@@ -320,6 +321,8 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
         <ol className="studio-qs">
           {block.questions.map((q, qi) => {
             const missing = has(issues, 'missing_answer', q.number);
+            const multipleAnswers = q.multiple_answers ?? q.answer.includes(',');
+            const correctChoices = q.answer.split(',');
             return (
               <li key={qi} className={`studio-q${missing || has(issues, 'duplicate_number', q.number) ? ' has-issue' : ''}`}>
                 <div className="studio-q__row">
@@ -385,15 +388,28 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                 </div>
 
                 {block.type === 'mcq' && (
-                  <div className="studio-q__opts" role="radiogroup" aria-label={`${t('studio_correct')} ${q.number}`}>
+                  <div className="studio-q__opts">
+                    <label className="studio-hint">
+                      <input
+                        type="checkbox"
+                        checked={multipleAnswers}
+                        onChange={(e) => setQ(qi, {
+                          multiple_answers: e.target.checked,
+                          answer: e.target.checked ? q.answer : correctChoices[0],
+                        })}
+                      /> {t('studio_multiple_correct')}
+                    </label>
+                    <div role={multipleAnswers ? 'group' : 'radiogroup'} aria-label={`${t('studio_correct')} ${q.number}`}>
                     {q.options.map((o, oi) => (
-                      <div key={oi} className={`studio-opt${q.answer === LETTERS[oi] ? ' is-correct' : ''}`}>
+                      <div key={oi} className={`studio-opt${correctChoices.includes(LETTERS[oi]) ? ' is-correct' : ''}`}>
                         <label className="studio-opt__pick">
                           <input
-                            type="radio"
+                            type={multipleAnswers ? 'checkbox' : 'radio'}
                             name={`ans-${block.key}-${qi}`}
-                            checked={q.answer === LETTERS[oi]}
-                            onChange={() => setQ(qi, { answer: LETTERS[oi] })}
+                            checked={correctChoices.includes(LETTERS[oi])}
+                            onChange={() => setQ(qi, {
+                              answer: multipleAnswers ? toggleCorrectChoice(q.answer, LETTERS[oi]) : LETTERS[oi],
+                            })}
                           />
                           <span className="studio-opt__letter">{LETTERS[oi]}</span>
                         </label>
@@ -410,7 +426,9 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                           onClick={() =>
                             setQ(qi, {
                               options: q.options.filter((_, i) => i !== oi),
-                              answer: q.answer === LETTERS[oi] ? '' : q.answer,
+                              answer: correctChoices.filter((c) => c && c !== LETTERS[oi]).map((c) =>
+                                LETTERS[LETTERS.indexOf(c) - Number(LETTERS.indexOf(c) > oi)],
+                              ).join(','),
                             })
                           }
                         >
@@ -418,6 +436,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                         </button>
                       </div>
                     ))}
+                    </div>
                     {q.options.length < 12 && (
                       <button type="button" className="btn sm ghost" onClick={() => setQ(qi, { options: [...q.options, ''] })}>
                         <Plus size={14} aria-hidden="true" /> {t('studio_add_option')}

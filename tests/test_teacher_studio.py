@@ -436,3 +436,30 @@ class TestStudioAudience:
         # Saving without 'audience' keeps the teacher's earlier choice.
         api.put(f"/api/v1/teacher/studio/tests/{test_id}/", _payload(), format="json")
         assert Test.objects.get(id=test_id).audience_mode == "GROUP_AND_SUBSCRIBERS"
+
+
+@pytest.mark.django_db
+def test_multiple_answers_round_trip_publish_and_grade(api):
+    from apps.tests.services import SaveAnswerService, StartAttemptService, SubmitAttemptService
+
+    prefix = "/api/v1/teacher/studio"
+    parsed = api.post(f"{prefix}/parse/", {
+        "text": "1. Choose the metals.\nA) Iron\nB) Oxygen\nC) Copper\nAnswer: A, C",
+    }, format="json")
+    assert parsed.status_code == 200 and parsed.data["report"]["valid_questions"] == 1
+    created = api.post(f"{prefix}/tests/", _payload(parsed.data["blocks"], audience="PUBLIC_FREE"), format="json")
+    assert created.status_code == 201, created.data
+    test_id = created.data["test"]["id"]
+    assert created.data["blocks"][0]["questions"][0]["answer"] == "A,C"
+    assert api.post(f"{prefix}/tests/{test_id}/publish/").status_code == 200
+    student = _user("multiple-answer@studio.test", "student")
+    attempt = StartAttemptService.execute(test_id=test_id, student=student)
+    detail = _client(student).get(f"/api/tests/{test_id}/")
+    assert detail.status_code == 200
+    assert detail.data["access"]["resume_allowed"] is True
+    assert not detail.data["questions"]
+    q = Question.objects.get(test_id=test_id)
+    selected = list(q.choices.filter(text__in=["Iron", "Copper"]).values_list("pk", flat=True))
+    SaveAnswerService.execute(attempt.pk, q.pk, choice_ids=selected, student=student)
+    result = SubmitAttemptService.execute(attempt.pk, student=student)
+    assert result.correct_answers == 1 and result.score == result.max_score

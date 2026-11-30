@@ -127,7 +127,7 @@ def test_access_payload(user, test) -> dict[str, Any]:
         if test.is_active and getattr(user, "is_authenticated", False)
         else None
     )
-    resumable = bool(active and not active.is_expired)
+    resumable = bool(active and not active.is_time_expired)
     decision = resolve_test_access(user, test, action="resume" if resumable else "start")
     upgrade = decision.reason_code in ("DENIED_QUOTA_EXCEEDED", "DENIED_SUBSCRIPTION_REQUIRED")
     options = []
@@ -285,7 +285,7 @@ def resolve_test_access(
     ).first()
 
     if active_attempt is not None:
-        if getattr(active_attempt, "is_expired", False):
+        if active_attempt.is_time_expired:
             # Expired attempt will be finalized, but does not grant instant resume
             pass
         elif action in ("resume", "view", "submit"):
