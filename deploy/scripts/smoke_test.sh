@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Post-deploy smoke test (staging and production). Read-only HTTP checks.
 #   deploy/scripts/smoke_test.sh https://staging.example.uz
+# Optional: EXPECTED_VERSION=2.13.0 also requires /healthz/ to report exactly
+# that release, so a stale container or wrong image cannot pass as "healthy".
 set -euo pipefail
 BASE="${1:?base URL}"
 fail=0
@@ -23,4 +25,15 @@ check "API requires auth"      "$BASE/api/auth/me/"                     401 403
 check "private receipt refused"      "$BASE/media/receipts/smoke-probe.jpg"     404
 check "private audio refused"        "$BASE/media/speaking/audio/smoke.webm"    404
 check "private essay audio refused"  "$BASE/media/essays/audio/smoke.wav"       404
+
+served="$(curl -sS -m 15 "$BASE/healthz/" 2>/dev/null \
+  | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' || true)"
+echo "info served release version -> ${served:-unknown}"
+if [ -n "${EXPECTED_VERSION:-}" ]; then
+  if [ "$served" = "$EXPECTED_VERSION" ]; then
+    echo "ok   release version -> $served"
+  else
+    echo "FAIL release version -> ${served:-unknown} (expected $EXPECTED_VERSION)"; fail=1
+  fi
+fi
 exit "$fail"
