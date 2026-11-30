@@ -43,6 +43,7 @@ const PanelTests = lazyPage(() => import('./pages/PanelTests'));
 const PanelTopics = lazyPage(() => import('./pages/PanelTopics'));
 const PanelFeedback = lazyPage(() => import('./pages/PanelFeedback'));
 const PanelTuition = lazyPage(() => import('./pages/PanelTuition'));
+const PanelBilling = lazyPage(() => import('./pages/PanelBilling'));
 const PanelUsers = lazyPage(() => import('./pages/PanelUsers'));
 const ParentPortal = lazyPage(() => import('./pages/ParentPortal'));
 const PasswordReset = lazyPage(() => import('./pages/PasswordReset'));
@@ -378,6 +379,7 @@ function AnimatedRoutes() {
               <Route path="/control-panel/branches" element={<Navigate to="/panel/branches" replace />} />
               <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />
               <Route path="/panel/tuition" element={<PanelTuition />} />
+              <Route path="/panel/billing" element={<PanelBilling />} />
               <Route path="/panel/users" element={<PanelUsers />} />
             </Route>
           </Route>

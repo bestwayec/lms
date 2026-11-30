@@ -155,3 +155,10 @@
   .ta-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ta-row > :nth-child(3), .ta-row > :nth-child(4) { grid-column: 1; }
 }
+
+/* Billing administration */
+.bl-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: .75rem; }
+.bl-plan { display: grid; gap: .6rem; padding: 1rem; border: 1px solid var(--border-subtle); border-radius: var(--r-lg); background: var(--bg-surface); }
+.bl-plan header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.bl-plan .pt-preview { margin: 0; }
+.bl-plan .btn { justify-self: start; }

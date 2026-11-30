@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
@@ -896,6 +897,60 @@ def topic_detail_view(request, topic_id: int):
 # ---------------------------------------------------------------------------
 # Users
 # ---------------------------------------------------------------------------
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def billing_plans_view(request):
+    from apps.payments.billing_admin import list_plans
+
+    subjects = [{"value": v, "label": str(label)} for v, label in Test._meta.get_field("subject").choices]
+    return Response({"results": list_plans(), "subjects": subjects})
+
+
+@api_view(["PATCH"])
+@permission_classes([IsPanelAdmin])
+def billing_plan_detail_view(request, plan_id: int):
+    from apps.payments.billing_admin import BillingError, plan_payload, update_plan
+
+    reason = _admin_reason(request)
+    get_object_or_404(SubscriptionPlan, pk=plan_id)
+    try:
+        plan = update_plan(plan_id, request.data, request.user, reason=reason)
+    except BillingError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    except DjangoValidationError as exc:
+        return Response({"detail": "; ".join(exc.messages)}, status=400)
+    return Response(plan_payload(plan))
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def billing_payments_view(request):
+    from apps.payments.billing_admin import payment_history
+
+    page = request.GET.get("page", "1")
+    return Response(payment_history(
+        status=request.GET.get("status") or "", method=request.GET.get("method") or "",
+        query=request.GET.get("q") or "", page=int(page) if page.isdecimal() and len(page) < 6 else 1,
+    ))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def billing_refund_view(request, payment_id: int):
+    from apps.payments.billing_admin import BillingError, record_refund
+
+    reason, password = _deletion_credentials(request, f"REFUND {payment_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    get_object_or_404(PaymentHistory, pk=payment_id)
+    try:
+        outcome = record_refund(payment_id, request.user, reason=reason, revoke=request.data.get("revoke") is True)
+    except BillingError as exc:
+        return Response({"detail": str(exc)}, status=409)
+    return Response(outcome)
+
+
 @api_view(["GET"])
 @permission_classes([IsPanelAdmin])
 def test_attempts_admin_view(request, test_id: int):

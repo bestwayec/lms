@@ -314,6 +314,10 @@ urlpatterns = [
     ),
     path("panel/tests/<int:test_id>/management/", views_panel.test_management_view, name="panel-test-management"),
     path("panel/tests/<int:test_id>/attempts/", views_panel.test_attempts_admin_view, name="panel-test-attempts"),
+    path("panel/billing/plans/", views_panel.billing_plans_view, name="panel-billing-plans"),
+    path("panel/billing/plans/<int:plan_id>/", views_panel.billing_plan_detail_view, name="panel-billing-plan-detail"),
+    path("panel/billing/payments/", views_panel.billing_payments_view, name="panel-billing-payments"),
+    path("panel/billing/payments/<int:payment_id>/refund/", views_panel.billing_refund_view, name="panel-billing-refund"),
     path("panel/attempts/<int:attempt_id>/", views_panel.attempt_admin_view, name="panel-attempt-admin"),
     path(
         "panel/tests/<int:test_id>/questions/<int:question_id>/correct-key/",
