@@ -153,6 +153,10 @@ jobs:
           cache-to: type=gha,mode=min
 
       - name: Build & push (fallback without cache export)
+        # The id is load-bearing: "Verify image manifest" compares
+        # steps.build_fallback.outputs.digest with GHCR; without it the
+        # comparison was silently skipped whenever the cached build failed.
+        id: build_fallback
         if: steps.build_cached.outcome == 'failure'
         uses: docker/build-push-action@v7
         with:

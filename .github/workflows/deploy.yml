@@ -115,6 +115,7 @@ jobs:
         if: ${{ steps.cfg.outputs.ready == 'true' }}
         env:
           DOMAIN: ${{ secrets.STAGING_DOMAIN }}
+          EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
         run: deploy/scripts/smoke_test.sh "https://${DOMAIN}"
 
       - name: Release report
@@ -124,8 +125,12 @@ jobs:
             echo "## Staging release report"
             echo "- Commit (CI-verified): \`${{ github.event.workflow_run.head_sha }}\`"
             echo "- Image: \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }}\`"
-            echo "- Staging configured: ${{ steps.cfg.outputs.ready }}"
-            echo "- Job status: ${{ job.status }}"
+            echo "- Release version: \`v${{ steps.tag.outputs.version }}\`"
+            if [ "${{ steps.cfg.outputs.ready }}" = "true" ]; then
+              echo "- Staging: deployed and smoke-tested (job status: ${{ job.status }})"
+            else
+              echo "- Staging: **NOT deployed** — staging is not configured, so no deploy and no smoke tests ran (the green job only means the check finished)."
+            fi
             echo "- Production: **not deployed** — run *Deploy* manually with tag \`${{ steps.tag.outputs.value }}\` after review."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -166,6 +171,28 @@ jobs:
       - name: Checkout immutable image commit
         run: git checkout "${{ steps.src.outputs.sha }}"
 
+      # Show exactly which release this tag is, and flag a tag that is older
+      # than the newest release on main (a rollback is allowed, but must be
+      # deliberate: on 2026-11-30 sha-b36076c = v2.10.0 went out instead of
+      # v2.13.0 and every check stayed green).
+      - name: Resolve release version of the requested image
+        id: ver
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d ' \r\n' < VERSION)"
+          LATEST_SHA="$(git log origin/main --format=%H --grep='^chore(release):' -1)"
+          LATEST_VERSION="$(git show "${LATEST_SHA}:VERSION" | tr -d ' \r\n')"
+          LATEST_TAG="sha-$(echo "$LATEST_SHA" | cut -c1-7)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "latest_version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Requested ${TAG} = v${VERSION}; newest release on main = v${LATEST_VERSION} (${LATEST_TAG})."
+          if [ "${TAG}" != "${LATEST_TAG}" ]; then
+            echo "::warning title=Not the newest release::${TAG} is v${VERSION}, but the newest release on main is v${LATEST_VERSION} (${LATEST_TAG}). Continue only if this is an intentional rollback."
+          fi
+
       - name: Deploy to production
         env:
           IMS_IMAGE_TAG: ${{ inputs.tag }}
@@ -181,6 +208,8 @@ jobs:
         run: deploy/ci-ssh-deploy.sh
 
       - name: Production health
+        env:
+          EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
         run: deploy/scripts/smoke_test.sh https://grandec.uz
 
       - name: Release report
@@ -189,6 +218,11 @@ jobs:
           {
             echo "## Production release report"
             echo "- Image: \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}\`"
+            echo "- Release version of this image: \`v${{ steps.ver.outputs.version }}\`"
+            echo "- Newest release on main: \`v${{ steps.ver.outputs.latest_version }}\` (\`${{ steps.ver.outputs.latest_tag }}\`)"
+            if [ "${{ inputs.tag }}" != "${{ steps.ver.outputs.latest_tag }}" ]; then
+              echo "- **This is NOT the newest release** (rollback or wrong tag)."
+            fi
             echo "- Requested by: ${{ github.actor }}"
             echo "- Job status: ${{ job.status }}"
             echo "- Pre-deploy DB backup: /opt/backups/lms/pre-deploy (see deploy log)"
