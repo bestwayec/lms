@@ -18,3 +18,12 @@ See the [feature matrix](NEXT_9_0_FEATURE_MATRIX.md) for open requirements and t
 - Blocking an account now closes its live Arena connection and stops bot commands.
 - Teachers can create lessons with text, links and files directly in a classroom. Files are visible only to the classroom.
 - Row menus open as a bottom sheet on phones.
+
+## Second continuation
+
+- Superadmins can review attempts, void invalid ones, regrade, and correct a wrong answer key; students are notified when their visible result changes and originals stay in history.
+- Smart Builder: reuse questions from your own tests (Question Bank), reorder by drag-and-drop or keyboard, bulk-edit selected questions, and start from subject templates.
+- New billing workspace for plan prices, subject coverage, payment history and recorded refunds.
+- Bot menus in Uzbek, Russian and English, with "My classrooms", "Rankings" and "Assign homework".
+- New "Learning path" page: goals, weak topics, recommendations and spaced-repetition review of past mistakes.
+- Faster first load of the dashboard and Mini App; classroom page readable in light theme.

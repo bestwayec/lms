@@ -10,8 +10,8 @@ Statuses: **VERIFIED** (implemented and covered by an automated test or a record
 | Test ownership transfer (same center, history kept, Studio course follows owner) | VERIFIED | Same file, including cross-center rejection |
 | Remove unused assignments / detach classroom link (reason, typed confirmation, password, audit) | VERIFIED | Work with submissions or attempts is kept; Collector guard |
 | Archive / restore / unpublish / new version / permanent delete from one workflow | VERIFIED | Existing endpoints reused; permanent deletion still requires the separate re-authenticated review |
-| Bulk archive and eligible bulk deletion | PARTIAL | Bulk archive/restore/unpublish and draft deletion exist (Codex). Bulk deletion of *archived* tests is not offered |
-| Attempt and result administration (void/regrade) | PARTIAL | Read-only gradebook and result history. No administrative void/regrade workflow |
+| Bulk archive and eligible bulk deletion | PARTIAL | Bulk archive/restore/unpublish and draft deletion exist (Codex). Bulk deletion of *archived* tests is still not offered |
+| Attempt and result administration: review, void, regrade, answer-key correction, notifications | VERIFIED | `tests/test_attempt_administration.py`; `/panel/tests/:id/attempts` screenshots. Originals kept (`Result.all_objects`), audit before/after, outbox notification |
 | Published assessment versioning under active attempts | VERIFIED | `tests/test_assessment_versioning.py`: question, key, section, passage edits blocked once real attempts exist; timing/scoring locked while attempts are in progress; full-fidelity new version |
 | Faithful test duplication (answer keys, config, parts, groups, passages, matching) | VERIFIED | Previously lost `correct_text`, `config`, parts/groups and crashed on matching |
 | Account edit, block/unblock, session revocation, Telegram unlink, classroom transfer, subscription grant/revoke/history | VERIFIED | Codex tests in `tests/test_production_management.py` |
@@ -31,7 +31,7 @@ Statuses: **VERIFIED** (implemented and covered by an automated test or a record
 | MCQ, multiple correct, True/False/Not Given, matching, gap fill, short answer | VERIFIED | Codex Studio suite and parse-to-grade exercise |
 | Missing/conflicting keys flagged, never invented | VERIFIED | Codex parser tests |
 | Undo/redo, local draft autosave, templates | IMPLEMENTED BUT NOT FULLY VERIFIED | Present in `TeacherStudioEditor.tsx`; not re-tested here |
-| Question Bank, per-subject template catalogue, drag-and-drop ordering, bulk edit | PARTIAL | Not completed in this continuation |
+| Question Bank, subject templates, drag-and-drop and keyboard ordering, bulk points/duplicate/clear/delete | IMPLEMENTED BUT NOT FULLY VERIFIED | Backend bank and helpers tested (`test_studio_question_bank.py`, `studio-builder.test.ts`); editor interactions type-checked but not browser-automated |
 | Images, audio, formulas | PARTIAL | Media upload and formula text exist; not re-verified |
 
 ## Classroom 3.0
@@ -51,11 +51,11 @@ Statuses: **VERIFIED** (implemented and covered by an automated test or a record
 |---|---|---|
 | Shared quota, assignment bypass, subject scope, expiry/revocation, concurrent starts | VERIFIED | Codex suites incl. PostgreSQL race |
 | Duplicate receipt approval / subscription grant idempotency | VERIFIED | Codex tests |
-| Admin plan catalogue, payment history, refund lifecycle UI | PARTIAL | Django admin and existing surfaces; no consolidated admin billing page |
+| Admin plan catalogue (prices, subjects, limits), payment history, recorded refunds with revocation | VERIFIED | `tests/test_billing_administration.py`; `/panel/billing` screenshots. Real provider refunds remain owner-side |
 | Telegram Stars purchases | BLOCKED | Needs provider credentials and owner acceptance |
 | Server timing, autosave revisions, expired-attempt finalization, Mini App continuation | VERIFIED | Codex suites |
 | Answer keys hidden before release | VERIFIED | `tests/test_exam_no_key_leak.py`, `tests/test_cd_mock_import.py` (existing) |
-| Bot role menus and localization overhaul | PARTIAL | Pagination and handoff done (Codex); menus unchanged |
+| Bot role menus (UZ/RU/EN), classroom, homework and ranking shortcuts | VERIFIED | `tests/test_bot_menu_i18n.py`. Message bodies beyond menu labels remain mostly Uzbek (PARTIAL) |
 | Physical Android/iOS Telegram behaviour | BLOCKED | Owner device testing |
 
 ## Workspaces, learning path, design, performance
@@ -66,7 +66,7 @@ Statuses: **VERIFIED** (implemented and covered by an automated test or a record
 | Admin centers/branches/groups/tests/users/feedback | IMPLEMENTED BUT NOT FULLY VERIFIED | Codex browser matrix |
 | Audit log viewer in the admin UI | PARTIAL | Events are stored append-only; no viewer page |
 | Smart Revision from released results | VERIFIED | Codex suites |
-| Persistent learning goals, spaced repetition, difficulty progression | PARTIAL | Not implemented |
+| Persistent learning goals, weak topics, recommendations, difficulty progression, Leitner spaced repetition | VERIFIED | `tests/test_learning_path.py`; `/learning` screenshots. Vocabulary/grammar practice is not merged into the deck |
 | Mobile row menus reachable above bottom navigation | VERIFIED | Bottom-sheet dropdown below 640 px; screenshot |
-| Full premium redesign of all priority routes | PARTIAL | Codex fixes plus new dialogs; legacy pages still carry hard-coded copy (e.g. `PanelTests.tsx` success messages) |
-| LCP below 2.5 s | BLOCKED | Not re-measured; bundle delta measured instead (see performance report) |
+| Full premium redesign of all priority routes | PARTIAL | Classroom detail navy panels and unreadable text fixed; new pages screenshot-verified. Other legacy components still use literal colors (e.g. `HeroCarousel`, `TakeTest`, `StreakBadge`) and `PanelTests.tsx` has hard-coded copy |
+| LCP below 2.5 s | PARTIAL | Measured lab LCP improved (dashboard 3756→3436 ms, Mini App 3148→2876 ms) but remains above target |

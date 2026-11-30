@@ -45,3 +45,21 @@ Run on 2026-11-30 in this session's Linux container (Python 3.13, Node 22, Postg
 | gitleaks | Not run locally; no credential files were added |
 
 Playwright's pinned headless shell is not installed in this container, so both suites ran with an uncommitted local config that points at the preinstalled Chromium (`/opt/pw-browsers/chromium`). The repository configs are unchanged.
+
+## Second continuation run (final code)
+
+| Check | Observed outcome |
+|---|---|
+| `ruff check .`, `manage.py check`, `makemigrations --check` | Passed |
+| Full SQLite pytest | 2,150 passed, 15 skipped, 2 failed — both were translation-parity tests that caught a missing key (`studio_points`) in the new bulk toolbar. Fixed in the final commit; the parity file then passed 6/6 |
+| Full PostgreSQL pytest | 2,165 passed, 2 failed — the same two parity tests, fixed as above |
+| Django test runner | 1,311 run; the same 2 parity failures before the fix, then `tests.test_user_facing_messages` OK |
+| New tests this round | `test_attempt_administration.py` (5), `test_studio_question_bank.py` (3), `test_billing_administration.py` (3), `test_bot_menu_i18n.py` (3), `test_learning_path.py` (4), `studio-builder.test.ts` (2) |
+| Frontend lint, `tsc -b`, unit tests, build | Passed; 41 unit tests |
+| Standard Playwright (Chromium) | 23 passed |
+| Real-Django Playwright (fresh seed) | 26 passed |
+| PostgreSQL 16 upgrade rehearsal (main → branch) | Passed; previous-release user and attempt inserts succeed after migration |
+| Bandit high severity | No findings |
+| Visual checks | 16 screenshots (4 pages × 390/1366 × light/dark), no overflow or page errors |
+
+Known order-dependent pre-existing failure: running only the bot/telegram test files together fails `test_quiz_explain_callback_returns_explanation` on the committed baseline as well (AI quota state shared between files); the full suites pass it.

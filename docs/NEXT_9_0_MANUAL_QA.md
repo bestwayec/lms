@@ -22,3 +22,8 @@ Use a staging copy with test accounts and configured sandbox payments.
 - [ ] Publish a lesson with a PDF to a classroom. Open it as a member on a phone (download works), as a non-member (not found), and via the direct `/media/lessons/...` URL on staging (404 from nginx).
 - [ ] On a phone, open the row menu on the test and user lists; every action is reachable above the bottom navigation.
 - [ ] Before production `migrate`, confirm `accounts.0031` is included so the old containers keep accepting sign-ups during the rollout.
+- [ ] Void a synthetic attempt and confirm it disappears from results and rankings, the student can retake, and the original appears in the attempt history.
+- [ ] Correct a wrong key on an answered test; confirm affected students' scores change and they receive one notification each.
+- [ ] Edit a plan price on staging and confirm existing subscribers keep their terms while new checkouts use the new price.
+- [ ] In Telegram set the account language to Russian/English and check menu labels and every button's action.
+- [ ] Review the learning path for a student with mixed released and unreleased results; unreleased answers must not appear.

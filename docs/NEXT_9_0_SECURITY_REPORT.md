@@ -28,3 +28,11 @@ Scope: every new or changed endpoint in the continuation plus the PR #155 areas 
 | XSS / uploads | Lesson body and files | Body passes `sanitize_text_xss` and is rendered as plain text to students; uploads use the existing attachment validator; private responses are `no-store`, `nosniff`, sandboxed and non-inline for active types |
 
 Known limits: a test row is not locked against a simultaneous attempt start, so an edit racing the very first start can still succeed (window of one request). `payments.0018` adds a JSON column without a DB default; previous-release code only inserts plans through Django admin. The updated nginx private-media verifier passed against all four repository nginx configs.
+
+### Second continuation
+
+- Attempt void/regrade, key correction, plan edits and refund recording are platform-admin only; irreversible ones need reason, typed confirmation and password, are throttled, lock rows and write append-only audit events with before/after values.
+- Voided results are hidden by the default `Result` manager everywhere they are counted; `Result.all_objects` keeps them for audit. Regrading suppresses duplicate XP, certificates and notifications.
+- The Question Bank returns keys only from the requesting teacher's own tests (admins: all); students get 403.
+- Review cards and learning statistics use only released, non-preview, non-voided attempts; keys are shown only after answering a card the student already saw in a released result.
+- Refund recording never moves money and refuses Telegram Stars payments.

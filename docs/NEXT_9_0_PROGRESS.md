@@ -119,3 +119,19 @@ Disposable PostgreSQL 16 database: migrated with `origin/main` code, seeded synt
 3. P1: Question Bank, subject template catalogue, drag-and-drop ordering and bulk edit in Studio.
 4. P1: persistent learning goals, spaced repetition and difficulty progression.
 5. P2: LCP measurement against the PR #153 baseline; i18n of remaining hard-coded legacy copy (`PanelTests.tsx`).
+
+### Second continuation (product completion)
+
+| Commit | Scope |
+|---|---|
+| `f48e288` | Attempt review, void, regrade, answer-key correction (`tests.0029`, `notifications.0018`) |
+| `edf2188` | Smart Builder: question bank, drag-and-drop/keyboard ordering, bulk edits, subject templates |
+| `ca8693c` | Billing administration (`/panel/billing`) |
+| `08af6c6` | Localized role menus and classroom/homework/ranking shortcuts in the bot |
+| `9732a04` | Learning path: goals, weak topics, recommendations, Leitner review (`tests.0030`) |
+| `92dcda1` | Entry-route chunk preload and shared streak request (measured LCP gains) |
+| `11f14bd` | Classroom detail navy panels and unreadable text; screenshots |
+
+Migration rehearsal on PostgreSQL 16 (main → branch, synthetic rows): all eight new migrations applied, rows kept, and the previous release could still insert users and attempts after the upgrade (`session_version` and `void_reason` have database defaults).
+
+Remaining: bulk deletion of archived tests; full bot message localization; vocabulary/grammar practice inside the review deck; LCP below 2.5 s (render-blocking Telegram SDK and Google Fonts in `index.html` are the next candidates but could not be measured here because the sandbox blocks those hosts); literal colors in remaining legacy components; browser automation for the Studio editor interactions.

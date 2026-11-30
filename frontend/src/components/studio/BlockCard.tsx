@@ -360,7 +360,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
           <div className="studio-bulk" role="toolbar" aria-label={t('studio_bulk_label')}>
             <strong>{t('studio_bulk_selected').replace('{n}', String(selected.size))}</strong>
             <label className="studio-bulk__points">
-              {t('studio_points', 'Ball')}
+              {t('studio_q_points')}
               <input type="number" min={1} max={100} value={bulkPoints} onChange={(e) => setBulkPoints(e.target.value)} />
             </label>
             <button type="button" className="btn sm" onClick={bulkSetPoints} disabled={!bulkPoints}>{t('studio_bulk_points')}</button>
