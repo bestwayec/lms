@@ -15,7 +15,14 @@ from rest_framework.throttling import UserRateThrottle
 from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent, Profile, User
 from apps.accounts.services.admin_accounts import (
-    account_removal_review, lock_account_mutation, record_account_change, revoke_account_sessions,
+    account_removal_review,
+    anonymization_review,
+    anonymize_account,
+    lock_account_mutation,
+    owned_resources,
+    reassign_teacher_resources,
+    record_account_change,
+    revoke_account_sessions,
 )
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.organizations.models import LearningCenter
@@ -889,6 +896,55 @@ def topic_detail_view(request, topic_id: int):
 # ---------------------------------------------------------------------------
 # Users
 # ---------------------------------------------------------------------------
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_anonymize_view(request, user_id: int):
+    """Remove personal data but keep attempts, results, submissions, payments and audit history."""
+    if request.method == "GET":
+        return Response(anonymization_review(get_object_or_404(User, pk=user_id)))
+    reason, password = _deletion_credentials(request, f"ANONYMIZE {user_id}")
+    with transaction.atomic():
+        actor, target = lock_account_mutation(request.user.pk, user_id)
+        if not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        retained = anonymize_account(target, actor, reason=reason)
+    return Response({"retained": retained, "user": UserAdminSerializer(target).data})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+def user_reassign_resources_view(request, user_id: int):
+    """Hand a teacher's classrooms, tests and courses to another active teacher."""
+    if request.method == "GET":
+        source = get_object_or_404(User, pk=user_id)
+        center_id = source.learning_center_id or (source.branch.center_id if source.branch_id else None)
+        candidates = User.objects.filter(role=User.Role.TEACHER, is_active=True, anonymized_at__isnull=True).exclude(
+            pk=source.pk,
+        )
+        if center_id:
+            candidates = candidates.filter(
+                Q(learning_center_id=center_id) | Q(branch__center_id=center_id)
+                | Q(learning_center__isnull=True, branch__isnull=True)
+            )
+        return Response({
+            "owned": owned_resources(source),
+            "candidates": [
+                {"id": u.pk, "name": u.get_full_name() or u.email, "email": u.email}
+                for u in candidates.order_by("first_name", "last_name", "email")[:200]
+            ],
+        })
+    reason = _admin_reason(request)
+    destination_id = request.data.get("destination_id")
+    if type(destination_id) is not int or not 0 < destination_id < 2**63:
+        return Response({"detail": "Choose the receiving teacher."}, status=400)
+    with transaction.atomic():
+        actor, source = lock_account_mutation(request.user.pk, user_id)
+        destination = get_object_or_404(User.objects.select_for_update(), pk=destination_id)
+        moved = reassign_teacher_resources(source, destination, actor, reason=reason)
+    return Response({"moved": moved, "owned": owned_resources(source)})
+
+
 @api_view(["GET"])
 @permission_classes([IsPanelAdmin])
 def users_view(request):

@@ -1717,6 +1717,19 @@ export interface PanelUser {
   subscription_active: boolean;
   telegram_status?: 'unlinked' | 'unverified' | 'verified';
   teacher_quota?: { pro: number; premium: number } | null;
+  anonymized_at?: string | null;
+}
+
+export interface AccountAnonymizationReview {
+  eligible: boolean;
+  code: 'eligible' | 'protected_account' | 'already_anonymized' | 'owns_resources';
+  owned: { groups: number; tests: number; courses: number };
+  retained: { attempts: number; results: number; submissions: number; payments: number };
+}
+
+export interface TeacherReassignmentPreview {
+  owned: { groups: number; tests: number; courses: number };
+  candidates: { id: number; name: string; email: string }[];
 }
 
 export interface ManagedPerson {
@@ -1852,6 +1865,13 @@ export const Panel = {
       `/api/v1/panel/tests/${id}/remove-assignments/`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+  accountAnonymization: (id: number) => api<AccountAnonymizationReview>(`/api/v1/panel/users/${id}/anonymize/`),
+  anonymizeAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<unknown>(`/api/v1/panel/users/${id}/anonymize/`, { method: 'POST', body: JSON.stringify(payload) }),
+  teacherReassignment: (id: number) =>
+    api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
+  reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
+    api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
   accountDeletionPreview: (id: number) => api<{
     eligible: boolean; code: string; impact: { groups: number; tests: number; assignments: number; students: number };
   }>(`/api/v1/panel/users/${id}/permanent-delete/`),

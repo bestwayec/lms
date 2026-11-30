@@ -681,7 +681,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             from apps.accounts.models import User
 
             user = await _run_db(
-                lambda: User.objects.filter(telegram_chat_id=tg_user.id).first()
+                lambda: User.objects.filter(telegram_chat_id=tg_user.id, is_active=True).first()
             )
             if user:
                 role_label = (
@@ -10057,7 +10057,9 @@ async def finance_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     from asgiref.sync import sync_to_async
 
     user = await sync_to_async(
-        lambda: User.objects.filter(telegram_chat_id=update.effective_user.id).first()
+        lambda: User.objects.filter(
+            telegram_chat_id=update.effective_user.id, is_active=True, telegram_identity_verified_at__isnull=False,
+        ).first()
     )()
 
     if not user:
@@ -10182,7 +10184,9 @@ async def vocab_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     import random
 
     user = await sync_to_async(
-        lambda: User.objects.filter(telegram_chat_id=update.effective_user.id).first()
+        lambda: User.objects.filter(
+            telegram_chat_id=update.effective_user.id, is_active=True, telegram_identity_verified_at__isnull=False,
+        ).first()
     )()
 
     if not user:

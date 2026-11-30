@@ -352,6 +352,12 @@ urlpatterns = [
     path("panel/users/<int:user_id>/", views_panel.user_details_view, name="panel-user-details"),
     path("panel/users/<int:user_id>/transfer-classroom/", views_panel.student_classroom_transfer_view, name="panel-student-classroom-transfer"),
     path("panel/users/<int:user_id>/disconnect-telegram/", views_panel.user_disconnect_telegram_view, name="panel-user-telegram-disconnect"),
+    path("panel/users/<int:user_id>/anonymize/", views_panel.user_anonymize_view, name="panel-user-anonymize"),
+    path(
+        "panel/users/<int:user_id>/reassign-resources/",
+        views_panel.user_reassign_resources_view,
+        name="panel-user-reassign-resources",
+    ),
     path("panel/users/<int:user_id>/permanent-delete/", views_panel.user_permanent_delete_view, name="panel-user-permanent-delete"),
     path("panel/users/<int:user_id>/subscription/", views_panel.user_subscription_view, name="panel-user-subscription"),
     path(

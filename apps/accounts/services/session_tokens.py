@@ -23,3 +23,23 @@ class SessionJWTAuthentication(JWTAuthentication):
         user = super().get_user(validated_token)
         verify_session_version(user, validated_token)
         return user
+
+
+def account_socket_group(user_id) -> str:
+    return f"account-sessions-{user_id}"
+
+
+def disconnect_account_sockets(user_id) -> None:
+    """Close live WebSocket sessions after the revocation transaction commits."""
+    import logging
+
+    from asgiref.sync import async_to_sync
+    from channels.layers import get_channel_layer
+
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    try:
+        async_to_sync(layer.group_send)(account_socket_group(user_id), {"type": "account.revoked"})
+    except Exception:  # noqa: BLE001 - revocation already persisted; reconnects are rejected.
+        logging.getLogger(__name__).warning("Could not notify live sockets for account %s", user_id, exc_info=True)

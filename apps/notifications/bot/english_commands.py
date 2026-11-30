@@ -87,7 +87,9 @@ async def english_bot_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     from apps.accounts.models import User
 
     user = await sync_to_async(
-        lambda: User.objects.filter(telegram_chat_id=update.effective_user.id).first()
+        lambda: User.objects.filter(
+            telegram_chat_id=update.effective_user.id, is_active=True, telegram_identity_verified_at__isnull=False,
+        ).first()
     )()
     if not user:
         await update.message.reply_text(

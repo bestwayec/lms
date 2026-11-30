@@ -6,12 +6,13 @@ import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { Panel, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
+import AccountRetentionDialog from './AccountRetentionDialog';
 import PermanentDeletionReview from './PermanentDeletionReview';
 
 const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
 type AccountOperation = 'transfer' | 'telegram' | 'quota';
-type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | AccountOperation; user: PanelUser };
+type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | AccountOperation; user: PanelUser };
 
 function displayName(user: PanelUser) {
   return user.full_name || user.email;
@@ -89,7 +90,7 @@ export default function PanelUsers() {
         {data.results.map((user) => <article key={user.id} className="pu-row" aria-label={displayName(user)}>
           <div className="pu-row__identity"><strong>{displayName(user)}</strong><small>{user.email}</small></div>
           <span>{data.roles.find(({ value }) => value === user.role)?.label ?? user.role}</span>
-          <span className={`badge ${user.is_active ? 'green' : 'rose'}`}>{t(user.is_active ? 'panel_active' : 'panel_blocked')}</span>
+          <span className={`badge ${user.is_active ? 'green' : 'rose'}`}>{t(user.anonymized_at ? 'ar_anonymized' : user.is_active ? 'panel_active' : 'panel_blocked')}</span>
           <span>{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
           <small className="pu-row__joined">{formatDate(user.date_joined)}</small>
           <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={18} aria-hidden /></span>} items={[
@@ -98,6 +99,12 @@ export default function PanelUsers() {
             ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
             ...(editable(user) && ['student', 'teacher'].includes(user.role) ? [{
               id: 'deletion', danger: true, label: t('pu_delete_review', 'Review account deletion'), onClick: () => setAction({ kind: 'deletion', user }),
+            }] : []),
+            ...(editable(user) && user.role === 'teacher' && !user.anonymized_at ? [{
+              id: 'reassign', label: t('ar_reassign_title'), onClick: () => setAction({ kind: 'reassign', user }),
+            }] : []),
+            ...(editable(user) && ['student', 'teacher'].includes(user.role) && !user.anonymized_at ? [{
+              id: 'anonymize', danger: true, label: t('ar_anonymize_title'), onClick: () => setAction({ kind: 'anonymize', user }),
             }] : []),
             ...(editable(user) && user.is_active && user.role === 'student' ? [{
               id: 'transfer', label: t('pu_transfer', 'Transfer classroom membership'), onClick: () => setAction({ kind: 'transfer', user }),
@@ -123,6 +130,8 @@ export default function PanelUsers() {
     {action?.kind === 'deletion' && <PermanentDeletionReview resource="account" key={action.user.id}
       target={{ id: action.user.id, title: displayName(action.user) }} onClose={() => setAction(undefined)}
       onDeleted={() => changed(t('pu_deleted', 'Account permanently deleted.'))} />}
+    {(action?.kind === 'anonymize' || action?.kind === 'reassign') && <AccountRetentionDialog key={`${action.kind}-${action.user.id}`}
+      kind={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     {(action?.kind === 'transfer' || action?.kind === 'telegram' || action?.kind === 'quota') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
       operation={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     <ConfirmDialog open={action?.kind === 'status'} title={t(action?.user.is_active ? 'panel_block' : 'panel_unblock')}

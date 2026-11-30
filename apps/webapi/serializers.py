@@ -288,8 +288,9 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "subscription_active",
             "telegram_status",
             "teacher_quota",
+            "anonymized_at",
         ]
-        read_only_fields = ["email", "date_joined"]
+        read_only_fields = ["email", "date_joined", "anonymized_at"]
 
     def get_plan(self, obj) -> str:
         # Same single tier as /me and quotas — never a stale Profile.plan.
