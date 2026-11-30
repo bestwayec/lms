@@ -118,3 +118,12 @@
 .pt-kpi.is-used .pt-kpi__value { color: var(--info-text); }
 .pt-kpis--pending .pt-kpi { min-height: 78px; }
 @media (max-width: 720px) { .pt-kpis--pending .pt-kpi { min-height: 66px; } }
+
+/* Superadmin test management review */
+.tm-sections { display: grid; gap: 1.25rem; }
+.tm-sections section { display: grid; gap: .5rem; min-width: 0; }
+.tm-sections section + section { border-top: 1px solid var(--border-subtle); padding-top: 1rem; }
+.tm-heading { margin: 0; font-size: 1rem; color: var(--text-primary); }
+.tm-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.tm-blockers, .tm-list { margin: 0; padding-inline-start: 1.1rem; color: var(--text-secondary); font-size: .875rem; display: grid; gap: .25rem; }
+.tm-sections select { width: 100%; min-width: 0; }

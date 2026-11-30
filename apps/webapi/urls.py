@@ -311,6 +311,17 @@ urlpatterns = [
         views_panel.test_unpublish_view,
         name="panel-test-unpublish",
     ),
+    path("panel/tests/<int:test_id>/management/", views_panel.test_management_view, name="panel-test-management"),
+    path(
+        "panel/tests/<int:test_id>/transfer-owner/",
+        views_panel.test_transfer_owner_view,
+        name="panel-test-transfer-owner",
+    ),
+    path(
+        "panel/tests/<int:test_id>/remove-assignments/",
+        views_panel.test_remove_assignments_view,
+        name="panel-test-remove-assignments",
+    ),
     path(
         "panel/tests/<int:test_id>/questions/",
         views_panel.questions_view,

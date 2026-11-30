@@ -5,6 +5,7 @@ import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, Panel } from '../lib/api';
 import PermanentDeletionReview from './PermanentDeletionReview';
+import TestManagementReview from './TestManagementReview';
 
 interface TestItem {
   id: number;
@@ -59,6 +60,7 @@ export default function PanelTests() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
+  const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
   const [tests, setTests] = useState<TestItem[]>([]);
   const [statuses, setStatuses] = useState<{ value: string; label: string }[]>([]);
   const [stats, setStats] = useState<TestStats | null>(null);
@@ -525,6 +527,8 @@ export default function PanelTests() {
                     ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
                     : []),
                   ...(isPlatformAdmin(user) ? [{
+                    id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x),
+                  }, {
                     id: 'permanent-delete', label: t('pt_delete_review', 'Review permanent deletion'),
                     danger: true, onClick: () => setPermanentTarget(x),
                   }] : []),
@@ -706,6 +710,20 @@ export default function PanelTests() {
         loading={singleBusy}
       />
 
+      {manageTarget && <TestManagementReview
+        key={`manage-${manageTarget.id}`}
+        target={manageTarget}
+        onClose={() => setManageTarget(null)}
+        onChanged={() => load()}
+        onReviewDeletion={() => { setPermanentTarget(manageTarget); setManageTarget(null); }}
+        onNewVersion={() => {
+          const source = manageTarget;
+          setManageTarget(null);
+          Panel.duplicateTest(source.id)
+            .then((copy) => navigate(`/panel/tests/${String(copy.id)}/questions`))
+            .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')));
+        }}
+      />}
       {permanentTarget && <PermanentDeletionReview
         key={permanentTarget.id}
         resource="test"

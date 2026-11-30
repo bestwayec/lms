@@ -1719,6 +1719,36 @@ export interface PanelUser {
   teacher_quota?: { pro: number; premium: number } | null;
 }
 
+export interface ManagedPerson {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export interface TestManagementPlan {
+  test: { id: number; title: string; status: string; subject: string };
+  owner: ManagedPerson | null;
+  impact: {
+    questions_count: number;
+    attempts_count: number;
+    results_count: number;
+    assignments_count: number;
+    in_progress_attempts: number;
+    removable_assignments: number;
+    retained_assignments: number;
+    classroom_link: boolean;
+  };
+  removable_assignments: { id: number; title: string; group: string | null; status: string }[];
+  blockers: string[];
+  options: Record<
+    'archive' | 'restore' | 'unpublish' | 'transfer_owner' | 'new_version' | 'remove_assignments' | 'permanent_delete',
+    boolean
+  >;
+  delete_detail: string;
+  candidate_owners: ManagedPerson[];
+}
+
 export const Panel = {
   dashboard: () => api<PanelDashboardResponse>('/api/v1/panel/dashboard/'),
   aiMetrics: () => api<PanelAiMetricsResponse>('/api/v1/panel/ai-metrics/'),
@@ -1811,6 +1841,17 @@ export const Panel = {
   }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
   permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  testManagement: (id: number) => api<TestManagementPlan>(`/api/v1/panel/tests/${id}/management/`),
+  transferTestOwner: (id: number, payload: { owner_id: number; reason: string }) =>
+    api<TestManagementPlan>(`/api/v1/panel/tests/${id}/transfer-owner/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  removeTestAssignments: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<{ outcome: { removed: number; retained: number; detached_group: boolean }; plan: TestManagementPlan }>(
+      `/api/v1/panel/tests/${id}/remove-assignments/`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   accountDeletionPreview: (id: number) => api<{
     eligible: boolean; code: string; impact: { groups: number; tests: number; assignments: number; students: number };
   }>(`/api/v1/panel/users/${id}/permanent-delete/`),

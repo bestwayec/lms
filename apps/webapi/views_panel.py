@@ -23,6 +23,7 @@ from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentReq
 from apps.tests.admin_test_service import (
     annotate_test_metrics,
     apply_studio_tests_visibility_transition,
+    build_test_management_plan,
     archive_test,
     audit_public_studio_tests,
     calculate_test_stats,
@@ -33,7 +34,9 @@ from apps.tests.admin_test_service import (
     get_scoped_tests_queryset,
     log_test_audit,
     preview_bulk_action,
+    remove_unused_assignments,
     restore_test,
+    transfer_test_ownership,
     unpublish_test,
 )
 from apps.tests.content_integrity import ContentLocked, assert_content_editable, assert_settings_editable
@@ -446,6 +449,55 @@ def test_permanent_delete_view(request, test_id: int):
         if not permitted:
             return Response({"detail": message, "impact": impact}, status=409)
     return Response(status=204)
+
+
+def _admin_reason(request):
+    reason = request.data.get("reason")
+    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 500:
+        raise ValidationError({"detail": "Ma'muriy sabab 10–500 belgidan iborat bo'lishi kerak."})
+    return reason.strip()
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def test_management_view(request, test_id: int):
+    """Dependency review and the lifecycle options a platform admin may use."""
+    test = get_object_or_404(Test.objects.select_related("created_by", "course"), pk=test_id)
+    return Response(build_test_management_plan(test))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def test_transfer_owner_view(request, test_id: int):
+    reason = _admin_reason(request)
+    owner_id = request.data.get("owner_id")
+    if type(owner_id) is not int or not 0 < owner_id < 2**63:
+        return Response({"detail": "Yangi egani tanlang."}, status=400)
+    with transaction.atomic():
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        new_owner = get_object_or_404(User.objects.select_for_update(), pk=owner_id)
+        try:
+            transfer_test_ownership(test, new_owner, request.user, reason=reason)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=409)
+    return Response(build_test_management_plan(test))
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def test_remove_assignments_view(request, test_id: int):
+    reason, password = _deletion_credentials(request, f"REMOVE ASSIGNMENTS {test_id}")
+    with transaction.atomic():
+        actor = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
+        if not is_platform_admin(actor) or not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        try:
+            outcome = remove_unused_assignments(test, actor, reason=reason)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=409)
+    return Response({"outcome": outcome, "plan": build_test_management_plan(test)})
 
 
 @api_view(["GET", "POST"])

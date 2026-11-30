@@ -545,3 +545,187 @@ def apply_studio_tests_visibility_transition(
         "updated_ids": updated,
         "target_mode": target_mode,
     }
+
+
+# ---------------------------------------------------------------------------
+# Superadmin management workflow: dependency review, ownership and assignments
+# ---------------------------------------------------------------------------
+_REMOVABLE_ASSIGNMENT_DATA = {"courses.homework"}
+
+
+def _assignment_removal_collector(homeworks) -> Collector | None:
+    """Delete homework rows only when nothing else (submissions, attempts) refers to them."""
+    from apps.courses.models import Homework
+
+    homeworks = list(homeworks)
+    collector = Collector(using=router.db_for_write(Homework))
+    if not homeworks:
+        return collector
+    try:
+        collector.collect(homeworks)
+    except (ProtectedError, RestrictedError):
+        return None
+    if any(model._meta.label_lower not in _REMOVABLE_ASSIGNMENT_DATA for model in collector.data):
+        return None
+    for queryset in collector.fast_deletes:
+        if queryset.model._meta.label_lower not in _REMOVABLE_ASSIGNMENT_DATA and queryset.exists():
+            return None
+    collector.fast_deletes = [
+        qs for qs in collector.fast_deletes if qs.model._meta.label_lower in _REMOVABLE_ASSIGNMENT_DATA
+    ]
+    for (field, value), batches in list(collector.field_updates.items()):
+        if any(batch.exists() if isinstance(batch, QuerySet) else bool(batch) for batch in batches):
+            return None
+        del collector.field_updates[(field, value)]
+    return collector
+
+
+def _split_assignments(test: Test):
+    """Return (removable, retained) homework for this test."""
+    from apps.tests.models import TestAttempt
+
+    used = set(
+        TestAttempt.objects.filter(classroom_assignment__test=test).values_list("classroom_assignment_id", flat=True)
+    )
+    removable, retained = [], []
+    for hw in test.homework_assignments.annotate(submission_count=Count("submissions")).order_by("pk"):
+        (retained if hw.submission_count or hw.pk in used else removable).append(hw)
+    return removable, retained
+
+
+def eligible_test_owners(test: Test) -> QuerySet:
+    """Active staff who may own the test without crossing a learning-center boundary."""
+    from apps.accounts.models import User
+
+    owners = User.objects.filter(is_active=True, anonymized_at__isnull=True).filter(
+        Q(role__in=(User.Role.TEACHER, User.Role.CENTER_ADMIN, User.Role.ADMIN)) | Q(is_superuser=True)
+    )
+    centers = _test_center_ids(test)
+    if centers:
+        owners = owners.filter(
+            Q(role=User.Role.ADMIN) | Q(is_superuser=True)
+            | Q(learning_center_id__in=centers) | Q(branch__center_id__in=centers)
+            | Q(learning_center__isnull=True, branch__isnull=True)
+        )
+    return owners.exclude(pk=test.created_by_id).order_by("first_name", "last_name", "email")
+
+
+def _test_center_ids(test: Test) -> set[int]:
+    from apps.courses.models import StudentGroup
+
+    groups = StudentGroup.objects.filter(Q(pk=test.assigned_group_id) | Q(homeworks__test=test)).select_related(
+        "branch", "teacher"
+    ).distinct()
+    centers = set()
+    for group in groups:
+        center = group.branch.center_id if group.branch_id else getattr(group.teacher, "learning_center_id", None)
+        if center:
+            centers.add(center)
+    return centers
+
+
+def build_test_management_plan(test: Test) -> dict[str, Any]:
+    """Explain dependencies and which lawful lifecycle actions are currently available."""
+    from apps.tests.content_integrity import attempt_state
+
+    deletable, delete_message, impact = check_safe_deletion(test, allow_archived=True)
+    removable, retained = _split_assignments(test)
+    attempts = attempt_state(test)
+    owner = test.created_by
+    blockers = []
+    if test.status == Test.Status.PUBLISHED:
+        blockers.append("published")
+    if impact["attempts_count"] or impact["results_count"]:
+        blockers.append("academic_history")
+    if retained:
+        blockers.append("assignments_with_work")
+    if removable or test.assigned_group_id:
+        blockers.append("assignments")
+    if not deletable and not blockers:
+        blockers.append("external_records")
+    return {
+        "test": {"id": test.pk, "title": test.title, "status": test.status, "subject": test.subject},
+        "owner": {
+            "id": owner.pk, "name": owner.get_full_name() or owner.email, "email": owner.email, "role": owner.role,
+        } if owner else None,
+        "impact": {
+            **impact,
+            "in_progress_attempts": attempts["in_progress"],
+            "removable_assignments": len(removable),
+            "retained_assignments": len(retained),
+            "classroom_link": bool(test.assigned_group_id),
+        },
+        "removable_assignments": [
+            {"id": hw.pk, "title": hw.title, "group": hw.group.name if hw.group_id else None, "status": hw.status}
+            for hw in removable[:50]
+        ],
+        "blockers": blockers,
+        "options": {
+            "archive": test.status != Test.Status.ARCHIVED,
+            "restore": test.status == Test.Status.ARCHIVED,
+            "unpublish": test.status == Test.Status.PUBLISHED,
+            "transfer_owner": True,
+            "new_version": True,
+            "remove_assignments": bool(removable) or bool(test.assigned_group_id),
+            "permanent_delete": deletable,
+        },
+        "delete_detail": delete_message,
+        "candidate_owners": [
+            {"id": u.pk, "name": u.get_full_name() or u.email, "email": u.email, "role": u.role}
+            for u in eligible_test_owners(test)[:200]
+        ],
+    }
+
+
+def transfer_test_ownership(test: Test, new_owner, actor, *, reason: str) -> Test:
+    """Call inside a transaction with ``test`` locked. History and assignments are unchanged."""
+    from apps.accounts.models import AdministrativeAuditEvent
+    from apps.tests.mock_service import _get_or_create_mock_course
+
+    if not eligible_test_owners(test).filter(pk=new_owner.pk).exists():
+        raise ValueError("Tanlangan foydalanuvchi bu testga egalik qila olmaydi.")
+    previous = test.created_by_id
+    updates = ["created_by", "updated_at"]
+    test.created_by = new_owner
+    course = test.course
+    # Studio tests live in the author's personal mock course; move them with the owner.
+    if course.teacher_id == previous and "mock" in (course.title or "").lower():
+        test.course = _get_or_create_mock_course(new_owner)
+        updates.append("course")
+        if test.module_id and test.module.course_id != test.course_id:
+            test.module = None
+            updates.append("module")
+    test.save(update_fields=updates)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=test.pk, action="test.ownership_transferred", reason=reason,
+        details={"previous_owner_id": previous, "owner_id": new_owner.pk, "course_id": test.course_id},
+    )
+    return test
+
+
+def remove_unused_assignments(test: Test, actor, *, reason: str) -> dict[str, int]:
+    """Delete assignments nobody has worked on and detach the legacy classroom link."""
+    from apps.accounts.models import AdministrativeAuditEvent
+    from apps.courses.models import Homework
+
+    removable, retained = _split_assignments(test)
+    locked = list(Homework.objects.select_for_update().filter(pk__in=[hw.pk for hw in removable]).order_by("pk"))
+    collector = _assignment_removal_collector(locked)
+    if collector is None:
+        raise ValueError("Topshiriqlarga o'quvchi ishi bog'langan; ular saqlanadi.")
+    detached_group = test.assigned_group_id
+    if detached_group:
+        test.assigned_group = None
+        test.save(update_fields=["assigned_group", "updated_at"])
+    removed = len(locked)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=test.pk, action="test.assignments_removed", reason=reason,
+        details={
+            "removed_homework_ids": [hw.pk for hw in locked],
+            "retained_homework_ids": [hw.pk for hw in retained],
+            "detached_group_id": detached_group,
+        },
+    )
+    if locked:
+        collector.delete()
+    return {"removed": removed, "retained": len(retained), "detached_group": bool(detached_group)}
