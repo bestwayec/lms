@@ -134,7 +134,7 @@ for (const teacherWidth of [1280, 360]) {
     await card.getByRole('button', { name: /Boshlash/ }).click();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
     const practice = sp.getByRole('button', { name: /mashq|practice/i });
-    if (await practice.isVisible().catch(() => false)) await practice.click();
+    await practice.click();
     // Studio tests have section/part structure and run on the CD/BMB kiosk engine (by design, any subject).
     await expect(sp).toHaveURL(/\/english-exam\/\d+/);
     const runnerUrl = sp.url();
@@ -251,7 +251,7 @@ print(test.id)`]);
     await card.getByRole('button', { name: /Boshlash|Davom ettirish/ }).click();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
     const practice = sp.getByRole('button', { name: /mashq|practice/i });
-    if (await practice.isVisible().catch(() => false)) await practice.click();
+    await practice.click();
     await expect(sp).toHaveURL(/\/take\/\d+/);
 
     await expect(sp.locator('aside.sidebar')).toHaveCount(0);

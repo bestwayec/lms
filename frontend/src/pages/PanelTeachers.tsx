@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   GraduationCap,
   Building2,
@@ -13,6 +14,7 @@ import {
 import { TeacherManagementApi, type TeacherManagementItem } from '../lib/api';
 import { useToast } from '../context/toastState';
 import { Modal } from '../components/ui';
+import { useLang } from '../i18n/LangContext';
 
 const SUBJECT_LABELS: Record<string, string> = {
   biology: '🧬 Biologiya',
@@ -23,6 +25,7 @@ const SUBJECT_LABELS: Record<string, string> = {
 };
 
 export default function PanelTeachers() {
+  const { t } = useLang();
   const [teachers, setTeachers] = useState<TeacherManagementItem[]>([]);
   const [branches, setBranches] = useState<{ id: number; name: string; branch_code: string; region: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -519,6 +522,9 @@ export default function PanelTeachers() {
       <Modal open={modalOpen} onClose={() => { if (!saving) setModalOpen(false); }}
         title={editingTeacher ? 'Ustoz sozlamalari' : 'Yangi ustoz biriktirish'} maxWidth={520}
         footer={<>
+          {editingTeacher && <Link className="btn" to={`/panel/users?q=${encodeURIComponent(editingTeacher.email)}`}>
+            {t('pu_account', 'Account details')}
+          </Link>}
           <button type="button" className="btn" disabled={saving} onClick={() => setModalOpen(false)}>Bekor qilish</button>
           <button type="submit" form="teacher-settings" className="btn primary" disabled={saving}>{saving ? 'Saqlanmoqda…' : 'Saqlash'}</button>
         </>}>

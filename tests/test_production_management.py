@@ -10,6 +10,8 @@ from apps.accounts.services.session_tokens import SessionRefreshToken
 from apps.arena.models import Tournament
 from apps.courses.invitation_service import create_group_invitation
 from apps.courses.models import Course, GroupEnrollment, GroupMembershipHistory, StudentGroup
+from apps.notifications.models import TelegramAuthToken
+from apps.organizations.models import LearningCenter
 from apps.payments.models import EntitlementAuditLog, SubscriptionPlan, UserSubscription
 from apps.tests.models import Question, Test, TestAttempt
 
@@ -122,6 +124,41 @@ def test_platform_admin_cannot_block_owner_or_promote_another_platform_admin(own
     assert owner.is_active and owner.is_superuser
 
 
+def test_teacher_account_removal_retains_classroom_and_unrelated_students(owner, teacher, student, assessment):
+    cache.clear()
+    group = StudentGroup.objects.create(name="Retained Classroom", teacher=teacher)
+    group.students.add(student)
+    teacher.is_active = False
+    teacher.save(update_fields=["is_active"])
+    client = APIClient()
+    client.force_authenticate(owner)
+    path = f"/api/v1/panel/users/{teacher.pk}/permanent-delete/"
+    preview = client.get(path).json()
+    assert not preview["eligible"] and preview["code"] == "retained_history"
+    assert preview["impact"] == {"groups": 1, "tests": 1, "assignments": 0, "students": 1}
+    response = client.post(path, {"confirmation": f"DELETE ACCOUNT {teacher.pk}", "reason": "Review deletion fixture", "password": "Fixture-password-1"})
+    assert response.status_code == 409
+    assert group.students.filter(pk=student.pk).exists()
+    assert Test.objects.filter(pk=assessment.pk).exists()
+
+
+def test_unused_inactive_teacher_account_can_be_deleted_with_audit(owner, teacher, student):
+    cache.clear()
+    client = APIClient()
+    client.force_authenticate(owner)
+    path = f"/api/v1/panel/users/{teacher.pk}/permanent-delete/"
+    payload = {"confirmation": f"DELETE ACCOUNT {teacher.pk}", "reason": "Unused synthetic account", "password": "Fixture-password-1"}
+    assert client.get(path).json()["code"] == "account_active"
+    assert client.post(path, payload).status_code == 409
+    assert client.post(f"/api/v1/panel/users/{teacher.pk}/block/", {"active": False}, format="json").status_code == 200
+    assert client.get(path).json()["eligible"] is True
+    assert client.post(path, {**payload, "password": "wrong"}).status_code == 403
+    assert client.post(path, payload).status_code == 204
+    assert not User.objects.filter(pk=teacher.pk).exists()
+    assert User.objects.filter(pk=student.pk).exists()
+    assert AdministrativeAuditEvent.objects.filter(subject_id=teacher.pk, action="account.permanent_delete").exists()
+
+
 def test_modern_invites_share_preview_and_join_policy(teacher, student):
     group = StudentGroup.objects.create(name="Sample Classroom", description="Private course notes", teacher=teacher)
     invitation = create_group_invitation(teacher, group.pk, target_student=student)
@@ -150,6 +187,53 @@ def test_short_code_duplicate_requests_create_one_membership(teacher, student):
     invitation.refresh_from_db()
     assert invitation.uses_count == 1
     assert GroupMembershipHistory.objects.filter(group=group, student=student).count() == 1
+
+
+def test_admin_transfers_membership_without_moving_academic_history(owner, teacher, student, assessment):
+    from apps.courses.group_service import add_student_to_group
+
+    original = StudentGroup.objects.create(name="Original Classroom", teacher=teacher)
+    destination = StudentGroup.objects.create(name="New Classroom", teacher=teacher)
+    outside_center = LearningCenter.objects.create(name="Other Center", slug="other-center", owner=owner)
+    outside_teacher = User.objects.create_user(email="other@example.test", role="teacher", learning_center=outside_center)
+    outside = StudentGroup.objects.create(name="Outside Classroom", teacher=outside_teacher)
+    add_student_to_group(original, student)
+    attempt = TestAttempt.objects.create(test=assessment, student=student, classroom_group=original, status="completed")
+    client = APIClient()
+    path = f"/api/v1/panel/users/{student.pk}/transfer-classroom/"
+    payload = {"source_id": original.pk, "destination_id": destination.pk, "reason": "Fixture classroom change"}
+    client.force_authenticate(teacher)
+    assert client.post(path, payload, format="json").status_code == 403
+    client.force_authenticate(owner)
+    assert client.post(path, {**payload, "destination_id": outside.pk}, format="json").status_code == 409
+    assert original.students.filter(pk=student.pk).exists()
+    assert client.post(path, payload, format="json").status_code == 204
+    assert not original.students.filter(pk=student.pk).exists()
+    assert destination.students.filter(pk=student.pk).exists()
+    assert TestAttempt.objects.get(pk=attempt.pk).classroom_group_id == original.pk
+    assert AdministrativeAuditEvent.objects.filter(subject_id=student.pk, action="account.classroom_transferred").count() == 1
+
+
+def test_telegram_disconnect_revokes_sessions_and_requires_an_alternate_login(owner, student):
+    student.telegram_chat_id = 123456789
+    student.telegram_identity_verified_at = timezone.now()
+    student.set_unusable_password()
+    student.save()
+    pending_token = TelegramAuthToken.objects.create(token="fixture-login", user=student, is_verified=True)
+    old_access = str(SessionRefreshToken.for_user(student).access_token)
+    admin = APIClient()
+    admin.force_authenticate(owner)
+    path = f"/api/v1/panel/users/{student.pk}/disconnect-telegram/"
+    assert admin.post(path, {"reason": "User requested disconnect"}).status_code == 409
+    student.set_password("Fixture-password-1")
+    student.save(update_fields=["password"])
+    response = admin.post(path, {"reason": "User requested disconnect"})
+    assert response.status_code == 200 and response.json()["telegram_status"] == "unlinked"
+    pending_token.refresh_from_db()
+    assert pending_token.consumed_at
+    existing_client = APIClient()
+    existing_client.credentials(HTTP_AUTHORIZATION=f"Bearer {old_access}")
+    assert existing_client.get("/api/auth/me/").status_code == 401
 
 
 def test_subscription_grant_and_revocation_preserve_history_and_deduplicate(owner, student):

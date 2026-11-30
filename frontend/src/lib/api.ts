@@ -1715,6 +1715,7 @@ export interface PanelUser {
   plan: string;
   subscription_expires_at: string | null;
   subscription_active: boolean;
+  telegram_status?: 'unlinked' | 'unverified' | 'verified';
 }
 
 export const Panel = {
@@ -1809,6 +1810,11 @@ export const Panel = {
   }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
   permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  accountDeletionPreview: (id: number) => api<{
+    eligible: boolean; code: string; impact: { groups: number; tests: number; assignments: number; students: number };
+  }>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   setStatus: (id: number | string, status: string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, {
       method: 'POST',
@@ -1885,6 +1891,15 @@ export const Panel = {
     api<PanelUser>(`/api/v1/panel/users/${id}/`, { method: 'PATCH', body: JSON.stringify(changes) }),
   setUserActive: (id: number, active: boolean) =>
     api<PanelUser>(`/api/v1/panel/users/${id}/block/`, { method: 'POST', body: JSON.stringify({ active }) }),
+  studentTransferOptions: (id: number) =>
+    api<{ memberships: { id: number; name: string }[]; destinations: { id: number; name: string }[] }>(`/api/v1/panel/users/${id}/transfer-classroom/`),
+  transferStudent: (id: number, sourceId: number, destinationId: number, reason: string) =>
+    api<void>(`/api/v1/panel/users/${id}/transfer-classroom/`, {
+      method: 'POST', body: JSON.stringify({ source_id: sourceId, destination_id: destinationId, reason }),
+    }),
+  disconnectTelegram: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/disconnect-telegram/`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
   grantSubscription: (id: number, payload: { plan_type: string; days: number; reason: string; request_id: string }) =>
     api<{ status: string; message: string; user: PanelUser }>(
       `/api/v1/panel/users/${id}/grant-subscription/`,

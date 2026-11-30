@@ -1,14 +1,17 @@
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { Ellipsis } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { Panel, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
+import PermanentDeletionReview from './PermanentDeletionReview';
 
 const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
-type Action = { kind: 'details' | 'subscription' | 'status'; user: PanelUser };
+type AccountOperation = 'transfer' | 'telegram';
+type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | AccountOperation; user: PanelUser };
 
 function displayName(user: PanelUser) {
   return user.full_name || user.email;
@@ -17,7 +20,8 @@ function displayName(user: PanelUser) {
 export default function PanelUsers() {
   const { t } = useLang();
   const { user: actor } = useAuth();
-  const [filters, setFilters] = useState({ q: '', role: '', status: '', joined: '', plan: '', center: '', subject: '' });
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState({ q: searchParams.get('q') || '', role: '', status: '', joined: '', plan: '', center: '', subject: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState<UsersPage>();
   const [loading, setLoading] = useState(true);
@@ -92,6 +96,15 @@ export default function PanelUsers() {
             { id: 'details', label: t('pu_account', 'Account details'), onClick: () => setAction({ kind: 'details', user }) },
             { id: 'subscription', label: t('pu_subscription', 'Subscription'), onClick: () => setAction({ kind: 'subscription', user }) },
             ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
+            ...(editable(user) && ['student', 'teacher'].includes(user.role) ? [{
+              id: 'deletion', danger: true, label: t('pu_delete_review', 'Review account deletion'), onClick: () => setAction({ kind: 'deletion', user }),
+            }] : []),
+            ...(editable(user) && user.is_active && user.role === 'student' ? [{
+              id: 'transfer', label: t('pu_transfer', 'Transfer classroom membership'), onClick: () => setAction({ kind: 'transfer', user }),
+            }] : []),
+            ...(editable(user) && user.telegram_status && user.telegram_status !== 'unlinked' ? [{
+              id: 'telegram', label: t('pu_telegram_unlink', 'Disconnect Telegram'), onClick: () => setAction({ kind: 'telegram', user }),
+            }] : []),
           ]} />
         </article>)}
       </div>}
@@ -104,6 +117,11 @@ export default function PanelUsers() {
     {action?.kind === 'details' && <AccountDetails key={action.user.id} user={action.user} editable={Boolean(editable(action.user))}
       roles={data?.roles ?? []} allowAdminRole={Boolean(actor?.is_superuser)} close={() => setAction(undefined)} done={changed} />}
     {action?.kind === 'subscription' && <SubscriptionEditor key={action.user.id} user={action.user} close={() => setAction(undefined)} done={changed} />}
+    {action?.kind === 'deletion' && <PermanentDeletionReview resource="account" key={action.user.id}
+      target={{ id: action.user.id, title: displayName(action.user) }} onClose={() => setAction(undefined)}
+      onDeleted={() => changed(t('pu_deleted', 'Account permanently deleted.'))} />}
+    {(action?.kind === 'transfer' || action?.kind === 'telegram') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
+      operation={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     <ConfirmDialog open={action?.kind === 'status'} title={t(action?.user.is_active ? 'panel_block' : 'panel_unblock')}
       message={t(action?.user.is_active ? 'panel_confirm_block' : 'panel_confirm_unblock')}
       danger={action?.user.is_active} loading={statusBusy} onClose={() => { if (!statusBusy) setAction(undefined); }}
@@ -147,12 +165,74 @@ function AccountDetails({ user, editable, allowAdminRole, roles, close, done }: 
       {editable && <button type="submit" form="account-details" disabled={busy} className="btn primary">{t('save')}</button>}</>}>
     {error && <Alert tone="danger">{error}</Alert>}
     {(user.center || user.branch) && <p className="muted">{[user.center, user.branch].filter(Boolean).join(' · ')}</p>}
+    {user.telegram_status && <p>{t(`pu_telegram_${user.telegram_status}`, user.telegram_status)}</p>}
     <form className="pu-form" id="account-details" onSubmit={submit}>
       <label>{t('first_name', 'First name')}<input value={first} maxLength={150} readOnly={!editable} onChange={(event) => setFirst(event.target.value)} /></label>
       <label>{t('last_name', 'Last name')}<input value={last} maxLength={150} readOnly={!editable} onChange={(event) => setLast(event.target.value)} /></label>
       <label>{t('role')}<select value={role} disabled={!editable} onChange={(event) => setRole(event.target.value)}>
         {roles.filter(({ value }) => allowAdminRole || value !== 'admin' || value === user.role).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select></label>
+    </form>
+  </Modal>;
+}
+
+function AccountOperationDialog({ operation, user, close, done }: {
+  operation: AccountOperation; user: PanelUser; close: () => void; done: (message: string) => void;
+}) {
+  const { t } = useLang();
+  const isTransfer = operation === 'transfer';
+  const [options, setOptions] = useState<Awaited<ReturnType<typeof Panel.studentTransferOptions>>>();
+  const [source, setSource] = useState('');
+  const [destination, setDestination] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const ready = Boolean(reason.trim() && (!isTransfer || (source && destination)));
+
+  useEffect(() => {
+    if (!isTransfer) return;
+    let current = true;
+    Panel.studentTransferOptions(user.id).then((result) => { if (current) setOptions(result); })
+      .catch((err: unknown) => { if (current) setError(err instanceof Error ? err.message : t('error')); });
+    return () => { current = false; };
+  }, [isTransfer, user.id, t]);
+
+  const title = isTransfer ? t('pu_transfer', 'Transfer classroom membership') : t('pu_telegram_unlink', 'Disconnect Telegram');
+  return <Modal open title={title} subtitle={displayName(user)} onClose={() => { if (!busy) close(); }}
+    footer={<><button type="button" className="btn" disabled={busy} onClick={close}>{t('pt_cancel')}</button>
+      <button type="submit" className={`btn ${isTransfer ? 'primary' : 'danger'}`} form="account-operation" disabled={!ready || busy}>{title}</button></>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <p>{isTransfer ? t('pu_transfer_retention', 'Previous attendance, assignments, and results stay with the original classroom.')
+      : t('pu_telegram_unlink_info', 'This disconnects Telegram and signs the user out. Linking again requires the normal verification process.')}</p>
+    <form id="account-operation" className="pu-form" onSubmit={async (event) => {
+      event.preventDefault();
+      if (!ready || pending.current) return;
+      pending.current = true;
+      setBusy(true);
+      setError('');
+      try {
+        if (isTransfer) await Panel.transferStudent(user.id, Number(source), Number(destination), reason);
+        else await Panel.disconnectTelegram(user.id, reason);
+        done(t('pu_saved', 'Changes saved.'));
+      } catch (err) { setError(err instanceof Error ? err.message : t('error')); }
+      finally { pending.current = false; setBusy(false); }
+    }}>
+      {isTransfer && <>
+        <label>{t('pu_source_classroom', 'Current classroom')}
+          <select required value={source} onChange={(event) => setSource(event.target.value)}>
+            <option value="">{t('groups')}</option>
+            {options?.memberships.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <label>{t('pu_destination_classroom', 'Destination classroom')}
+          <select required value={destination} onChange={(event) => setDestination(event.target.value)}>
+            <option value="">{t('groups')}</option>
+            {options?.destinations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+      </>}
+      <label>{t('pt_delete_reason', 'Administrative reason')}<textarea required rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
     </form>
   </Modal>;
 }

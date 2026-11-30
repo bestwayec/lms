@@ -7,13 +7,16 @@ from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent, Profile, User
-from apps.accounts.services.admin_accounts import lock_account_mutation, record_account_change, revoke_account_sessions
+from apps.accounts.services.admin_accounts import (
+    account_removal_review, lock_account_mutation, record_account_change, revoke_account_sessions,
+)
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.organizations.models import LearningCenter
 from apps.payments.models import EntitlementAuditLog, PaymentRequest, SubscriptionPlan, UserSubscription
@@ -395,41 +398,72 @@ def test_detail_view(request, test_id: int):
     )
 
 
-class TestDeletionThrottle(UserRateThrottle):
-    scope = "test-deletion-reauth"
+class PermanentDeletionThrottle(UserRateThrottle):
+    scope = "permanent-deletion-reauth"
     rate = "5/min"
 
     def allow_request(self, request, view):
         return request.method == "GET" or super().allow_request(request, view)
 
 
+def _deletion_credentials(request, phrase):
+    reason = request.data.get("reason")
+    confirmation = request.data.get("confirmation")
+    password = request.data.get("password")
+    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 500:
+        raise ValidationError({"detail": "O'chirish sababi 10–500 belgidan iborat bo'lishi kerak."})
+    if confirmation != phrase:
+        raise ValidationError({"detail": "Tasdiqlash matni noto'g'ri."})
+    if not isinstance(password, str) or not password or len(password) > 4096:
+        raise ValidationError({"detail": "Joriy parolni kiriting."})
+    return reason.strip(), password
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
-@throttle_classes([TestDeletionThrottle])
+@throttle_classes([PermanentDeletionThrottle])
 def test_permanent_delete_view(request, test_id: int):
     if request.method == "GET":
         test = get_object_or_404(Test, pk=test_id)
         permitted, message, impact = check_safe_deletion(test, allow_archived=True)
         return Response({"eligible": permitted, "detail": message, "impact": impact})
 
-    reason = request.data.get("reason")
-    confirmation = request.data.get("confirmation")
-    password = request.data.get("password")
-    if not isinstance(reason, str) or not 10 <= len(reason.strip()) <= 500:
-        return Response({"detail": "O'chirish sababi 10–500 belgidan iborat bo'lishi kerak."}, status=400)
-    if confirmation != f"DELETE {test_id}":
-        return Response({"detail": "Tasdiqlash matni noto'g'ri."}, status=400)
-    if not isinstance(password, str) or not password or len(password) > 4096:
-        return Response({"detail": "Joriy parolni kiriting."}, status=400)
+    reason, password = _deletion_credentials(request, f"DELETE {test_id}")
 
     with transaction.atomic():
         actor = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk)
         if not is_platform_admin(actor) or not actor.check_password(password):
             return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
         test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
-        permitted, message, impact = delete_test_content(test, actor, reason=reason.strip(), allow_archived=True)
+        permitted, message, impact = delete_test_content(test, actor, reason=reason, allow_archived=True)
         if not permitted:
             return Response({"detail": message, "impact": impact}, status=409)
+    return Response(status=204)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_permanent_delete_view(request, user_id: int):
+    if request.method == "GET":
+        target = get_object_or_404(User, pk=user_id)
+        collector, impact, code = account_removal_review(target)
+        return Response({"eligible": collector is not None, "impact": impact, "code": code})
+
+    reason, password = _deletion_credentials(request, f"DELETE ACCOUNT {user_id}")
+    with transaction.atomic():
+        actor, target = lock_account_mutation(request.user.pk, user_id)
+        if not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        collector, impact, code = account_removal_review(target)
+        if collector is None:
+            return Response({"detail": "This account must be retained.", "code": code, "impact": impact}, status=409)
+        revoke_account_sessions(target)
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
+            details={"role": target.role, **impact},
+        )
+        collector.delete()
     return Response(status=204)
 
 
@@ -855,6 +889,84 @@ def user_details_view(request, user_id: int):
         target.save(update_fields=update_fields)
     if edits:
         record_account_change(actor, target, "account.profile_updated", fields=sorted(edits))
+    return Response(UserAdminSerializer(target).data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
+def student_classroom_transfer_view(request, user_id: int):
+    from apps.courses.group_service import add_student_to_group, remove_student_from_group
+    from apps.courses.models import StudentGroup
+
+    locked = {}
+    reason = ""
+    if request.method == "POST":
+        source_id, destination_id = request.data.get("source_id"), request.data.get("destination_id")
+        reason = request.data.get("reason")
+        if any(type(pk) is not int or not 0 < pk < 2**63 for pk in (source_id, destination_id)) or source_id == destination_id:
+            return Response({"detail": "Select two different classrooms."}, status=400)
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+            return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+        locked = {group.pk: group for group in StudentGroup.objects.select_for_update().filter(
+            pk__in=(source_id, destination_id),
+        ).order_by("pk")}
+
+    accounts = User.objects.select_for_update() if request.method == "POST" else User.objects.all()
+    student = get_object_or_404(accounts, pk=user_id, role=User.Role.STUDENT, is_active=True)
+    if student.is_superuser or student.is_staff:
+        return Response({"detail": "Protected account."}, status=403)
+    center_id = student.learning_center_id or (student.branch.center_id if student.branch_id else None)
+    groups = StudentGroup.objects.filter(
+        Q(branch__isnull=False, branch__center_id=center_id)
+        | Q(branch__isnull=True, teacher__learning_center_id=center_id),
+    )
+    destinations = groups.filter(status=StudentGroup.Status.ACTIVE).exclude(students=student)
+    memberships = student.student_groups.all()
+    if request.method == "GET":
+        return Response({"memberships": list(memberships.order_by("name").values("id", "name")),
+                         "destinations": list(destinations.order_by("name").values("id", "name"))})
+
+    if source_id not in locked or not memberships.filter(pk=source_id).exists():
+        return Response({"detail": "The student is no longer in the source classroom."}, status=409)
+    if destination_id not in locked or not destinations.filter(pk=destination_id).exists():
+        return Response({"detail": "The destination classroom is unavailable."}, status=409)
+    try:
+        add_student_to_group(locked[destination_id], student, actor=request.user, reason="administrative_transfer")
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=409)
+    remove_student_from_group(locked[source_id], student, actor=request.user, reason="administrative_transfer")
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk, subject_id=student.pk, action="account.classroom_transferred", reason=reason.strip(),
+        details={"source_id": source_id, "destination_id": destination_id},
+    )
+    return Response(status=204)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@transaction.atomic
+def user_disconnect_telegram_view(request, user_id: int):
+    from apps.notifications.models import TelegramAuthToken
+
+    reason = request.data.get("reason")
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+        return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+    actor, target = lock_account_mutation(request.user.pk, user_id)
+    if not target.telegram_chat_id:
+        return Response(UserAdminSerializer(target).data)
+    if not (target.has_usable_password() or target.google_id):
+        return Response({"detail": "The account needs another sign-in method before removing Telegram."}, status=409)
+    TelegramAuthToken.objects.filter(user=target, consumed_at__isnull=True).update(consumed_at=timezone.now())
+    target.telegram_link_challenges.all().delete()
+    target.telegram_chat_id = None
+    target.telegram_username = None
+    target.telegram_identity_verified_at = None
+    revoke_account_sessions(target)
+    target.save(update_fields=["telegram_chat_id", "telegram_username", "telegram_identity_verified_at", "session_version"])
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk, subject_id=target.pk, action="account.telegram_disconnected", reason=reason.strip(),
+    )
     return Response(UserAdminSerializer(target).data)
 
 

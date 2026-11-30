@@ -263,6 +263,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
     has_pro = serializers.SerializerMethodField()
     subscription_expires_at = serializers.SerializerMethodField()
     subscription_active = serializers.SerializerMethodField()
+    telegram_status = serializers.SerializerMethodField()
     center = serializers.CharField(source="learning_center.name", read_only=True, default="")
     branch = serializers.CharField(source="branch.name", read_only=True, default="")
 
@@ -284,6 +285,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "has_pro",
             "subscription_expires_at",
             "subscription_active",
+            "telegram_status",
         ]
         read_only_fields = ["email", "date_joined"]
 
@@ -304,6 +306,11 @@ class UserAdminSerializer(serializers.ModelSerializer):
 
     def get_subscription_active(self, obj):
         return bool(getattr(getattr(obj, "subscription", None), "is_active", False))
+
+    def get_telegram_status(self, obj):
+        if not obj.telegram_chat_id:
+            return "unlinked"
+        return "verified" if obj.telegram_identity_verified_at else "unverified"
 
 
 # ---------------------------------------------------------------------------

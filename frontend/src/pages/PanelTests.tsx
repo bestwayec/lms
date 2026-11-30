@@ -4,7 +4,7 @@ import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, Panel } from '../lib/api';
-import TestPermanentDeletion from './TestPermanentDeletion';
+import PermanentDeletionReview from './PermanentDeletionReview';
 
 interface TestItem {
   id: number;
@@ -706,9 +706,10 @@ export default function PanelTests() {
         loading={singleBusy}
       />
 
-      {permanentTarget && <TestPermanentDeletion
+      {permanentTarget && <PermanentDeletionReview
         key={permanentTarget.id}
-        test={permanentTarget}
+        resource="test"
+        target={permanentTarget}
         onClose={() => setPermanentTarget(null)}
         onDeleted={() => {
           setPermanentTarget(null);
