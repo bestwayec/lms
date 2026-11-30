@@ -439,13 +439,15 @@ class TelegramBotFeaturesTests(TestCase):
     def test_persistent_menu_keyboard_layout(self):
         markup = _persistent_menu_keyboard()
         buttons = [[btn.text for btn in row] for row in markup.keyboard]
-        self.assertEqual(len(buttons), 3)
+        self.assertEqual(len(buttons), 4)
         # Bot 4.0 (#142): homework first; Arena left the keyboard (still a command).
+        # NEXT 9.0: classrooms and rankings joined the student menu.
         self.assertEqual(buttons[0], ["📚 Mening vazifalarim", "📚 Test ishlash"])
-        self.assertEqual(buttons[1], ["📝 Mock Test (#kod)", "✍️ Esse yozish"])
-        self.assertEqual(buttons[2][0], "👤 Natijalar / Profil")
+        self.assertEqual(buttons[1], ["👥 Guruhlarim", "📝 Mock Test (#kod)"])
+        self.assertEqual(buttons[2], ["✍️ Esse yozish", "🏆 Reyting"])
+        self.assertEqual(buttons[3][0], "👤 Natijalar / Profil")
         self.assertIn(
-            buttons[2][1],
+            buttons[3][1],
             ["💳 Tariflar / Obuna", "💳 Obunani yangilash / To'lov qilish"],
         )
 
