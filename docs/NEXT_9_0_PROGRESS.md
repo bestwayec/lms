@@ -55,3 +55,7 @@ Chat catalogue pages now have bounded forward/back navigation. An unsupported ex
 Bank-transfer quotes now use the active, public plan catalogue. Checkout rejects a supplied amount that differs from the current quote. Uploading a receipt leaves it pending. Reviewing a receipt preserves the configured plan and duration and retains existing approval idempotency. Unavailable card details are handled by checkout rather than replaced with a client-side card number. Existing plan prices are unchanged by the migration and by approval.
 
 The 85-test billing and Stars suite passed. Frontend lint and build passed. Reviewed the official Telegram Stars documentation at https://core.telegram.org/bots/payments-stars. No real transaction was initiated. Provider credentials, live payment acceptance and refund acceptance remain owner-side.
+
+## Phase 8
+
+Teacher overview now returns database-calculated active classrooms, active students, current assignments, ungraded exams and today's result counts and average. The dashboard no longer substitutes recent results for a day with no submissions. Teacher and center-admin exam counts use their respective course and classroom scopes. The 26-test teacher workspace and tenant suite passed. Broader teacher tooling and grading acceptance remain open.

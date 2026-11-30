@@ -134,6 +134,12 @@ export interface AttendanceTodaySummary {
 
 export interface TeacherOverview {
   groups: SchoolGroup[];
+  active_student_count?: number;
+  active_classroom_count?: number;
+  active_assignment_count?: number;
+  pending_exam_count?: number;
+  today_result_count?: number;
+  today_result_average?: number | null;
   student_count: number;
   published_tests: number;
   active_topics: number;

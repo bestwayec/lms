@@ -13,7 +13,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from django.db.models import Avg, F, Q
+from django.db.models import Avg, Count, F, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -22,7 +22,7 @@ from apps.attendance.models import AttendanceSession
 from apps.courses.models import Homework, StudentGroup
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.results.models import Result
-from apps.tests.models import Test
+from apps.tests.models import Test, TestAttempt
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +57,9 @@ def get_teacher_workspace_overview(user) -> dict[str, Any]:
     """
     groups_qs = get_teacher_groups(user).prefetch_related("students")
     groups_list = list(groups_qs)
-    student_ids: set[int] = set()
-    for g in groups_list:
-        student_ids.update(g.students.values_list("id", flat=True))
+    active_groups = [group for group in groups_list if group.status == StudentGroup.Status.ACTIVE]
+    student_ids = {student.pk for group in groups_list for student in group.students.all()}
+    active_student_ids = {student.pk for group in active_groups for student in group.students.all()}
 
     now = timezone.now()
     today = timezone.localdate()
@@ -254,15 +254,31 @@ def get_teacher_workspace_overview(user) -> dict[str, Any]:
         for item in pending_items
     ]
 
-    # 4. Results & Tests
+    # 4. Results and grading queues use the same actor scope.
+    pending_attempts = TestAttempt.objects.filter(status=TestAttempt.Status.PENDING_GRADING, is_preview=False)
+    topics = EssayTopic.objects.filter(is_active=True)
     if is_platform_admin(user):
         results_qs = Result.objects.all()
         tests_qs = Test.objects.filter(status=Test.Status.PUBLISHED)
+    elif user.role == "center_admin":
+        results_qs = Result.objects.filter(attempt__classroom_group__in=groups_list)
+        tests_qs = Test.objects.filter(status=Test.Status.PUBLISHED).filter(
+            Q(assigned_group__in=groups_list) | Q(homework_assignments__group__in=groups_list)
+        ).distinct()
+        pending_attempts = pending_attempts.filter(classroom_group__in=groups_list)
+        topics = topics.filter(Q(created_by__isnull=True) | Q(created_by__managed_groups__in=groups_list)).distinct()
     else:
         results_qs = Result.objects.filter(test__course__teacher=user)
-        tests_qs = Test.objects.filter(
-            course__teacher=user, status=Test.Status.PUBLISHED
-        )
+        tests_qs = Test.objects.filter(course__teacher=user, status=Test.Status.PUBLISHED)
+        pending_attempts = pending_attempts.filter(test__course__teacher=user)
+        topics = topics.filter(Q(created_by=user) | Q(created_by__isnull=True))
+
+    today_results = results_qs.exclude(attempt__is_preview=True).filter(calculated_at__date=today).aggregate(
+        total=Count("pk"), mean=Avg("percentage"),
+    )
+    active_assignments = Homework.objects.filter(
+        group__in=active_groups, status=Homework.Status.ACTIVE, due_date__gte=now,
+    ).filter(Q(start_date__isnull=True) | Q(start_date__lte=now)).count()
 
     recent = results_qs.select_related("test", "student", "attempt").order_by(
         "-calculated_at"
@@ -281,8 +297,14 @@ def get_teacher_workspace_overview(user) -> dict[str, Any]:
         # Existing & backward-compatible overview contract:
         "groups": StudentGroupSerializer(groups_list, many=True).data,
         "student_count": len(student_ids),
+        "active_student_count": len(active_student_ids),
+        "active_classroom_count": len(active_groups),
+        "active_assignment_count": active_assignments,
+        "pending_exam_count": pending_attempts.count(),
+        "today_result_count": today_results["total"],
+        "today_result_average": round(float(today_results["mean"])) if today_results["mean"] is not None else None,
         "published_tests": tests_qs.count(),
-        "active_topics": EssayTopic.objects.filter(is_active=True).count(),
+        "active_topics": topics.count(),
         "essay_pending": essay_pending_count,
         "essay_graded": essay_graded_count,
         "essay_avg_score": round(float(essay_avg or 0), 1),

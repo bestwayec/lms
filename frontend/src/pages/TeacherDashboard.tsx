@@ -228,17 +228,8 @@ export default function TeacherDashboard() {
   const groups = data?.groups ?? EMPTY_GROUPS;
   const recent = data?.recent_results ?? EMPTY_RECENT_RESULTS;
 
-  const [todayStr] = useState(() => new Date().toISOString().slice(0, 10));
-  const todaySubmissions = useMemo(
-    () => recent.filter((r) => r.date && r.date.startsWith(todayStr)),
-    [recent, todayStr],
-  );
-  const todayAvgPct = useMemo(() => {
-    if (todaySubmissions.length === 0) return 0;
-    const sum = todaySubmissions.reduce((acc, r) => acc + (Number(r.percentage) || 0), 0);
-    return Math.round(sum / todaySubmissions.length);
-  }, [todaySubmissions]);
-
+  const todayCount = data?.today_result_count;
+  const todayAverage = data?.today_result_average;
   // Aggregate unique students across the teacher's groups (students lists).
   const students: GroupMember[] = useMemo(() => {
     const seen = new Map<number, GroupMember>();
@@ -690,7 +681,7 @@ export default function TeacherDashboard() {
                 color: 'var(--info-text)',
               }}
             >
-              {recent.length} ta topshirilgan · O&apos;rtacha: {todayAvgPct}%
+              {t('td_today_result_count').replace('{n}', String(todayCount ?? '…'))}
             </span>
             <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--info-text)' }}>Ko&apos;rish →</span>
           </div>
@@ -1127,12 +1118,12 @@ export default function TeacherDashboard() {
       <div className="grid">
         <div className="card stat stat-gradient-blue">
           <span className="stat-label">{t('students_count')}</span>
-          <span className="stat-value">{data ? data.student_count : '…'}</span>
+          <span className="stat-value">{data?.active_student_count ?? data?.student_count ?? '…'}</span>
           <span className="muted small">{t('active_students_hint')}</span>
         </div>
         <div className="card stat stat-gradient-green">
           <span className="stat-label">{t('groups')}</span>
-          <span className="stat-value">{groups.length}</span>
+          <span className="stat-value">{data?.active_classroom_count ?? '…'}</span>
           <Link to="/groups">{t('view_all')} →</Link>
         </div>
         <div className="card stat stat-gradient-amber">
@@ -1146,13 +1137,19 @@ export default function TeacherDashboard() {
           <Link to="/essays">{t('view_all')} →</Link>
         </div>
         <div className="card stat" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.08) 100%)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-          <span className="stat-label">Bugun topshirildi</span>
-          <span className="stat-value" style={{ color: 'var(--warning-text)' }}>
-            {todaySubmissions.length > 0 ? `${todaySubmissions.length} ta` : `${recent.length} ta`}
-          </span>
-          <span className="muted small">
-            {todaySubmissions.length > 0 ? `O'rtacha: ${todayAvgPct}%` : 'So\'nggi natijalar'}
-          </span>
+          <span className="stat-label">{t('td_results_today')}</span>
+          <span className="stat-value">{todayCount ?? '…'}</span>
+          {todayAverage != null && (
+            <span className="muted small">{t('td_today_result_average').replace('{n}', String(todayAverage))}</span>
+          )}
+        </div>
+        <div className="card stat">
+          <span className="stat-label">{t('td_active_assignments')}</span>
+          <span className="stat-value">{data?.active_assignment_count ?? '…'}</span>
+        </div>
+        <div className="card stat">
+          <span className="stat-label">{t('td_pending_exams')}</span>
+          <span className="stat-value">{data?.pending_exam_count ?? '…'}</span>
         </div>
       </div>
 
