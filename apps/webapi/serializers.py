@@ -333,6 +333,7 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             "image_essay_weekly_limit",
             "text_essay_weekly_limit",
             "text_essay_cooldown_hours",
+            "premium_test_subjects",
             "test_limit",
             "is_unlimited_image_essays",
             "is_unlimited_text_essays",

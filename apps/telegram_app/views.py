@@ -399,13 +399,13 @@ def _tma_user_cache_key(user) -> str:
     """Generate a cache key that changes immediately if the user's permissions,
     enrolled groups, homework assignments, or subscription status change."""
     from django.core.cache import cache
-    from django.db.models import Q
     from apps.courses.models import Homework, StudentGroup
+    from apps.tests.access_policy import premium_test_subjects
 
     global_ver = cache.get("tma_tests_global_version", 1)
     is_adm = int(bool(getattr(user, "is_superuser", False) or getattr(user, "role", "") == "admin"))
     is_stf = int(bool(getattr(user, "is_staff", False) or getattr(user, "role", "") == "teacher"))
-    has_pro = int(bool(getattr(user, "has_pro_access", False)))
+    premium_subjects = premium_test_subjects(user)
 
     my_group_ids = tuple(
         StudentGroup.objects.filter(students=user, status=StudentGroup.Status.ACTIVE)
@@ -414,8 +414,7 @@ def _tma_user_cache_key(user) -> str:
     )
     hw_test_ids = tuple(
         Homework.objects.filter(
-            (Q(group__students=user) & Q(group__status=StudentGroup.Status.ACTIVE))
-            | Q(student=user),
+            Homework.recipient_q(user),
             test__isnull=False,
         )
         .exclude(status=Homework.Status.CANCELLED)
@@ -424,7 +423,7 @@ def _tma_user_cache_key(user) -> str:
         .distinct()
     )
 
-    state_sig = f"{global_ver}_{is_adm}_{is_stf}_{has_pro}_{hash((my_group_ids, hw_test_ids))}"
+    state_sig = f"{global_ver}_{is_adm}_{is_stf}_{hash((premium_subjects, my_group_ids, hw_test_ids))}"
     return f"tma_tests_u_{user.id}_{state_sig}"
 
 

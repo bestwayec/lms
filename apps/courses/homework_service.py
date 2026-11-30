@@ -396,15 +396,15 @@ class HomeworkConflict(ValueError):
 
 
 def _recipient_q(student) -> Q:
-    return Q(group__students=student) | Q(student=student)
+    return Homework.recipient_q(student)
 
 
 def _is_current_recipient(hw: Homework, student) -> bool:
-    if hw.student_id is not None:
-        return hw.student_id == student.pk
-    if hw.group_id is None:
+    if hw.student_id is not None and hw.student_id != student.pk:
         return False
-    return hw.group.students.filter(pk=student.pk).exists()
+    if hw.group_id is None:
+        return hw.student_id == student.pk
+    return hw.group.status == StudentGroup.Status.ACTIVE and hw.group.students.filter(pk=student.pk).exists()
 
 
 def _readable_homework_ids(student):

@@ -24,9 +24,18 @@ Payment Systems (O'zbekiston):
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+
+def validate_test_subjects(value):
+    from apps.tests.models import Test
+
+    subjects = dict(Test._meta.get_field("subject").choices)
+    if not isinstance(value, list) or any(not isinstance(item, str) or item not in subjects for item in value):
+        raise ValidationError(_("Select valid subject codes from the test catalogue."))
 
 
 class SubscriptionPlan(models.Model):
@@ -143,6 +152,13 @@ class SubscriptionPlan(models.Model):
         _("matnli esse cheksiz"),
         default=False,
     )
+    premium_test_subjects = models.JSONField(
+        _("premium test subjects"),
+        default=list,
+        blank=True,
+        validators=[validate_test_subjects],
+        help_text=_("A JSON list of subject codes. An empty list includes all subjects."),
+    )
     is_unlimited_tests = models.BooleanField(_("testlar cheksiz"), default=False)
     duration_days = models.PositiveIntegerField(_("davomiylik (kun)"), default=30)
     quota_period_days = models.PositiveIntegerField(
@@ -208,6 +224,7 @@ class SubscriptionPlan(models.Model):
         """Frozen copy of the entitlement-relevant plan configuration."""
         return {
             "plan_type": self.plan_type,
+            "premium_test_subjects": self.premium_test_subjects,
             "image_essay_weekly_limit": self.image_essay_weekly_limit,
             "text_essay_weekly_limit": self.text_essay_weekly_limit,
             "text_essay_cooldown_hours": self.text_essay_cooldown_hours,

@@ -168,6 +168,10 @@ class TestAccessDeniedError(ValueError):
     pass
 
 
+class UnsupportedQuestionTypeError(ValueError):
+    """The channel cannot render every question in this test."""
+
+
 class StaleRevisionError(ValueError):
     """Raised when a client submits an answer with a lower revision than stored."""
 
@@ -233,14 +237,25 @@ class StartAttemptService:
     @staticmethod
     @transaction.atomic
     def execute(
-        test_id: int, student: Any, mode: str = "strict", pin: str = "", trial: bool = False
+        test_id: int,
+        student: Any,
+        mode: str = "strict",
+        pin: str = "",
+        trial: bool = False,
+        *,
+        supported_question_types: tuple[str, ...] | None = None,
     ) -> TestAttempt:
         """Yangi attempt yaratish.
 
         ``trial=True`` opens only the free trial part (apps.tests.trial):
         once per test, as a preview, bypassing the PRO-only lock.
         """
+        from django.contrib.auth import get_user_model
+
         from apps.accounts.access import is_platform_admin
+
+        # Serialize same-student starts before reading attempts or allowance.
+        student = get_user_model().objects.select_for_update().get(pk=student.pk)
 
         # -- Test mavjudligini tekshirish ---------------------------------
         try:
@@ -322,6 +337,7 @@ class StartAttemptService:
                 active_attempt.status = TestAttempt.Status.TIMEOUT
                 active_attempt.save(update_fields=["status"])
             else:
+                StartAttemptService._check_question_types(test, supported_question_types)
                 if not active_attempt.session_token:
                     active_attempt.session_token = uuid.uuid4().hex
                     active_attempt.save(update_fields=["session_token"])
@@ -335,8 +351,16 @@ class StartAttemptService:
         # -- Ruxsat turi va kirish huquqini tekshirish (Unified Access Policy 6.0) --
         from apps.tests.access_policy import resolve_test_access
         decision = resolve_test_access(student, test, action="start")
-        if not decision.allowed and not trial:
-            raise TestAccessDeniedError(decision.reason)
+        if not decision.allowed:
+            trial_eligible_denials = {"DENIED_QUOTA_EXCEEDED", "DENIED_SUBSCRIPTION_REQUIRED"}
+            if not trial_part or decision.reason_code not in trial_eligible_denials:
+                if decision.reason_code == "DENIED_QUOTA_EXCEEDED":
+                    from apps.payments.entitlements import QuotaDenied
+
+                    raise QuotaDenied("limit_exceeded", decision.reason, remaining=decision.quota)
+                raise TestAccessDeniedError(decision.reason)
+
+        StartAttemptService._check_question_types(test, supported_question_types)
 
         # -- Max attempts tekshirish ---------------------------------------
         if test.max_attempts > 0 and not is_admin_or_teacher and not trial_part:
@@ -439,6 +463,13 @@ class StartAttemptService:
             student.id,
         )
         return attempt
+
+    @staticmethod
+    def _check_question_types(test: Test, supported: tuple[str, ...] | None) -> None:
+        if supported is not None and test.questions.exclude(question_type__in=supported).exists():
+            raise UnsupportedQuestionTypeError(
+                "Bu testda ushbu kanalda ishlamaydigan savollar bor. Brauzerda davom eting."
+            )
 
 
 # ---------------------------------------------------------------------------

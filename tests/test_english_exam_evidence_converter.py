@@ -276,7 +276,7 @@ class EnglishExamIntegrationTests(APITestCase):
         # so treat the plan as unlimited (this test is about modes, not quota).
         from unittest import mock
 
-        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {})), \
+        with mock.patch("apps.payments.entitlements.can_start_test", return_value=(True, None, {"test": {"limit": None, "used": 0, "remaining": None}})), \
              mock.patch("apps.payments.entitlements.enforce_test_quota"):
             attempt_practice = StartAttemptService.execute(
                 test_id=self.test.id,

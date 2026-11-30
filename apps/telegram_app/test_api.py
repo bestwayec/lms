@@ -80,79 +80,47 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
     if err_resp is not None:
         return err_resp
 
-    from apps.tests.models import Test, TestAttempt, Question
+    from apps.payments.entitlements import QuotaDenied
+    from apps.tests.models import Test, Question
+    from apps.tests.services import (
+        StartAttemptService,
+        TestAccessDeniedError,
+        UnsupportedQuestionTypeError,
+    )
 
     try:
         test = Test.objects.get(id=test_id, is_active=True)
     except Test.DoesNotExist:
         return JsonResponse({"error": "Test topilmadi"}, status=404)
 
-    # Unified Test Access Policy check (GRANDEC NEXT 6.0)
-    from apps.tests.access_policy import resolve_test_access
-    decision = resolve_test_access(user, test, action="start")
-    if not decision.allowed:
+    # The legacy Mini App runner supports only choice and text-match questions.
+    try:
+        attempt = StartAttemptService.execute(
+            test_id=test_id,
+            student=user,
+            supported_question_types=(
+                Question.QuestionType.SINGLE_CHOICE,
+                Question.QuestionType.MULTIPLE_CHOICE,
+                Question.QuestionType.TEXT_MATCH,
+            ),
+        )
+    except UnsupportedQuestionTypeError as exc:
+        return JsonResponse({"error": str(exc), "code": "unsupported_question_type"}, status=400)
+    except QuotaDenied as exc:
         return JsonResponse(
             {
-                "detail": decision.reason_code,
-                "error": decision.reason,
-                "message": decision.reason,
-                "is_paid_catalog": decision.is_paid_catalog,
+                "detail": "LIMIT_EXCEEDED",
+                "error": exc.message,
+                "message": exc.message,
+                "upgrade_url": "/pricing",
+                "quota": exc.remaining.get("test", exc.remaining),
             },
             status=403,
         )
-
-    # Check commercial quota only if not a classroom entitlement
-    if decision.consumes_quota:
-        from apps.subscriptions.services.quota import QuotaService
-
-        allowed, quota_msg, quota_details = QuotaService.check_test_quota(user, test_id=test_id)
-        if not allowed:
-            return JsonResponse(
-                {
-                    "detail": "LIMIT_EXCEEDED",
-                    "error": quota_msg,
-                    "message": quota_msg,
-                    "upgrade_url": "/pricing",
-                    "quota": quota_details,
-                },
-                status=403,
-            )
-
-    # TMA drives legacy choice/text flows only. New exam types require the
-    # React exam UI — refuse explicitly instead of corrupting the attempt.
-    if test.questions.exclude(
-        question_type__in=(
-            Question.QuestionType.SINGLE_CHOICE,
-            Question.QuestionType.MULTIPLE_CHOICE,
-            Question.QuestionType.TEXT_MATCH,
-        )
-    ).exists():
-        return JsonResponse(
-            {
-                "error": "Bu testda TMA qo'llab-quvvatlamaydigan savol turlari bor.",
-                "code": "unsupported_question_type",
-            },
-            status=400,
-        )
-
-    # Check for existing active attempt
-    existing = TestAttempt.objects.filter(
-        test=test,
-        student=user,
-        status=TestAttempt.Status.IN_PROGRESS,
-    ).first()
-
-    if existing:
-        # Resume existing attempt
-        attempt = existing
-    else:
-        # Create new attempt
-        from apps.tests.services import StartAttemptService
-
-        try:
-            attempt = StartAttemptService.execute(test_id=test_id, student=user)
-        except ValueError as e:
-            return JsonResponse({"error": str(e)}, status=400)
+    except TestAccessDeniedError as exc:
+        return JsonResponse({"error": str(exc), "detail": "ACCESS_DENIED"}, status=403)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
 
     # Get questions
     questions = list(test.questions.prefetch_related("choices").order_by("position"))

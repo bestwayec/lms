@@ -29,7 +29,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.access import is_platform_admin
+from apps.payments.entitlements import QuotaDenied
 
+from .access_policy import test_access_payload
 from .models import ExamPart, Question, StudentAnswer, Test, TestAttempt
 from .permissions import CanStartAttempt, IsAttemptOwner
 from .serializers import (
@@ -236,6 +238,7 @@ class TestDetailView(generics.RetrieveAPIView):
                 # through their own attempt (after the PIN / access checks), never from here.
                 data["questions"] = []
                 data["passages"] = []
+            data["access"] = test_access_payload(request.user, instance)
             return Response(data)
         except Exception as exc:
             logger.exception("Failed to serialize test: %s", exc)
@@ -283,9 +286,6 @@ class StartAttemptView(APIView):
         self, request: Request, test_id: int, *args: Any, **kwargs: Any
     ) -> Response:
         """Yangi attempt yaratish."""
-        from apps.accounts.access import is_platform_admin
-        from apps.subscriptions.services.quota import QuotaService
-
         is_admin_or_teacher = (
             is_platform_admin(request.user)
             or getattr(request.user, "is_superuser", False)
@@ -295,31 +295,6 @@ class StartAttemptView(APIView):
         # A free trial of one part is the answer to a used-up quota, so it
         # skips the quota check; StartAttemptService allows it once per test.
         trial = str(request.data.get("trial", "")).lower() in ("1", "true")
-
-        # Resuming an attempt that already exists consumes nothing (the
-        # service returns it); a quota gate here locked students out of
-        # homework attempts their teacher's assignment had already opened.
-        resuming = TestAttempt.objects.filter(
-            test_id=test_id,
-            student=request.user,
-            status=TestAttempt.Status.IN_PROGRESS,
-            trial_part__isnull=True,
-        ).exists()
-
-        if not is_admin_or_teacher and not trial and not resuming:
-            allowed, quota_msg, quota_details = QuotaService.check_test_quota(request.user, test_id=test_id)
-            if not allowed:
-                return Response(
-                    {
-                        "error": "LIMIT_EXCEEDED",
-                        "code": "LIMIT_EXCEEDED",
-                        "detail": "LIMIT_EXCEEDED",
-                        "message": quota_msg,
-                        "upgrade_url": "/pricing",
-                        "quota": quota_details,
-                    },
-                    status=status.HTTP_403_FORBIDDEN,
-                )
 
         mode = request.data.get("mode", "strict")
         pin = request.data.get("pin", "")
@@ -363,6 +338,18 @@ class StartAttemptView(APIView):
                     "detail": str(e) or "Kiritilgan PIN-kod noto'g'ri.",
                 },
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        except QuotaDenied as e:
+            return Response(
+                {
+                    "error": "LIMIT_EXCEEDED",
+                    "code": "LIMIT_EXCEEDED",
+                    "detail": "LIMIT_EXCEEDED",
+                    "message": e.message,
+                    "upgrade_url": "/pricing",
+                    "quota": e.remaining.get("test", e.remaining),
+                },
+                status=status.HTTP_403_FORBIDDEN,
             )
         except TestAccessDeniedError as e:
             return Response(
@@ -1618,6 +1605,11 @@ class QuickMockJoinView(APIView):
                     return Response(
                         {"error": str(err), "detail": str(err)},
                         status=status.HTTP_400_BAD_REQUEST,
+                    )
+                except QuotaDenied as err:
+                    return Response(
+                        {"error": err.message, "detail": "LIMIT_EXCEEDED"},
+                        status=status.HTTP_403_FORBIDDEN,
                     )
                 except ValueError as err:
                     # e.g. already reached max attempts

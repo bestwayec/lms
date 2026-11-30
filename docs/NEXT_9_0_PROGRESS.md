@@ -1,0 +1,27 @@
+# GRANDEC NEXT 9.0 progress
+
+## Phase 0
+
+Fetched `origin/main` in `/workspace/lms`. The clean starting checkout and current main both pointed to `f7da2500c4799cd46bc836b49ec6bb06570d50b9`. Confirmed PR #153 merge ancestry with `git merge-base --is-ancestor` and created `feat/grandec-next-9-0-unified-platform` from main.
+
+Reviewed the repository guide, CI, the unified UX report, the existing architecture and access code. The main sources of authority are Django's access policy and attempt services, the commercial entitlement service, group and homework models, and the existing React and Telegram clients.
+
+## Phase 1
+
+Moved web, legacy Mini App, chat and OMR start eligibility to the shared attempt path. Group assignments bypass the public quota check and are excluded from commercial quota counts. A supported, active attempt is returned before a new quota decision. Trial access can waive a commercial denial; private membership, publication and scheduling still apply. Starts serialize on the student row on PostgreSQL and the existing SQLite development transaction mode. The Mini App uses the common attempt start decision before checking renderer support.
+
+The paid catalogue, detail and attempt service use the same subject decision. Django admin can set the coverage on existing plan rows. The API includes the access reason, allowed state, group access, quota, resume status and purchase options derived from published plan records.
+
+Individual homework associated with a group is scoped to its recipient. Active group membership is required for new group access. Previously submitted work remains readable to its owner.
+
+Files changed include the test access policy and visibility, web, bot and Mini App start handlers, homework recipient queries, payment plans and serialization, and their regression tests. For a live attempt the start path still requires the test to be active and any configured PIN. New attempts require current eligibility. The policy does not add commercial tiers or change prices.
+
+### Validation log
+
+- At the main baseline, Ruff, Django checks, migration drift check, frontend lint and production build passed. Frontend unit tests ran 39 tests and all passed.
+- The first full SQLite process overlapped implementation edits. It reported 2,078 passes, 14 skips and an OMR quota-response failure. It is excluded as a clean baseline.
+- Chromium Playwright regression suite passed all 23 cases. It ran the repository's standard suite, which excludes the separate real-backend config.
+- Added `payments.0018_subscription_plan_test_subjects`, a reversible field addition. Empty plans keep all-subject access. Active subscriptions retain their activation snapshot. The migration applied on the local SQLite database, and Django checks and migration drift checks passed.
+- Existing subscription prices and catalogue tiers are unchanged. A plan can specify a list of premium-test subject codes in Django admin. New subscriptions snapshot the list and catalogues filter by it. Expiry and revocation block new paid attempts. A student's supported active chat attempt stays resumable while the test remains active and published.
+- The focused PostgreSQL run passed all 13 tests, including competing starts. The focused SQLite run passed 17 tests, with the PostgreSQL-only race skipped. The earlier full SQLite run exposed an extra Mini App entitlement query. The focused SQLite run verified the query-budget fix.
+- The expanded Phase 1 SQLite slice passed 62 tests with 2 PostgreSQL-only skips. It included recipient isolation, TMA query budgets, the classroom access matrix and homework integrity.

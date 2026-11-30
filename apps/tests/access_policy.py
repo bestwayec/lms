@@ -47,10 +47,15 @@ class TestAccessDecision:
     available_attempts: int | None = None
     deadline: datetime | None = None
     is_paid_catalog: bool = False
+    quota: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "allowed": self.allowed,
+            "access_reason": self.reason_code,
+            "group_access": self.access_source == "classroom",
+            "remaining_quota": (self.quota or {}).get("remaining"),
+            "resume_allowed": self.reason_code == "ALLOWED_RESUME",
             "reason_code": self.reason_code,
             "reason": self.reason,
             "access_source": self.access_source,
@@ -88,6 +93,70 @@ def normalize_audience_mode(test: Any) -> str:
     return "GROUP_ONLY"
 
 
+def premium_test_subjects(user: Any) -> tuple[str, ...] | None:
+    """An empty tuple denies paid tests. None grants access across subjects."""
+    from apps.payments.entitlements import SOURCE_SPONSORED, get_effective_entitlement
+
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "is_active", False):
+        return ()
+    if is_platform_admin(user) or getattr(user, "role", "") == "teacher":
+        return None
+
+    entitlement = get_effective_entitlement(user)
+    subscription = entitlement.subscription
+    if subscription and subscription.plan_id and subscription.plan.plan_type != "free":
+        # Subscriptions predating subject configuration retain their all-subject access.
+        subjects = (subscription.entitlement_snapshot or {}).get("premium_test_subjects", [])
+        return tuple(subjects) or None
+    if entitlement.source == SOURCE_SPONSORED:
+        return tuple(entitlement.plan.premium_test_subjects if entitlement.plan else ()) or None
+    return ()
+
+
+def test_access_payload(user, test) -> dict[str, Any]:
+    """Purchase and continuation metadata for the detail and access APIs."""
+    from apps.payments.entitlements import get_active_subscription
+    from apps.payments.models import SubscriptionPlan
+    from apps.tests.models import TestAttempt
+
+    active = (
+        TestAttempt.objects.filter(
+            test=test, student=user, status=TestAttempt.Status.IN_PROGRESS,
+            trial_part__isnull=True,
+        ).first()
+        if test.is_active and getattr(user, "is_authenticated", False)
+        else None
+    )
+    resumable = bool(active and not active.is_expired)
+    decision = resolve_test_access(user, test, action="resume" if resumable else "start")
+    upgrade = decision.reason_code in ("DENIED_QUOTA_EXCEEDED", "DENIED_SUBSCRIPTION_REQUIRED")
+    options = []
+    if upgrade:
+        plans = SubscriptionPlan.objects.filter(is_active=True, is_public=True).exclude(
+            plan_type__in=[SubscriptionPlan.PlanType.FREE, SubscriptionPlan.PlanType.TEACHER_SPONSORED],
+        )
+        for plan in plans:
+            if plan.premium_test_subjects and test.subject not in plan.premium_test_subjects:
+                continue
+            if plan.price_monthly > 0 or plan.telegram_stars_price:
+                options.append({
+                    "id": plan.pk,
+                    "code": plan.plan_type,
+                    "name": plan.name,
+                    "price_uzs": plan.price_uzs,
+                    "telegram_stars_price": plan.telegram_stars_price,
+                })
+    subscription = get_active_subscription(user)
+    expires_at = subscription.expires_at if subscription else None
+    return {
+        **decision.to_dict(),
+        "resume_allowed": resumable,
+        "required_plan": "paid" if upgrade else None,
+        "subscription_expiry": expires_at.isoformat() if expires_at else None,
+        "available_purchase_options": options,
+    }
+
+
 def resolve_test_access(
     user: Any,
     test: Any,
@@ -104,7 +173,7 @@ def resolve_test_access(
     - action: 'view' | 'start' | 'resume' | 'submit'
     """
     from apps.courses.models import Homework, StudentGroup
-    from apps.payments.entitlements import can_start_test, get_effective_entitlement
+    from apps.subscriptions.services.quota import QuotaService
     from apps.tests.models import Test, TestAttempt
 
     # 1. Anonymous / unauthenticated checks
@@ -235,15 +304,20 @@ def resolve_test_access(
     # 7. Classroom Assignment Check
     # Look for active Homework assigned to user or user's active groups
     hw = assignment
+    if hw is not None and not Homework.objects.filter(
+        Homework.recipient_q(user), pk=hw.pk, test=test,
+    ).exists():
+        return TestAccessDecision(
+            allowed=False,
+            reason_code="DENIED_ASSIGNMENT_RECIPIENT",
+            reason="Ushbu vazifa sizga biriktirilmagan.",
+            access_source="unknown",
+        )
     if hw is None:
         # Prefer an active assignment: a cancelled one for another group must
         # not hide a live assignment for the student's current group.
         hw = (
-            Homework.objects.filter(test=test)
-            .filter(
-                (Q(group__students=user) & Q(group__status=StudentGroup.Status.ACTIVE))
-                | Q(student=user)
-            )
+            Homework.objects.filter(Homework.recipient_q(user), test=test)
             .select_related("group")
             .order_by(
                 # ACTIVE first, then newest
@@ -269,7 +343,7 @@ def resolve_test_access(
         target_group = getattr(hw, "group", None) or assigned_group
 
         # Check if homework was explicitly cancelled
-        if hw is not None and hw.status == Homework.Status.CANCELLED:
+        if hw is not None and hw.status != Homework.Status.ACTIVE:
             return TestAccessDecision(
                 allowed=False,
                 reason_code="DENIED_CANCELLED",
@@ -359,18 +433,28 @@ def resolve_test_access(
         )
 
     if mode in ("GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY"):
-        has_pro = bool(getattr(user, "has_pro_access", False))
-        entitlement = get_effective_entitlement(user)
-        is_subscriber = has_pro or entitlement.is_paid or (entitlement.plan_type in ("pro", "premium", "sponsor", "admin"))
-
-        if is_subscriber:
+        subjects = premium_test_subjects(user)
+        if subjects is None or test.subject in subjects:
+            quota = None
+            if action in ("start", "new"):
+                can_start, quota_message, quota = QuotaService.check_test_quota(user)
+                if not can_start:
+                    return TestAccessDecision(
+                        allowed=False,
+                        reason_code="DENIED_QUOTA_EXCEEDED",
+                        reason=quota_message,
+                        access_source="subscription",
+                        quota=quota,
+                        is_paid_catalog=True,
+                    )
             return TestAccessDecision(
                 allowed=True,
                 reason_code="ALLOWED_SUBSCRIBER",
                 reason="PRO / Premium obuna orqali ruxsat berildi.",
                 access_source="subscription",
                 is_classroom_entitlement=False,
-                consumes_quota=(action == "start"),
+                consumes_quota=(action in ("start", "new")),
+                quota=quota,
                 is_paid_catalog=True,
             )
         else:
@@ -403,13 +487,14 @@ def resolve_test_access(
                 is_paid_catalog=False,
             )
 
-        can_start, q_reason, remaining = can_start_test(user)
+        can_start, quota_message, quota = QuotaService.check_test_quota(user, test_id=test.pk)
         if can_start:
             return TestAccessDecision(
                 allowed=True,
                 reason_code="ALLOWED_PUBLIC",
                 reason="Ommaviy bepul test.",
                 access_source="public",
+                quota=quota,
                 is_classroom_entitlement=False,
                 consumes_quota=True,
                 is_paid_catalog=False,
@@ -418,8 +503,9 @@ def resolve_test_access(
             return TestAccessDecision(
                 allowed=False,
                 reason_code="DENIED_QUOTA_EXCEEDED",
-                reason="Bepul test topshirish limitingiz tugadi. PRO tarifiga o'tishingiz mumkin.",
+                reason=quota_message,
                 access_source="public",
+                quota=quota,
                 consumes_quota=True,
                 is_paid_catalog=False,
             )

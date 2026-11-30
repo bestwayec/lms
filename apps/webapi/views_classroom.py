@@ -43,7 +43,7 @@ from apps.courses.invitation_service import (
     rotate_group_invitation,
 )
 from apps.courses.models import GroupInvitation, GroupJoinRequest, Homework, StudentGroup
-from apps.tests.access_policy import resolve_test_access
+from apps.tests.access_policy import resolve_test_access, test_access_payload
 from apps.tests.models import Test
 
 logger = logging.getLogger(__name__)
@@ -361,7 +361,7 @@ def student_my_groups_view(request: HttpRequest) -> JsonResponse:
 
     # Single batch query for all active group & personal homeworks
     all_hws = list(
-        Homework.objects.filter(Q(group_id__in=group_ids) | Q(student=user), status=Homework.Status.ACTIVE)
+        Homework.objects.filter(Homework.recipient_q(user), status=Homework.Status.ACTIVE)
         .select_related("test", "test__course")
         .order_by("due_date")
     )
@@ -411,8 +411,7 @@ def test_access_check_view(request: HttpRequest, test_id: int) -> JsonResponse:
     if not test:
         return JsonResponse({"error": "Test topilmadi."}, status=404)
 
-    decision = resolve_test_access(request.user if request.user.is_authenticated else None, test, action="start")
-    return JsonResponse(decision.to_dict())
+    return JsonResponse(test_access_payload(request.user, test))
 
 
 # ---------------------------------------------------------------------------

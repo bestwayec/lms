@@ -627,6 +627,14 @@ class Homework(models.Model):
         verbose_name_plural = _("Uyga vazifalar")
         ordering = ["-due_date", "-created_at"]
 
+    @classmethod
+    def recipient_q(cls, student) -> models.Q:
+        """A personal assignment never grants access to its other group members."""
+        active_group = models.Q(group__students=student, group__status=StudentGroup.Status.ACTIVE)
+        return (active_group & models.Q(student__isnull=True)) | (
+            models.Q(student=student) & (active_group | models.Q(group__isnull=True))
+        )
+
     def __str__(self) -> str:
         target = self.group.name if self.group else (self.student.get_full_name() if self.student else "Homework")
         return f"{target}: {self.title} (Muddat: {self.due_date})"

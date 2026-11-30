@@ -406,6 +406,7 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
     ``answers`` maps question_id → value ("B", "NG", "library", or "" for
     blank). No XP is awarded for OMR results.
     """
+    from apps.payments.entitlements import QuotaDenied
     from apps.tests.models import TestAttempt
     from apps.tests.services import SaveAnswerService, StartAttemptService, SubmitAttemptService
 
@@ -419,13 +420,6 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
             _("Bu test bo'yicha davom etayotgan onlayn urinishingiz bor. Avval uni yakunlang."),
             http_status=409,
         )
-
-    # Same plan limits as starting the test online (admins/teachers exempt).
-    from apps.subscriptions.services.quota import QuotaService
-
-    allowed, quota_msg, _details = QuotaService.check_test_quota(user, test_id=test.id)
-    if not allowed:
-        raise OmrError("LIMIT_EXCEEDED", quota_msg, http_status=403)
 
     numbered = {nq.question.id: nq for nq in number_questions(test)}
     clean: dict[int, str] = {}
@@ -449,6 +443,8 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
 
     try:
         attempt = StartAttemptService.execute(test_id=test.id, student=user)
+    except QuotaDenied as exc:
+        raise OmrError("LIMIT_EXCEEDED", exc.message, http_status=403) from exc
     except ValueError as exc:
         raise OmrError("start_denied", str(exc), http_status=403)
 

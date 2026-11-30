@@ -5,8 +5,7 @@ Yakunlash → natija.
 
 Everything that matters lives on the server, never in bot memory:
 - the test list is ``visible_tests`` for the sender (group/PRO/audience policy);
-- starting goes through ``QuotaService.check_test_quota`` and
-  ``StartAttemptService`` (one IN_PROGRESS attempt per test, so a test begun on
+- starting goes through ``StartAttemptService`` (one IN_PROGRESS attempt per test, so a test begun on
   the web continues here and vice versa);
 - answers go through ``SaveAnswerService`` (deadline, ownership, upsert);
 - finishing goes through ``SubmitAttemptService`` with a deterministic
@@ -75,10 +74,19 @@ def _user_for(telegram_id: int):
 
 
 def _visible_qs(user):
-    from apps.tests.models import Test
+    from django.db.models import Q
+
+    from apps.tests.models import Test, TestAttempt
     from apps.tests.visibility import visible_tests
 
-    return visible_tests(Test.objects.filter(is_active=True, status="published"), user)
+    catalogue = Test.objects.filter(is_active=True, status="published")
+    owned_attempts = TestAttempt.objects.filter(
+        student=user, status=TestAttempt.Status.IN_PROGRESS, trial_part__isnull=True,
+    )
+    return catalogue.filter(
+        Q(pk__in=visible_tests(catalogue, user).values("pk"))
+        | Q(pk__in=owned_attempts.values("test_id"))
+    )
 
 
 def _list_tests(user, subject: str) -> list[dict]:
@@ -128,8 +136,6 @@ def _start(user, test_id: int) -> tuple[int | None, str]:
     from django.db import transaction
 
     from apps.payments.entitlements import QuotaDenied
-    from apps.subscriptions.services.quota import QuotaService
-    from apps.tests.models import TestAttempt
     from apps.tests.services import (
         StartAttemptService,
         TestAccessDeniedError,
@@ -138,14 +144,6 @@ def _start(user, test_id: int) -> tuple[int | None, str]:
 
     if not _visible_qs(user).filter(id=test_id).exists():
         return None, "Test topilmadi yoki sizga ochiq emas."
-    resuming = TestAttempt.objects.filter(
-        test_id=test_id, student=user, status=TestAttempt.Status.IN_PROGRESS, trial_part__isnull=True
-    ).exists()
-    staff = getattr(user, "role", "") in ("admin", "teacher", "center_admin") or user.is_superuser
-    if not staff and not resuming:
-        allowed, message, _details = QuotaService.check_test_quota(user, test_id=test_id)
-        if not allowed:
-            return None, message or "Test limiti tugagan. Tariflar bo'limini oching."
     try:
         with transaction.atomic():
             attempt = StartAttemptService.execute(test_id=test_id, student=user, mode="practice")
