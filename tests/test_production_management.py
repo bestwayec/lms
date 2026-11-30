@@ -189,6 +189,19 @@ def test_short_code_duplicate_requests_create_one_membership(teacher, student):
     assert GroupMembershipHistory.objects.filter(group=group, student=student).count() == 1
 
 
+def test_incomplete_or_ambiguous_codes_never_select_an_invitation(teacher, student):
+    group_one = StudentGroup.objects.create(name="First Classroom", teacher=teacher)
+    group_two = StudentGroup.objects.create(name="Second Classroom", teacher=teacher)
+    invitation = create_group_invitation(teacher, group_one.pk, code="SAMPLE")
+    create_group_invitation(teacher, group_two.pk, code="sample")
+    client = APIClient()
+    client.force_authenticate(student)
+    assert client.get("/api/v1/groups/join/%23/").status_code == 404
+    assert client.post("/api/v1/groups/join/SAMPLE/").status_code == 400
+    assert not student.student_groups.exists()
+    assert client.post(f"/api/v1/groups/join/{invitation.token}/").json()["group_id"] == group_one.pk
+
+
 def test_admin_transfers_membership_without_moving_academic_history(owner, teacher, student, assessment):
     from apps.courses.group_service import add_student_to_group
 

@@ -386,7 +386,10 @@ def group_join_by_token_view(request, token: str):
     from apps.courses.group_service import find_group_by_token_or_code
     from apps.courses.invitation_service import find_invitation, join_group_by_reference
 
-    invitation = find_invitation(token)
+    try:
+        invitation = find_invitation(token)
+    except ValidationError as err:
+        return Response({"error": " ".join(err.messages)}, status=400)
     if invitation is not None:
         if invitation.target_student_id and not request.user.is_authenticated and request.method == "GET":
             return Response({"requires_login": True})

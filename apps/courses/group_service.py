@@ -270,7 +270,9 @@ def find_group_by_token_or_code(token_or_code: str) -> StudentGroup | None:
     if not token_or_code:
         return None
     raw = token_or_code.strip()
-    clean_code = raw.removeprefix("#").upper()
+    clean_code = raw.removeprefix("#").strip().upper()
+    if not clean_code:
+        return None
     return (
         StudentGroup.objects.filter(invite_token=raw).first()
         or StudentGroup.objects.filter(invite_code__iexact=clean_code).first()

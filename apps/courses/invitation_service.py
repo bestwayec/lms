@@ -21,7 +21,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.accounts.access import is_platform_admin
@@ -62,7 +62,9 @@ def create_group_invitation(
         max_uses = 1
 
     token = secrets.token_urlsafe(32)
-    inv_code = (code or f"{group.invite_code or 'GR'}-{secrets.token_hex(2).upper()}").strip()
+    inv_code = (code or "").strip().removeprefix("#").strip()
+    if not inv_code:
+        inv_code = f"{group.invite_code or 'GR'}-{secrets.token_hex(2).upper()}"
     expires_at = timezone.now() + timedelta(days=max(1, expires_in_days)) if expires_in_days > 0 else None
 
     invitation = GroupInvitation.objects.create(
@@ -76,11 +78,10 @@ def create_group_invitation(
         requires_approval=requires_approval,
     )
     logger.info(
-        "Group invitation created: id=%d group=%s teacher=%s code=%s target=%s",
+        "Group invitation created: id=%d group=%d teacher=%d target=%s",
         invitation.id,
-        group.name,
-        teacher.email,
-        inv_code,
+        group.pk,
+        teacher.pk,
         getattr(target_student, "id", None),
     )
     return invitation
@@ -239,11 +240,17 @@ def join_group_by_token(student: Any, token: str) -> dict[str, Any]:
 
 def find_invitation(reference: str):
     raw = reference.strip()
+    code = raw.removeprefix("#").strip()
+    if not code:
+        return None
     invitations = GroupInvitation.objects.select_related("group__teacher")
-    return (
-        invitations.filter(token=raw).first()
-        or invitations.filter(code__iexact=raw.removeprefix("#")).first()
-    )
+    token = invitations.filter(token=raw).first()
+    if token is not None:
+        return token
+    matches = list(invitations.filter(Q(code__iexact=code) | Q(code__iexact=f"#{code}"))[:2])
+    if len(matches) > 1:
+        raise ValidationError("Taklif kodi bir nechta guruhga mos. To'liq taklif havolasidan foydalaning.")
+    return matches[0] if matches else None
 
 
 def join_group_by_reference(student, reference: str) -> dict[str, Any]:
