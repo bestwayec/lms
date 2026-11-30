@@ -821,6 +821,8 @@ def get_student_homework_detail(student, homework_id: int) -> dict[str, Any]:
             content_details.update({
                 "lesson_text": unescape(strip_tags(hw.lesson.content_body)),
                 "lesson_url": safe_url,
+                "lesson_attachment": f"/api/v1/lessons/{hw.lesson_id}/attachment/" if hw.lesson.attachment else "",
+                "lesson_attachment_name": hw.lesson.attachment.name.rsplit("/", 1)[-1] if hw.lesson.attachment else "",
             })
 
     data.update(

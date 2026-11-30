@@ -32,6 +32,7 @@ PRIVATE_MEDIA_PREFIXES = (
     "tuition/proofs/",
     "speaking/audio/",
     "essays/audio/",
+    "lessons/attachments/",
 )
 
 _INLINE_TYPES = frozenset(

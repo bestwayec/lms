@@ -1571,26 +1571,133 @@ export default function Groups() {
 
 
 type ContentTab = 'tests' | 'lessons' | 'assignments';
-type ClassroomItem = { id: number; title?: string; lesson__title?: string; status: string; due_date?: string };
+type ClassroomItem = {
+  id: number;
+  title?: string;
+  lesson_id?: number;
+  lesson__title?: string;
+  lesson__content_body?: string;
+  lesson__content_url?: string;
+  has_attachment?: boolean;
+  status: string;
+  due_date?: string;
+  start_date?: string | null;
+};
 
 function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }) {
   const { t } = useLang();
   const [data, setData] = useState<Record<ContentTab, ClassroomItem[]>>();
   const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [editor, setEditor] = useState<ClassroomItem | 'new' | null>(null);
+  const [notice, setNotice] = useState('');
   useEffect(() => {
     let current = true;
     api<Record<ContentTab, ClassroomItem[]>>(`/api/v1/school/groups/${groupId}/content/`).then((result) => {
       if (current) setData(result);
     }).catch((err: unknown) => { if (current) setError(errMessage(err)); });
     return () => { current = false; };
-  }, [groupId]);
+  }, [groupId, reload]);
   if (error) return <Alert tone="danger">{error}</Alert>;
   if (!data) return <p role="status">{t('loading')}</p>;
-  if (!data[tab].length) return <p className="muted">{t('group_content_empty', 'No items have been assigned.')}</p>;
-  return <ul className="group-workspace__content">{data[tab].map((item) => <li key={item.id}>
-    <strong>{item.lesson__title || item.title}</strong>
-    <span className="muted small">{t(`pt_status_${item.status}`, item.status)}{item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}</span>
-  </li>)}</ul>;
+  const items = data[tab];
+  return <div className="group-workspace__lessons">
+    {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
+    {tab === 'lessons' && <div className="group-workspace__toolbar">
+      <button type="button" className="btn primary sm" onClick={() => setEditor('new')}>{t('lesson_new')}</button>
+    </div>}
+    {!items.length ? <p className="muted">{t(tab === 'lessons' ? 'lesson_empty' : 'group_content_empty', 'No items have been assigned.')}</p>
+      : <ul className="group-workspace__content">{items.map((item) => <li key={item.id}>
+        <div className="group-workspace__item-main">
+          <strong>{item.lesson__title || item.title}</strong>
+          <span className="muted small">{t(`pt_status_${item.status}`, item.status)}
+            {item.start_date && ` · ${t('lesson_opens')} ${new Date(item.start_date).toLocaleDateString()}`}
+            {item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}
+            {item.has_attachment && ` · ${t('lesson_has_file')}`}</span>
+        </div>
+        {tab === 'lessons' && item.lesson_id && <button type="button" className="btn ghost sm" onClick={() => setEditor(item)}>{t('edit')}</button>}
+      </li>)}</ul>}
+    {editor && <LessonEditor groupId={groupId} item={editor === 'new' ? null : editor}
+      onClose={() => setEditor(null)}
+      onSaved={(message) => { setEditor(null); setNotice(message); setReload((n) => n + 1); }} />}
+  </div>;
+}
+
+function LessonEditor({ groupId, item, onClose, onSaved }: {
+  groupId: number; item: ClassroomItem | null; onClose: () => void; onSaved: (message: string) => void;
+}) {
+  const { t } = useLang();
+  const [title, setTitle] = useState(item?.lesson__title ?? '');
+  const [body, setBody] = useState(item?.lesson__content_body ?? '');
+  const [url, setUrl] = useState(item?.lesson__content_url ?? '');
+  const [due, setDue] = useState(() => {
+    const next = new Date(Date.now() + 7 * 86400000);
+    next.setMinutes(next.getMinutes() - next.getTimezoneOffset());
+    return next.toISOString().slice(0, 16);
+  });
+  const [start, setStart] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [removeFile, setRemoveFile] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(makeRequestId());
+  const formId = `lesson-editor-${groupId}`;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const form = new FormData();
+    form.set('title', title);
+    form.set('body', body);
+    form.set('url', url);
+    if (file) form.set('attachment', file);
+    try {
+      if (item?.lesson_id) {
+        if (removeFile) form.set('remove_attachment', 'true');
+        await api(`/api/v1/school/lessons/${item.lesson_id}/`, { method: 'PATCH', body: form });
+        onSaved(t('lesson_saved'));
+      } else {
+        form.set('due_date', new Date(due).toISOString());
+        if (start) form.set('start_date', new Date(start).toISOString());
+        form.set('idempotency_key', requestId.current);
+        await api(`/api/v1/school/groups/${groupId}/lessons/`, { method: 'POST', body: form });
+        onSaved(t('lesson_published'));
+      }
+    } catch (err: unknown) {
+      setError(errMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal open title={t(item ? 'lesson_edit' : 'lesson_new')} maxWidth={620}
+    onClose={() => { if (!busy) onClose(); }}
+    footer={<><button className="btn" type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
+      <button className="btn primary" type="submit" form={formId} disabled={busy || !title.trim()}>
+        {busy ? t('loading') : t(item ? 'save' : 'lesson_publish')}</button></>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form id={formId} className="pu-form lesson-editor" onSubmit={submit}>
+      <label>{t('lesson_title')}
+        <input required maxLength={255} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      <label>{t('lesson_body')}
+        <textarea rows={6} maxLength={20000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+      <label>{t('lesson_link')}
+        <input type="url" inputMode="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+      <label>{t('lesson_file')}
+        <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+      <p className="muted small">{t('lesson_file_private')}</p>
+      {item?.has_attachment && <label className="lesson-editor__check">
+        <input type="checkbox" checked={removeFile} onChange={(e) => setRemoveFile(e.target.checked)} /> {t('lesson_remove_file')}</label>}
+      {!item && <div className="lesson-editor__dates">
+        <label>{t('lesson_opens')}
+          <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label>{t('lesson_due')}
+          <input type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} /></label>
+      </div>}
+    </form>
+  </Modal>;
 }
 
 function ClassroomTransfer({ group, onClose, onTransferred }: {

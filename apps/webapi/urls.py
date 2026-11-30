@@ -482,6 +482,9 @@ urlpatterns = [
     # -- School ----------------------------------------------------------
     path("school/groups/", views_school.groups_view, name="school-groups"),
     path("school/groups/<int:group_id>/content/", views_school.group_content_view, name="school-group-content"),
+    path("school/groups/<int:group_id>/lessons/", views_school.group_lessons_view, name="school-group-lessons"),
+    path("school/lessons/<int:lesson_id>/", views_school.lesson_detail_view, name="school-lesson-detail"),
+    path("lessons/<int:lesson_id>/attachment/", views_school.lesson_attachment_view, name="lesson-attachment"),
     path(
         "school/groups/<int:group_id>/",
         views_school.group_detail_view,

@@ -6,6 +6,7 @@ import {
   type StudentHomeworkItem,
   type HomeworkOfficialResult,
 } from '../lib/school';
+import { downloadPrivateFile } from '../lib/api';
 import {
   BookOpen,
   Calendar,
@@ -907,11 +908,27 @@ export default function MyHomework() {
                 {activeHw.content_details?.lesson_text && (
                   <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{activeHw.content_details.lesson_text}</p>
                 )}
-                {activeHw.content_details?.lesson_url && (
-                  <a className="btn sm secondary" href={activeHw.content_details.lesson_url} target="_blank" rel="noopener noreferrer">
-                    {t('classroom_open_lesson_link')}
-                  </a>
-                )}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {activeHw.content_details?.lesson_url && (
+                    <a className="btn sm secondary" href={activeHw.content_details.lesson_url} target="_blank" rel="noopener noreferrer">
+                      {t('classroom_open_lesson_link')}
+                    </a>
+                  )}
+                  {activeHw.content_details?.lesson_attachment && (
+                    <button
+                      type="button"
+                      className="btn sm secondary"
+                      onClick={() => {
+                        const details = activeHw.content_details;
+                        if (!details?.lesson_attachment) return;
+                        downloadPrivateFile(details.lesson_attachment, details.lesson_attachment_name || 'lesson')
+                          .catch((e: unknown) => setError(e instanceof Error ? e.message : t('error')));
+                      }}
+                    >
+                      {t('lesson_download_material')}
+                    </button>
+                  )}
+                </div>
               </section>
             ) : (
               <div style={{ marginBottom: 16 }}>

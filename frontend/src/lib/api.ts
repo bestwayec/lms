@@ -668,6 +668,19 @@ export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blo
   return res.blob();
 }
 
+/** Download an authenticated private file (JWT header) and save it under `filename`. */
+export async function downloadPrivateFile(path: string, filename: string): Promise<void> {
+  const blob = await apiBlob(path);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export type SubjectSlug = 'uzbek' | 'english' | 'biology' | 'chemistry' | 'law';
 
 export interface SubjectItem {

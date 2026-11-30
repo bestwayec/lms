@@ -377,6 +377,8 @@ export interface StudentHomeworkItem {
     lesson_title?: string;
     lesson_text?: string;
     lesson_url?: string;
+    lesson_attachment?: string;
+    lesson_attachment_name?: string;
   };
   created_at: string;
 }

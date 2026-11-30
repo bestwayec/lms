@@ -8,11 +8,15 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Case, Count, F, FloatField, Max, Q, Value, When
 from django.db.models.functions import Coalesce, TruncDate
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
+from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
@@ -160,11 +164,93 @@ def group_content_view(request, group_id: int):
     tests = Test.objects.filter(Q(assigned_group=group) | Q(pk__in=assignments.values("test_id")))
     return Response({
         "tests": list(tests.order_by("title", "pk").values("id", "title", "status")[:100]),
-        "lessons": list(assignments.filter(lesson__isnull=False).order_by("due_date", "pk").values(
-            "id", "lesson__title", "due_date", "status",
-        )[:100]),
+        "lessons": [
+            {**row, "has_attachment": bool(row.pop("lesson__attachment"))}
+            for row in assignments.filter(lesson__isnull=False).order_by("due_date", "pk").values(
+                "id", "lesson_id", "lesson__title", "lesson__content_body", "lesson__content_url", "lesson__attachment",
+                "due_date", "start_date", "status",
+            )[:100]
+        ],
         "assignments": list(assignments.order_by("-due_date", "-pk").values("id", "title", "due_date", "status")[:100]),
     })
+
+
+def _lesson_dates(data):
+    from django.utils.dateparse import parse_datetime
+
+    due = parse_datetime(str(data.get("due_date") or ""))
+    start = parse_datetime(str(data.get("start_date") or "")) if data.get("start_date") else None
+    if due is None or (data.get("start_date") and start is None):
+        raise DRFValidationError({"detail": "Muddatni to'g'ri kiriting."})
+    if timezone.is_naive(due):
+        due = timezone.make_aware(due)
+    if start is not None and timezone.is_naive(start):
+        start = timezone.make_aware(start)
+    return due, start
+
+
+@api_view(["POST"])
+@permission_classes([IsTeacherOrAdmin])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def group_lessons_view(request, group_id: int):
+    """Create a lesson (text, link and/or protected file) and publish it to this classroom."""
+    from apps.courses.lesson_service import LessonError, create_classroom_lesson
+
+    group = get_object_or_404(_teacher_groups(request.user), pk=group_id)
+    due, start = _lesson_dates(request.data)
+    try:
+        homework, created = create_classroom_lesson(
+            request.user, group,
+            title=str(request.data.get("title") or ""),
+            body=str(request.data.get("body") or ""),
+            url=str(request.data.get("url") or ""),
+            attachment=request.FILES.get("attachment"),
+            due_date=due,
+            start_date=start,
+            idempotency_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key"),
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except (LessonError, ValueError, DjangoValidationError) as exc:
+        return Response({"detail": getattr(exc, "messages", [str(exc)])[0]}, status=400)
+    return Response({"id": homework.pk, "lesson_id": homework.lesson_id, "created": created}, status=201 if created else 200)
+
+
+@api_view(["PATCH"])
+@permission_classes([IsTeacherOrAdmin])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def lesson_detail_view(request, lesson_id: int):
+    from apps.courses.lesson_service import LessonError, update_lesson
+    from apps.courses.models import Lesson
+
+    lesson = get_object_or_404(Lesson.objects.select_related("module__course"), pk=lesson_id)
+    data = request.data
+    try:
+        update_lesson(
+            request.user, lesson,
+            title=data.get("title"), body=data.get("body"), url=data.get("url"),
+            attachment=request.FILES.get("attachment"),
+            remove_attachment=str(data.get("remove_attachment", "")).lower() in ("1", "true"),
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except (LessonError, DjangoValidationError) as exc:
+        return Response({"detail": getattr(exc, "messages", [str(exc)])[0]}, status=400)
+    return Response(status=204)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def lesson_attachment_view(request, lesson_id: int):
+    """Protected lesson material: authors, classroom staff and current recipients only."""
+    from apps.core.private_files import private_file_response
+    from apps.courses.lesson_service import lesson_attachment_allowed
+    from apps.courses.models import Lesson
+
+    lesson = get_object_or_404(Lesson.objects.select_related("module__course"), pk=lesson_id)
+    if not lesson.attachment or not lesson_attachment_allowed(request.user, lesson):
+        raise Http404
+    return private_file_response(lesson.attachment, request=request)
 
 
 @api_view(["POST"])
