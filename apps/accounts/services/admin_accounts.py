@@ -138,6 +138,10 @@ def retained_records(user):
     }
 
 
+def _center_of(user):
+    return user.learning_center_id or (user.branch.center_id if user.branch_id else None)
+
+
 def reassign_teacher_resources(source, destination, actor, *, reason):
     """Move classrooms, authored tests and courses to another teacher. Call inside a transaction."""
     from apps.courses.group_service import transfer_group_teacher
@@ -150,6 +154,9 @@ def reassign_teacher_resources(source, destination, actor, *, reason):
         raise ValidationError({"detail": "Choose a different teacher."})
     if destination.role != User.Role.TEACHER or not destination.is_active or destination.anonymized_at:
         raise ValidationError({"detail": "Resources can only be assigned to an active teacher."})
+    source_center, destination_center = _center_of(source), _center_of(destination)
+    if source_center and destination_center and source_center != destination_center:
+        raise ValidationError({"detail": "The receiving teacher belongs to another learning center."})
     moved = {"groups": 0, "tests": 0, "courses": 0, "reviews": 0}
     for group in StudentGroup.objects.select_for_update().filter(teacher=source).order_by("pk"):
         try:

@@ -182,3 +182,22 @@ def test_bot_commands_ignore_blocked_accounts(student):
     student.is_active = False
     student.save(update_fields=["is_active"])
     assert _user_for(student.telegram_chat_id) is None
+
+
+def test_reassignment_rejects_teacher_from_another_center(owner, teacher):
+    from apps.organizations.models import LearningCenter
+
+    center_a = LearningCenter.objects.create(name="Center A", owner=owner)
+    center_b = LearningCenter.objects.create(name="Center B", owner=owner)
+    teacher.learning_center = center_a
+    teacher.save(update_fields=["learning_center"])
+    Course.objects.create(title="Center A course", slug="center-a-course", teacher=teacher)
+    outsider = User.objects.create_user(email="life-outsider@example.test", role="teacher", learning_center=center_b)
+    response = _client(owner).post(
+        f"/api/v1/panel/users/{teacher.pk}/reassign-resources/",
+        {"destination_id": outsider.pk, "reason": "Cross-center handover"}, format="json",
+    )
+    assert response.status_code == 400
+    assert Course.objects.get(slug="center-a-course").teacher == teacher
+    assert outsider.pk not in {c["id"] for c in _client(owner).get(
+        f"/api/v1/panel/users/{teacher.pk}/reassign-resources/").json()["candidates"]}
