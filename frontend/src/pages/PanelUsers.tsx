@@ -10,7 +10,7 @@ import PermanentDeletionReview from './PermanentDeletionReview';
 
 const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
-type AccountOperation = 'transfer' | 'telegram';
+type AccountOperation = 'transfer' | 'telegram' | 'quota';
 type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | AccountOperation; user: PanelUser };
 
 function displayName(user: PanelUser) {
@@ -105,6 +105,9 @@ export default function PanelUsers() {
             ...(editable(user) && user.telegram_status && user.telegram_status !== 'unlinked' ? [{
               id: 'telegram', label: t('pu_telegram_unlink', 'Disconnect Telegram'), onClick: () => setAction({ kind: 'telegram', user }),
             }] : []),
+            ...(user.is_active && user.role === 'teacher' ? [{
+              id: 'quota', label: t('pu_teacher_licenses', 'Teacher licenses'), onClick: () => setAction({ kind: 'quota', user }),
+            }] : []),
           ]} />
         </article>)}
       </div>}
@@ -120,7 +123,7 @@ export default function PanelUsers() {
     {action?.kind === 'deletion' && <PermanentDeletionReview resource="account" key={action.user.id}
       target={{ id: action.user.id, title: displayName(action.user) }} onClose={() => setAction(undefined)}
       onDeleted={() => changed(t('pu_deleted', 'Account permanently deleted.'))} />}
-    {(action?.kind === 'transfer' || action?.kind === 'telegram') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
+    {(action?.kind === 'transfer' || action?.kind === 'telegram' || action?.kind === 'quota') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
       operation={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     <ConfirmDialog open={action?.kind === 'status'} title={t(action?.user.is_active ? 'panel_block' : 'panel_unblock')}
       message={t(action?.user.is_active ? 'panel_confirm_block' : 'panel_confirm_unblock')}
@@ -181,14 +184,18 @@ function AccountOperationDialog({ operation, user, close, done }: {
 }) {
   const { t } = useLang();
   const isTransfer = operation === 'transfer';
+  const isQuota = operation === 'quota';
   const [options, setOptions] = useState<Awaited<ReturnType<typeof Panel.studentTransferOptions>>>();
   const [source, setSource] = useState('');
   const [destination, setDestination] = useState('');
+  const [quota, setQuota] = useState('pro');
+  const [amount, setAmount] = useState(1);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const ready = Boolean(reason.trim() && (!isTransfer || (source && destination)));
+  const requestId = useRef<string | undefined>(undefined);
+  const ready = Boolean(reason.trim() && (!isTransfer || (source && destination)) && (!isQuota || (amount >= 1 && amount <= 100000)));
 
   useEffect(() => {
     if (!isTransfer) return;
@@ -198,13 +205,17 @@ function AccountOperationDialog({ operation, user, close, done }: {
     return () => { current = false; };
   }, [isTransfer, user.id, t]);
 
-  const title = isTransfer ? t('pu_transfer', 'Transfer classroom membership') : t('pu_telegram_unlink', 'Disconnect Telegram');
+  const title = isTransfer ? t('pu_transfer', 'Transfer classroom membership')
+    : isQuota ? t('pu_teacher_licenses', 'Teacher licenses') : t('pu_telegram_unlink', 'Disconnect Telegram');
   return <Modal open title={title} subtitle={displayName(user)} onClose={() => { if (!busy) close(); }}
     footer={<><button type="button" className="btn" disabled={busy} onClick={close}>{t('pt_cancel')}</button>
-      <button type="submit" className={`btn ${isTransfer ? 'primary' : 'danger'}`} form="account-operation" disabled={!ready || busy}>{title}</button></>}>
+      <button type="submit" className={`btn ${operation === 'telegram' ? 'danger' : 'primary'}`} form="account-operation" disabled={!ready || busy}>
+        {isQuota ? t('pu_allocate_licenses', 'Allocate licenses') : title}
+      </button></>}>
     {error && <Alert tone="danger">{error}</Alert>}
     <p>{isTransfer ? t('pu_transfer_retention', 'Previous attendance, assignments, and results stay with the original classroom.')
-      : t('pu_telegram_unlink_info', 'This disconnects Telegram and signs the user out. Linking again requires the normal verification process.')}</p>
+      : isQuota ? `PRO ${user.teacher_quota?.pro ?? 0} · Premium ${user.teacher_quota?.premium ?? 0}`
+        : t('pu_telegram_unlink_info', 'This disconnects Telegram and signs the user out. Linking again requires the normal verification process.')}</p>
     <form id="account-operation" className="pu-form" onSubmit={async (event) => {
       event.preventDefault();
       if (!ready || pending.current) return;
@@ -213,6 +224,10 @@ function AccountOperationDialog({ operation, user, close, done }: {
       setError('');
       try {
         if (isTransfer) await Panel.transferStudent(user.id, Number(source), Number(destination), reason);
+        else if (isQuota) {
+          requestId.current ??= crypto.randomUUID();
+          await Panel.allocateTeacherQuota(user.id, { quota_type: quota, amount, reason, request_id: requestId.current });
+        }
         else await Panel.disconnectTelegram(user.id, reason);
         done(t('pu_saved', 'Changes saved.'));
       } catch (err) { setError(err instanceof Error ? err.message : t('error')); }
@@ -232,7 +247,15 @@ function AccountOperationDialog({ operation, user, close, done }: {
           </select>
         </label>
       </>}
-      <label>{t('pt_delete_reason', 'Administrative reason')}<textarea required rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+      {isQuota && <>
+        <label>{t('pu_subscription', 'Subscription')}<select value={quota} disabled={busy} onChange={(event) => { requestId.current = undefined; setQuota(event.target.value); }}>
+          <option value="pro">PRO</option><option value="premium">Premium</option>
+        </select></label>
+        <label>{t('pu_license_count', 'Number of licenses')}<input type="number" required min={1} max={100000} value={amount} disabled={busy}
+          onChange={(event) => { requestId.current = undefined; setAmount(Number(event.target.value)); }} /></label>
+      </>}
+      <label>{t('pt_delete_reason', 'Administrative reason')}<textarea required rows={3} maxLength={500} value={reason} disabled={busy}
+        onChange={(event) => { requestId.current = undefined; setReason(event.target.value); }} /></label>
     </form>
   </Modal>;
 }
@@ -244,12 +267,12 @@ function SubscriptionEditor({ user, close, done }: { user: PanelUser; close: () 
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [history, setHistory] = useState<Awaited<ReturnType<typeof Panel.subscriptionHistory>>['history']>();
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof Panel.subscriptionHistory>>>();
   const requestId = useRef<string | undefined>(undefined);
   const inFlight = useRef(false);
   useEffect(() => {
     let current = true;
-    Panel.subscriptionHistory(user.id).then((result) => { if (current) setHistory(result.history); })
+    Panel.subscriptionHistory(user.id).then((result) => { if (current) setHistory(result); })
       .catch((err: unknown) => { if (current) setError(err instanceof Error ? err.message : t('error')); });
     return () => { current = false; };
   }, [user.id, t]);
@@ -285,9 +308,16 @@ function SubscriptionEditor({ user, close, done }: { user: PanelUser; close: () 
       <label>{t('pt_delete_reason', 'Administrative reason')}<textarea rows={3} maxLength={500} required value={reason} disabled={busy} onChange={(event) => { requestId.current = undefined; setReason(event.target.value); }} /></label>
     </form>
     <h3>{t('pu_subscription_history', 'Subscription history')}</h3>
-    {history?.length ? <ul className="pu-history">{history.map((entry, index) => <li key={`${entry.created_at}-${index}`}>
+    {history?.history.length ? <ul className="pu-history">{history.history.map((entry, index) => <li key={`${entry.created_at}-${index}`}>
       <strong>{t(`pu_event_${entry.action}`, entry.action)}{entry.details.plan && ` · ${entry.details.plan.toUpperCase()}`}</strong>
       <small>{formatDate(entry.created_at)}{entry.details.reason && ` · ${entry.details.reason}`}</small>
     </li>)}</ul> : <p className="muted">{history ? t('pu_no_history', 'No subscription activity yet.') : t('loading')}</p>}
+    {history && <>
+      <h3>{t('pu_verified_payments', 'Verified platform payments')}</h3>
+      {history.verified_payments?.length ? <ul className="pu-history">{history.verified_payments.map((payment) => <li key={payment.id}>
+        <strong>{payment.plan_name} · {payment.amount} {payment.currency}</strong>
+        <small>{formatDate(payment.created_at)} · {t(`pu_payment_${payment.status}`, payment.status)}</small>
+      </li>)}</ul> : <p className="muted">{t('pu_no_payments', 'No verified platform payments.')}</p>}
+    </>}
   </Modal>;
 }

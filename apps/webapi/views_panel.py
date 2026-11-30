@@ -19,7 +19,7 @@ from apps.accounts.services.admin_accounts import (
 )
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.organizations.models import LearningCenter
-from apps.payments.models import EntitlementAuditLog, PaymentRequest, SubscriptionPlan, UserSubscription
+from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentRequest, SubscriptionPlan, UserSubscription
 from apps.tests.admin_test_service import (
     annotate_test_metrics,
     apply_studio_tests_visibility_transition,
@@ -54,6 +54,7 @@ from .permissions import (
 )
 from .serializers import (
     EssayTopicSerializer,
+    PaymentHistorySerializer,
     QuestionAdminSerializer,
     TestAdminSerializer,
     UserAdminSerializer,
@@ -811,7 +812,7 @@ def topic_detail_view(request, topic_id: int):
 @api_view(["GET"])
 @permission_classes([IsPanelAdmin])
 def users_view(request):
-    qs = User.objects.select_related("subscription__plan", "branch", "learning_center")
+    qs = User.objects.select_related("subscription__plan", "branch", "learning_center", "teacher_profile")
     q = (request.GET.get("q") or "").strip()
     role = (request.GET.get("role") or "").strip()
     status = (request.GET.get("status") or "").strip()
@@ -1109,7 +1110,11 @@ def user_subscription_view(request, user_id: int):
         EntitlementAuditLog.Action.REVOKE_SUBSCRIPTION,
         EntitlementAuditLog.Action.EXPIRE_SUBSCRIPTION,
     )).order_by("-created_at", "-pk")
-    return Response({"history": list(history.values("action", "created_at", "details")[:40])})
+    payments = PaymentHistory.objects.filter(user=target, status__in=(
+        PaymentHistory.PaymentStatus.COMPLETED, PaymentHistory.PaymentStatus.REFUNDED,
+    )).select_related("plan").order_by("-created_at", "-pk")
+    return Response({"history": list(history.values("action", "created_at", "details")[:40]),
+                     "verified_payments": PaymentHistorySerializer(payments[:40], many=True).data})
 
 
 @api_view(["POST"])
@@ -1484,32 +1489,50 @@ def panel_attendance_export_view(request):
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@transaction.atomic
 def allocate_teacher_quota_view(request, teacher_id):
     """
     Superadmin ustoz hisobiga PRO yoki PREMIUM litsenziyalar kvotasini yuklaydi.
     POST /api/v1/panel/teachers/<id>/allocate-quota/
     """
     from apps.accounts.models import TeacherProfile
+    from uuid import UUID
 
-    teacher = get_object_or_404(User, id=teacher_id)
-    profile, _ = TeacherProfile.objects.get_or_create(teacher=teacher)
+    teacher = get_object_or_404(User.objects.select_for_update(), id=teacher_id, role=User.Role.TEACHER, is_active=True)
+    quota_type = str(request.data.get("quota_type", "pro")).lower()
+    reason = request.data.get("reason", "Platform license allocation")
+    keys = ("amount", "pro_quota", "premium_quota")
+    try:
+        amount, pro_quota, premium_quota = (int(request.data.get(key, 0)) for key in keys)
+        request_id = request.data.get("request_id")
+        request_id = str(UUID(request_id)) if request_id is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return Response({"detail": "Enter a whole-number quota and a valid request identifier."}, status=400)
+    if quota_type not in {"pro", "premium"} or any(not 0 <= value <= 100000 for value in (amount, pro_quota, premium_quota)):
+        return Response({"detail": "Choose a supported plan and a quota from 0 to 100,000."}, status=400)
+    if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 500:
+        return Response({"detail": "Enter an administrative reason, up to 500 characters."}, status=400)
+    pro_quota += amount if quota_type == "pro" else 0
+    premium_quota += amount if quota_type == "premium" else 0
+    if not pro_quota and not premium_quota:
+        return Response({"detail": "Allocate at least one license."}, status=400)
 
-    quota_type = request.data.get("quota_type", "pro").lower()
-    amount = int(request.data.get("amount", 0))
-    pro_quota = int(request.data.get("pro_quota", 0))
-    premium_quota = int(request.data.get("premium_quota", 0))
-
-    if amount > 0:
-        if quota_type == "premium":
-            profile.premium_quota_balance += amount
-        else:
-            profile.pro_quota_balance += amount
-    if pro_quota > 0:
+    profile, _ = TeacherProfile.objects.select_for_update().get_or_create(teacher=teacher)
+    change = {"request_id": request_id, "pro_quota": pro_quota, "premium_quota": premium_quota}
+    prior = AdministrativeAuditEvent.objects.filter(
+        actor_id=request.user.pk, subject_id=teacher.pk, action="account.teacher_quota_allocated",
+        details__request_id=request_id,
+    ).first() if request_id is not None else None
+    if prior is not None and (prior.details != change or prior.reason != reason.strip()):
+        return Response({"detail": "This request identifier was used with different information."}, status=409)
+    if prior is None:
         profile.pro_quota_balance += pro_quota
-    if premium_quota > 0:
         profile.premium_quota_balance += premium_quota
-
-    profile.save()
+        profile.save(update_fields=["pro_quota_balance", "premium_quota_balance"])
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk, subject_id=teacher.pk, action="account.teacher_quota_allocated",
+            reason=reason.strip(), details=change,
+        )
     return Response(
         {
             "status": "success",

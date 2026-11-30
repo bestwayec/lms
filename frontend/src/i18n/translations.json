@@ -1,5 +1,12 @@
 {
   "uz": {
+    "pu_teacher_licenses": "Ustoz litsenziyalari",
+    "pu_allocate_licenses": "Litsenziya ajratish",
+    "pu_license_count": "Litsenziyalar soni",
+    "pu_verified_payments": "Tasdiqlangan platforma to‘lovlari",
+    "pu_no_payments": "Tasdiqlangan platforma to‘lovi yo‘q.",
+    "pu_payment_completed": "Tasdiqlangan",
+    "pu_payment_refunded": "Qaytarilgan",
     "pu_transfer": "Guruh a’zoligini o‘tkazish",
     "pu_transfer_retention": "Avvalgi davomat, topshiriqlar va natijalar eski guruhda saqlanadi.",
     "pu_source_classroom": "Joriy guruh",
@@ -3817,6 +3824,13 @@
     "paywall_perk_law_mocks": "Huquq bo‘yicha to‘liq testlar"
   },
   "ru": {
+    "pu_teacher_licenses": "Лицензии преподавателя",
+    "pu_allocate_licenses": "Выделить лицензии",
+    "pu_license_count": "Количество лицензий",
+    "pu_verified_payments": "Подтверждённые платежи платформы",
+    "pu_no_payments": "Подтверждённых платежей платформы нет.",
+    "pu_payment_completed": "Подтверждено",
+    "pu_payment_refunded": "Возвращён",
     "pu_transfer": "Перевести в другую группу",
     "pu_transfer_retention": "Прежняя посещаемость, задания и результаты сохраняются в исходной группе.",
     "pu_source_classroom": "Текущая группа",
@@ -7634,6 +7648,13 @@
     "paywall_perk_law_mocks": "Полные тесты по праву"
   },
   "en": {
+    "pu_teacher_licenses": "Teacher licenses",
+    "pu_allocate_licenses": "Allocate licenses",
+    "pu_license_count": "Number of licenses",
+    "pu_verified_payments": "Verified platform payments",
+    "pu_no_payments": "No verified platform payments.",
+    "pu_payment_completed": "Completed",
+    "pu_payment_refunded": "Refunded",
     "pu_transfer": "Transfer classroom membership",
     "pu_transfer_retention": "Previous attendance, assignments, and results stay with the original classroom.",
     "pu_source_classroom": "Current classroom",

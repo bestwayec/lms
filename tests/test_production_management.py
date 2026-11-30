@@ -12,7 +12,7 @@ from apps.courses.invitation_service import create_group_invitation
 from apps.courses.models import Course, GroupEnrollment, GroupMembershipHistory, StudentGroup
 from apps.notifications.models import TelegramAuthToken
 from apps.organizations.models import LearningCenter
-from apps.payments.models import EntitlementAuditLog, SubscriptionPlan, UserSubscription
+from apps.payments.models import EntitlementAuditLog, PaymentHistory, SubscriptionPlan, UserSubscription
 from apps.tests.models import Question, Test, TestAttempt
 
 pytestmark = pytest.mark.django_db
@@ -252,6 +252,31 @@ def test_subscription_grant_and_revocation_preserve_history_and_deduplicate(owne
     history = client.get(path + "subscription/").json()["history"]
     assert [item["action"] for item in history] == ["revoke_subscription", "activate_subscription"]
     assert not UserSubscription.objects.get(user=student).is_active
+
+
+def test_subscription_history_lists_only_verified_platform_payments(owner, student):
+    plan, _ = SubscriptionPlan.objects.update_or_create(plan_type="pro", defaults={"name": "PRO", "is_active": True})
+    for status in (PaymentHistory.PaymentStatus.COMPLETED, PaymentHistory.PaymentStatus.PENDING):
+        PaymentHistory.objects.create(user=student, plan=plan, amount=15, payment_method="fixture", status=status)
+    client = APIClient()
+    client.force_authenticate(owner)
+    committed = client.get(f"/api/v1/panel/users/{student.pk}/subscription/").json()["verified_payments"]
+    assert len(committed) == 1 and committed[0]["status"] == PaymentHistory.PaymentStatus.COMPLETED
+
+
+def test_admin_teacher_license_allocation_is_audited_and_idempotent(owner, teacher):
+    profile, _ = TeacherProfile.objects.get_or_create(teacher=teacher)
+    before = profile.pro_quota_balance
+    client = APIClient()
+    path = f"/api/v1/panel/teachers/{teacher.pk}/allocate-quota/"
+    payload = {"quota_type": "pro", "amount": 8, "reason": "Fixture license allocation", "request_id": str(uuid4())}
+    client.force_authenticate(teacher)
+    assert client.post(path, payload).status_code == 403
+    client.force_authenticate(owner)
+    for _ in range(2):
+        assert client.post(path, payload).json()["pro_quota_balance"] == before + 8
+    assert client.post(path, {**payload, "amount": 10}).status_code == 409
+    assert AdministrativeAuditEvent.objects.filter(action="account.teacher_quota_allocated", subject_id=teacher.pk).count() == 1
 
 
 def test_teacher_tuition_payment_and_subscription_use_separate_idempotent_actions(teacher, student):

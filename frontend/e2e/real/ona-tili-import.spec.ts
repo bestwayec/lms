@@ -249,6 +249,8 @@ print(test.id)`]);
     await sp.goto('/my-homework');
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash|Davom ettirish/ }).click();
+    await expect(sp).toHaveURL(new RegExp(`/tests/${testId}(?:\\?|$)`));
+    await expect(sp.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
     const practice = sp.getByRole('button', { name: /mashq|practice/i });
     await practice.click();

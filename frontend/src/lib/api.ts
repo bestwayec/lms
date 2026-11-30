@@ -1716,6 +1716,7 @@ export interface PanelUser {
   subscription_expires_at: string | null;
   subscription_active: boolean;
   telegram_status?: 'unlinked' | 'unverified' | 'verified';
+  teacher_quota?: { pro: number; premium: number } | null;
 }
 
 export const Panel = {
@@ -1900,6 +1901,8 @@ export const Panel = {
   disconnectTelegram: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/disconnect-telegram/`, {
     method: 'POST', body: JSON.stringify({ reason }),
   }),
+  allocateTeacherQuota: (id: number, payload: { quota_type: string; amount: number; reason: string; request_id: string }) =>
+    api<{ message: string }>(`/api/v1/panel/teachers/${id}/allocate-quota/`, { method: 'POST', body: JSON.stringify(payload) }),
   grantSubscription: (id: number, payload: { plan_type: string; days: number; reason: string; request_id: string }) =>
     api<{ status: string; message: string; user: PanelUser }>(
       `/api/v1/panel/users/${id}/grant-subscription/`,
@@ -1908,7 +1911,10 @@ export const Panel = {
         body: JSON.stringify(payload),
       },
     ),
-  subscriptionHistory: (id: number) => api<{ history: { action: string; created_at: string; details: { plan?: string; reason?: string } }[] }>(`/api/v1/panel/users/${id}/subscription/`),
+  subscriptionHistory: (id: number) => api<{
+    history: { action: string; created_at: string; details: { plan?: string; reason?: string } }[];
+    verified_payments: { id: number; plan_name: string; amount: string; currency: string; status: 'completed' | 'refunded'; created_at: string }[];
+  }>(`/api/v1/panel/users/${id}/subscription/`),
   revokeSubscription: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/subscription/`, {
     method: 'POST', body: JSON.stringify({ reason }),
   }),
