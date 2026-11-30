@@ -3438,8 +3438,16 @@ export interface LeagueLeaderboardResponse {
   resets_in_hours: number;
 }
 
+// Layout and Dashboard both ask for the streak on first paint: share one request.
+let streakInFlight: Promise<StreakInfoResponse> | null = null;
+
 export const GamificationApi = {
-  streak: () => api<StreakInfoResponse>('/api/v1/gamification/streak/'),
+  streak: () => {
+    streakInFlight ??= api<StreakInfoResponse>('/api/v1/gamification/streak/').finally(() => {
+      streakInFlight = null;
+    });
+    return streakInFlight;
+  },
   league: () => api<LeagueLeaderboardResponse>('/api/v1/gamification/league/'),
 };
 

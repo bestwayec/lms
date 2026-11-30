@@ -63,6 +63,26 @@ const TeacherGradebook = lazyPage(() => import('./pages/TeacherGradebook'));
 const Tests = lazyPage(() => import('./pages/Tests'));
 const SmartTestCreate = lazyPage(() => import('./pages/SmartTestCreate'));
 const Tma = lazyPage(() => import('./pages/Tma'));
+
+// Start downloading the entry route's chunk while /api/auth/me is in flight,
+// instead of after it (the lazy route otherwise waits for auth to resolve).
+// Dynamic imports share one module record, so React.lazy reuses this fetch.
+const ROUTE_PRELOADS: [RegExp, () => Promise<unknown>][] = [
+  [/^\/dashboard(\/|$)/, () => import('./pages/DashboardRouter')],
+  [/^\/tma(\/|$)/, () => import('./pages/Tma')],
+];
+if (typeof window !== 'undefined') {
+  const path = window.location.pathname;
+  let signedIn = false;
+  try {
+    signedIn = Boolean(window.sessionStorage.getItem('lms_access') || window.localStorage.getItem('lms_access'));
+  } catch {
+    signedIn = false;
+  }
+  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(path))
+    ?? (path === '/' && signedIn ? ROUTE_PRELOADS[0] : undefined);
+  if (match) void match[1]().catch(() => undefined);
+}
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
 const TournamentLive = lazyPage(() => import('./pages/TournamentLive'));
 const EnterpriseDashboard = lazyPage(() => import('./pages/EnterpriseDashboard'));
