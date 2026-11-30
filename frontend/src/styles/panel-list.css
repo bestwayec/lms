@@ -139,3 +139,5 @@
 .lesson-editor__dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
 .lesson-editor__check { display: flex !important; align-items: center; gap: .5rem; font-weight: 400 !important; }
 .lesson-editor__check input { width: auto; }
+.lesson-editor input[type="file"] { padding: .4rem; border: 1px dashed var(--border-strong); border-radius: var(--r-md); background: var(--bg-elevated); color: var(--text-secondary); }
+.lesson-editor input[type="file"]::file-selector-button { margin-inline-end: .75rem; padding: .45rem .8rem; border: 1px solid var(--border-subtle); border-radius: var(--r-sm, 8px); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer; }
