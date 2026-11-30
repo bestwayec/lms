@@ -3,6 +3,7 @@
  * (apps/tests/views_studio.py). Block shapes mirror apps/tests/studio_service.py.
  */
 import { api } from './api';
+import type { BankItem } from './studioBuilder';
 
 export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short';
 export type SectionCode = 'GENERAL' | 'READING' | 'LISTENING';
@@ -299,6 +300,11 @@ export const StudioApi = {
   },
   analysis: (id: number | string, groupId?: number | null) =>
     api.get<ItemAnalysis>(`${BASE}/tests/${id}/analysis/${groupId ? `?group=${groupId}` : ''}`),
+  bank: (params: { subject?: string; q?: string; type?: string; exclude_test?: number }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<{ results: BankItem[] }>(`/api/v1/teacher/studio/bank/?${sp.toString()}`);
+  },
   uploadMedia: (file: File, kind: 'audio' | 'image') => {
     const fd = new FormData();
     fd.append('file', file);
@@ -435,3 +441,8 @@ export function answerChoices(b: StudioBlock, q: StudioQuestion): string[] | nul
   if (b.type === 'tfng') return b.options.length ? b.options : TF_LABELS;
   return null;
 }
+
+
+
+export type { BankItem, SubjectTemplate } from './studioBuilder';
+export { blocksFromBank, blocksFromTemplate, SUBJECT_TEMPLATES } from './studioBuilder';

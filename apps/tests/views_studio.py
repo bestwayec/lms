@@ -317,3 +317,16 @@ def studio_readiness_view(request, test_id: int):
     test = _own_test(request, test_id)
     issues = check_mock_publish_readiness(test)
     return Response({"ready": len(issues) == 0, "issues": issues}, status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_question_bank_view(request):
+    exclude = request.GET.get("exclude_test")
+    return Response({"results": svc.question_bank(
+        request.user,
+        subject=(request.GET.get("subject") or "")[:20],
+        query=request.GET.get("q") or "",
+        block_type=(request.GET.get("type") or "")[:20],
+        exclude_test=int(exclude) if exclude and exclude.isdecimal() and len(exclude) < 12 else None,
+    )})

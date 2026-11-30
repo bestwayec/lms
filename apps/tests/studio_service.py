@@ -1311,3 +1311,50 @@ def import_test_file(data: bytes, filename: str = "", default_section: str = "GE
         "questions_count": sum(len(b["questions"]) for b in blocks),
         "detected_answers": sum(1 for b in blocks for q in b["questions"] if q.get("answer")),
     }
+
+
+# ---------------------------------------------------------------------------
+# Question Bank: reuse questions from the teacher's own Studio tests
+# ---------------------------------------------------------------------------
+BANK_TEST_LIMIT = 40
+BANK_ITEM_LIMIT = 200
+
+
+def question_bank(user, *, subject: str = "", query: str = "", block_type: str = "", exclude_test: int | None = None):
+    """Questions from the teacher's own Studio tests (platform admins: all), newest tests first.
+
+    Each item carries the block context it needs (type, shared options for
+    matching/TFNG, passage) so it can be inserted into another test as is.
+    Answer keys are returned because the caller owns the source test.
+    """
+    tests = teacher_tests(user).exclude(status=Test.Status.ARCHIVED).filter(
+        questions__config__has_key="studio_type",
+    ).distinct().order_by("-updated_at", "-pk")
+    if subject:
+        tests = tests.filter(subject=subject)
+    if exclude_test:
+        tests = tests.exclude(pk=exclude_test)
+    needle = (query or "").strip().lower()[:100]
+    items: list[dict[str, Any]] = []
+    for test in tests[:BANK_TEST_LIMIT]:
+        for block in load_blocks(test):
+            if block["type"] == "gap" or (block_type and block["type"] != block_type):
+                continue
+            for q in block["questions"]:
+                if needle and needle not in (q.get("text") or "").lower():
+                    continue
+                items.append({
+                    "id": f"{test.pk}:{q['number']}",
+                    "test_id": test.pk,
+                    "test_title": test.title,
+                    "subject": test.subject,
+                    "type": block["type"],
+                    "section": block.get("section") or "GENERAL",
+                    "topic": block.get("topic") or "",
+                    "block_options": block.get("options") or [],
+                    "passage": (block.get("passage") or "")[:2000],
+                    "question": {k: q.get(k) for k in ("text", "options", "answer", "multiple_answers", "points", "explanation")},
+                })
+                if len(items) >= BANK_ITEM_LIMIT:
+                    return items
+    return items

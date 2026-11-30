@@ -25,6 +25,7 @@ import BlockCard from '../components/studio/BlockCard';
 import AnswerMatrix from '../components/studio/AnswerMatrix';
 import StudentPreview from '../components/studio/StudentPreview';
 import AssignDialog from '../components/studio/AssignDialog';
+import QuestionBank from '../components/studio/QuestionBank';
 import {
   ASSESSMENT_CATEGORIES,
   BLOCK_TYPES,
@@ -32,6 +33,9 @@ import {
   STUDIO_SUBJECTS,
   StudioApi,
   blankMcqBlock,
+  blocksFromBank,
+  blocksFromTemplate,
+  SUBJECT_TEMPLATES,
   emptyBlock,
   nextNumber,
   withKeys,
@@ -114,6 +118,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
   const [detail, setDetail] = useState<StudioDetail | null>(null);
   const [issues, setIssues] = useState<StudioIssue[]>([]);
   const [tab, setTab] = useState<Tab>(id ? 'blocks' : 'paste');
+  const [bankOpen, setBankOpen] = useState(false);
   const [paste, setPaste] = useState('');
   const [parseInfo, setParseInfo] = useState<ParseResult['warnings'] | null>(null);
   const [fileImportPreview, setFileImportPreview] = useState<FileImportResult | null>(null);
@@ -961,6 +966,19 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
                       ))}
                     </div>
                     <div className="studio-quickadd card" style={{ padding: 10, margin: '10px 0', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="muted small">{t('studio_templates')}:</span>
+                      {(SUBJECT_TEMPLATES[meta.subject] ?? []).map((tpl) => (
+                        <button key={tpl.id} type="button" className="btn sm"
+                          title={tpl.parts.map((p) => `${p.count} × ${t(`studio_type_${p.type}`, p.type)}`).join(' + ')}
+                          onClick={() => editBlocks([...blocks, ...blocksFromTemplate(tpl, nextNumber(blocks))])}>
+                          {t(`studio_tpl_${tpl.id}`, tpl.id)}
+                        </button>
+                      ))}
+                      <button type="button" className="btn sm secondary" onClick={() => setBankOpen(true)}>
+                        {t('studio_bank_open')}
+                      </button>
+                    </div>
+                    <div className="studio-quickadd card" style={{ padding: 10, margin: '10px 0', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="muted small">{t('studio_add_type', '+ Savol qo‘shish')}:</span>
                       {BLOCK_TYPES.map((bt, i) => (
                         <button key={bt} type="button" className="btn sm" onClick={() => addBlock(bt)} title={`Alt+${i + 1}`}>
@@ -1416,6 +1434,18 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
         </section>
       )}
 
+      {bankOpen && (
+        <QuestionBank
+          subject={meta.subject}
+          excludeTest={detail?.test.id}
+          onClose={() => setBankOpen(false)}
+          onInsert={(items) => {
+            editBlocks([...blocks, ...blocksFromBank(items, nextNumber(blocks))]);
+            setBankOpen(false);
+            setNotice(t('studio_bank_inserted').replace('{n}', String(items.length)));
+          }}
+        />
+      )}
       {assignOpen && detail && (
         <AssignDialog
           testId={detail.test.id}

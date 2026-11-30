@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, ImagePlus, Music, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, GripVertical, ImagePlus, Music, Plus, Trash2, X } from 'lucide-react';
 import { useLang } from '../../i18n/LangContext';
 import {
   BLOCK_TYPES,
@@ -77,14 +77,50 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
     set({ questions: nextQs });
   };
 
-  const moveQuestion = (qi: number, dir: -1 | 1) => {
-    const target = qi + dir;
-    if (target < 0 || target >= block.questions.length) return;
+  const reorderQuestion = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= block.questions.length) return;
     const nextQs = [...block.questions];
-    const temp = nextQs[qi];
-    nextQs[qi] = nextQs[target];
-    nextQs[target] = temp;
-    set({ questions: nextQs });
+    const [moved] = nextQs.splice(from, 1);
+    nextQs.splice(to, 0, moved);
+    // Positions stay 1..n inside the block: keep the original number sequence.
+    const numbers = block.questions.map((q) => q.number);
+    set({ questions: nextQs.map((q, i) => ({ ...q, number: numbers[i] })) });
+    setSelected((prev) => prev.size ? new Set() : prev);
+    setAnnounce(t('studio_moved_to').replace('{n}', String(to + 1)));
+  };
+  const moveQuestion = (qi: number, dir: -1 | 1) => reorderQuestion(qi, qi + dir);
+
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkPoints, setBulkPoints] = useState('');
+  const [announce, setAnnounce] = useState('');
+  const toggleSelected = (qi: number) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(qi)) next.delete(qi); else next.add(qi);
+    return next;
+  });
+  const bulkDelete = () => {
+    if (selected.size >= block.questions.length) return; // a block keeps at least one question
+    set({ questions: block.questions.filter((_, i) => !selected.has(i)) });
+    setSelected(new Set());
+  };
+  const bulkDuplicate = () => {
+    let n = nextNumber;
+    const copies = block.questions.filter((_, i) => selected.has(i)).map((q) => ({ ...q, options: [...q.options], number: n++ }));
+    set({ questions: [...block.questions, ...copies] });
+    setSelected(new Set());
+  };
+  const bulkSetPoints = () => {
+    const points = Number(bulkPoints);
+    if (!Number.isFinite(points) || points < 1 || points > 100) return;
+    set({ questions: block.questions.map((q, i) => (selected.has(i) ? { ...q, points } : q)) });
+    setSelected(new Set());
+    setBulkPoints('');
+  };
+  const bulkClearAnswers = () => {
+    set({ questions: block.questions.map((q, i) => (selected.has(i) ? { ...q, answer: '' } : q)) });
+    setSelected(new Set());
   };
 
   const upload = async (file: File | undefined, kind: 'audio' | 'image') => {
@@ -318,14 +354,70 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
           )}
         </div>
       ) : (
+        <>
+        <p className="sr-only" aria-live="polite">{announce}</p>
+        {selected.size > 0 && (
+          <div className="studio-bulk" role="toolbar" aria-label={t('studio_bulk_label')}>
+            <strong>{t('studio_bulk_selected').replace('{n}', String(selected.size))}</strong>
+            <label className="studio-bulk__points">
+              {t('studio_points', 'Ball')}
+              <input type="number" min={1} max={100} value={bulkPoints} onChange={(e) => setBulkPoints(e.target.value)} />
+            </label>
+            <button type="button" className="btn sm" onClick={bulkSetPoints} disabled={!bulkPoints}>{t('studio_bulk_points')}</button>
+            <button type="button" className="btn sm" onClick={bulkDuplicate}>{t('studio_bulk_duplicate')}</button>
+            <button type="button" className="btn sm" onClick={bulkClearAnswers}>{t('studio_bulk_clear')}</button>
+            <button type="button" className="btn sm danger" onClick={bulkDelete}
+              disabled={selected.size >= block.questions.length}>{t('studio_bulk_delete')}</button>
+            <button type="button" className="btn sm ghost" onClick={() => setSelected(new Set())}>{t('cancel')}</button>
+          </div>
+        )}
         <ol className="studio-qs">
           {block.questions.map((q, qi) => {
             const missing = has(issues, 'missing_answer', q.number);
             const multipleAnswers = q.multiple_answers ?? q.answer.includes(',');
             const correctChoices = q.answer.split(',');
             return (
-              <li key={qi} className={`studio-q${missing || has(issues, 'duplicate_number', q.number) ? ' has-issue' : ''}`}>
+              <li
+                key={qi}
+                className={`studio-q${missing || has(issues, 'duplicate_number', q.number) ? ' has-issue' : ''}${dragOver === qi ? ' is-drop' : ''}${selected.has(qi) ? ' is-selected' : ''}`}
+                onDragOver={(e) => { if (dragFrom !== null) { e.preventDefault(); setDragOver(qi); } }}
+                onDragLeave={() => setDragOver((v) => (v === qi ? null : v))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragFrom !== null) reorderQuestion(dragFrom, qi);
+                  setDragFrom(null);
+                  setDragOver(null);
+                }}
+              >
                 <div className="studio-q__row">
+                  <input
+                    type="checkbox"
+                    className="studio-q__select"
+                    checked={selected.has(qi)}
+                    onChange={() => toggleSelected(qi)}
+                    aria-label={t('studio_select_q').replace('{n}', String(q.number))}
+                  />
+                  <button
+                    type="button"
+                    className="studio-icon studio-q__grip"
+                    draggable
+                    onDragStart={(e) => { setDragFrom(qi); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(qi)); }}
+                    onDragEnd={() => { setDragFrom(null); setDragOver(null); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        const to = qi + (e.key === 'ArrowUp' ? -1 : 1);
+                        reorderQuestion(qi, to);
+                        requestAnimationFrame(() => {
+                          rootRef.current?.querySelectorAll<HTMLButtonElement>('.studio-q__grip')[to]?.focus();
+                        });
+                      }
+                    }}
+                    aria-label={t('studio_reorder_handle').replace('{n}', String(q.number))}
+                    aria-roledescription={t('studio_reorder_role')}
+                  >
+                    <GripVertical size={14} aria-hidden="true" />
+                  </button>
                   <input
                     className={`studio-q__num${has(issues, 'duplicate_number', q.number) ? ' is-invalid' : ''}`}
                     type="number"
@@ -511,6 +603,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
             );
           })}
         </ol>
+        </>
       )}
 
       {block.type !== 'gap' && (

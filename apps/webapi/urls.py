@@ -53,6 +53,7 @@ urlpatterns = [
     path("teacher/studio/package/import/", views_studio.studio_package_import_view, name="studio-package-import"),
     path("teacher/studio/media/", views_studio.studio_media_view, name="studio-media"),
     path("teacher/studio/import-file/", views_studio.studio_import_file_view, name="studio-import-file"),
+    path("teacher/studio/bank/", views_studio.studio_question_bank_view, name="studio-question-bank"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),
