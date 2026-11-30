@@ -4,26 +4,14 @@ import type { FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Billing, PaymentsApi, type PaymentReceiptItem } from '../lib/api';
-import {
-  DEFAULT_CARD_HOLDER,
-  DEFAULT_CARD_NUMBER,
-  DEFAULT_CARD_NUMBER_RAW,
-  useCardInfo,
-} from '../lib/useCardInfo';
+import { useCardInfo } from '../lib/useCardInfo';
+import CardGate from '../components/CardGate';
 import { CopyIcon, CreditCardIcon, CheckIcon } from '../components/icons';
-
-// Strictly 3 commercial subscription plans: START / STARTER (7 000), PRO (15 000 - recommended), PREMIUM (27 000)
-const PLAN_PRICES = {
-  starter: 7000,
-  pro: 15000,
-  premium: 27000,
-} as const;
 
 const plans: {
   id: 'starter' | 'pro' | 'premium';
   name: string;
   priceKey: 'starter_price' | 'pro_price' | 'premium_price';
-  defaultPrice: number;
   emoji: string;
   badgeUz?: string | null;
   badgeRu?: string | null;
@@ -36,7 +24,6 @@ const plans: {
     id: 'starter',
     name: 'STARTER',
     priceKey: 'starter_price',
-    defaultPrice: 7000,
     emoji: '⚡',
     badgeUz: null,
     badgeRu: null,
@@ -66,7 +53,6 @@ const plans: {
     id: 'pro',
     name: 'PRO',
     priceKey: 'pro_price',
-    defaultPrice: 15000,
     emoji: '🚀',
     badgeUz: '⭐ Eng ommabop / Tavsiya etiladi',
     badgeRu: '⭐ Самый популярный / Рекомендуется',
@@ -96,7 +82,6 @@ const plans: {
     id: 'premium',
     name: 'PREMIUM',
     priceKey: 'premium_price',
-    defaultPrice: 27000,
     emoji: '👑',
     badgeUz: null,
     badgeRu: null,
@@ -141,11 +126,11 @@ export default function Subscribe() {
   }
   const card = useCardInfo();
   const cardInfo = {
-    card_number: card.info?.card_number || DEFAULT_CARD_NUMBER,
-    card_holder: card.info?.card_holder || DEFAULT_CARD_HOLDER,
-    starter_price: PLAN_PRICES.starter,
-    pro_price: PLAN_PRICES.pro,
-    premium_price: PLAN_PRICES.premium,
+    card_number: card.info?.card_number ?? '',
+    card_holder: card.info?.card_holder ?? '',
+    starter_price: Number(card.info?.starter_price ?? 0),
+    pro_price: Number(card.info?.pro_price ?? 0),
+    premium_price: Number(card.info?.premium_price ?? 0),
   };
   const [copied, setCopied] = useState(false);
 
@@ -208,7 +193,8 @@ export default function Subscribe() {
   }, [planId, queryPlan]);
 
   const handleCopy = async (text: string) => {
-    const rawDigits = (text || DEFAULT_CARD_NUMBER).replace(/\s+/g, '') || DEFAULT_CARD_NUMBER_RAW;
+    const rawDigits = text.replace(/\s+/g, '');
+    if (!rawDigits) return;
     try {
       await navigator.clipboard.writeText(rawDigits);
       setCopied(true);
@@ -245,10 +231,14 @@ export default function Subscribe() {
     }
   };
 
-  const currentPrice = PLAN_PRICES[selectedPlan] ?? 15000;
+  const currentPrice = cardInfo[`${selectedPlan}_price`];
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (card.status !== 'ready' || !currentPrice) {
+      setUploadError(t('pay_card_error'));
+      return;
+    }
     if (!selectedFile) {
       setUploadError(t('sub_select_receipt_error'));
       return;
@@ -313,7 +303,8 @@ export default function Subscribe() {
           {plans.map((p) => {
             const isSelected = selectedPlan === p.id;
             const isPro = p.id === 'pro';
-            const priceVal = PLAN_PRICES[p.id] ?? p.defaultPrice;
+            const priceVal = cardInfo[p.priceKey];
+            if (!priceVal) return null;
             const features = lang === 'ru' ? p.featuresRu : lang === 'en' ? p.featuresEn : p.featuresUz;
             const badgeText = isPro
               ? (lang === 'ru' ? p.badgeRu : lang === 'en' ? p.badgeEn : p.badgeUz)
@@ -436,6 +427,7 @@ export default function Subscribe() {
           <strong style={{ color: 'var(--warning-text)' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
         </p>
 
+        {card.status !== 'ready' || !currentPrice ? <CardGate status={card.status === 'ready' ? 'error' : card.status} onRetry={card.reload} /> : <>
         <div
           style={{
             background: 'linear-gradient(135deg, #1e293b, #0f172a)',
@@ -464,12 +456,12 @@ export default function Subscribe() {
                 userSelect: 'all',
               }}
             >
-              {cardInfo.card_number || DEFAULT_CARD_NUMBER}
+              {cardInfo.card_number}
             </span>
             <button
               type="button"
               className="btn sm"
-              onClick={() => void handleCopy(cardInfo.card_number || DEFAULT_CARD_NUMBER)}
+              onClick={() => void handleCopy(cardInfo.card_number)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -495,7 +487,7 @@ export default function Subscribe() {
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 20, paddingTop: 16, borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
             <div>
               <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_card_holder')}</span>
-              <strong style={{ fontSize: 14, color: '#f8fafc' }}>{cardInfo.card_holder || DEFAULT_CARD_HOLDER}</strong>
+              <strong style={{ fontSize: 14, color: '#f8fafc' }}>{cardInfo.card_holder}</strong>
             </div>
             <div style={{ textAlign: 'right' }}>
               <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}</span>
@@ -503,6 +495,7 @@ export default function Subscribe() {
             </div>
           </div>
         </div>
+        </>}
       </div>
 
       {/* Step 3: Receipt Upload Form */}
@@ -600,7 +593,7 @@ export default function Subscribe() {
           <button
             type="submit"
             className="btn primary btn-glow"
-            disabled={!selectedFile || uploading}
+            disabled={!selectedFile || uploading || card.status !== 'ready' || !currentPrice}
             style={{
               width: '100%',
               padding: '12px 20px',

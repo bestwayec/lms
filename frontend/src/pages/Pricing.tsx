@@ -6,12 +6,7 @@ import { PaymentsApi } from '../lib/api';
 import { CreditCardIcon, CheckIcon, CopyIcon, ZapIcon } from '../components/icons';
 import CardPaymentModal from '../components/CardPaymentModal';
 import SafeBoldText from '../components/SafeBoldText';
-import {
-  DEFAULT_CARD_HOLDER,
-  DEFAULT_CARD_NUMBER,
-  DEFAULT_CARD_NUMBER_RAW,
-  useCardInfo,
-} from '../lib/useCardInfo';
+import { useCardInfo } from '../lib/useCardInfo';
 
 const PLAN_PRICES = {
   starter: 7000,
@@ -25,8 +20,8 @@ export default function Pricing() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const card = useCardInfo();
   const cardInfo = {
-    card_number: card.info?.card_number || DEFAULT_CARD_NUMBER,
-    card_holder: card.info?.card_holder || DEFAULT_CARD_HOLDER,
+    card_number: card.info?.card_number ?? '',
+    card_holder: card.info?.card_holder ?? '',
   };
   const [copied, setCopied] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -40,7 +35,7 @@ export default function Pricing() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleCopy = (text: string) => {
-    const raw = (text || DEFAULT_CARD_NUMBER).replace(/\s+/g, '') || DEFAULT_CARD_NUMBER_RAW;
+    const raw = (text).replace(/\s+/g, '');
     navigator.clipboard.writeText(raw);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -292,12 +287,12 @@ export default function Pricing() {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 24, fontFamily: '"JetBrains Mono", monospace', letterSpacing: 2, fontWeight: 700 }}>
-            {cardInfo.card_number || DEFAULT_CARD_NUMBER}
+            {cardInfo.card_number}
           </span>
           <button
             type="button"
             className="btn sm"
-            onClick={() => handleCopy(cardInfo.card_number || DEFAULT_CARD_NUMBER)}
+            onClick={() => handleCopy(cardInfo.card_number)}
             style={{
               background: copied ? '#10b981' : 'rgba(255, 255, 255, 0.1)',
               border: '1px solid rgba(255, 255, 255, 0.2)',
@@ -311,7 +306,7 @@ export default function Pricing() {
         <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 12, marginBottom: 16 }}>
           <div>
             <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_card_holder')}:</span>
-            <strong>{cardInfo.card_holder || DEFAULT_CARD_HOLDER}</strong>
+            <strong>{cardInfo.card_holder}</strong>
           </div>
           <div style={{ textAlign: 'right' }}>
             <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}:</span>

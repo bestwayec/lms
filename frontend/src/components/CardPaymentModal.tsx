@@ -1,12 +1,8 @@
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { CheckIcon, CopyIcon, CreditCardIcon, XIcon, ZapIcon } from './icons';
 import { BillingApi, type PaymentReceiptItem } from '../lib/api';
-import {
-  DEFAULT_CARD_HOLDER,
-  DEFAULT_CARD_NUMBER,
-  DEFAULT_CARD_NUMBER_RAW,
-  useCardInfo,
-} from '../lib/useCardInfo';
+import { useCardInfo } from '../lib/useCardInfo';
+import CardGate from './CardGate';
 import { useLang } from '../i18n/LangContext';
 
 export interface CardPaymentModalProps {
@@ -53,11 +49,11 @@ export default function CardPaymentModal({
   const [selectedTariff, setSelectedTariff] = useState<'STARTER' | 'PRO' | 'PREMIUM'>(initialTariff);
   const card = useCardInfo(isOpen);
   const cardInfo = {
-    card_number: card.info?.card_number || DEFAULT_CARD_NUMBER,
-    card_holder: card.info?.card_holder || DEFAULT_CARD_HOLDER,
-    starter_price: card.info?.starter_price || 7000,
-    pro_price: card.info?.pro_price || 15000,
-    premium_price: card.info?.premium_price || 27000,
+    card_number: card.info?.card_number ?? '',
+    card_holder: card.info?.card_holder ?? '',
+    starter_price: Number(card.info?.starter_price ?? 0),
+    pro_price: Number(card.info?.pro_price ?? 0),
+    premium_price: Number(card.info?.premium_price ?? 0),
   };
 
   const [copied, setCopied] = useState(false);
@@ -96,7 +92,7 @@ export default function CardPaymentModal({
       : cardInfo.pro_price;
 
   const handleCopyCard = async () => {
-    const rawDigits = (cardInfo.card_number || DEFAULT_CARD_NUMBER).replace(/\s+/g, '') || DEFAULT_CARD_NUMBER_RAW;
+    const rawDigits = (cardInfo.card_number).replace(/\s+/g, '');
     try {
       await navigator.clipboard.writeText(rawDigits);
       setCopied(true);
@@ -135,6 +131,10 @@ export default function CardPaymentModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!currentPrice || card.status !== 'ready') {
+      setErrorMsg(t('pay_card_error'));
+      return;
+    }
     if (!selectedFile) {
       setErrorMsg('Iltimos, to\'lov cheki (kvitansiya) rasmini yuklang.');
       return;
@@ -212,6 +212,7 @@ export default function CardPaymentModal({
         >
           <XIcon size={20} />
         </button>
+        {card.status !== 'ready' && <CardGate status={card.status} onRetry={card.reload} />}
 
         {submittedReceipt ? (
           /* SUCCESS SCREEN */
@@ -364,6 +365,7 @@ export default function CardPaymentModal({
                     ? cardInfo.premium_price
                     : cardInfo.pro_price;
 
+                if (!price) return null;
                 return (
                   <button
                     key={tId}
@@ -476,7 +478,7 @@ export default function CardPaymentModal({
                     color: '#F8FAFC',
                   }}
                 >
-                  {cardInfo.card_number || DEFAULT_CARD_NUMBER}
+                  {cardInfo.card_number}
                 </span>
 
                 <button
@@ -519,7 +521,7 @@ export default function CardPaymentModal({
                     {t('sub_card_holder')}
                   </div>
                   <div style={{ fontWeight: 800, color: '#F1F5F9', marginTop: 2 }}>
-                    {cardInfo.card_holder || DEFAULT_CARD_HOLDER}
+                    {cardInfo.card_holder}
                   </div>
                 </div>
 
@@ -649,7 +651,7 @@ export default function CardPaymentModal({
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={uploading}
+                disabled={uploading || !currentPrice || card.status !== 'ready'}
                 style={{
                   width: '100%',
                   padding: '14px 20px',

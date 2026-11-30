@@ -210,7 +210,7 @@ class TestPaymentReceiptRaceConditionIdempotency:
         )
         receipt = PaymentReceipt.objects.create(
             user=student,
-            plan=plan,
+            plan=plan.plan_type,
             amount=Decimal("49000.00"),
             status=PaymentReceipt.Status.PENDING,
         )

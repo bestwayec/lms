@@ -49,3 +49,9 @@ The Phase 4 suite passed 32 tests with one PostgreSQL-only skip. The Phase 5 sui
 ## Phase 6
 
 Chat catalogue pages now have bounded forward/back navigation. An unsupported exam is handed off to the Mini App or the full exam runner, including when an old callback is pressed. Supported chat tests still use the same server attempt and grade once. The focused suite passed 23 tests and 10 subtests with one PostgreSQL-only skip. Wider bot menu and localization changes remain open.
+
+## Phase 7
+
+Bank-transfer quotes now use the active, public plan catalogue. Checkout rejects a supplied amount that differs from the current quote. Uploading a receipt leaves it pending. Reviewing a receipt preserves the configured plan and duration and retains existing approval idempotency. Unavailable card details are handled by checkout rather than replaced with a client-side card number. Existing plan prices are unchanged by the migration and by approval.
+
+The 85-test billing and Stars suite passed. Frontend lint and build passed. Reviewed the official Telegram Stars documentation at https://core.telegram.org/bots/payments-stars. No real transaction was initiated. Provider credentials, live payment acceptance and refund acceptance remain owner-side.

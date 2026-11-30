@@ -4,12 +4,8 @@ import { AlertTriangle, Check, Copy, CreditCard, Crown, Rocket, Sparkles, Zap } 
 import { useLang } from '../i18n/LangContext';
 import { Billing, type BillingPlan } from '../lib/api';
 import { formatPrice, planLines } from '../lib/planFeatures';
-import {
-  DEFAULT_CARD_HOLDER,
-  DEFAULT_CARD_NUMBER,
-  DEFAULT_CARD_NUMBER_RAW,
-  useCardInfo,
-} from '../lib/useCardInfo';
+import { useCardInfo } from '../lib/useCardInfo';
+import CardGate from '../components/CardGate';
 import UsageLimits from '../components/UsageLimits';
 
 interface MySub {
@@ -34,11 +30,11 @@ export default function Plans() {
   const [copiedCard, setCopiedCard] = useState(false);
 
   const card = useCardInfo();
-  const cardNumber = card.info?.card_number || DEFAULT_CARD_NUMBER;
-  const cardHolder = card.info?.card_holder || DEFAULT_CARD_HOLDER;
+  const cardNumber = card.info?.card_number ?? '';
+  const cardHolder = card.info?.card_holder ?? '';
 
   const handleCopyCard = async () => {
-    const raw = (cardNumber || DEFAULT_CARD_NUMBER).replace(/\s+/g, '') || DEFAULT_CARD_NUMBER_RAW;
+    const raw = (cardNumber).replace(/\s+/g, '');
     try {
       await navigator.clipboard.writeText(raw);
     } catch {
@@ -196,6 +192,7 @@ export default function Plans() {
           border: '1px solid rgba(245, 158, 11, 0.35)',
         }}
       >
+        {card.status !== 'ready' ? <CardGate status={card.status} onRetry={card.reload} /> : <>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#94A3B8' }}>
             <CreditCard size={16} color="#F59E0B" /> Visa / Humo / Uzcard
@@ -256,6 +253,7 @@ export default function Plans() {
             {t('pl_pay_cta')} →
           </Link>
         </div>
+        </>}
       </section>
 
       <p className="pl-note muted">{t('pl_pay_note')}</p>

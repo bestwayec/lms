@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 import os
-from decimal import Decimal
+from html import escape
 from io import BytesIO
 from typing import Any
 
@@ -187,79 +187,21 @@ def notify_admin_new_receipt(receipt: PaymentReceipt) -> None:
                 logger.warning("Failed to send receipt text message to admin %s: %s", admin_id, exc)
 
 
-def _get_or_create_plan_for_receipt(plan_key: str) -> SubscriptionPlan:
-    """Ensure canonical Starter, Pro, or Premium SubscriptionPlan exists."""
-    clean_key = plan_key.lower().strip()
-    if clean_key in ("starter", "start"):
-        canonical_type = SubscriptionPlan.PlanType.STARTER
-        name = "Starter"
-        price_uzs = getattr(settings, "PLAN_STARTER_PRICE", 7000)
-        desc = "5 ta to'liq test, haftasiga 3 ta esse tekshirish matnli, xatolar va zaif mavzular tahlili."
-        kwargs = {
-            "image_essay_weekly_limit": 5,
-            "text_essay_weekly_limit": 3,
-            "test_limit": 30,
-            "text_essay_cooldown_hours": 2,
-            "is_unlimited_image_essays": False,
-            "is_unlimited_text_essays": False,
-            "is_unlimited_tests": False,
-        }
-    elif clean_key == "pro":
-        canonical_type = SubscriptionPlan.PlanType.PRO
-        name = "Pro"
-        price_uzs = getattr(settings, "PLAN_PRO_PRICE", 15000)
-        desc = "Haftasiga 15 ta esse rasmli/matnli, kunlik rasmiy Mock testlar, CBT testlar va AI repetitor."
-        kwargs = {
-            "image_essay_weekly_limit": 15,
-            "text_essay_weekly_limit": 15,
-            "test_limit": 100,
-            "text_essay_cooldown_hours": 1,
-            "is_unlimited_image_essays": False,
-            "is_unlimited_text_essays": False,
-            "is_unlimited_tests": False,
-            "detailed_analytics": True,
-            "pdf_certificate": False,
-        }
-    else:
-        canonical_type = SubscriptionPlan.PlanType.PREMIUM
-        name = "Premium"
-        price_uzs = getattr(settings, "PLAN_PREMIUM_PRICE", 27000)
-        desc = "Cheksiz esse 12 mezon, cheksiz Mock testlar va 1v1 Arena, ustoz tekshiruvi."
-        kwargs = {
-            "image_essay_weekly_limit": None,
-            "text_essay_weekly_limit": None,
-            "test_limit": None,
-            "text_essay_cooldown_hours": 0,
-            "is_unlimited_image_essays": True,
-            "is_unlimited_text_essays": True,
-            "is_unlimited_tests": True,
-            "detailed_analytics": True,
-            "pdf_certificate": False,
-            "priority_support": True,
-        }
-
-    plan = SubscriptionPlan.objects.filter(plan_type=canonical_type).first()
-    if plan is None:
-        plan = SubscriptionPlan.objects.create(
-            name=name,
-            plan_type=canonical_type,
-            description=desc,
-            price_monthly=Decimal(price_uzs),
-            price_yearly=Decimal(price_uzs * 10),
-            duration_days=30,
-            is_active=True,
-            is_public=True,
-            **kwargs,
+def card_transfer_plans(*, purchasable_only: bool = True) -> dict[str, SubscriptionPlan]:
+    """Canonical bank transfer products and their administrator-configured quotes."""
+    plans = {
+        plan.plan_type: plan
+        for plan in SubscriptionPlan.objects.filter(plan_type__in=("start", "starter", "pro", "premium"))
+    }
+    if "starter" not in plans and "start" in plans:
+        plans["starter"] = plans["start"]
+    return {
+        code: plan
+        for code in ("starter", "pro", "premium")
+        if (plan := plans.get(code)) and (
+            not purchasable_only or (plan.is_purchasable and plan.price_monthly > 0)
         )
-    else:
-        plan.name = name
-        plan.price_monthly = Decimal(price_uzs)
-        plan.price_yearly = Decimal(price_uzs * 10)
-        plan.description = desc
-        for k, v in kwargs.items():
-            setattr(plan, k, v)
-        plan.save()
-    return plan
+    }
 
 
 @transaction.atomic
@@ -285,7 +227,14 @@ def approve_payment_receipt(
             existing_sub = getattr(locked_receipt.user, "subscription", None)
             if existing_sub is not None:
                 return existing_sub
+            raise ValueError("Chek allaqachon tasdiqlangan.")
         receipt = locked_receipt
+    if receipt.status != PaymentReceipt.Status.PENDING:
+        raise ValueError("Faqat kutilayotgan chekni tasdiqlash mumkin.")
+    plan_code = "starter" if receipt.plan == "start" else receipt.plan
+    plan = card_transfer_plans(purchasable_only=False).get(plan_code)
+    if not plan:
+        raise ValueError("Chek tarifi topilmadi.")
 
     receipt.status = PaymentReceipt.Status.APPROVED
     receipt.reviewed_at = timezone.now()
@@ -293,10 +242,7 @@ def approve_payment_receipt(
         receipt.reviewed_by = admin_user
     receipt.save(update_fields=["status", "reviewed_at", "reviewed_by", "updated_at"])
 
-    # 1. Resolve or create appropriate SubscriptionPlan
-    plan = _get_or_create_plan_for_receipt(receipt.plan)
-
-    # 2. Grant / extend subscription by 30 days
+    # Honor the configured plan and duration without rewriting the catalogue.
     source = (
         UserSubscription.Source.TELEGRAM_BOT
         if receipt.source == PaymentReceipt.Source.BOT
@@ -310,7 +256,7 @@ def approve_payment_receipt(
         payment_method="card",
         payment_reference=f"receipt:{receipt.id}",
         grant_source="admin_card_receipt",
-        days=30,
+        days=plan.duration_days,
         is_trial=False,
         actor=admin_user,
         reason=f"Payment receipt #{receipt.id} approved ({receipt.plan})",
@@ -338,12 +284,11 @@ def approve_payment_receipt(
     telegram_id = getattr(receipt.user, "telegram_chat_id", None)
     if telegram_id:
         try:
-            plan_title = receipt.plan.capitalize()
+            plan_title = escape(plan.name)
             msg = (
                 f"🎉 <b>To'lovingiz tasdiqlandi! Sizda {plan_title} faollashtirildi.</b>\n\n"
-                f"📦 Tarif: <b>{plan_title}</b> (30 kun)\n"
+                f"📦 Tarif: <b>{plan_title}</b> ({plan.duration_days} kun)\n"
                 f"💰 Summa: <b>{int(receipt.amount):,} so'm</b>\n\n"
-                f"Endi barcha AI esse tekshiruvlari va milliy sertifikat testlaridan to'liq foydalanishingiz mumkin!\n\n"
                 f"🚀 Boshlash: https://grandec.uz/dashboard/"
             )
             TelegramService.send_general_notification(
