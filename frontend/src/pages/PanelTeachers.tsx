@@ -162,7 +162,7 @@ export default function PanelTeachers() {
                 height: 42,
                 borderRadius: 12,
                 background: 'linear-gradient(135deg, rgba(16,185,129,0.2) 0%, rgba(16,185,129,0.05) 100%)',
-                color: '#10B981',
+                color: 'var(--success-text)',
                 border: '1px solid rgba(16,185,129,0.3)',
               }}
             >
@@ -310,7 +310,7 @@ export default function PanelTeachers() {
 
       {/* Teachers List */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '60px 0', color: '#94A3B8' }}>
+        <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
           Ustozlar ro‘yxati yuklanmoqda...
         </div>
       ) : filtered.length === 0 ? (
@@ -325,7 +325,7 @@ export default function PanelTeachers() {
         >
           <GraduationCap size={48} color="#64748B" style={{ marginBottom: 12 }} />
           <h3 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 8px' }}>Ustoz topilmadi</h3>
-          <p style={{ color: '#94A3B8', fontSize: 14, margin: '0 0 16px' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px' }}>
             Tanlangan mezonlar bo‘yicha ustoz topilmadi.
           </p>
           <button
@@ -333,8 +333,8 @@ export default function PanelTeachers() {
             style={{
               padding: '10px 20px',
               borderRadius: 10,
-              background: '#C8922A',
-              color: '#fff',
+              background: 'var(--brand-primary)',
+              color: 'var(--brand-primary-text)',
               border: 'none',
               fontWeight: 600,
               cursor: 'pointer',
@@ -369,15 +369,15 @@ export default function PanelTeachers() {
                 {/* Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: '#F8FAFC' }}>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: 'var(--text-primary)' }}>
                       {t.name}
                     </h3>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#94A3B8' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
                       <Mail size={13} />
                       <span>{t.email}</span>
                     </div>
                     {t.phone && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#94A3B8', marginTop: 2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                         <Phone size={13} />
                         <span>{t.phone}</span>
                       </div>
@@ -391,7 +391,7 @@ export default function PanelTeachers() {
                       borderRadius: 8,
                       background: 'rgba(255,255,255,0.06)',
                       border: '1px solid rgba(255,255,255,0.1)',
-                      color: '#F8FAFC',
+                      color: 'var(--text-primary)',
                       fontSize: 12,
                       cursor: 'pointer',
                       display: 'flex',
@@ -412,7 +412,7 @@ export default function PanelTeachers() {
                       padding: '4px 10px',
                       borderRadius: 8,
                       background: 'rgba(200,146,42,0.15)',
-                      color: '#F59E0B',
+                      color: 'var(--warning-text)',
                       fontSize: 12,
                       fontWeight: 600,
                       border: '1px solid rgba(200,146,42,0.3)',
@@ -442,7 +442,7 @@ export default function PanelTeachers() {
                         padding: '4px 10px',
                         borderRadius: 8,
                         background: 'rgba(239,68,68,0.15)',
-                        color: '#F87171',
+                        color: 'var(--danger-text)',
                         fontSize: 12,
                         fontWeight: 600,
                       }}
@@ -455,7 +455,7 @@ export default function PanelTeachers() {
                 {/* Groups list */}
                 {t.groups && t.groups.length > 0 && (
                   <div style={{ marginTop: 12, padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 10 }}>
-                    <div style={{ fontSize: 11, color: '#94A3B8', marginBottom: 4 }}>Boshqaradigan guruhlari:</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Boshqaradigan guruhlari:</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {t.groups.map((g) => (
                         <span
@@ -465,7 +465,7 @@ export default function PanelTeachers() {
                             padding: '2px 8px',
                             background: 'rgba(255,255,255,0.06)',
                             borderRadius: 6,
-                            color: '#CBD5E1',
+                            color: 'var(--text-secondary)',
                           }}
                         >
                           <b>{g.invite_code}</b>: {g.name} ({g.student_count})
@@ -485,7 +485,7 @@ export default function PanelTeachers() {
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   fontSize: 12,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                 }}
               >
                 <div style={{ display: 'flex', gap: 14 }}>
@@ -499,14 +499,14 @@ export default function PanelTeachers() {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {t.can_create_test ? (
-                    <span style={{ color: '#10B981', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
                       <CheckCircle2 size={14} /> Test
                     </span>
                   ) : null}
                   {t.is_active ? (
-                    <span style={{ color: '#10B981' }}>• Faol</span>
+                    <span style={{ color: 'var(--success-text)' }}>• Faol</span>
                   ) : (
-                    <span style={{ color: '#EF4444' }}>• Nofaol</span>
+                    <span style={{ color: 'var(--danger-text)' }}>• Nofaol</span>
                   )}
                 </div>
               </div>
@@ -549,7 +549,7 @@ export default function PanelTeachers() {
               </h2>
               <button
                 onClick={() => setModalOpen(false)}
-                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer' }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
               >
                 <X size={20} />
               </button>
@@ -573,7 +573,7 @@ export default function PanelTeachers() {
                     borderRadius: 10,
                     background: 'rgba(255,255,255,0.05)',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
                   }}
@@ -597,7 +597,7 @@ export default function PanelTeachers() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -619,7 +619,7 @@ export default function PanelTeachers() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -646,7 +646,7 @@ export default function PanelTeachers() {
                       borderRadius: 10,
                       background: 'rgba(255,255,255,0.05)',
                       border: '1px solid rgba(255,255,255,0.15)',
-                      color: '#fff',
+                      color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
@@ -675,7 +675,7 @@ export default function PanelTeachers() {
                     borderRadius: 10,
                     background: 'rgba(255,255,255,0.05)',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
                   }}
@@ -719,7 +719,7 @@ export default function PanelTeachers() {
                     borderRadius: 10,
                     background: 'transparent',
                     border: '1px solid rgba(255,255,255,0.15)',
-                    color: '#94A3B8',
+                    color: 'var(--text-muted)',
                     cursor: 'pointer',
                     fontSize: 14,
                   }}

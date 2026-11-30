@@ -185,7 +185,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
           gap: 6,
         }}
       >
-        <p className="small" style={{ margin: 0, fontWeight: 800, color: '#f59e0b', fontSize: '0.95rem' }}>
+        <p className="small" style={{ margin: 0, fontWeight: 800, color: 'var(--warning-text)', fontSize: '0.95rem' }}>
           📖 {t('exam_passage_title') || "Matnni ko'rish (Qismlar bo'yicha)"}
           {passage.title ? ` · ${passage.title}` : ''}
         </p>
@@ -249,7 +249,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               padding: '3px 8px',
               background: markerActive && activeColor === 'green' ? 'rgba(134, 239, 172, 0.35)' : 'transparent',
               borderColor: '#4ade80',
-              color: '#16a34a',
+              color: 'var(--success-text)',
               fontWeight: 700,
             }}
             title="Yashil highlighter"
@@ -263,7 +263,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               type="button"
               className="btn sm ghost"
               onClick={clearHighlights}
-              style={{ fontSize: '0.74rem', padding: '3px 8px', color: '#f87171' }}
+              style={{ fontSize: '0.74rem', padding: '3px 8px', color: 'var(--danger-text)' }}
               title="Tozalash"
             >
               🗑 Tozalash ({highlights.length})
@@ -296,7 +296,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
             gap: 8,
           }}
         >
-          <span style={{ fontSize: '0.8rem', color: '#f59e0b' }}>
+          <span style={{ fontSize: '0.8rem', color: 'var(--warning-text)' }}>
             Tanlangan matn: &quot;{selectedText.length > 40 ? selectedText.slice(0, 40) + '…' : selectedText}&quot;
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
@@ -348,7 +348,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
             borderRadius: 6,
           }}
         >
-          {passage.content.slice(0, 180)}... <span style={{ color: '#f59e0b', fontWeight: 600 }}>[To'liq matnni o'qish →]</span>
+          {passage.content.slice(0, 180)}... <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>[To'liq matnni o'qish →]</span>
         </div>
       )}
 
@@ -664,7 +664,7 @@ export function WrittenInput({
               alignItems: 'center',
               gap: 6,
               borderColor: '#f59e0b',
-              color: '#f59e0b',
+              color: 'var(--warning-text)',
             }}
           >
             <span>📷</span>
@@ -692,7 +692,7 @@ export function WrittenInput({
             style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
           />
           <div style={{ flex: 1 }}>
-            <span style={{ fontSize: '0.86rem', color: '#10b981', fontWeight: 700, display: 'block' }}>
+            <span style={{ fontSize: '0.86rem', color: 'var(--success-text)', fontWeight: 700, display: 'block' }}>
               {t('essay_ocr_photo_attached')}
             </span>
             <button

@@ -104,7 +104,7 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
                   ? `👨‍🏫 ${t('tma_role_teacher')}`
                   : `🎓 ${t('tma_role_student')}`}
               </span>
-              <span className="tma-badge" style={{ background: '#fef3c7', color: '#b45309' }}>
+              <span className="tma-badge" style={{ background: '#fef3c7', color: 'var(--warning-text)' }}>
                 {leagueTitle}
               </span>
             </div>
@@ -120,7 +120,7 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
         </div>
         <div className="tma-stat" style={{ borderLeft: '4px solid #d97706' }}>
           <p>⚡ {t('tma_total_xp_label')}</p>
-          <b style={{ color: '#d97706' }}>{stats?.total_xp ?? 0}</b>
+          <b style={{ color: 'var(--warning-text)' }}>{stats?.total_xp ?? 0}</b>
         </div>
       </div>
 
@@ -136,7 +136,7 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
           </div>
           <div>
             <span className="tma-muted" style={{ fontSize: 11 }}>{t('tma_tests_passed')}:</span>
-            <p style={{ margin: '2px 0 0', fontWeight: 800, fontSize: 18, color: '#16a34a' }}>
+            <p style={{ margin: '2px 0 0', fontWeight: 800, fontSize: 18, color: 'var(--success-text)' }}>
               {stats?.tests_passed ?? 0}
             </p>
           </div>
@@ -146,7 +146,7 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
           </div>
           <div>
             <span className="tma-muted" style={{ fontSize: 11 }}>{t('tma_certificates_count')}:</span>
-            <p style={{ margin: '2px 0 0', fontWeight: 800, fontSize: 18, color: '#d97706' }}>
+            <p style={{ margin: '2px 0 0', fontWeight: 800, fontSize: 18, color: 'var(--warning-text)' }}>
               {stats?.certificates ?? 0}
             </p>
           </div>
@@ -271,7 +271,7 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
             }}
           />
         </label>
-        {savedNotice && <p className="tma-sub" style={{ margin: '8px 0 0', color: '#16a34a' }}>{savedNotice}</p>}
+        {savedNotice && <p className="tma-sub" style={{ margin: '8px 0 0', color: 'var(--success-text)' }}>{savedNotice}</p>}
       </div>
 
       {/* Language Switcher */}

@@ -200,7 +200,7 @@ export default function Plans() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#94A3B8' }}>
             <CreditCard size={16} color="#F59E0B" /> Visa / Humo / Uzcard
           </span>
-          <span style={{ fontSize: 12, fontWeight: 800, color: '#38BDF8' }}>GRAND EDUCATION</span>
+          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--info-text)' }}>GRAND EDUCATION</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
           <span
@@ -225,8 +225,8 @@ export default function Plans() {
               padding: '8px 16px',
               borderRadius: 10,
               border: '1px solid rgba(255,255,255,0.2)',
-              background: copiedCard ? '#10B981' : '#F59E0B',
-              color: '#FFFFFF',
+              background: copiedCard ? 'var(--brand-primary)' : 'var(--brand-gold-strong)',
+              color: copiedCard ? 'var(--brand-primary-text)' : '#16251C',
               fontWeight: 800,
               fontSize: 13,
               cursor: 'pointer',

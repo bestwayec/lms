@@ -129,7 +129,7 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
                 right: '16px',
                 background: 'transparent',
                 border: 'none',
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
                 cursor: 'pointer',
               }}
             >
@@ -157,7 +157,7 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
               >
                 {isActive ? '🔥' : '❄️'}
               </div>
-              <h3 style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 4px', color: '#F8FAFC' }}>
+              <h3 style={{ fontSize: '20px', fontWeight: 800, margin: '0 0 4px', color: 'var(--text-primary)' }}>
                 {days} Kunlik Olov
               </h3>
               <p style={{ margin: 0, fontSize: '13px', color: isActive ? '#10B981' : '#F59E0B', fontWeight: 600 }}>
@@ -177,7 +177,7 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
                 marginBottom: '20px',
               }}
             >
-              <div style={{ fontSize: '12px', fontWeight: 600, color: '#94A3B8', marginBottom: '10px', textAlign: 'center' }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '10px', textAlign: 'center' }}>
                 BU HAFTALIK DAVOMATLIK
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px' }}>
@@ -225,7 +225,7 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
 
             {/* Milestones */}
             <div style={{ display: 'grid', gap: '10px', marginBottom: '20px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: '#94A3B8' }}>YUTUQ MARRALARI (MILESTONES)</div>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>YUTUQ MARRALARI (MILESTONES)</div>
               {milestones.map((m, idx) => (
                 <div
                   key={idx}
@@ -245,8 +245,8 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
                       {days} / {m.target} kun
                     </span>
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginBottom: '8px' }}>
-                    🎁 Sovgʻa: <strong style={{ color: '#E2E8F0' }}>{m.reward}</strong>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                    🎁 Sovgʻa: <strong style={{ color: 'var(--text-primary)' }}>{m.reward}</strong>
                   </div>
                   <div style={{ width: '100%', height: '6px', background: 'rgba(255, 255, 255, 0.1)', borderRadius: '3px', overflow: 'hidden' }}>
                     <div
@@ -264,9 +264,9 @@ export function StreakBadge({ streakData, compact = false, className = '' }: Str
 
             {/* Freeze Shield & Action */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginTop: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#94A3B8' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>
                 <Shield size={16} color="#38BDF8" />
-                <span>Muzlatish himoyasi: <strong style={{ color: '#F8FAFC' }}>{streakData.streak_freeze_count} ta</strong></span>
+                <span>Muzlatish himoyasi: <strong style={{ color: 'var(--text-primary)' }}>{streakData.streak_freeze_count} ta</strong></span>
               </div>
               <Link
                 to="/tests"
@@ -329,15 +329,15 @@ export function StreakCelebrationModal({
           boxShadow: '0 0 50px rgba(249, 115, 22, 0.4)',
           textAlign: 'center',
           padding: '32px 24px',
-          color: '#F8FAFC',
+          color: 'var(--text-primary)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ fontSize: '56px', marginBottom: '12px' }}>🔥</div>
-        <h2 style={{ fontSize: '22px', fontWeight: 800, margin: '0 0 8px', color: '#F8FAFC' }}>
+        <h2 style={{ fontSize: '22px', fontWeight: 800, margin: '0 0 8px', color: 'var(--text-primary)' }}>
           Olov uzaytirildi: {streakCount} kunga yetdi!
         </h2>
-        <p style={{ margin: '0 0 24px', fontSize: '14px', color: '#94A3B8', lineHeight: 1.5 }}>
+        <p style={{ margin: '0 0 24px', fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
           Ajoyib intizom! Siz bugungi maqsadni bajardingiz va kundalik bilim olovingizni saqlab qoldingiz.
         </p>
         <button

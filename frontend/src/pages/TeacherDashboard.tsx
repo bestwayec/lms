@@ -379,7 +379,7 @@ export default function TeacherDashboard() {
                 🔔
               </span>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900, color: '#F59E0B' }}>
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900, color: 'var(--warning-text)' }}>
                   {pendingRequests.length} ta o&apos;quvchi guruhga qo&apos;shilish so&apos;rovini yuborgan
                 </h3>
                 <p className="muted small" style={{ margin: '2px 0 0' }}>
@@ -394,7 +394,7 @@ export default function TeacherDashboard() {
                 padding: '4px 10px',
                 borderRadius: 8,
                 background: 'rgba(245, 158, 11, 0.2)',
-                color: '#F59E0B',
+                color: 'var(--warning-text)',
               }}
             >
               Kutilmoqda
@@ -422,7 +422,7 @@ export default function TeacherDashboard() {
                     {req.student_name} <span className="muted small font-normal">({req.student_email})</span>
                   </div>
                   <div className="muted small" style={{ marginTop: 2 }}>
-                    Guruh: <strong style={{ color: '#818cf8' }}>{req.group_name}</strong> · Sana: {req.created_at ? new Date(req.created_at).toLocaleDateString() : 'Yaqinda'}
+                    Guruh: <strong style={{ color: 'var(--info-text)' }}>{req.group_name}</strong> · Sana: {req.created_at ? new Date(req.created_at).toLocaleDateString() : 'Yaqinda'}
                   </div>
                 </div>
 
@@ -449,7 +449,7 @@ export default function TeacherDashboard() {
                     onClick={() => void handleReviewJoin(req.id, false)}
                     style={{
                       background: 'rgba(239, 68, 68, 0.15)',
-                      color: '#EF4444',
+                      color: 'var(--danger-text)',
                       borderColor: 'rgba(239, 68, 68, 0.3)',
                       fontWeight: 800,
                       padding: '6px 14px',
@@ -502,7 +502,7 @@ export default function TeacherDashboard() {
                 <span style={{ fontSize: 24, background: 'rgba(16, 185, 129, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
                   📋
                 </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#10B981' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--success-text)' }}>
                   1. {t('td_action_attendance')}
                 </h3>
               </div>
@@ -520,14 +520,14 @@ export default function TeacherDashboard() {
                 padding: '4px 10px',
                 borderRadius: 8,
                 background: 'rgba(16, 185, 129, 0.2)',
-                color: '#10B981',
+                color: 'var(--success-text)',
               }}
             >
               {data?.attendance_today_summary
                 ? `${data.attendance_today_summary.finalized_count}/${data.attendance_today_summary.total_groups} guruh yakunlangan`
                 : 'Davomat tizimi'}
             </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#10B981' }}>Boshlash →</span>
+            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--success-text)' }}>Boshlash →</span>
           </div>
         </div>
 
@@ -559,7 +559,7 @@ export default function TeacherDashboard() {
                 <span style={{ fontSize: 24, background: 'rgba(245, 158, 11, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
                   📝
                 </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#F59E0B' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--warning-text)' }}>
                   2. {t('td_action_homework')}
                 </h3>
               </div>
@@ -577,12 +577,12 @@ export default function TeacherDashboard() {
                 padding: '4px 10px',
                 borderRadius: 8,
                 background: 'rgba(245, 158, 11, 0.2)',
-                color: '#F59E0B',
+                color: 'var(--warning-text)',
               }}
             >
               {data?.assignments ? `${data.assignments.length} ta faol vazifa` : '+ Yangi vazifa'}
             </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#F59E0B' }}>Vazifa berish →</span>
+            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--warning-text)' }}>Vazifa berish →</span>
           </div>
         </div>
 
@@ -614,7 +614,7 @@ export default function TeacherDashboard() {
                 <span style={{ fontSize: 24, background: 'rgba(99, 102, 241, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
                   👥
                 </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#818cf8' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--info-text)' }}>
                   3. {t('td_action_groups')}
                 </h3>
               </div>
@@ -632,12 +632,12 @@ export default function TeacherDashboard() {
                 padding: '4px 10px',
                 borderRadius: 8,
                 background: 'rgba(99, 102, 241, 0.2)',
-                color: '#818cf8',
+                color: 'var(--info-text)',
               }}
             >
               {groups.length} ta guruh · {data?.student_count ?? 0} o&apos;quvchi
             </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#818cf8' }}>Boshqarish →</span>
+            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--info-text)' }}>Boshqarish →</span>
           </div>
         </div>
 
@@ -669,7 +669,7 @@ export default function TeacherDashboard() {
                 <span style={{ fontSize: 24, background: 'rgba(14, 165, 233, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
                   📊
                 </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#0ea5e9' }}>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--info-text)' }}>
                   4. {t('td_action_results')}
                 </h3>
               </div>
@@ -687,12 +687,12 @@ export default function TeacherDashboard() {
                 padding: '4px 10px',
                 borderRadius: 8,
                 background: 'rgba(14, 165, 233, 0.2)',
-                color: '#0ea5e9',
+                color: 'var(--info-text)',
               }}
             >
               {recent.length} ta topshirilgan · O&apos;rtacha: {todayAvgPct}%
             </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#0ea5e9' }}>Ko&apos;rish →</span>
+            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--info-text)' }}>Ko&apos;rish →</span>
           </div>
         </div>
 
@@ -769,7 +769,7 @@ export default function TeacherDashboard() {
                 : isDraft
                   ? 'rgba(245, 158, 11, 0.15)'
                   : 'rgba(99, 102, 241, 0.12)';
-              const statusColor = isFinal ? '#10B981' : isDraft ? '#F59E0B' : '#818cf8';
+              const statusColor = isFinal ? 'var(--success-text)' : isDraft ? 'var(--warning-text)' : 'var(--info-text)';
               const statusLabel = isFinal
                 ? `${t('td_lesson_finalized')} (${lesson.present_count} keldi, ${lesson.absent_count} kelmadi)`
                 : isDraft
@@ -959,7 +959,7 @@ export default function TeacherDashboard() {
                         style={{
                           padding: '4px 8px',
                           fontSize: 11,
-                          color: '#EF4444',
+                          color: 'var(--danger-text)',
                           border: '1px solid rgba(239, 68, 68, 0.25)',
                           background: 'transparent',
                         }}
@@ -1147,7 +1147,7 @@ export default function TeacherDashboard() {
         </div>
         <div className="card stat" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.08) 100%)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
           <span className="stat-label">Bugun topshirildi</span>
-          <span className="stat-value" style={{ color: '#F59E0B' }}>
+          <span className="stat-value" style={{ color: 'var(--warning-text)' }}>
             {todaySubmissions.length > 0 ? `${todaySubmissions.length} ta` : `${recent.length} ta`}
           </span>
           <span className="muted small">
@@ -1298,7 +1298,7 @@ export default function TeacherDashboard() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div>
-                <strong style={{ color: '#10b981', display: 'block', fontSize: '1rem' }}>
+                <strong style={{ color: 'var(--success-text)', display: 'block', fontSize: '1rem' }}>
                   🎉 Mock Test Muvaffaqiyatli Yaratildi!
                 </strong>
                 <p style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
@@ -1311,7 +1311,7 @@ export default function TeacherDashboard() {
                     padding: '4px 12px',
                     borderRadius: '6px',
                     background: 'rgba(16, 185, 129, 0.2)',
-                    color: '#10b981',
+                    color: 'var(--success-text)',
                     fontWeight: 800,
                     fontSize: '1.05rem',
                     letterSpacing: '0.5px',
@@ -1332,7 +1332,7 @@ export default function TeacherDashboard() {
                   style={{
                     background: 'rgba(245, 158, 11, 0.15)',
                     border: '1px solid rgba(245, 158, 11, 0.4)',
-                    color: '#F59E0B',
+                    color: 'var(--warning-text)',
                     fontWeight: 800,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1547,7 +1547,7 @@ export default function TeacherDashboard() {
                         padding: '3px 8px',
                         borderRadius: 6,
                         background: 'rgba(59, 130, 246, 0.15)',
-                        color: '#3B82F6',
+                        color: 'var(--info-text)',
                         fontSize: 11,
                         fontWeight: 700,
                       }}
@@ -1607,7 +1607,7 @@ export default function TeacherDashboard() {
                       borderRadius: 10,
                       background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.15) 100%)',
                       border: '1px solid rgba(245, 158, 11, 0.4)',
-                      color: '#F59E0B',
+                      color: 'var(--warning-text)',
                       fontSize: 12,
                       fontWeight: 800,
                       textDecoration: 'none',
@@ -1629,7 +1629,7 @@ export default function TeacherDashboard() {
                       borderRadius: 10,
                       background: 'rgba(16, 185, 129, 0.12)',
                       border: '1px solid rgba(16, 185, 129, 0.35)',
-                      color: '#10B981',
+                      color: 'var(--success-text)',
                       fontSize: 12,
                       fontWeight: 800,
                       textDecoration: 'none',
@@ -1664,7 +1664,7 @@ export default function TeacherDashboard() {
                       borderRadius: 10,
                       background: 'rgba(99, 102, 241, 0.12)',
                       border: '1px solid rgba(99, 102, 241, 0.35)',
-                      color: '#818cf8',
+                      color: 'var(--info-text)',
                       fontSize: 12,
                       fontWeight: 800,
                       cursor: 'pointer',

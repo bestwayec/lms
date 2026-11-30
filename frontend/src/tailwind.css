@@ -36,3 +36,16 @@
     display: none;
   }
 }
+
+/* GRANDEC: the -600 accent shades are used as small text on white; Tailwind's
+   defaults (amber-600 3.2:1, sky-600 4.1:1, emerald-600 3.8:1) miss AA.
+   Darken them in-hue so text-*/bg-* uses read at >= 4.5:1. */
+@theme {
+  --color-amber-600: #9a5a0a;
+  --color-amber-700: #7c4a0c;
+  --color-sky-600: #0a6a9a;
+  --color-emerald-600: #04774f;
+  --color-teal-600: #0b6b66;
+  --color-rose-600: #c01848;
+  --color-indigo-600: #4338ca;
+}

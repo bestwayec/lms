@@ -371,13 +371,9 @@ html.light .land-sec {
 }
 
 /* Headings in Light Mode */
-html.light h1,
-html.light h2,
-html.light h3,
-html.light h4,
-html.light h5,
-html.light h6 {
-  color: #0f172a;
+:where(html.light) :where(h1, h2, h3, h4, h5, h6) {
+  /* zero specificity: a component's own heading colour (hero, coloured card) wins */
+  color: var(--text-primary);
 }
 
 /* Gradients in Light Mode */
@@ -519,10 +515,8 @@ html.light .admin-action {
 }
 
 /* Explicit Dark Mode parity for Admin Hero, Quick Actions, Headings & Cards */
-html.dark h1, html.dark h2, html.dark h3, html.dark h4, html.dark h5, html.dark h6,
-[data-theme="dark"] h1, [data-theme="dark"] h2, [data-theme="dark"] h3,
-[data-theme="dark"] h4, [data-theme="dark"] h5, [data-theme="dark"] h6 {
-  color: #f8fafc;
+:where(html.dark, [data-theme="dark"]) :where(h1, h2, h3, h4, h5, h6) {
+  color: var(--text-primary);
 }
 
 html.dark .admin-hero,

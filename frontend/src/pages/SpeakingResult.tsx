@@ -95,7 +95,7 @@ export default function SpeakingResult() {
       title: 'Lexical Resource',
       score: sub.lexical_score,
       desc: "So'z boyligi, mavzuga xos terminlar va idiomalar qo'llanilishi.",
-      color: '#34D399',
+      color: 'var(--success-text)',
       bg: 'rgba(16, 185, 129, 0.15)',
     },
     {
@@ -103,7 +103,7 @@ export default function SpeakingResult() {
       title: 'Grammar Range & Accuracy',
       score: sub.grammar_score,
       desc: "Murakkab gap qurilmalari va grammatik xatolarning yo'qligi.",
-      color: '#FBBF24',
+      color: 'var(--warning-text)',
       bg: 'rgba(245, 158, 11, 0.15)',
     },
     {
@@ -194,7 +194,7 @@ export default function SpeakingResult() {
               : '—'}
           </div>
           <div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#6366F1', textTransform: 'uppercase' }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--info-text)', textTransform: 'uppercase' }}>
               {sub.track === 'cefr_multilevel' ? 'CEFR Multi-level' : 'Speaking Band'}
             </div>
             <div style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--ink)' }}>
@@ -319,7 +319,7 @@ export default function SpeakingResult() {
                 {sub.feedback.vocabulary_suggestions.map((v, idx) => (
                   <div key={idx} style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
                     <div style={{ fontSize: '0.84rem' }}>
-                      <span style={{ color: '#F87171' }}>"{v.original}"</span> → <strong style={{ color: '#34D399' }}>"{v.improved}"</strong>
+                      <span style={{ color: 'var(--danger-text)' }}>"{v.original}"</span> → <strong style={{ color: 'var(--success-text)' }}>"{v.improved}"</strong>
                     </div>
                     {v.explanation && <span className="muted small" style={{ fontSize: '0.74rem' }}>{v.explanation}</span>}
                   </div>
@@ -331,14 +331,14 @@ export default function SpeakingResult() {
           {/* Grammar corrections */}
           {sub.feedback.grammar_corrections && sub.feedback.grammar_corrections.length > 0 && (
             <div>
-              <h4 style={{ margin: '0 0 10px 0', fontSize: '0.95rem', fontWeight: 800, color: '#F87171' }}>
+              <h4 style={{ margin: '0 0 10px 0', fontSize: '0.95rem', fontWeight: 800, color: 'var(--danger-text)' }}>
                 ✏️ {tr('spk_grammar_tips')}
               </h4>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {sub.feedback.grammar_corrections.map((g, idx) => (
                   <div key={idx} style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(244, 63, 94, 0.08)', border: '1px solid rgba(244, 63, 94, 0.2)' }}>
                     <div style={{ fontSize: '0.86rem' }}>
-                      <span style={{ textDecoration: 'line-through', color: '#FDA4AF' }}>{g.incorrect}</span> → <strong style={{ color: '#34D399' }}>{g.corrected}</strong>
+                      <span style={{ textDecoration: 'line-through', color: '#FDA4AF' }}>{g.incorrect}</span> → <strong style={{ color: 'var(--success-text)' }}>{g.corrected}</strong>
                     </div>
                     {g.rule && <span className="muted small" style={{ fontSize: '0.74rem' }}>Qoida: {g.rule}</span>}
                   </div>

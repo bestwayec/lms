@@ -10,6 +10,7 @@ import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
 import { useTheme } from '../theme/themeState';
 import type { WorkspaceMode } from '../lib/routeTitle';
+import { BrandMark } from './Brand';
 
 interface NavbarProps {
   streakData?: StreakInfoResponse | null;
@@ -73,8 +74,10 @@ export default function Navbar({
       }}
     >
       <div className="topbar-inner w-full flex items-center justify-between gap-2 md:gap-3 min-w-0">
-        {/* Left: Sidebar collapse (desktop) + mobile menu/brand */}
-        <div className="flex items-center gap-2 min-w-0 shrink-0">
+        {/* Left: Sidebar collapse (desktop) + mobile menu/brand. It may shrink so
+            a long page title truncates instead of pushing the theme/avatar
+            buttons off a 320–360px screen. */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-none">
           {onToggleSidebar && (
             <button
               type="button"
@@ -115,22 +118,7 @@ export default function Navbar({
             className="md:hidden flex items-center gap-2 no-underline min-w-0"
             style={{ textDecoration: 'none' }}
           >
-            <div
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 9,
-                background: 'linear-gradient(135deg, #d97706, #f59e0b)',
-                padding: 2,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                overflow: 'hidden',
-                flexShrink: 0,
-              }}
-            >
-              <img src="/logo-mark.png" alt="GRANDEC" style={{ width: 26, height: 26, objectFit: 'contain' }} />
-            </div>
+            <BrandMark size={28} />
             <span className="font-extrabold text-sm tracking-tight leading-none truncate" style={{ color: 'var(--text-primary)' }}>
               {pageTitle}
             </span>
@@ -158,7 +146,7 @@ export default function Navbar({
         <div className="flex items-center gap-2 md:gap-2.5 shrink-0">
           {workspace === 'student' && streakData && (
             <div className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="pill-badge" style={{ borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)', color: '#d97706' }}>
+              <span className="pill-badge" style={{ borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)', color: 'var(--warning-text)' }}>
                 🔥 {streakDays} {t('dsh_days_unit')}
               </span>
               <span className="hidden lg:inline-flex text-xs font-bold font-mono px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700">

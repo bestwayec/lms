@@ -24,6 +24,7 @@ import {
 } from './icons';
 
 import type { WorkspaceMode } from '../lib/routeTitle';
+import Brand from './Brand';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -136,21 +137,7 @@ export default function MobileNavDrawer({
                 marginBottom: 14,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <img
-                  src="/logo-mark.png"
-                  alt="GRANDEC"
-                  style={{ height: 32, width: 'auto', objectFit: 'contain' }}
-                />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontWeight: 900, fontSize: 15, lineHeight: 1.1, color: isDark ? '#F8FAFC' : '#0F172A' }}>
-                    GRANDEC
-                  </span>
-                  <span style={{ fontSize: 8.5, fontWeight: 800, color: '#D97706', letterSpacing: '0.12em' }}>
-                    ACADEMIC EDTECH
-                  </span>
-                </div>
-              </div>
+              <Brand size="sm" />
 
               <button
                 type="button"
@@ -196,11 +183,11 @@ export default function MobileNavDrawer({
             <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
               {workspace === 'admin' && isAdmin && (
                 <>
-                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#EF4444' }}>
+                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--danger-text)' }}>
                     {t('drawer_admin_panel')}
                   </p>
                   <NavLink to="/panel" end style={linkStyle} onClick={onClose}>
-                    <ShieldCheckIcon size={18} style={{ color: '#EF4444' }} />
+                    <ShieldCheckIcon size={18} style={{ color: 'var(--danger-text)' }} />
                     <span>{t('panel_dashboard', 'Admin Panel')}</span>
                   </NavLink>
                   <NavLink to="/panel/users" style={linkStyle} onClick={onClose}>
@@ -286,23 +273,23 @@ export default function MobileNavDrawer({
                     {t('nav_sec_main')}
                   </p>
                   <NavLink to="/dashboard" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#F59E0B' }}><HomeIcon size={18} /></span>
+                    <span style={{ color: 'var(--warning-text)' }}><HomeIcon size={18} /></span>
                     <span>{t('nav_home')}</span>
                   </NavLink>
                   <NavLink to="/tests" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#059669' }}><FileTextIcon size={18} /></span>
+                    <span style={{ color: 'var(--success-text)' }}><FileTextIcon size={18} /></span>
                     <span>{t('nav_tests')}</span>
                   </NavLink>
                   <NavLink to="/essays" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#0284C7' }}><PenLineIcon size={18} /></span>
+                    <span style={{ color: 'var(--info-text)' }}><PenLineIcon size={18} /></span>
                     <span>{t('nav_essays')}</span>
                   </NavLink>
                   <NavLink to="/arena" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#DC2626' }}><SwordsIcon size={18} /></span>
+                    <span style={{ color: 'var(--danger-text)' }}><SwordsIcon size={18} /></span>
                     <span>{t('nav_arena')}</span>
                   </NavLink>
                   <NavLink to="/groups" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#0EA5E9' }}><UsersIcon size={18} /></span>
+                    <span style={{ color: 'var(--info-text)' }}><UsersIcon size={18} /></span>
                     <span>{t('my_group_ranking', 'Guruhim va Reyting')}</span>
                   </NavLink>
                   <NavLink to="/tests/scan-omr" style={linkStyle} onClick={onClose}>
@@ -310,11 +297,11 @@ export default function MobileNavDrawer({
                     <span>{t('nav_omr')}</span>
                   </NavLink>
                   <NavLink to="/results" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#D97706' }}><TrophyIcon size={18} /></span>
+                    <span style={{ color: 'var(--warning-text)' }}><TrophyIcon size={18} /></span>
                     <span>{t('nav_results')}</span>
                   </NavLink>
                   <NavLink to="/subscribe" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#F59E0B' }}><CrownIcon size={18} /></span>
+                    <span style={{ color: 'var(--warning-text)' }}><CrownIcon size={18} /></span>
                     <span>{t('drawer_plans')}</span>
                   </NavLink>
                 </>
@@ -335,7 +322,7 @@ export default function MobileNavDrawer({
               {/* Theme Toggle: 2-Segment Switch */}
               <div style={{ display: 'grid', gap: 6 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {isDark ? <MoonIcon size={16} style={{ color: '#F59E0B' }} /> : <SunIcon size={16} style={{ color: '#F59E0B' }} />}
+                  {isDark ? <MoonIcon size={16} style={{ color: 'var(--warning-text)' }} /> : <SunIcon size={16} style={{ color: 'var(--warning-text)' }} />}
                   <span>{t('drawer_theme')}</span>
                 </span>
                 <div className="ui-seg" role="group" aria-label={t('drawer_theme')}>
@@ -373,7 +360,7 @@ export default function MobileNavDrawer({
                   padding: '10px 14px',
                   borderRadius: 12,
                   background: 'rgba(2, 132, 199, 0.1)',
-                  color: '#0284C7',
+                  color: 'var(--info-text)',
                   border: '1px solid rgba(2, 132, 199, 0.25)',
                   fontSize: 13,
                   fontWeight: 700,

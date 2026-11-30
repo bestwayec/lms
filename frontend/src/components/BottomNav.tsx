@@ -270,7 +270,7 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
                 size={21}
                 strokeWidth={isActive ? 2.5 : 1.8}
                 style={{
-                  color: isActive ? '#f59e0b' : 'var(--muted, #94a3b8)',
+                  color: isActive ? 'var(--brand-primary)' : 'var(--text-muted)',
                   filter: isActive ? 'drop-shadow(0 0 6px rgba(245, 158, 11, 0.55))' : 'none',
                   transition: 'all 0.2s ease',
                 }}
@@ -281,7 +281,7 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
               style={{
                 fontSize: '11px',
                 fontWeight: isActive ? 700 : 500,
-                color: isActive ? '#f59e0b' : 'var(--muted, #94a3b8)',
+                color: isActive ? 'var(--brand-primary)' : 'var(--text-muted)',
                 letterSpacing: isActive ? '0.01em' : 'normal',
                 maxWidth: '100%',
                 whiteSpace: 'nowrap',

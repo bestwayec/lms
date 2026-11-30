@@ -253,7 +253,7 @@ export default function Essays({
         ) : (
           <>
           {result.status === 'error' && (
-            <div className="tma-card" style={{ marginBottom: 16, color: '#dc2626', background: '#FEF2F2', borderColor: '#FECACA' }}>
+            <div className="tma-card" style={{ marginBottom: 16, color: 'var(--danger-text)', background: '#FEF2F2', borderColor: '#FECACA' }}>
               <b style={{ display: 'block', marginBottom: 4 }}>{t('essay_grading_failed')}</b>
               {result.error || t('tma_loading_error')}
             </div>
@@ -325,7 +325,7 @@ export default function Essays({
               {result.appeal_status === 'submitted' || result.appeal_status === 'under_review' ? (
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ color: '#D97706', fontWeight: 700, fontSize: 13 }}>
+                    <span style={{ color: 'var(--warning-text)', fontWeight: 700, fontSize: 13 }}>
                       ⏳ {t('tma_appeal_pending')}
                     </span>
                     <button
@@ -345,7 +345,7 @@ export default function Essays({
                 </div>
               ) : result.appeal_status === 'resolved' ? (
                 <div>
-                  <span style={{ color: '#16A34A', fontWeight: 700, fontSize: 13 }}>
+                  <span style={{ color: 'var(--success-text)', fontWeight: 700, fontSize: 13 }}>
                     ✅ {t('tma_appeal_resolved')}
                   </span>
                 </div>
@@ -353,7 +353,7 @@ export default function Essays({
                 <div>
                   <button
                     className="tma-btn tma-btn-card"
-                    style={{ width: '100%', borderColor: '#F59E0B', color: '#B45309', fontWeight: 700 }}
+                    style={{ width: '100%', borderColor: '#F59E0B', color: 'var(--warning-text)', fontWeight: 700 }}
                     onClick={() => {
                       setAppealError(null);
                       setShowAppealModal(true);
@@ -372,7 +372,7 @@ export default function Essays({
               <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700, color: '#92400E' }}>
                 ⚖️ {t('tma_appeal_modal_title')}
               </h4>
-              <p style={{ margin: '0 0 12px', fontSize: 12, color: '#B45309' }}>
+              <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--warning-text)' }}>
                 {t('tma_appeal_modal_desc')}
               </p>
               {appealError && <div className="tma-err" style={{ marginBottom: 10 }}>{appealError}</div>}
@@ -427,7 +427,7 @@ export default function Essays({
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        {error && <p style={{ color: '#dc2626', fontSize: 13, fontWeight: 600 }}>{error}</p>}
+        {error && <p style={{ color: 'var(--danger-text)', fontSize: 13, fontWeight: 600 }}>{error}</p>}
         <div className="tma-btn-row">
           <button className="tma-btn tma-btn-card" onClick={exitToTopics}>
             {t('tma_cancel')}
@@ -468,7 +468,7 @@ export default function Essays({
                       <StatusBadge topic={item} t={t} />
                     </div>
                   </div>
-                  <span style={{ color: '#6b7280', fontSize: 14 }}>→</span>
+                  <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
                 </div>
               </button>
               {passwordFor === item.id && (

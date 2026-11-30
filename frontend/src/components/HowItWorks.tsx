@@ -32,7 +32,7 @@ export default function HowItWorks() {
               fontSize: 11,
               fontWeight: 900,
               letterSpacing: '0.22em',
-              color: '#F59E0B',
+              color: 'var(--warning-text)',
               textTransform: 'uppercase',
               display: 'inline-block',
               marginBottom: 8,

@@ -62,7 +62,7 @@ export default function TournamentLive() {
         questions: QuestionItem[];
         leaderboard: LeaderboardEntry[];
         my_participation: { score: number; rank: number | null; is_finished: boolean } | null;
-      }>(`/tournaments/${id}/`)
+      }>(`/api/v1/tournaments/${id}/`)
       .then((res) => {
         if (!active) return;
         setTournament(res.tournament);
@@ -78,7 +78,7 @@ export default function TournamentLive() {
 
     // Auto-join if user is logged in
     if (user && id) {
-      api.post(`/tournaments/${id}/join/`).catch(() => {});
+      api.post(`/api/v1/tournaments/${id}/join/`).catch(() => {});
     }
 
     // Connect to WebSocket with HTTP polling fallback
@@ -108,7 +108,7 @@ export default function TournamentLive() {
     // Leaderboard backup polling every 5s
     const pollInterval = setInterval(async () => {
       try {
-        const res = await api.get<{ leaderboard: LeaderboardEntry[] }>(`/tournaments/${id}/leaderboard/`);
+        const res = await api.get<{ leaderboard: LeaderboardEntry[] }>(`/api/v1/tournaments/${id}/leaderboard/`);
         if (res.leaderboard) {
           setLeaderboard(res.leaderboard);
         }
@@ -147,7 +147,7 @@ export default function TournamentLive() {
       const res = await api.post<{
         result: { score: number; rank: number | null; correct_answers: number };
         leaderboard: LeaderboardEntry[];
-      }>(`/tournaments/${id}/submit/`, {
+      }>(`/api/v1/tournaments/${id}/submit/`, {
         answers: selectedAnswers,
         time_taken_seconds: elapsedSeconds,
       });
@@ -250,7 +250,7 @@ export default function TournamentLive() {
                 </div>
                 <div>
                   <span className="muted small" style={{ display: 'block' }}>Joriy o'rningiz</span>
-                  <strong style={{ fontSize: 22, color: '#10b981' }}>#{myResult?.rank || '—'}</strong>
+                  <strong style={{ fontSize: 22, color: 'var(--success-text)' }}>#{myResult?.rank || '—'}</strong>
                 </div>
               </div>
 
@@ -391,7 +391,7 @@ export default function TournamentLive() {
             <h2 style={{ fontSize: 18, margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900 }}>
               <TrophyIcon size={20} style={{ color: 'var(--accent)' }} /> Jonli E-Sport Reytingi
             </h2>
-            <span style={{ fontSize: 11, fontWeight: 700, color: '#10b981', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
               Jonli yangilanmoqda
             </span>

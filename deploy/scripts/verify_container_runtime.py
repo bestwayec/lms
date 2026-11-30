@@ -7,8 +7,9 @@ Validates inside the built image:
    through `apps.speaking.audio_verify.inspect_uploaded_audio`.
 4. Django settings boot, `manage.py check`, and fresh `migrate --noinput`.
 5. Celery app configuration and task autodiscovery.
-6. Private media protection (`DEBUG` fallback avoidance / unauthenticated audio
-   rejection and `serve_private_file` header behavior).
+6. Private media protection through ``apps.core.private_files.private_file_response``:
+   hardened headers and exact bytes, refusal of non-private storage paths, Range 206,
+   X-Accel-Redirect mode, and anonymous denial of the private audio download API.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ import math
 import os
 import struct
 import sys
-import tempfile
 import wave
 from pathlib import Path
 
@@ -79,28 +79,67 @@ def main() -> int:
     task_names = sorted(t for t in celery_app.tasks if not t.startswith("celery."))
     assert len(task_names) >= 3, f"Expected registered project Celery tasks, got: {task_names}"
 
-    # 5. Private media isolation check
-    from apps.core.private_files import serve_private_file
+    # 5. Private media isolation (apps.core.private_files.private_file_response)
+    from django.core.files.storage import default_storage
+    from django.db import models
+    from django.db.models.fields.files import FieldFile
+    from django.http import Http404
+    from django.test import override_settings
 
-    with tempfile.NamedTemporaryFile(dir=settings.MEDIA_ROOT, suffix=".webm", delete=False) as tf:
-        tf.write(b"private-media-probe")
-        rel_name = os.path.relpath(tf.name, settings.MEDIA_ROOT).replace("\\", "/")
+    from apps.core.private_files import is_private_media_name, private_file_response
 
+    probe = b"private-media-probe-" * 8
+    private_name = default_storage.save("speaking/audio/ci-probe.webm", io.BytesIO(probe))
+    public_name = default_storage.save("ci-public-probe.webm", io.BytesIO(probe))
+    file_field = models.FileField(storage=default_storage)
+    private_file = FieldFile(None, file_field, private_name)
+    public_file = FieldFile(None, file_field, public_name)
     rf = RequestFactory()
-    req = rf.get("/api/v1/speaking/submissions/1/audio/")
-    resp = serve_private_file(
-        req,
-        name=rel_name,
-        content_type="audio/webm",
-        filename="probe.webm",
-    )
-    assert resp.status_code == 200, f"Unexpected private file response: {resp.status_code}"
 
-    # Verify authenticated speaking endpoint denies anonymous requests
-    client = Client()
-    anon_speaking = client.get("/api/v1/speaking/submissions/")
-    assert anon_speaking.status_code in (401, 403), (
-        f"Expected unauthenticated speaking API denial, got {anon_speaking.status_code}"
+    assert is_private_media_name(private_name), private_name
+    assert not is_private_media_name(public_name), public_name
+
+    resp = private_file_response(private_file, download_name="probe.webm", request=rf.get("/"))
+    assert resp.status_code == 200, f"Unexpected private file response: {resp.status_code}"
+    assert b"".join(resp.streaming_content) == probe, "Private file body mismatch"
+    expected_headers = {
+        "Cache-Control": "private, no-store, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    }
+    for header, value in expected_headers.items():
+        assert resp.get(header) == value, f"{header}={resp.get(header)!r}"
+    assert resp["Content-Disposition"].startswith("inline;"), resp["Content-Disposition"]
+
+    # The helper must refuse storage paths outside the private prefixes.
+    try:
+        private_file_response(public_file, request=rf.get("/"))
+    except Http404:
+        pass
+    else:
+        raise AssertionError("private_file_response served a non-private storage path")
+
+    # Range requests stream 206 Partial Content with the requested bytes.
+    ranged = private_file_response(private_file, request=rf.get("/", HTTP_RANGE="bytes=0-9"))
+    assert ranged.status_code == 206, f"Range probe status {ranged.status_code}"
+    assert ranged["Content-Range"] == f"bytes 0-9/{len(probe)}", ranged["Content-Range"]
+    assert b"".join(ranged.streaming_content) == probe[:10]
+
+    # With nginx X-Accel configured Django sends no bytes, only the internal path.
+    with override_settings(PRIVATE_MEDIA_ACCEL_PREFIX="/_private_media"):
+        accel = private_file_response(private_file)
+    assert accel["X-Accel-Redirect"] == f"/_private_media/{private_name}", accel["X-Accel-Redirect"]
+    assert accel.content == b"" and accel["Cache-Control"].startswith("private"), "X-Accel leak"
+
+    default_storage.delete(private_name)
+    default_storage.delete(public_name)
+
+    # The authenticated private download endpoint denies anonymous requests.
+    # Development settings only allow localhost hosts; "testserver" would be a 400.
+    client = Client(HTTP_HOST="localhost")
+    anon_audio = client.get("/api/v1/files/speaking/1/audio/")
+    assert anon_audio.status_code in (401, 403), (
+        f"Expected unauthenticated private audio denial, got {anon_audio.status_code}"
     )
 
     # 6. Audio verification via apps.speaking.audio_verify
@@ -171,6 +210,7 @@ def main() -> int:
         f"webm={webm_info['decoded_duration_ms']}ms "
         f"blob={browser_blob_info['decoded_duration_ms']}ms "
         f"spa_js={len(js_assets)} "
+        "private_media=ok "
         f"tasks={len(task_names)}"
     )
     return 0

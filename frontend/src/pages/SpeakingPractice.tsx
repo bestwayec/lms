@@ -267,7 +267,7 @@ export default function SpeakingPractice() {
                   borderRadius: 20,
                   background: 'rgba(245, 158, 11, 0.2)',
                   border: '1px solid #F59E0B',
-                  color: '#FBBF24',
+                  color: 'var(--warning-text)',
                   fontWeight: 800,
                 }}
               >
@@ -362,7 +362,7 @@ export default function SpeakingPractice() {
         {/* PHASE 1: PREPARATION */}
         {phase === 'prep' && (
           <div>
-            <div style={{ fontSize: '2.5rem', fontWeight: 900, color: '#FBBF24', marginBottom: 6 }}>
+            <div style={{ fontSize: '2.5rem', fontWeight: 900, color: 'var(--warning-text)', marginBottom: 6 }}>
               {formatTimer(prepSecondsLeft)}
             </div>
             <p style={{ maxWidth: 440, margin: '0 auto 20px', color: '#CBD5E1', fontSize: '0.92rem' }}>
@@ -440,7 +440,7 @@ export default function SpeakingPractice() {
                 borderRadius: '50%',
                 background: 'rgba(244, 63, 94, 0.2)',
                 border: '3px solid #F43F5E',
-                color: '#F43F5E',
+                color: 'var(--danger-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -453,7 +453,7 @@ export default function SpeakingPractice() {
               <Square size={34} fill="#F43F5E" />
             </div>
 
-            <div style={{ fontSize: '2.2rem', fontWeight: 900, color: '#F43F5E', marginBottom: 4 }}>
+            <div style={{ fontSize: '2.2rem', fontWeight: 900, color: 'var(--danger-text)', marginBottom: 4 }}>
               {formatTimer(speakSecondsLeft)}
             </div>
             <p className="muted small" style={{ marginBottom: 20 }}>
@@ -512,7 +512,7 @@ export default function SpeakingPractice() {
         {/* PHASE 5: SUBMITTING / AI EVALUATING */}
         {phase === 'submitting' && (
           <div style={{ padding: '20px 0' }}>
-            <RefreshCw size={42} className="animate-spin" style={{ margin: '0 auto 16px', color: '#6366F1' }} />
+            <RefreshCw size={42} className="animate-spin" style={{ margin: '0 auto 16px', color: 'var(--info-text)' }} />
             <h3 style={{ margin: '0 0 8px 0', fontSize: '1.25rem', fontWeight: 800 }}>
               {tr('spk_evaluating')}
             </h3>

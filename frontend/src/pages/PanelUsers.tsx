@@ -423,7 +423,7 @@ export default function PanelUsers() {
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                           <button
                             className="btn sm"
-                            style={{ background: '#f59e0b', color: '#fff', border: 'none', fontWeight: 600, fontSize: '11px', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer' }}
+                            style={{ background: 'var(--brand-gold-strong)', color: '#16251C', border: 'none', fontWeight: 600, fontSize: '11px', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer' }}
                             onClick={() => {
                               setGrantModalUser(u);
                               setGrantPlanType('pro');

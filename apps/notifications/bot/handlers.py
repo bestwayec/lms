@@ -33,6 +33,7 @@ Inline Keyboards:
 from __future__ import annotations
 
 import hashlib
+import html
 import logging
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -485,6 +486,55 @@ def _main_menu_keyboard(role: str = "student", is_admin: bool = False) -> Inline
 # ---------------------------------------------------------------------------
 
 
+def _start_account_state(telegram_id: int) -> str:
+    """Classify the Telegram sender for /start without creating anything.
+
+    ``new`` (no account), ``unverified`` (legacy numeric link that must be
+    re-confirmed from the website), ``inactive`` or ``ok``.
+    """
+    from apps.accounts.models import User as UserModel
+
+    user = UserModel.objects.filter(telegram_chat_id=telegram_id).only(
+        "id", "is_active", "telegram_identity_verified_at"
+    ).first()
+    if user is None:
+        return "new"
+    if not user.is_active:
+        return "inactive"
+    if user.telegram_identity_verified_at is None:
+        return "unverified"
+    return "ok"
+
+
+def _site_url() -> str:
+    return getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
+
+
+async def _reply_account_state(update: Update, state: str) -> None:
+    """Explain why the bot cannot open the menu instead of a generic error."""
+    if state == "unverified":
+        await update.message.reply_text(
+            "🔐 <b>Telegram hisobingizni qayta tasdiqlash kerak.</b>\n\n"
+            "Xavfsizlik uchun eski bog'lanishlar tasdiqlanadi. Saytga kiring, "
+            "<b>Profil → Telegram hisobini bog'lash</b> tugmasini bosing va bot "
+            "ochgan havolani tasdiqlang. Shundan so'ng /start ni qayta yuboring.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("🔗 Profilda tasdiqlash", url=f"{_site_url()}/profile")]]
+            ),
+        )
+        return
+    if state == "inactive":
+        await update.message.reply_text(
+            "⛔️ Bu Telegram hisobiga bog'langan profil faol emas. "
+            "Yordam uchun /paysupport yoki administratorga murojaat qiling."
+        )
+        return
+    await update.message.reply_text(
+        "⚠️ Hozir profilingizni ochib bo'lmadi. Bir ozdan so'ng /start ni qayta yuboring."
+    )
+
+
 async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /start command — welcome + auto-link + auth token support + RBAC onboarding."""
     args = list(context.args) if getattr(context, "args", None) else []
@@ -537,7 +587,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         if tg_user:
             user = await _run_db(lambda: _get_or_create_user(update))
             if not user:
-                await update.message.reply_text("Iltimos, avval /start buyrug'i orqali hisobingizni faollashtiring.")
+                await _reply_account_state(update, await _run_db(_start_account_state, tg_user.id))
                 return
 
             def _handle_bot_join():
@@ -747,34 +797,45 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     # --- Test deep-link flow: /start test_<id> ---
     if args and args[0].startswith("test_"):
         test_id_str = args[0].removeprefix("test_")
-        try:
-            test_id = int(test_id_str)
+        test_obj = None
+        if test_id_str.isdigit():
             from apps.tests.models import Test
+            from apps.tests.visibility import visible_tests
 
-            test_obj = await _run_db(lambda: Test.objects.filter(id=test_id).first())
-            if test_obj:
-                tma_url = f"https://grandec.uz/tma?test={test_obj.id}"
-                keyboard = InlineKeyboardMarkup([
+            tg_sender = update.effective_user
+            viewer = None
+            if tg_sender and await _run_db(_start_account_state, tg_sender.id) == "ok":
+                viewer = await _get_or_create_user_async(update)
+
+            def _load_test():
+                # The deep link reveals a title only when the sender may open it.
+                qs = visible_tests(Test.objects.all(), viewer)
+                return qs.filter(id=int(test_id_str)).first()
+
+            test_obj = await _run_db(_load_test)
+        if test_obj:
+            q_count = await _run_db(lambda: test_obj.questions.count())
+            subject_label = await _run_db(lambda: test_obj.get_subject_display())
+            await update.message.reply_text(
+                f"📝 <b>{html.escape(test_obj.title)}</b>\n\n"
+                f"📚 Fan: <b>{html.escape(str(subject_label))}</b>\n"
+                f"❓ Savollar soni: <b>{q_count} ta</b>\n"
+                f"⏱ Ajratilgan vaqt: <b>{(str(test_obj.time_limit_minutes) + ' daqiqa') if test_obj.has_time_limit else 'cheklanmagan'}</b>\n\n"
+                f"Testni boshlash uchun quyidagi tugmani bosing:",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([
                     [
                         InlineKeyboardButton(
                             "⚡️ Testni Telegramda boshlash",
-                            web_app=WebAppInfo(url=tma_url),
+                            web_app=WebAppInfo(url=f"{_site_url()}/tma?test={test_obj.id}"),
                         )
                     ]
-                ])
-                q_count = await _run_db(lambda: test_obj.questions.count())
-                await update.message.reply_text(
-                    f"📝 <b>{test_obj.title}</b>\n\n"
-                    f"📚 Fan: <b>{getattr(test_obj, 'subject', 'Umumiy')}</b>\n"
-                    f"❓ Savollar soni: <b>{q_count} ta</b>\n"
-                    f"⏱ Ajratilgan vaqt: <b>{getattr(test_obj, 'duration_minutes', 60)} daqiqa</b>\n\n"
-                    f"Testni boshlash uchun quyidagi tugmani bosing:",
-                    parse_mode="HTML",
-                    reply_markup=keyboard,
-                )
-                return
-        except Exception as exc:
-            logger.warning("Bot test deep-link error: %s", exc)
+                ]),
+            )
+            return
+        await update.message.reply_text(
+            "ℹ️ Havoladagi test topilmadi yoki sizga ochiq emas. Asosiy menyu ochiladi."
+        )
 
     # --- Referral deep-link flow: /start ref_<code> ---
     if args and args[0].startswith("ref_"):
@@ -814,115 +875,92 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             return
 
     tg_user = update.effective_user
-    if not tg_user:
-        await update.message.reply_text("Xatolik yuz berdi. Qayta urinib ko'ring.")
+    if not tg_user or not getattr(update, "message", None):
         return
 
-    is_superadmin = False
+    state = await _run_db(_start_account_state, tg_user.id)
 
-    # Check if user is already registered in DB
-    from apps.accounts.models import User as UserModel
-
-    existing_user = await _run_db(
-        lambda: UserModel.objects.filter(telegram_chat_id=tg_user.id).first()
-    )
-
-    # First-time user onboarding (if not superadmin and not registered yet)
-    if existing_user is None and not is_superadmin:
-        onboarding_text = (
-            f"Assalomu alaykum, *{tg_user.first_name}*! 👋\n\n"
-            f"🎓 *Ona Tili & Adabiyot* (grandec.uz) — Rasmiy ta'lim platformasiga xush kelibsiz!\n\n"
-            f"Platformadagi rolingizni tanlang:"
-        )
-        onboarding_kb = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton(
-                        "🎓 Men o'quvchiman", callback_data="role_select_student"
-                    ),
-                    InlineKeyboardButton(
-                        "👨‍🏫 Men o'qituvchiman", callback_data="role_select_teacher"
-                    ),
-                ]
-            ]
-        )
+    # First-time user onboarding: choose a role before an account exists.
+    if state == "new":
         await update.message.reply_text(
-            onboarding_text,
-            parse_mode="Markdown",
-            reply_markup=onboarding_kb,
+            f"Assalomu alaykum, <b>{html.escape(tg_user.first_name or '')}</b>! 👋\n\n"
+            f"🎓 <b>GRANDEC</b> — Milliy sertifikat, Attestatsiya va IELTS/Multilevel "
+            f"tayyorgarlik platformasiga xush kelibsiz!\n\n"
+            f"Platformadagi rolingizni tanlang:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton("🎓 Men o'quvchiman", callback_data="role_select_student"),
+                        InlineKeyboardButton("👨‍🏫 Men o'qituvchiman", callback_data="role_select_teacher"),
+                    ]
+                ]
+            ),
         )
+        return
+    if state != "ok":
+        await _reply_account_state(update, state)
         return
 
     user = await _get_or_create_user_async(update)
     if not user:
-        await update.message.reply_text("Xatolik yuz berdi. Qayta urinib ko'ring.")
+        await _reply_account_state(update, "error")
         return
 
     role = _get_user_role(user, tg_user.id)
+    name = html.escape(user.first_name or tg_user.first_name or "")
 
     if role == "admin":
-        admin_welcome = (
-            f"👑 *Assalomu alaykum, Administrator ({user.first_name})!*\n\n"
-            f"🏢 *GRAND EDUCATION* — Boshqaruv tizimi:\n\n"
-            f"• 📥 *To'lov cheklari* — Foydalanuvchilar to'lovlarini tasdiqlash\n"
-            f"• 📈 *Umumiy statistika* — O'quvchilar, esselar va testlar monitoringi\n"
-            f"• 👨‍🏫 *O'qituvchilarni tasdiqlash* — Yangi ustozlarni faollashtirish\n"
-            f"• ⚙️ *Tizim sozlamalari* — Xavfsizlik va server holati\n\n"
-            f"Boshqaruv uchun quyidagi menyudan foydalaning 👇"
-        )
         await update.message.reply_text(
-            admin_welcome,
-            parse_mode="Markdown",
+            f"👑 <b>Assalomu alaykum, Administrator ({name})!</b>\n\n"
+            f"🏢 <b>GRANDEC</b> — Boshqaruv tizimi:\n\n"
+            f"• 📥 <b>To'lov cheklari</b> — Foydalanuvchilar to'lovlarini tasdiqlash\n"
+            f"• 📈 <b>Umumiy statistika</b> — O'quvchilar, esselar va testlar monitoringi\n"
+            f"• 👨‍🏫 <b>O'qituvchilarni tasdiqlash</b> — Yangi ustozlarni faollashtirish\n"
+            f"• 🌐 <b>Web panel</b> — {html.escape(_site_url())}/panel\n\n"
+            f"Boshqaruv uchun quyidagi menyudan foydalaning 👇",
+            parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("admin"),
         )
         await update.message.reply_text(
-            "👑 *Administrator boshqaruv paneli:*",
-            parse_mode="Markdown",
+            "👑 <b>Administrator boshqaruv paneli:</b>",
+            parse_mode="HTML",
             reply_markup=_admin_main_menu_keyboard(),
         )
     elif role == "teacher":
-        teacher_welcome = (
-            f"👨‍🏫 *Assalomu alaykum, Ustoz {user.first_name}!* 👋\n\n"
-            f"🎓 *GRAND EDUCATION* — O'qituvchilar kabinetiga xush kelibsiz.\n\n"
-            f"Bu yerda siz:\n"
-            f"• 📝 *Yangi test yaratish* — Smart Paste (1 soniyada) yoki /newmock\n"
-            f"• 📷 *Titul varaqni tekshirish (OMR)* — Rasm yuborib tekshirish\n"
-            f"• 👥 *Guruhlarim va davomat* — Dars davomati va o'quvchilar ro'yxati\n"
-            f"• 📊 *O'quvchilar natijalari* — Monitoring hisoboti (.xlsx)\n"
-            f"• 🌐 *Web kabinet* — Kengaytirilgan boshqaruv paneli\n\n"
-            f"Kerakli bo'limni tanlang 👇"
-        )
         await update.message.reply_text(
-            teacher_welcome,
-            parse_mode="Markdown",
+            f"👨‍🏫 <b>Assalomu alaykum, Ustoz {name}!</b> 👋\n\n"
+            f"🎓 <b>GRANDEC</b> — O'qituvchilar kabinetiga xush kelibsiz.\n\n"
+            f"Bu yerda siz:\n"
+            f"• 👥 <b>Guruhlar</b> — a'zolar, takliflar va davomat\n"
+            f"• 📝 <b>Biriktirilgan testlar</b> — Smart Paste yoki /newmock\n"
+            f"• 📊 <b>Natijalar</b> — monitoring hisoboti (.xlsx)\n"
+            f"• 📷 <b>Titul varaq (OMR)</b> — rasm yuborib tekshirish\n\n"
+            f"Kerakli bo'limni tanlang 👇",
+            parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("teacher"),
         )
         await update.message.reply_text(
-            "👨‍🏫 *O'qituvchi boshqaruv paneli:*",
-            parse_mode="Markdown",
+            "👨‍🏫 <b>O'qituvchi boshqaruv paneli:</b>",
+            parse_mode="HTML",
             reply_markup=_teacher_main_menu_keyboard(),
         )
     else:
-        # Normal Student flow
-        welcome = (
-            f"Salom, *{user.first_name}*! 👋\n\n"
-            f"🎓 *Ona Tili & Adabiyot* — Ta'lim platformasining rasmiy boti.\n\n"
-            f"Bu yerda:\n"
-            f"• ✍️ *Esse yozish* (AI baholaydi, takomillashtiradi)\n"
-            f"• 🧠 *Telegram Quiz* va testlar topshirish\n"
-            f"• ⚔️ *Arena 1v1* duellarida bellashish\n"
-            f"• 📜 *Sertifikatlarni* to'g'ridan-to'g'ri PDF yuklab olish\n"
-            f"• 📊 To'lov va davomat monitoringi\n\n"
-            f"Quyidagi menyudan kerakli bo'limni tanlang 👇"
-        )
         await update.message.reply_text(
-            welcome,
-            parse_mode="Markdown",
+            f"Salom, <b>{name}</b>! 👋\n\n"
+            f"🎓 <b>GRANDEC</b> — rasmiy o'quv boti.\n\n"
+            f"Bu yerda:\n"
+            f"• 📝 <b>Testlar</b> — ingliz tili, kimyo, biologiya, huquq va ona tili\n"
+            f"• 🏫 <b>Kursxonam</b> — guruh vazifalari va testlari\n"
+            f"• 📊 <b>Natijalar</b> va sertifikatlar\n"
+            f"• 💳 <b>Tariflar</b> — PRO obuna holati\n\n"
+            f"Quyidagi menyudan kerakli bo'limni tanlang 👇",
+            parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("student"),
         )
         await update.message.reply_text(
-            "🎓 *Ona Tili & Adabiyot* — Boshqaruv paneli:",
-            parse_mode="Markdown",
+            "🎓 <b>GRANDEC</b> — asosiy menyu:",
+            parse_mode="HTML",
             reply_markup=_student_main_menu_keyboard(),
         )
 
@@ -2088,47 +2126,10 @@ async def profile_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def tests_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle /tests command & '📚 Test ishlash' menu button."""
-    user = await _get_or_create_user_async(update)
-    if not user:
-        await send_reply(
-            update, "Xatolik yuz berdi. Iltimos, /start buyrug'ini yuboring."
-        )
-        return
+    """Handle /tests & '📚 Test ishlash': Testlar → Fan → Test (server attempts)."""
+    from apps.notifications.bot.chat_test import show_subjects
 
-    from django.conf import settings as _settings
-
-    site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-
-    text = (
-        "📚 *ONA TILI VA ADABIYOTIDAN TEST TOPSHIRISH*\n\n"
-        "O'zingizga qulay test formatini tanlang:\n\n"
-        "1️⃣ *📱 Fast CBT (Telegram Mini App)* — Zamonaviy '1 tadan ishlash' interfeysi. "
-        "Telegram ichida sahifadan chiqmasdan xuddi veb-saytdagidek test topshirish.\n\n"
-        "2️⃣ *🧠 Telegram Chat Quiz* — Rasmiy Telegram so'rovnoma formatida savollar birma-bir beriladi. "
-        "BMB shkalasi (A+, A, B...) hisoblanadi, AI xatolar tahlili va PDF sertifikat taqdim etiladi.\n\n"
-        "3️⃣ *📝 Mock Test (#kod)* — Ustozingiz yoki repetitoringiz bergan maxsus kod orqali imtihon topshirish."
-    )
-    buttons = [
-        [
-            InlineKeyboardButton(
-                "📱 Fast CBT (Mini App)", web_app={"url": f"{site_url}/tma/#/tests"}
-            )
-        ],
-        [InlineKeyboardButton("🧠 Telegram Chat Quiz", callback_data="menu_quiz")],
-        [
-            InlineKeyboardButton(
-                "📝 Mock Test (#kod orqali)", callback_data="menu_mock_join"
-            )
-        ],
-        [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
-    ]
-    await send_reply(
-        update,
-        text,
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
+    await show_subjects(update, context)
 
 
 # ---------------------------------------------------------------------------
@@ -3492,6 +3493,7 @@ async def pre_checkout_handler(
         payload=query.invoice_payload,
         currency=query.currency,
         total_amount=query.total_amount,
+        payer_telegram_id=getattr(getattr(query, "from_user", None), "id", None),
     )
     try:
         if ok:
@@ -5480,44 +5482,12 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 [InlineKeyboardButton("🏠 Bosh menyu", callback_data="menu_main")],
             ]
             await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows))
-        elif data == "menu_tests":
-            from django.conf import settings as _settings
+        elif data in ("menu_tests", "menu_quiz"):
+            # One canonical chat test flow; the legacy quiz listed tests
+            # without the visibility/entitlement policy.
+            from apps.notifications.bot.chat_test import show_subjects
 
-            site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-            text = (
-                "📚 *Testlar*\n\n"
-                "O'zingizga qulay usulni tanlang:\n\n"
-                "📱 Mini App — mavjud testlarni ko'rish va ishlash.\n"
-                "🧠 Quiz — savollarga Telegram chatida javob berish.\n"
-                "📝 Test kodi — ustozingiz bergan kod orqali kirish."
-            )
-            buttons = [
-                [
-                    InlineKeyboardButton(
-                        "📱 Fast CBT (Mini App)",
-                        web_app={"url": f"{site_url}/tma/#/tests"},
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "🧠 Telegram Chat Quiz", callback_data="menu_quiz"
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        "📝 Mock Test (#kod orqali)", callback_data="menu_mock_join"
-                    )
-                ],
-                [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
-            ]
-            await query.edit_message_text(
-                text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(buttons)
-            )
-
-        elif data == "menu_quiz":
-            from apps.notifications.bot.quiz import quiz_handler
-
-            await _dispatch_handler(update, context, quiz_handler)
+            await show_subjects(update, context)
         elif data in ("menu_certs", "menu_certificates", "cb_certs"):
             await _dispatch_handler(update, context, certificates_handler)
         elif data in ("menu_myplan", "cb_myplan"):
@@ -9945,6 +9915,9 @@ def setup_handlers(app) -> None:
 
     app.add_handler(CommandHandler("english", english_bot_handler))
     app.add_handler(CallbackQueryHandler(quiz_callback_handler, pattern=r"^quiz_"))
+    from apps.notifications.bot.chat_test import chat_test_callback
+
+    app.add_handler(CallbackQueryHandler(chat_test_callback, pattern=r"^ct:"))
 
     # Group Assistant & Workspace callbacks (must only intercept callbacks it implements;
     # adm_stats / adm_pending_* / adm_settings / adm_switch_* / adm_rec_* / adm_appr_* flow to callback_handler)

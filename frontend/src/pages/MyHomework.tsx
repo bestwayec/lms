@@ -440,7 +440,7 @@ export default function MyHomework() {
             boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
           }}
         >
-          <div style={{ fontSize: 12, color: '#6B7280', fontWeight: 600 }}>{t('hw_stat_all') || 'Jami topshiriqlar'}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>{t('hw_stat_all') || 'Jami topshiriqlar'}</div>
           <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>{totalCount}</div>
         </div>
 
@@ -453,8 +453,8 @@ export default function MyHomework() {
             boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
           }}
         >
-          <div style={{ fontSize: 12, color: '#1E40AF', fontWeight: 600 }}>{t('hw_stat_pending') || 'Bajarilmagan'}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: '#2563EB', marginTop: 4 }}>{pendingCount}</div>
+          <div style={{ fontSize: 12, color: 'var(--info-text)', fontWeight: 600 }}>{t('hw_stat_pending') || 'Bajarilmagan'}</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--info-text)', marginTop: 4 }}>{pendingCount}</div>
         </div>
 
         <div
@@ -466,8 +466,8 @@ export default function MyHomework() {
             boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
           }}
         >
-          <div style={{ fontSize: 12, color: '#065F46', fontWeight: 600 }}>{t('hw_stat_completed') || 'Yakunlangan'}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: '#059669', marginTop: 4 }}>{completedCount}</div>
+          <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>{t('hw_stat_completed') || 'Yakunlangan'}</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--success-text)', marginTop: 4 }}>{completedCount}</div>
         </div>
 
         <div
@@ -479,8 +479,8 @@ export default function MyHomework() {
             boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
           }}
         >
-          <div style={{ fontSize: 12, color: '#991B1B', fontWeight: 600 }}>{t('hw_stat_overdue') || "Muddati o'tgan"}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: '#DC2626', marginTop: 4 }}>{overdueCount}</div>
+          <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>{t('hw_stat_overdue') || "Muddati o'tgan"}</div>
+          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--danger-text)', marginTop: 4 }}>{overdueCount}</div>
         </div>
       </div>
 
@@ -512,7 +512,7 @@ export default function MyHomework() {
               borderRadius: 8,
               border: 'none',
               background: statusFilter === tab.id ? 'var(--primary, #4F46E5)' : 'transparent',
-              color: statusFilter === tab.id ? '#fff' : 'var(--text-secondary, #6B7280)',
+              color: statusFilter === tab.id ? 'var(--brand-primary-text)' : 'var(--text-secondary)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
@@ -543,7 +543,7 @@ export default function MyHomework() {
 
       {/* Loading state */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '60px 0', color: '#6B7280' }}>
+        <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
           <div className="spin" style={{ width: 28, height: 28, margin: '0 auto 12px' }}>
             <RotateCcw size={28} />
           </div>
@@ -563,7 +563,7 @@ export default function MyHomework() {
           <h3 style={{ margin: '0 0 6px 0', fontSize: 16, fontWeight: 700 }}>
             {t('no_homeworks_found') || 'Hozircha hech qanday vazifa biriktirilmagan.'}
           </h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#6B7280' }}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
             {t('no_homeworks_desc') || "O'qituvchingiz yangi topshiriq berganida bu yerda paydo bo'ladi."}
           </p>
         </div>
@@ -919,7 +919,7 @@ export default function MyHomework() {
             </div>
 
             {saveSuccess && (
-              <div style={{ color: '#059669', fontSize: 12, fontWeight: 700, marginBottom: 10 }}>
+              <div style={{ color: 'var(--success-text)', fontSize: 12, fontWeight: 700, marginBottom: 10 }}>
                 ✓ {t('hw_draft_saved') || 'Qoralama saqlandi!'}
               </div>
             )}

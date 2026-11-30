@@ -64,7 +64,7 @@ export default function PwaInstallButton({ className }: { className?: string }) 
           borderRadius: 10,
           background: 'rgba(16, 185, 129, 0.1)',
           border: '1px solid rgba(16, 185, 129, 0.35)',
-          color: '#059669',
+          color: 'var(--success-text)',
           fontWeight: 800,
           fontSize: 12.5,
           cursor: 'pointer',

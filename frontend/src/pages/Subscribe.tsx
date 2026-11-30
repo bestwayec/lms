@@ -293,7 +293,7 @@ export default function Subscribe() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#fbbf24',
+            color: 'var(--warning-text)',
           }}
         >
           <CreditCardIcon size={22} className="ico" />
@@ -433,7 +433,7 @@ export default function Subscribe() {
         <h2 style={{ fontSize: 18, marginBottom: 8 }}>{t('sub_step2_title')}</h2>
         <p className="muted small" style={{ marginBottom: 16 }}>
           {t('sub_step2_hint')}{' '}
-          <strong style={{ color: '#fbbf24' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
+          <strong style={{ color: 'var(--warning-text)' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
         </p>
 
         <div
@@ -450,7 +450,7 @@ export default function Subscribe() {
             <span style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: 1.5, color: '#94a3b8' }}>
               Visa / Humo / Uzcard
             </span>
-            <span style={{ fontSize: 13, color: '#38bdf8', fontWeight: 600 }}>GRAND EDUCATION</span>
+            <span style={{ fontSize: 13, color: 'var(--info-text)', fontWeight: 600 }}>GRAND EDUCATION</span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -499,7 +499,7 @@ export default function Subscribe() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}</span>
-              <strong style={{ fontSize: 16, color: '#fbbf24' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
+              <strong style={{ fontSize: 16, color: 'var(--warning-text)' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
             </div>
           </div>
         </div>
@@ -523,7 +523,7 @@ export default function Subscribe() {
               marginBottom: 16,
               background: 'rgba(16, 185, 129, 0.15)',
               border: '1px solid rgba(16, 185, 129, 0.3)',
-              color: '#34d399',
+              color: 'var(--success-text)',
             }}
           >
             ✅ {uploadSuccess}
@@ -691,7 +691,7 @@ export default function Subscribe() {
                         · {t('sub_source_label')} {r.source.toUpperCase()}
                       </span>
                       {r.admin_note && (
-                        <span style={{ fontSize: 12, color: '#f87171', display: 'block', marginTop: 2 }}>
+                        <span style={{ fontSize: 12, color: 'var(--danger-text)', display: 'block', marginTop: 2 }}>
                           {t('sub_admin_note')} {r.admin_note}
                         </span>
                       )}

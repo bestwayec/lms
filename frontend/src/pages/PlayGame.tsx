@@ -222,7 +222,7 @@ export default function PlayGame() {
         {remaining !== null && (
           <div className="card stat">
             <span className="stat-label">⏱ {t('game_time_label')}</span>
-            <span className="stat-value" style={remaining <= 10 ? { color: '#dc2626' } : undefined}>
+            <span className="stat-value" style={remaining <= 10 ? { color: 'var(--danger-text)' } : undefined}>
               {fmtTime(remaining)}
             </span>
           </div>

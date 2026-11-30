@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Brand from '../components/Brand';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
@@ -122,7 +123,7 @@ export default function VerifyCertificate() {
   return (
     <div className="auth-wrap">
       <div className="auth-card" style={{ maxWidth: 32 * 16 }}>
-        <img src="/grandec.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('cert_verify_title')}</h1>
         <p className="muted">{t('cert_verify_subtitle')}</p>
         <div className="form">
@@ -145,7 +146,7 @@ export default function VerifyCertificate() {
         {err && <p className="error">{err}</p>}
         {out && out.valid && (
           <div className="card" style={{ marginTop: 16, textAlign: 'left' }}>
-            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: '#16a34a' }}>
+            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: 'var(--success-text)' }}>
               ✅ {out.certificate_number}
             </p>
             <dl style={{ margin: 0, display: 'grid', gap: 6, fontSize: 14 }}>

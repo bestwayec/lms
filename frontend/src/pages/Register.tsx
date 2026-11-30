@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
 import SEO from '../components/SEO';
+import Brand from '../components/Brand';
+import { safeNext } from '../lib/safeNext';
 
 export default function Register() {
   const { register, loginWithGoogle, error } = useAuth();
@@ -33,6 +36,7 @@ export default function Register() {
     setGoogleError(null);
     try {
       const cfg = await GoogleAuth.getConfig();
+      if (cfg.enabled && cfg.client_id) await loadGoogleIdentity().catch(() => undefined);
       const google = (window as unknown as {
         google?: {
           accounts?: {
@@ -96,7 +100,7 @@ export default function Register() {
       }
 
       // Check return/next URL
-      const nextUrl = new URLSearchParams(window.location.search).get('next');
+      const nextUrl = safeNext(new URLSearchParams(window.location.search).get('next'));
       if (nextUrl) {
         navigate(nextUrl);
       } else {
@@ -117,7 +121,7 @@ export default function Register() {
         canonical="/register"
       />
       <div className="auth-card">
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('register')}</h1>
         <p className="muted">{t('register_subtitle')}</p>
 

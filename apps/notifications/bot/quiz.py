@@ -84,62 +84,10 @@ async def _save_quiz_result(
 
 
 async def quiz_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle /quiz command — show available tests for quiz."""
-    user = await _get_or_create_user_async(update)
-    if not user:
-        await update.message.reply_text("Xatolik yuz berdi. Qayta urinib ko'ring.")
-        return
+    """/quiz now opens the server-backed chat test flow (subject → test)."""
+    from apps.notifications.bot.chat_test import show_subjects
 
-    from apps.tests.models import Test
-
-    tests = await _run_db(
-        lambda: list(
-            Test.objects.filter(is_active=True, status="published")
-            .select_related("course")
-            .order_by("-created_at")[:10]
-        )
-    )
-
-    if not tests:
-        await update.message.reply_text(
-            "📝 Hozircha mavjud testlar yo'q.\n\n"
-            "O'qituvchilar yangi testlar yaratganda, ular shu yerda paydo bo'ladi."
-        )
-        return
-
-    text = "🧠 *TELEGRAM QUIZ*\n\n"
-    text += "Testni tanlang va Telegram'da javob bering!\n\n"
-
-    from django.conf import settings as _settings
-
-    site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-
-    buttons = [
-        [
-            InlineKeyboardButton(
-                "📱 Fast CBT Test (Telegram Mini App)",
-                web_app=WebAppInfo(url=f"{site_url}/tma/#/tests"),
-            )
-        ]
-    ]
-    for test in tests:
-        diff = {"easy": "🟢", "medium": "🟡", "hard": "🔴"}.get(test.difficulty, "⚪")
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    f"{diff} {test.title[:35]} ({test.total_questions} savol)",
-                    callback_data=f"quiz_start_{test.id}",
-                )
-            ]
-        )
-
-    buttons.append([InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")])
-
-    await update.message.reply_text(
-        text,
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
+    await show_subjects(update, context)
 
 
 # ---------------------------------------------------------------------------
@@ -166,8 +114,10 @@ async def quiz_callback_handler(
 
         data = query.data
         if data.startswith("quiz_start_"):
-            test_id = int(data.split("_")[-1])
-            await _start_quiz(update, context, test_id)
+            # Old message buttons: open the scoped test card of the new flow.
+            from apps.notifications.bot.chat_test import chat_test_callback
+
+            await chat_test_callback(update, context, data=f"ct:t:{int(data.split('_')[-1])}")
         elif data == "quiz_confirm":
             await _confirm_start(update, context)
         elif data.startswith("quiz_answer_"):

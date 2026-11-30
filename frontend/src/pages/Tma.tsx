@@ -9,6 +9,7 @@ import type { TmaProfile } from './tma/api';
 import { loadTelegramScript, tg } from './tma/telegram';
 import Home from './tma/Home';
 import './tma/Tma.css';
+import Brand from '../components/Brand';
 
 const TestFlow = lazy(() => import('./tma/TestFlow'));
 const TestsTab = lazy(() => import('./tma/TestsTab'));
@@ -218,12 +219,7 @@ export default function Tma() {
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
           <div className="tma-auth-card" style={{ maxWidth: 360, textAlign: 'center', padding: '24px 20px' }}>
-            <img
-              src="/logo-mark.png"
-              alt="GRANDEC LMS"
-              style={{ width: 48, height: 48, objectFit: 'contain', margin: '0 auto 10px', display: 'block' }}
-            />
-            <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 8px' }}>GRANDEC LMS</h1>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><Brand /></div>
             <p className="tma-muted" style={{ marginBottom: 20 }}>{t('tma_open_in_telegram')}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <a
@@ -275,7 +271,7 @@ export default function Tma() {
           <div className="tma-auth-card" style={{ maxWidth: 360, textAlign: 'center', padding: '24px 20px' }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>⚠️</div>
             <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 8px' }}>{t('tma_error_title')}</h1>
-            <p style={{ color: '#f87171', fontSize: '0.9rem', marginBottom: 20, lineHeight: 1.5 }}>
+            <p style={{ color: 'var(--danger-text)', fontSize: '0.9rem', marginBottom: 20, lineHeight: 1.5 }}>
               {error || t('tma_auth_error_fallback')}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -309,7 +305,9 @@ export default function Tma() {
     <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
       <div className="tma-wrap">
         <header className="tma-header">
-          <h1>{firstName ? `${t('tma_greeting')}, ${firstName}!` : t('dashboard')}</h1>
+          <div className="tma-header__brand">
+            <Brand size="sm" />
+          </div>
           <span className="tma-xp">
             {roleKind === 'admin'
               ? '👑 Admin'
@@ -324,6 +322,8 @@ export default function Tma() {
             {inFlow ? (
               <TestFlow testId={activeTestId} onExit={exitFlow} setBackHandler={setBackHandler} />
             ) : tab === 'home' ? (
+              <>
+              <h1 className="tma-greet">{firstName ? `${t('tma_greeting')}, ${firstName}!` : t('dashboard')}</h1>
               <Home
                 profile={profile}
                 role={roleKind}
@@ -331,6 +331,7 @@ export default function Tma() {
                 onOpenTest={openTest}
                 onNavigateClassroom={() => switchTab('classroom')}
               />
+              </>
             ) : tab === 'tests' ? (
               <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
             ) : tab === 'classroom' ? (
@@ -344,27 +345,27 @@ export default function Tma() {
         </main>
 
         {!inFlow && (
-          <nav className="tma-nav">
+          <nav className="tma-nav" aria-label="GRANDEC">
             <div className="tma-nav-inner">
               <button className={tab === 'home' ? 'on' : ''} onClick={() => switchTab('home')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
-                <span>{t('tma_home')}</span>
+                <span>{t('tma_nav_home')}</span>
               </button>
               <button className={tab === 'tests' ? 'on' : ''} onClick={() => switchTab('tests')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                <span>{t('tma_tests')}</span>
+                <span>{t('tma_nav_tests')}</span>
               </button>
               <button className={tab === 'classroom' ? 'on' : ''} onClick={() => switchTab('classroom')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-                <span>{t('classroom') || 'Sinfxona'}</span>
+                <span>{t('tma_nav_classroom')}</span>
               </button>
               <button className={tab === 'leaderboard' ? 'on' : ''} onClick={() => switchTab('leaderboard')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-                <span>{t('leaderboard') || 'Reyting'}</span>
+                <span>{t('tma_nav_rating')}</span>
               </button>
               <button className={tab === 'profile' ? 'on' : ''} onClick={() => switchTab('profile')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                <span>{t('profile') || 'Profil'}</span>
+                <span>{t('tma_nav_profile')}</span>
               </button>
             </div>
           </nav>

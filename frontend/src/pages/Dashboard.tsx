@@ -40,27 +40,27 @@ const SUBJECT_GOAL_CONFIG: Record<string, SubjectGoalConfig> = {
   chemistry: {
     goalText: '🧪 Kimyo Milliy Sertifikat (A+) / Tibbiyot Yo‘nalishi',
     badgeClass: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
-    badgeStyle: { color: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.3)' },
+    badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.3)' },
   },
   uzbek: {
     goalText: '🇺🇿 BMB Milliy Sertifikat (A+) / BMBA Majburiy va Asosiy Fan',
     badgeClass: 'text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/30',
-    badgeStyle: { color: '#0EA5E9', backgroundColor: 'rgba(14, 165, 233, 0.12)', borderColor: 'rgba(14, 165, 233, 0.3)' },
+    badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(14, 165, 233, 0.12)', borderColor: 'rgba(14, 165, 233, 0.3)' },
   },
   biology: {
     goalText: '🧬 Biologiya Milliy Sertifikat (A+) / 45 talik CBT',
     badgeClass: 'text-teal-600 dark:text-teal-400 bg-teal-500/10 border-teal-500/30',
-    badgeStyle: { color: '#06B6D4', backgroundColor: 'rgba(6, 182, 212, 0.12)', borderColor: 'rgba(6, 182, 212, 0.3)' },
+    badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(6, 182, 212, 0.12)', borderColor: 'rgba(6, 182, 212, 0.3)' },
   },
   law: {
     goalText: '⚖️ Davlat va Huquq Asoslari (Milliy Sertifikat / BMBA)',
     badgeClass: 'text-purple-600 dark:text-purple-400 bg-purple-500/10 border-purple-500/30',
-    badgeStyle: { color: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.12)', borderColor: 'rgba(139, 92, 246, 0.3)' },
+    badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(139, 92, 246, 0.12)', borderColor: 'rgba(139, 92, 246, 0.3)' },
   },
   english: {
     goalText: '🇬🇧 IELTS Academic (Band 7.5) / CEFR C1',
     badgeClass: 'text-blue-600 dark:text-blue-400 bg-blue-500/10 border-blue-500/20',
-    badgeStyle: { color: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.12)', borderColor: 'rgba(59, 130, 246, 0.3)' },
+    badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(59, 130, 246, 0.12)', borderColor: 'rgba(59, 130, 246, 0.3)' },
   },
 };
 
@@ -634,7 +634,7 @@ export default function Dashboard() {
                 <span className="text-xs font-extrabold text-amber-600 dark:text-amber-400 tracking-wide uppercase">
                   ⚡ {t('dsh_blitz_title')}
                 </span>
-                <span className="pill-badge text-[11px] font-mono font-bold" style={{ borderColor: 'rgba(251, 191, 36, 0.4)', background: 'rgba(251, 191, 36, 0.2)', color: '#d97706' }}>
+                <span className="pill-badge text-[11px] font-mono font-bold" style={{ borderColor: 'rgba(251, 191, 36, 0.4)', background: 'rgba(251, 191, 36, 0.2)', color: 'var(--warning-text)' }}>
                   +25 XP
                 </span>
               </div>

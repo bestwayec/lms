@@ -133,7 +133,7 @@ export default function TeacherGradebook() {
   if (!isTeacherOrAdmin) {
     return (
       <div style={{ maxWidth: 680, margin: '40px auto', textAlign: 'center', padding: 24 }}>
-        <h2 style={{ color: '#EF4444' }}>Ruxsat berilmagan</h2>
+        <h2 style={{ color: 'var(--danger-text)' }}>Ruxsat berilmagan</h2>
         <p className="muted">
           Ushbu natijalar vedomosti va psixometrik tahlil faqat o'qituvchilar va ma'murlar uchun ochiq.
         </p>
@@ -200,7 +200,7 @@ export default function TeacherGradebook() {
               style={{
                 background: 'rgba(99, 102, 241, 0.15)',
                 border: '1px solid rgba(99, 102, 241, 0.4)',
-                color: '#818cf8',
+                color: 'var(--info-text)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
@@ -272,7 +272,7 @@ export default function TeacherGradebook() {
                   padding: '3px 10px',
                   borderRadius: 999,
                   background: 'rgba(245, 158, 11, 0.15)',
-                  color: '#D97706',
+                  color: 'var(--warning-text)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 5,
@@ -290,7 +290,7 @@ export default function TeacherGradebook() {
                     padding: '3px 10px',
                     borderRadius: 999,
                     background: 'rgba(16, 185, 129, 0.15)',
-                    color: '#059669',
+                    color: 'var(--success-text)',
                   }}
                 >
                   Kod: {data.mock_code}
@@ -345,7 +345,7 @@ export default function TeacherGradebook() {
               height: 46,
               borderRadius: 14,
               background: 'rgba(59, 130, 246, 0.12)',
-              color: '#3B82F6',
+              color: 'var(--info-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -362,7 +362,7 @@ export default function TeacherGradebook() {
             <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--ink)', lineHeight: 1.2 }}>
               {data?.total_students || 0} nafar
             </div>
-            <span style={{ fontSize: 11, color: '#3B82F6', fontWeight: 600 }}>o&apos;quvchi baholandi</span>
+            <span style={{ fontSize: 11, color: 'var(--info-text)', fontWeight: 600 }}>o&apos;quvchi baholandi</span>
           </div>
         </div>
 
@@ -386,7 +386,7 @@ export default function TeacherGradebook() {
               height: 46,
               borderRadius: 14,
               background: 'rgba(16, 185, 129, 0.12)',
-              color: '#10B981',
+              color: 'var(--success-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -403,7 +403,7 @@ export default function TeacherGradebook() {
             <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--ink)', lineHeight: 1.2 }}>
               {data?.avg_raw_score || 0} / {data?.total_questions || 0}
             </div>
-            <span style={{ fontSize: 11, color: '#10B981', fontWeight: 700 }}>
+            <span style={{ fontSize: 11, color: 'var(--success-text)', fontWeight: 700 }}>
               {data?.avg_percentage || 0}% muvaffaqiyat
             </span>
           </div>
@@ -429,7 +429,7 @@ export default function TeacherGradebook() {
               height: 46,
               borderRadius: 14,
               background: 'rgba(245, 158, 11, 0.15)',
-              color: '#F59E0B',
+              color: 'var(--warning-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -443,7 +443,7 @@ export default function TeacherGradebook() {
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
               Rasch dinamik bali
             </span>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#D97706', lineHeight: 1.2 }}>
+            <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--warning-text)', lineHeight: 1.2 }}>
               ⭐️ {data?.avg_rasch_score || 0}
             </div>
             <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>1PL IRT o&apos;rtachasi</span>
@@ -470,7 +470,7 @@ export default function TeacherGradebook() {
               height: 46,
               borderRadius: 14,
               background: 'rgba(239, 68, 68, 0.12)',
-              color: '#EF4444',
+              color: 'var(--danger-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -486,7 +486,7 @@ export default function TeacherGradebook() {
             </span>
             {data?.hardest_question ? (
               <>
-                <div style={{ fontSize: 15, fontWeight: 900, color: '#EF4444', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--danger-text)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   #{data.hardest_question.question_number}-savol ({data.hardest_question.correct_percentage}%)
                 </div>
                 <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
@@ -667,7 +667,7 @@ export default function TeacherGradebook() {
                                 padding: '3px 8px',
                                 borderRadius: 999,
                                 background: 'rgba(245, 158, 11, 0.15)',
-                                color: '#D97706',
+                                color: 'var(--warning-text)',
                                 fontWeight: 800,
                                 fontSize: 11.5,
                                 display: 'inline-flex',
@@ -696,7 +696,7 @@ export default function TeacherGradebook() {
                         ) : (
                           <div>
                             <strong style={{ color: 'var(--ink)', fontSize: 14 }}>{st.raw_score}</strong>
-                            <div style={{ fontSize: 11, color: '#10B981', fontWeight: 700 }}>
+                            <div style={{ fontSize: 11, color: 'var(--success-text)', fontWeight: 700 }}>
                               {st.status_label || `✓ Yakunladi — ${st.percentage}%`}
                             </div>
                           </div>
@@ -716,7 +716,7 @@ export default function TeacherGradebook() {
                               padding: '4px 10px',
                               borderRadius: 20,
                               background: 'rgba(245, 158, 11, 0.12)',
-                              color: '#D97706',
+                              color: 'var(--warning-text)',
                               fontWeight: 800,
                               fontSize: 13,
                             }}
@@ -897,7 +897,7 @@ export default function TeacherGradebook() {
                             padding: '3px 10px',
                             borderRadius: 14,
                             background: 'rgba(245, 158, 11, 0.12)',
-                            color: '#D97706',
+                            color: 'var(--warning-text)',
                             fontWeight: 800,
                             fontSize: 12.5,
                           }}
@@ -919,7 +919,7 @@ export default function TeacherGradebook() {
                               background: 'rgba(239, 68, 68, 0.08)',
                               border: '1px solid rgba(239, 68, 68, 0.2)',
                               fontSize: 12,
-                              color: '#DC2626',
+                              color: 'var(--danger-text)',
                             }}
                           >
                             <strong>⚠️ &quot;{it.most_distracting_choice.text}&quot;</strong>

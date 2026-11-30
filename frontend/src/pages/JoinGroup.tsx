@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BrandMark } from '../components/Brand';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight,
@@ -140,7 +141,7 @@ function JoinGroupContent({ token }: { token?: string }) {
       {/* Brand Header */}
       <div style={{ textAlign: 'center', marginBottom: 28 }}>
         <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
-          <img src="/logo-mark.png" alt="GRANDEC" width={38} height={38} />
+          <BrandMark size={38} />
           <span className="text-xl font-extrabold text-slate-900 dark:text-white tracking-wide">
             GRANDEC
           </span>
@@ -194,7 +195,7 @@ function JoinGroupContent({ token }: { token?: string }) {
               borderRadius: 12,
               background: 'rgba(239, 68, 68, 0.12)',
               border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#EF4444',
+              color: 'var(--danger-text)',
               fontSize: 14,
               marginBottom: 16,
               display: 'flex',
@@ -227,7 +228,7 @@ function JoinGroupContent({ token }: { token?: string }) {
                   padding: '4px 10px',
                   borderRadius: 8,
                   background: 'rgba(200,146,42,0.2)',
-                  color: '#D97706',
+                  color: 'var(--warning-text)',
                   fontSize: 12,
                   fontWeight: 700,
                 }}
@@ -260,7 +261,7 @@ function JoinGroupContent({ token }: { token?: string }) {
             {/* Action Buttons */}
             {requested ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ color: '#F59E0B', fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ color: 'var(--warning-text)', fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontSize: 18 }}>⏳</span>
                   <span>{requestMsg || "Guruhga qo'shilish so'rovi ustozga yuborildi. Ustoz tasdiqlashi kutilmoqda."}</span>
                 </div>
@@ -287,7 +288,7 @@ function JoinGroupContent({ token }: { token?: string }) {
               </div>
             ) : joined ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ color: '#10B981', fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ color: 'var(--success-text)', fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <CheckCircle2 size={18} /> {t('jg_already')}
                 </div>
                 <button
@@ -296,8 +297,8 @@ function JoinGroupContent({ token }: { token?: string }) {
                   style={{
                     padding: '12px 20px',
                     borderRadius: 12,
-                    background: '#D97706',
-                    color: '#fff',
+                    background: 'var(--brand-gold-strong)',
+                    color: '#16251C',
                     fontWeight: 700,
                     border: 'none',
                     cursor: 'pointer',
@@ -343,8 +344,8 @@ function JoinGroupContent({ token }: { token?: string }) {
                   style={{
                     padding: '12px 20px',
                     borderRadius: 12,
-                    background: '#D97706',
-                    color: '#fff',
+                    background: 'var(--brand-gold-strong)',
+                    color: '#16251C',
                     fontWeight: 700,
                     textDecoration: 'none',
                     textAlign: 'center',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Alert, ConfirmDialog, Modal } from '../components/ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { Panel } from '../lib/api';
 
@@ -54,6 +54,7 @@ interface BulkPreviewData {
 
 export default function PanelTests() {
   const { t } = useLang();
+  const navigate = useNavigate();
   const [tests, setTests] = useState<TestItem[]>([]);
   const [statuses, setStatuses] = useState<{ value: string; label: string }[]>([]);
   const [stats, setStats] = useState<TestStats | null>(null);
@@ -338,33 +339,21 @@ export default function PanelTests() {
       </div>
 
       {/* Metrics Summary Header */}
+      {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="card pt-kpi" />)}</div>}
       {stats && (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: '12px',
-          marginBottom: '20px'
-        }}>
-          <div className="card" style={{ padding: '14px', borderLeft: '4px solid #3b82f6' }}>
-            <div className="muted small">{t('panel_total_tests')}</div>
-            <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '4px' }}>{stats.total_count}</div>
-          </div>
-          <div className="card" style={{ padding: '14px', borderLeft: '4px solid #10b981' }}>
-            <div className="muted small">{t('panel_published_tests')}</div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#10b981', marginTop: '4px' }}>{stats.published_count}</div>
-          </div>
-          <div className="card" style={{ padding: '14px', borderLeft: '4px solid #f59e0b' }}>
-            <div className="muted small">{t('panel_draft_tests')}</div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#f59e0b', marginTop: '4px' }}>{stats.draft_count}</div>
-          </div>
-          <div className="card" style={{ padding: '14px', borderLeft: '4px solid #6b7280' }}>
-            <div className="muted small">{t('panel_archived_tests')}</div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#6b7280', marginTop: '4px' }}>{stats.archived_count}</div>
-          </div>
-          <div className="card" style={{ padding: '14px', borderLeft: '4px solid #8b5cf6' }}>
-            <div className="muted small">{t('panel_attempted_tests')}</div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#8b5cf6', marginTop: '4px' }}>{stats.attempted_count}</div>
-          </div>
+        <div className="pt-kpis">
+          {[
+            { key: 'panel_total_tests', value: stats.total_count, tone: 'is-total' },
+            { key: 'panel_published_tests', value: stats.published_count, tone: 'is-published' },
+            { key: 'panel_draft_tests', value: stats.draft_count, tone: 'is-draft' },
+            { key: 'panel_archived_tests', value: stats.archived_count, tone: 'is-archived' },
+            { key: 'panel_attempted_tests', value: stats.attempted_count, tone: 'is-used' },
+          ].map((k) => (
+            <div key={k.key} className={`card pt-kpi ${k.tone}`}>
+              <div className="muted small">{t(k.key)}</div>
+              <div className="pt-kpi__value">{k.value}</div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -454,175 +443,105 @@ export default function PanelTests() {
         </div>
       )}
 
-      {/* Tests Table */}
+      {/* Tests list — table on desktop, compact cards under 720px (pt-list.css) */}
       {tests.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '48px 20px' }}>
           <p style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>
-            {loading ? 'Yuklanmoqda...' : '✨ Testlar topilmadi'}
+            {loading ? t('pt_loading') : t('pt_empty_title')}
           </p>
-          <p className="muted small" style={{ marginBottom: '20px' }}>
-            Qidiruv mezonlarini o'zgartiring yoki yangi test qo'shing.
-          </p>
-          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-            <Link className="btn primary" to="/panel/tests/new">
-              {t('panel_new_test')}
-            </Link>
-          </div>
+          <p className="muted small" style={{ marginBottom: '20px' }}>{t('pt_empty_hint')}</p>
+          <Link className="btn primary" to="/panel/tests/new">
+            {t('panel_new_test')}
+          </Link>
         </div>
       ) : (
-        <div className="table-wrap card" style={{ padding: 0, overflowX: 'auto' }}>
-          <table className="data" style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div className="card pt-list">
+          <table className="pt-table">
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                <th style={{ width: '40px', textAlign: 'center' }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.length === tests.length && tests.length > 0}
-                    onChange={toggleSelectAll}
-                    aria-label="Select all"
-                  />
+              <tr>
+                <th className="pt-c-check">
+                  <label className="pt-check">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === tests.length && tests.length > 0}
+                      onChange={toggleSelectAll}
+                    />
+                    <span className="pt-check__label">{t('pt_select_all')}</span>
+                  </label>
                 </th>
-                <th>{t('th_test_name')}</th>
-                <th>Fan</th>
-                <th>Holat</th>
-                <th style={{ textAlign: 'center' }}>Savollar</th>
-                <th style={{ textAlign: 'center' }}>Urinishlar / Natijalar</th>
-                <th>Muallif</th>
-                <th style={{ textAlign: 'right' }}>Amallar</th>
+                <th className="pt-c-title">{t('th_test_name')}</th>
+                <th>{t('pt_col_status')}</th>
+                <th className="pt-c-num">{t('pt_col_questions')}</th>
+                <th className="pt-c-num">{t('pt_col_usage')}</th>
+                <th className="pt-c-actions">{t('pt_col_actions')}</th>
               </tr>
             </thead>
             <tbody>
               {tests.map((x) => {
                 const isSelected = selectedIds.includes(x.id);
-                const statusBadge =
+                const status =
                   x.status === 'published' && x.is_active
-                    ? { bg: 'var(--success-bg)', color: 'var(--success-text)', label: "E'lon qilingan" }
+                    ? { cls: 'is-published', label: t('pt_status_published') }
                     : x.status === 'draft'
-                    ? { bg: 'var(--warning-bg)', color: 'var(--warning-text)', label: 'Qoralama' }
-                    : { bg: 'var(--bg-elevated)', color: 'var(--text-secondary)', label: 'Arxivlangan' };
+                    ? { cls: 'is-draft', label: t('pt_status_draft') }
+                    : { cls: 'is-archived', label: t('pt_status_archived') };
+                const subjectLabel = x.subject ? t(`subject_${x.subject}`, x.subject) : t('pt_subject_general');
+                const attempts = x.attempts_count ?? 0;
+                const tasks = x.assignments_count ?? 0;
+                const menu = [
+                  { id: 'edit', label: t('pt_edit'), onClick: () => navigate(`/panel/tests/${x.id}/edit`) },
+                  { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
+                  x.status === 'archived'
+                    ? { id: 'restore', label: t('panel_restore_test'), onClick: () => void restoreSingle(x.id) }
+                    : { id: 'archive', label: t('panel_archive_test'), onClick: () => void archiveSingle(x.id) },
+                  ...(x.status === 'published'
+                    ? [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]
+                    : []),
+                  { id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) },
+                ];
 
                 return (
-                  <tr
-                    key={x.id}
-                    className={isSelected ? 'is-selected' : undefined}
-                    style={{
-                      borderBottom: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <td style={{ textAlign: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelect(x.id)}
-                        aria-label={`Select ${x.title}`}
-                      />
+                  <tr key={x.id} className={isSelected ? 'is-selected' : undefined}>
+                    <td className="pt-c-check">
+                      <label className="pt-check">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(x.id)}
+                          aria-label={`${t('pt_select_one')}: ${x.title}`}
+                        />
+                      </label>
                     </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{x.title}</div>
-                      {x.course_title && (
-                        <div className="muted small" style={{ fontSize: '12px' }}>
-                          Kurs: {x.course_title}
-                        </div>
-                      )}
+                    <td className="pt-c-title">
+                      <Link className="pt-title" to={`/panel/tests/${x.id}/questions`}>{x.title}</Link>
+                      <div className="pt-meta">
+                        <span>{subjectLabel}</span>
+                        {x.course_title && <span>{t('pt_course')}: {x.course_title}</span>}
+                        {x.creator_name && <span>{x.creator_name}</span>}
+                      </div>
                     </td>
-                    <td>
-                      <span
-                        className="badge"
-                        style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
-                      >
-                        {x.subject || 'Umumiy'}
+                    <td className="pt-c-status">
+                      <span className={`pt-status ${status.cls}`}>{status.label}</span>
+                    </td>
+                    <td className="pt-c-num pt-c-q">{x.q_count ?? 0}</td>
+                    <td className="pt-c-num pt-c-usage">
+                      <span className={attempts > 0 ? 'pt-usage is-used' : 'pt-usage'}>
+                        {attempts} {t('pt_attempts_n')} · {tasks} {t('pt_tasks_n')}
                       </span>
                     </td>
-                    <td>
-                      <span
-                        className="badge"
-                        style={{
-                          background: statusBadge.bg,
-                          color: statusBadge.color,
-                          fontWeight: 600,
-                          padding: '3px 8px',
-                          borderRadius: '12px',
-                        }}
-                      >
-                        {statusBadge.label}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'center', fontWeight: 600 }}>
-                      {x.q_count ?? 0}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
-                      <span
-                        title={`${x.attempts_count ?? 0} ta urinish, ${x.assignments_count ?? 0} ta topshiriq`}
-                        style={{
-                          fontSize: '12px',
-                          padding: '2px 6px',
-                          borderRadius: '6px',
-                          background: (x.attempts_count ?? 0) > 0 ? 'var(--info-bg)' : 'var(--bg-elevated)',
-                          color: (x.attempts_count ?? 0) > 0 ? 'var(--info-text)' : 'var(--text-muted)',
-                        }}
-                      >
-                        👤 {x.attempts_count ?? 0} | 📋 {x.assignments_count ?? 0}
-                      </span>
-                    </td>
-                    <td className="muted" style={{ fontSize: '13px' }}>
-                      {x.creator_name || '—'}
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: '4px' }}>
-                        <Link
-                          className="btn sm ghost"
-                          to={`/panel/tests/${x.id}/questions`}
-                          title="Savollarni ko'rish va tahrirlash"
-                        >
-                          ❓ Savollar
+                    <td className="pt-c-actions">
+                      <div className="pt-actions">
+                        <Link className="btn sm secondary" to={`/panel/tests/${x.id}/questions`}>
+                          {t('pt_questions_btn')}
                         </Link>
-                        <Link
-                          className="btn sm ghost"
-                          to={`/panel/tests/${x.id}/edit`}
-                          title="Tahrirlash"
-                        >
-                          ✏️
-                        </Link>
-                        <button
-                          className="btn sm ghost"
-                          onClick={() => duplicateSingle(x.id)}
-                          title={t('panel_duplicate_test') || 'Nusxa olish'}
-                        >
-                          📋
-                        </button>
-                        {x.status === 'archived' ? (
-                          <button
-                            className="btn sm ghost"
-                            onClick={() => restoreSingle(x.id)}
-                            title={t('panel_restore_test') || 'Qoralamaga qaytarish'}
-                          >
-                            ↩️
-                          </button>
-                        ) : (
-                          <button
-                            className="btn sm ghost"
-                            onClick={() => archiveSingle(x.id)}
-                            title={t('panel_archive_test') || 'Arxivlash'}
-                          >
-                            📦
-                          </button>
-                        )}
-                        {x.status === 'published' && (
-                          <button
-                            className="btn sm ghost"
-                            onClick={() => unpublishSingle(x.id)}
-                            title={t('panel_unpublish_test') || 'E\'londan olish'}
-                          >
-                            🚫
-                          </button>
-                        )}
-                        <button
-                          className="btn sm danger"
-                          onClick={() => removeSingle(x)}
-                          title="O'chirish"
-                        >
-                          🗑️
-                        </button>
+                        <Dropdown
+                          trigger={
+                            <span className="btn sm secondary pt-more" aria-label={`${t('pt_more_actions')}: ${x.title}`}>
+                              ⋯
+                            </span>
+                          }
+                          items={menu}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -633,26 +552,24 @@ export default function PanelTests() {
         </div>
       )}
 
-      {/* Pagination Controls */}
       {totalPages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+        <div className="pt-pager">
           <div className="muted small">
-            Jami: {totalCount} ta test | Sahifa {page} / {totalPages}
+            {t('pt_page_info')
+              .replace('{total}', String(totalCount))
+              .replace('{page}', String(page))
+              .replace('{pages}', String(totalPages))}
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              className="btn sm secondary"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              ← Oldingi
+            <button className="btn sm secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              ← {t('pt_prev')}
             </button>
             <button
               className="btn sm secondary"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
-              Keyingi →
+              {t('pt_next')} →
             </button>
           </div>
         </div>
@@ -683,15 +600,15 @@ export default function PanelTests() {
               }}
               disabled={isProcessingBulk}
             >
-              Bekor qilish
+              {t('pt_cancel')}
             </button>
             <button
               type="button"
-              className="btn primary"
+              className={pendingAction === 'delete' || pendingAction === 'delete_unused_drafts' ? 'btn danger' : 'btn primary'}
               onClick={confirmBulkAction}
               disabled={isProcessingBulk}
             >
-              {isProcessingBulk ? 'Bajarilmoqda...' : 'Tasdiqlash va davom etish'}
+              {isProcessingBulk ? t('pt_processing') : t('pt_confirm_continue')}
             </button>
           </>
         }
@@ -706,43 +623,20 @@ export default function PanelTests() {
               </div>
             )}
 
-            <div
-              style={{
-                background: 'var(--bg-elevated)',
-                padding: '14px',
-                borderRadius: '10px',
-                marginBottom: '16px',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', fontSize: '14px' }}>
-                <div>Tanlangan testlar:</div>
-                <div style={{ fontWeight: 700 }}>{previewData.total_selected} ta</div>
-                <div>Qoralamalar:</div>
-                <div>{previewData.drafts_count} ta</div>
-                <div>E'lon qilingan:</div>
-                <div>{previewData.published_count} ta</div>
-                <div>Topshiriqlari mavjud:</div>
-                <div>{previewData.has_assignments_count} ta</div>
-                <div>Urinishlar / Natijalar bor:</div>
-                <div style={{ color: 'var(--info-text)', fontWeight: 700 }}>{previewData.has_attempts_count} ta</div>
-                <div style={{ borderTop: '1px solid var(--border-strong)', paddingTop: '8px', fontWeight: 600 }}>
-                  Xavfsiz o'chiriladi:
-                </div>
-                <div style={{ borderTop: '1px solid var(--border-strong)', paddingTop: '8px', color: 'var(--success-text)', fontWeight: 800 }}>
-                  {previewData.safe_to_delete_count} ta
-                </div>
-                <div style={{ fontWeight: 600 }}>Himoyalanadi / Saqlanadi:</div>
-                <div style={{ color: 'var(--danger-text)', fontWeight: 800 }}>{previewData.retained_count} ta</div>
-              </div>
-            </div>
+            <dl className="pt-preview">
+              <dt>{t('pt_pv_selected')}</dt><dd><strong>{previewData.total_selected}</strong></dd>
+              <dt>{t('pt_pv_drafts')}</dt><dd>{previewData.drafts_count}</dd>
+              <dt>{t('pt_pv_published')}</dt><dd>{previewData.published_count}</dd>
+              <dt>{t('pt_pv_assigned')}</dt><dd>{previewData.has_assignments_count}</dd>
+              <dt>{t('pt_pv_attempts')}</dt><dd>{previewData.has_attempts_count}</dd>
+              <dt className="pt-preview__total">{t('pt_pv_safe')}</dt>
+              <dd className="pt-preview__total is-danger">{previewData.safe_to_delete_count}</dd>
+              <dt>{t('pt_pv_retained')}</dt><dd className="is-safe">{previewData.retained_count}</dd>
+            </dl>
 
             {previewData.blocked_tests.length > 0 && (
               <div>
-                <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '6px', color: 'var(--danger-text)' }}>
-                  ⚠️ Quyidagi testlar natijalarni himoyalash uchun o'chirilmaydi:
-                </div>
+                <div className="pt-blocked__title">{t('pt_pv_blocked_title')}</div>
                 <div
                   style={{
                     maxHeight: '140px',
@@ -774,9 +668,10 @@ export default function PanelTests() {
           if (!singleBusy) setSingleConfirm(null);
         }}
         onConfirm={() => void confirmSingleAction()}
-        title={singleConfirm?.mode === 'archive' ? 'Testni arxivlash' : 'Testni o\'chirish'}
+        title={singleConfirm?.mode === 'archive' ? t('pt_dlg_archive_title') : t('pt_dlg_delete_title')}
         message={singleConfirm?.message ?? ''}
-        confirmLabel={singleConfirm?.mode === 'archive' ? 'Arxivlash' : 'Ha, o\'chirish'}
+        confirmLabel={singleConfirm?.mode === 'archive' ? t('panel_archive_test') : t('pt_confirm_delete')}
+        cancelLabel={t('pt_cancel')}
         danger={singleConfirm?.mode === 'delete'}
         loading={singleBusy}
       />

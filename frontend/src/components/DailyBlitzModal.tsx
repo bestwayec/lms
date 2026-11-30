@@ -209,7 +209,7 @@ function DailyBlitzModalBody({
                     padding: '2px 6px',
                     borderRadius: 6,
                     background: 'rgba(245, 158, 11, 0.2)',
-                    color: '#FBBF24',
+                    color: 'var(--warning-text)',
                     border: '1px solid rgba(245, 158, 11, 0.3)',
                   }}
                 >
@@ -262,7 +262,7 @@ function DailyBlitzModalBody({
           ) : error ? (
             <div style={{ textAlign: 'center', padding: '30px 10px' }}>
               <AlertCircle size={40} color="#EF4444" style={{ margin: '0 auto 12px' }} />
-              <div style={{ fontSize: 14, fontWeight: 700, color: '#EF4444' }}>{error}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger-text)' }}>{error}</div>
               <button
                 onClick={startQuiz}
                 style={{
@@ -316,7 +316,7 @@ function DailyBlitzModalBody({
                     borderRadius: 14,
                   }}
                 >
-                  <div style={{ fontSize: 11, color: '#FBBF24', fontWeight: 700, textTransform: 'uppercase' }}>
+                  <div style={{ fontSize: 11, color: 'var(--warning-text)', fontWeight: 700, textTransform: 'uppercase' }}>
                     Natija
                   </div>
                   <div style={{ fontSize: 20, fontWeight: 900, color: '#fff' }}>
@@ -332,7 +332,7 @@ function DailyBlitzModalBody({
                     borderRadius: 14,
                   }}
                 >
-                  <div style={{ fontSize: 11, color: '#F87171', fontWeight: 700, textTransform: 'uppercase' }}>
+                  <div style={{ fontSize: 11, color: 'var(--danger-text)', fontWeight: 700, textTransform: 'uppercase' }}>
                     Streak Olovi
                   </div>
                   <div style={{ fontSize: 20, fontWeight: 900, color: '#FF7A00', display: 'flex', alignItems: 'center', gap: 4 }}>

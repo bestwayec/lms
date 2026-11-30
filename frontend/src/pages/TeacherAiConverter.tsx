@@ -272,7 +272,7 @@ export default function TeacherAiConverter() {
             borderRadius: 12,
             border: '1px solid rgba(99, 102, 241, 0.5)',
             background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(99, 102, 241, 0.08) 100%)',
-            color: '#818cf8',
+            color: 'var(--info-text)',
             fontWeight: 800,
             fontSize: '0.92rem',
             cursor: 'default',
@@ -348,7 +348,7 @@ export default function TeacherAiConverter() {
             borderRadius: 12,
             background: 'rgba(239, 68, 68, 0.12)',
             border: '1px solid rgba(239, 68, 68, 0.3)',
-            color: '#ef4444',
+            color: 'var(--danger-text)',
             fontSize: '0.9rem',
             display: 'flex',
             alignItems: 'center',
@@ -426,7 +426,7 @@ export default function TeacherAiConverter() {
                     borderRadius: 999,
                     background: 'rgba(16, 185, 129, 0.15)',
                     border: '1px solid rgba(16, 185, 129, 0.35)',
-                    color: '#10B981',
+                    color: 'var(--success-text)',
                     fontSize: 12,
                     fontWeight: 800,
                   }}
@@ -465,7 +465,7 @@ export default function TeacherAiConverter() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#6366f1',
+                  color: 'var(--info-text)',
                   marginBottom: 16,
                   boxShadow: '0 8px 20px rgba(99, 102, 241, 0.15)',
                 }}
@@ -547,7 +547,7 @@ export default function TeacherAiConverter() {
                 <span style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--ink)' }}>
                   ✨ AI Vision tahlil jarayoni...
                 </span>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6366f1' }}>
+                <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--info-text)' }}>
                   {conversionStep === 1 ? '30%' : conversionStep === 2 ? '65%' : '92%'}
                 </span>
               </div>
@@ -721,7 +721,7 @@ export default function TeacherAiConverter() {
                     className="btn ghost sm"
                     onClick={() => removeQuestion(qIndex)}
                     title="Savolni o'chirish"
-                    style={{ color: '#ef4444' }}
+                    style={{ color: 'var(--danger-text)' }}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -877,7 +877,7 @@ export default function TeacherAiConverter() {
               height: 64,
               borderRadius: '50%',
               background: 'rgba(16, 185, 129, 0.15)',
-              color: '#10b981',
+              color: 'var(--success-text)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',

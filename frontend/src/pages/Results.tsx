@@ -43,19 +43,19 @@ function getBmbBadge(grade?: string, pct?: number, t?: (k: string) => string): {
   }
   switch (g) {
     case 'A+':
-      return { grade: 'A+', color: '#10b981', desc: t ? t('bmb_grade_ap') : 'Maksimal imtiyoz (86–100%)', bg: 'rgba(16, 185, 129, 0.15)' };
+      return { grade: 'A+', color: 'var(--success-text)', desc: t ? t('bmb_grade_ap') : 'Maksimal imtiyoz (86–100%)', bg: 'rgba(16, 185, 129, 0.15)' };
     case 'A':
-      return { grade: 'A', color: '#059669', desc: t ? t('bmb_grade_a') : 'Yuqori daraja (75–85%)', bg: 'rgba(5, 150, 105, 0.15)' };
+      return { grade: 'A', color: 'var(--success-text)', desc: t ? t('bmb_grade_a') : 'Yuqori daraja (75–85%)', bg: 'rgba(5, 150, 105, 0.15)' };
     case 'B+':
-      return { grade: 'B+', color: '#0284c7', desc: t ? t('bmb_grade_bp') : 'Yaxshi daraja (68–74%)', bg: 'rgba(2, 132, 199, 0.15)' };
+      return { grade: 'B+', color: 'var(--info-text)', desc: t ? t('bmb_grade_bp') : 'Yaxshi daraja (68–74%)', bg: 'rgba(2, 132, 199, 0.15)' };
     case 'B':
-      return { grade: 'B', color: '#3b82f6', desc: t ? t('bmb_grade_b') : 'Qoniqarli daraja (60–67%)', bg: 'rgba(59, 130, 246, 0.15)' };
+      return { grade: 'B', color: 'var(--info-text)', desc: t ? t('bmb_grade_b') : 'Qoniqarli daraja (60–67%)', bg: 'rgba(59, 130, 246, 0.15)' };
     case 'C+':
-      return { grade: 'C+', color: '#f59e0b', desc: t ? t('bmb_grade_cp') : 'O‘rtacha daraja (53–59%)', bg: 'rgba(245, 158, 11, 0.15)' };
+      return { grade: 'C+', color: 'var(--warning-text)', desc: t ? t('bmb_grade_cp') : 'O‘rtacha daraja (53–59%)', bg: 'rgba(245, 158, 11, 0.15)' };
     case 'C':
-      return { grade: 'C', color: '#d97706', desc: t ? t('bmb_grade_c') : 'Cheklangan daraja (46–52%)', bg: 'rgba(217, 119, 6, 0.15)' };
+      return { grade: 'C', color: 'var(--warning-text)', desc: t ? t('bmb_grade_c') : 'Cheklangan daraja (46–52%)', bg: 'rgba(217, 119, 6, 0.15)' };
     default:
-      return { grade: 'Fail', color: '#ef4444', desc: t ? t('bmb_grade_fail') : 'Sertifikat berilmaydi (<46%)', bg: 'rgba(239, 68, 68, 0.15)' };
+      return { grade: 'Fail', color: 'var(--danger-text)', desc: t ? t('bmb_grade_fail') : 'Sertifikat berilmaydi (<46%)', bg: 'rgba(239, 68, 68, 0.15)' };
   }
 }
 
@@ -349,7 +349,7 @@ export default function Results() {
                           borderRadius: '6px',
                           fontWeight: 800,
                           fontSize: '0.78rem',
-                          color: '#b45309',
+                          color: 'var(--warning-text)',
                           background: 'rgba(245, 158, 11, 0.16)',
                           border: '1px solid rgba(245, 158, 11, 0.45)',
                         }}
@@ -574,7 +574,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
       )}
 
       {retestErr && (
-        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#DC2626', fontSize: 13, fontWeight: 600 }}>
+        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FCA5A5', color: 'var(--danger-text)', fontSize: 13, fontWeight: 600 }}>
           {retestErr}
         </div>
       )}
@@ -620,7 +620,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
             }}
           >
             <div>
-              <strong style={{ color: '#059669', fontSize: '0.95rem' }}>
+              <strong style={{ color: 'var(--success-text)', fontSize: '0.95rem' }}>
                 📜 Rasmiy Elektron Sertifikat Mavjud!
               </strong>
               <p style={{ margin: '2px 0 0', fontSize: '0.85rem', color: 'var(--muted)' }}>
@@ -668,7 +668,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
               onClick={toggleDiagnostics}
               style={{
                 borderColor: '#f59e0b',
-                color: '#d97706',
+                color: 'var(--warning-text)',
                 fontWeight: 800,
                 borderRadius: 10,
                 display: 'inline-flex',
@@ -694,7 +694,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
                       padding: '14px',
                     }}
                   >
-                    <strong style={{ color: '#d97706', display: 'block', marginBottom: 4 }}>
+                    <strong style={{ color: 'var(--warning-text)', display: 'block', marginBottom: 4 }}>
                       💡 {t('result_diag_summary')}
                     </strong>
                     <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.55 }}>
@@ -772,7 +772,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
               padding: '16px 20px',
             }}
           >
-            <h4 style={{ margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.98rem', color: '#2563eb' }}>
+            <h4 style={{ margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.98rem', color: 'var(--info-text)' }}>
               <span>📊</span> Bo‘limlar kesimidagi rasmiy ballar
             </h4>
             <div style={{ display: 'grid', gap: 10 }}>

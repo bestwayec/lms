@@ -92,7 +92,7 @@ export default function StudentGroupDetail() {
 
   if (loading) {
     return (
-      <div style={{ maxWidth: 1000, margin: '0 auto', padding: '60px 16px', textAlign: 'center', color: '#94A3B8' }}>
+      <div style={{ maxWidth: 1000, margin: '0 auto', padding: '60px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
         <div style={{ fontSize: 18, fontWeight: 600 }}>{t('group_env_loading')}</div>
       </div>
     );
@@ -103,7 +103,7 @@ export default function StudentGroupDetail() {
       <div style={{ maxWidth: 600, margin: '60px auto', padding: 24, textAlign: 'center' }}>
         <AlertCircle size={48} color="#EF4444" style={{ marginBottom: 16 }} />
         <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px' }}>{t('group_not_found_or_forbidden')}</h2>
-        <p style={{ color: '#94A3B8', fontSize: 14, margin: '0 0 20px' }}>
+        <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 20px' }}>
           {error || t('group_not_a_member')}
         </p>
         <Link
@@ -114,8 +114,8 @@ export default function StudentGroupDetail() {
             gap: 8,
             padding: '10px 20px',
             borderRadius: 10,
-            background: '#C8922A',
-            color: '#fff',
+            background: 'var(--brand-primary)',
+            color: 'var(--brand-primary-text)',
             textDecoration: 'none',
             fontWeight: 600,
           }}
@@ -150,7 +150,7 @@ export default function StudentGroupDetail() {
             gap: 6,
             background: 'none',
             border: 'none',
-            color: '#94A3B8',
+            color: 'var(--text-muted)',
             cursor: 'pointer',
             fontSize: 14,
             fontWeight: 500,
@@ -203,7 +203,7 @@ export default function StudentGroupDetail() {
                   padding: '4px 10px',
                   borderRadius: 8,
                   background: 'rgba(200, 146, 42, 0.15)',
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   fontSize: 12,
                   fontWeight: 700,
                   border: '1px solid rgba(200, 146, 42, 0.3)',
@@ -213,12 +213,12 @@ export default function StudentGroupDetail() {
               </span>
             </div>
 
-            <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 6px', color: '#F8FAFC' }}>
+            <h1 style={{ fontSize: 24, fontWeight: 800, margin: '0 0 6px', color: 'var(--text-primary)' }}>
               {group.name}
             </h1>
 
             {group.description && (
-              <p style={{ margin: '0 0 12px', color: '#94A3B8', fontSize: 14 }}>
+              <p style={{ margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 14 }}>
                 {group.description}
               </p>
             )}
@@ -243,7 +243,7 @@ export default function StudentGroupDetail() {
                     height: 32,
                     borderRadius: 8,
                     background: 'rgba(200, 146, 42, 0.2)',
-                    color: '#F59E0B',
+                    color: 'var(--warning-text)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -252,10 +252,10 @@ export default function StudentGroupDetail() {
                   <GraduationCap size={18} />
                 </span>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
                     {teacher.name}
                   </div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                     {teacher.subject_label} • {teacher.qualification}
                   </div>
                 </div>
@@ -269,7 +269,7 @@ export default function StudentGroupDetail() {
                     alignItems: 'center',
                     gap: 4,
                     fontSize: 12,
-                    color: '#10B981',
+                    color: 'var(--success-text)',
                     textDecoration: 'none',
                     padding: '4px 8px',
                     borderRadius: 6,
@@ -295,7 +295,7 @@ export default function StudentGroupDetail() {
                   borderRadius: 10,
                   background: 'rgba(255,255,255,0.08)',
                   border: '1px solid rgba(255,255,255,0.15)',
-                  color: '#fff',
+                  color: 'var(--text-primary)',
                   fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -316,7 +316,7 @@ export default function StudentGroupDetail() {
                   borderRadius: 10,
                   background: 'rgba(245, 158, 11, 0.15)',
                   border: '1px solid rgba(245, 158, 11, 0.35)',
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   fontSize: 13,
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -338,7 +338,7 @@ export default function StudentGroupDetail() {
                   borderRadius: 10,
                   background: 'rgba(200,146,42,0.15)',
                   border: '1px solid rgba(200,146,42,0.3)',
-                  color: '#F59E0B',
+                  color: 'var(--warning-text)',
                   fontSize: 13,
                   fontWeight: 700,
                 }}
@@ -369,12 +369,12 @@ export default function StudentGroupDetail() {
                 borderRadius: 16,
                 padding: '30px 20px',
                 textAlign: 'center',
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
                 border: '1px solid rgba(255,255,255,0.08)',
               }}
             >
               <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: 10 }} />
-              <div style={{ fontSize: 15, fontWeight: 600, color: '#F8FAFC' }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
                 {t('group_no_active_tasks')}
               </div>
               <p style={{ fontSize: 13, margin: '6px 0 0' }}>
@@ -405,10 +405,10 @@ export default function StudentGroupDetail() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                       <div>
-                        <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 6px', color: '#F8FAFC' }}>
+                        <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 6px', color: 'var(--text-primary)' }}>
                           {testItem.title}
                         </h3>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12, color: '#94A3B8' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12, color: 'var(--text-muted)' }}>
                           <span>📝 {t('group_questions_count').replace('{n}', String(testItem.total_questions))}</span>
                           <span>⏱ {t('group_duration_minutes').replace('{n}', String(testItem.duration_minutes))}</span>
                         </div>
@@ -422,7 +422,7 @@ export default function StudentGroupDetail() {
                               padding: '4px 10px',
                               borderRadius: 8,
                               background: 'rgba(16, 185, 129, 0.15)',
-                              color: '#10B981',
+                              color: 'var(--success-text)',
                               fontSize: 12,
                               fontWeight: 700,
                               border: '1px solid rgba(16, 185, 129, 0.3)',
@@ -437,7 +437,7 @@ export default function StudentGroupDetail() {
                               padding: '4px 10px',
                               borderRadius: 8,
                               background: 'rgba(2, 132, 199, 0.15)',
-                              color: '#38BDF8',
+                              color: 'var(--info-text)',
                               fontSize: 12,
                               fontWeight: 700,
                               border: '1px solid rgba(2, 132, 199, 0.3)',
@@ -452,7 +452,7 @@ export default function StudentGroupDetail() {
                               padding: '4px 10px',
                               borderRadius: 8,
                               background: 'rgba(200, 146, 42, 0.15)',
-                              color: '#F59E0B',
+                              color: 'var(--warning-text)',
                               fontSize: 12,
                               fontWeight: 700,
                               border: '1px solid rgba(200, 146, 42, 0.3)',
@@ -484,11 +484,11 @@ export default function StudentGroupDetail() {
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, flexWrap: 'wrap', gap: 10 }}>
                       {isCompleted ? (
-                        <div style={{ fontSize: 12, color: '#94A3B8' }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           {t('date') || 'Sana'}: {testItem.result?.date} • {t('score') || 'Ball'}: {testItem.result?.score}/{testItem.result?.max_score}
                         </div>
                       ) : (
-                        <div style={{ fontSize: 12, color: '#94A3B8' }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           O'tish bali: <b>{testItem.passing_score}%</b>
                         </div>
                       )}
@@ -552,7 +552,7 @@ export default function StudentGroupDetail() {
               <Award size={20} color="#F59E0B" />
               {t('group_live_leaderboard')}
             </h2>
-            <span style={{ fontSize: 12, color: '#94A3B8' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {t('group_total_students').replace('{count}', String(leaderboard.length))}
             </span>
           </div>
@@ -564,7 +564,7 @@ export default function StudentGroupDetail() {
                 borderRadius: 18,
                 padding: '30px 20px',
                 textAlign: 'center',
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
                 fontSize: 14,
                 border: '1px solid rgba(255,255,255,0.08)',
               }}
@@ -586,11 +586,11 @@ export default function StudentGroupDetail() {
                 }}
               >
                 <div style={{ textAlign: 'center', marginBottom: 16 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: '#FBBF24', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 800, color: 'var(--warning-text)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                     <Trophy size={14} color="#F59E0B" />
                     <span>Guruh Shohsupasi</span>
                   </div>
-                  <h3 style={{ margin: '3px 0 0', fontSize: 17, fontWeight: 800, color: '#FFFFFF' }}>
+                  <h3 style={{ margin: '3px 0 0', fontSize: 17, fontWeight: 800, color: 'var(--text-primary)' }}>
                     Top-3 Yetakchilar
                   </h3>
                 </div>
@@ -650,12 +650,12 @@ export default function StudentGroupDetail() {
                           <span>{top2.student_name.split(' ')[0]} {top2.is_me && '(Siz)'}</span>
                           <span style={{ fontSize: 10, color: '#F97316' }}>🔥{top2.streak_days || top2.streak || 0}</span>
                         </div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: '#38BDF8', marginBottom: 8 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--info-text)', marginBottom: 8 }}>
                           {top2.avg_test_pct}% ({top2.bmb_grade})
                         </div>
                       </>
                     ) : (
-                      <div style={{ height: 110, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', fontSize: 12 }}>—</div>
+                      <div style={{ height: 110, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 12 }}>—</div>
                     )}
 
                     {/* 2nd Pedestal Pillar */}
@@ -674,8 +674,8 @@ export default function StudentGroupDetail() {
                         boxShadow: '0 -4px 12px rgba(148, 163, 184, 0.2)',
                       }}
                     >
-                      <span style={{ fontSize: 24, fontWeight: 900, color: '#F1F5F9' }}>2</span>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: '#CBD5E1', textTransform: 'uppercase' }}>O'rin</span>
+                      <span style={{ fontSize: 24, fontWeight: 900, color: 'var(--text-primary)' }}>2</span>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>O'rin</span>
                     </div>
                   </div>
 
@@ -723,12 +723,12 @@ export default function StudentGroupDetail() {
                           <span>{top1.student_name.split(' ')[0]} {top1.is_me && '(Siz)'}</span>
                           <span style={{ fontSize: 11, color: '#F97316' }}>🔥{top1.streak_days || top1.streak || 0}</span>
                         </div>
-                        <div style={{ fontSize: 12, fontWeight: 800, color: '#F59E0B', marginBottom: 8 }}>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--warning-text)', marginBottom: 8 }}>
                           🔥 {top1.avg_test_pct}% ({top1.bmb_grade})
                         </div>
                       </>
                     ) : (
-                      <div style={{ height: 125, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', fontSize: 12 }}>—</div>
+                      <div style={{ height: 125, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 12 }}>—</div>
                     )}
 
                     {/* 1st Pedestal Pillar */}
@@ -801,7 +801,7 @@ export default function StudentGroupDetail() {
                         </div>
                       </>
                     ) : (
-                      <div style={{ height: 95, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', fontSize: 12 }}>—</div>
+                      <div style={{ height: 95, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 12 }}>—</div>
                     )}
 
                     {/* 3rd Pedestal Pillar */}
@@ -848,7 +848,7 @@ export default function StudentGroupDetail() {
                   }}
                 >
                   <div style={{ fontSize: 24 }}>{my_rank <= 3 ? '👑' : '🎯'}</div>
-                  <div style={{ fontSize: 13, color: '#F8FAFC', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {my_rank <= 3 ? (
                       <>
                         <b>Ajoyib g'alaba!</b> Siz hozirda shohsupadasiz (<b>{my_rank}-o'rin</b>)!
@@ -857,7 +857,7 @@ export default function StudentGroupDetail() {
                     ) : (
                       <>
                         Siz hozirda <b>{my_rank}-o'rindasiz</b>. Shohsupaga (3-o'ringa) yetish uchun yana{' '}
-                        <b style={{ color: '#FBBF24' }}>{gapToPodium}% ball</b> kerak! Qani, yangi test yechib o'rningizni oshiring! 🚀
+                        <b style={{ color: 'var(--warning-text)' }}>{gapToPodium}% ball</b> kerak! Qani, yangi test yechib o'rningizni oshiring! 🚀
                       </>
                     )}
                   </div>
@@ -882,7 +882,7 @@ export default function StudentGroupDetail() {
                       borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
                       fontSize: 12,
                       fontWeight: 700,
-                      color: '#94A3B8',
+                      color: 'var(--text-muted)',
                     }}
                   >
                     Barcha O'quvchilar Ro'yxati ({leaderboard.length} ta)
@@ -958,7 +958,7 @@ export default function StudentGroupDetail() {
                                 </span>
                               )}
                             </div>
-                            <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                               {t('group_tests_taken').replace('{n}', String(item.tests_taken))} • BMB: <b>{item.bmb_grade}</b>
                             </div>
                           </div>
@@ -966,10 +966,10 @@ export default function StudentGroupDetail() {
 
                         {/* Percentage & Grade */}
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: 14, fontWeight: 800, color: '#10B981' }}>
+                          <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--success-text)' }}>
                             {item.avg_test_pct > 0 ? `${item.avg_test_pct}%` : '0%'}
                           </div>
-                          <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                             {item.last_active}
                           </div>
                         </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
@@ -8,6 +9,8 @@ import { ArrowLeftIcon } from '../components/icons';
 import Particles from '../components/Particles';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
+import Brand from '../components/Brand';
+import { safeNext } from '../lib/safeNext';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
@@ -67,6 +70,7 @@ export default function Login() {
     setGoogleError(null);
     try {
       const cfg = await GoogleAuth.getConfig();
+      if (cfg.enabled && cfg.client_id) await loadGoogleIdentity().catch(() => undefined);
       const google = (window as unknown as {
         google?: {
           accounts?: {
@@ -130,8 +134,7 @@ export default function Login() {
     stopPolling();
     setTgPhase('done');
     const adopted = loginWithTelegram(tokens, user);
-    const nextUrl = searchParams.get('next');
-    navigate(nextUrl || landingFor(adopted));
+    navigate(safeNext(searchParams.get('next')) || landingFor(adopted));
   }, [stopPolling, loginWithTelegram, searchParams, navigate]);
 
   useEffect(() => {
@@ -281,8 +284,7 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await login(email, password);
-      const nextUrl = searchParams.get('next');
-      navigate(nextUrl || landingFor(user));
+      navigate(safeNext(searchParams.get('next')) || landingFor(user));
     } catch {
       /* error shown from context */
     } finally {
@@ -335,8 +337,8 @@ export default function Login() {
                   fontSize: 11,
                   fontWeight: 700,
                   cursor: 'pointer',
-                  background: lang === code ? '#0284c7' : 'transparent',
-                  color: lang === code ? '#ffffff' : 'var(--muted)',
+                  background: lang === code ? 'var(--brand-primary)' : 'transparent',
+                  color: lang === code ? 'var(--brand-primary-text)' : 'var(--muted)',
                 }}
               >
                 {code.toUpperCase()}
@@ -344,7 +346,7 @@ export default function Login() {
             ))}
           </div>
         </div>
-        <img src="/logo-mark.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('login')}</h1>
         <p className="muted">{t('login_subtitle')}</p>
 
@@ -372,8 +374,8 @@ export default function Login() {
               padding: '10px 12px',
               borderRadius: 8,
               border: 'none',
-              background: authTab === 'student' ? '#0284c7' : 'transparent',
-              color: authTab === 'student' ? '#ffffff' : 'var(--ink)',
+              background: authTab === 'student' ? 'var(--brand-primary)' : 'transparent',
+              color: authTab === 'student' ? 'var(--brand-primary-text)' : 'var(--ink)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
@@ -396,8 +398,8 @@ export default function Login() {
               padding: '10px 12px',
               borderRadius: 8,
               border: 'none',
-              background: authTab === 'staff' ? '#0284c7' : 'transparent',
-              color: authTab === 'staff' ? '#ffffff' : 'var(--ink)',
+              background: authTab === 'staff' ? 'var(--brand-primary)' : 'transparent',
+              color: authTab === 'staff' ? 'var(--brand-primary-text)' : 'var(--ink)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
@@ -424,7 +426,7 @@ export default function Login() {
                 textAlign: 'center',
               }}
             >
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#0284c7', marginBottom: 4 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--info-text)', marginBottom: 4 }}>
                 {lang === 'en' ? '⚡ No password needed!' : lang === 'ru' ? '⚡ Пароль запоминать не нужно!' : '⚡ Parol eslab qolish shart emas!'}
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>
@@ -449,7 +451,7 @@ export default function Login() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 10,
-                  background: 'linear-gradient(135deg, #229ED9 0%, #0284c7 100%)',
+                  background: '#1F6391', // Telegram blue at 6.6:1 with white text
                   border: 'none',
                   color: '#ffffff',
                   fontWeight: 800,
@@ -487,7 +489,7 @@ export default function Login() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                   <span style={{ fontSize: 20 }}>⚡️</span>
-                  <strong style={{ fontSize: 14, color: '#38bdf8' }}>
+                  <strong style={{ fontSize: 14, color: 'var(--info-text)' }}>
                     {t('telegram_1click_authenticating')}
                   </strong>
                 </div>
@@ -504,7 +506,7 @@ export default function Login() {
                       style={{
                         textDecoration: 'none',
                         background: 'rgba(56, 189, 248, 0.15)',
-                        color: '#38bdf8',
+                        color: 'var(--info-text)',
                         border: '1px solid rgba(56, 189, 248, 0.3)',
                         fontWeight: 700,
                         padding: '8px 14px',
@@ -558,7 +560,7 @@ export default function Login() {
                       height: 42,
                       borderRadius: '50%',
                       background: 'rgba(56, 189, 248, 0.12)',
-                      color: '#38bdf8',
+                      color: 'var(--info-text)',
                       fontSize: 20,
                       marginBottom: 8,
                     }}

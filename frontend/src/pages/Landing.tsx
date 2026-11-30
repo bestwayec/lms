@@ -1,2142 +1,330 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Mic, Headphones } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useTheme } from '../theme/themeState';
-import { landingFor, formatDisplayName, initialsOf, FeedbackApi, type PublicFeedbackItem } from '../lib/api';
-import HeroCarousel from '../components/HeroCarousel';
-import HowItWorks from '../components/HowItWorks';
+import {
+  Billing,
+  FeedbackApi,
+  landingFor,
+  type BillingPlan,
+  type PublicFeedbackItem,
+} from '../lib/api';
+import { VALID_SUBJECTS, type Subject } from '../lib/useSubject';
+import Brand from '../components/Brand';
 import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
-import UserNavDropdown from '../components/UserNavDropdown';
-import MobileBottomBar from '../components/MobileBottomBar';
-import MobileNavDrawer from '../components/MobileNavDrawer';
-import MobileProfileDrawer from '../components/MobileProfileDrawer';
-import PwaInstallButton from '../components/PwaInstallButton';
-import PassingScoresModal from '../components/PassingScoresModal';
-import PublicFeedbackList from '../components/PublicFeedbackList';
-import ExamTracks from '../components/ExamTracks';
 import FeedbackModal from '../components/FeedbackModal';
-import {
-  CheckIcon,
-  FileTextIcon,
-  LightbulbIcon,
-  MenuIcon,
-  MoonIcon,
-  PenLineIcon,
-  SunIcon,
-  SwordsIcon,
-  TrophyIcon,
-  XIcon,
-} from '../components/icons';
+import PassingScoresModal from '../components/PassingScoresModal';
+import '../styles/landing.css';
 
-// ---------------------------------------------------------------------------
-// TYPES & DATA DEFINITIONS
-// ---------------------------------------------------------------------------
-export type MainSubject = 'uzbek' | 'english';
-export type ExamTrack = 'ielts' | 'multilevel' | 'national_certificate' | 'attestation';
+const BOT_URL = 'https://t.me/uz_essaygrader_bot';
+const YEAR = new Date().getFullYear();
 
-const sectionNav: [string, string][] = [
-  ['nav_features', '#features'],
-  ['nav_how', '#how'],
-  ['nav_comparison', '#comparison'],
-  ['nav_pricing', '#pricing'],
-  ['nav_faq', '#faq'],
+/* Inline 24px stroke icons (no icon-font / extra chunk on the public page). */
+const ICONS: Record<string, string> = {
+  book: 'M3 5c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2ZM12 7v14',
+  flask: 'M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-2.5L14 9V3M7 15h10',
+  leaf: 'M5 19c0-8 6-14 15-14 0 9-6 15-14 15H5Zm0 0 8-8',
+  cap: 'm2 9 10-5 10 5-10 5Zm4 2v5c4 3 8 3 12 0v-5m4-2v6',
+  pen: 'm4 16 12-12 4 4L8 20H4Zm10-10 4 4',
+  file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
+  check: 'm4 12 5 5L20 6',
+  send: 'm3 10 18-6-5 16-5-6-8-4Zm8 4L21 4',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon: 'M20.6 14a9 9 0 0 1-10.5-10.5A9 9 0 1 0 20.6 14Z',
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+const SUBJECT_ICON: Record<Subject, keyof typeof ICONS> = {
+  english: 'book',
+  chemistry: 'flask',
+  biology: 'leaf',
+  law: 'cap',
+  uzbek: 'pen',
+};
+/* Landing order of the five subject cards. */
+const SUBJECT_ORDER: Subject[] = ['english', 'chemistry', 'biology', 'law', 'uzbek'];
+
+type Track = { key: string; icon: keyof typeof ICONS; to: string; subject: Subject; track?: string };
+const TRACKS: Track[] = [
+  { key: 'nc', icon: 'pen', to: '/tests', subject: 'uzbek', track: 'national_certificate' },
+  { key: 'att', icon: 'cap', to: '/tests', subject: 'uzbek', track: 'attestation' },
+  { key: 'en', icon: 'book', to: '/english', subject: 'english', track: 'ielts' },
+  { key: 'essay', icon: 'file', to: '/essays', subject: 'uzbek' },
 ];
+
+/** Same keys ExamTracks/SubjectSwitcher already use, so /tests opens on that subject. */
+function rememberSubject(subject: Subject, track?: string) {
+  try {
+    localStorage.setItem('lms_subject', subject);
+    localStorage.setItem('active_subject', subject);
+    localStorage.setItem('landing_subject', subject);
+    if (track) localStorage.setItem('grandec_selected_track', track);
+  } catch {
+    /* private mode — the catalogue falls back to its default subject */
+  }
+  window.dispatchEvent(new CustomEvent('subject-changed', { detail: subject }));
+}
+
+function formatPrice(value: number | string | undefined): string {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n.toLocaleString('uz-UZ').replace(/,/g, ' ') : '0';
+}
 
 export default function Landing() {
   const { t } = useLang();
-  const { user, openAuthModal } = useAuth();
+  const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme !== 'light';
   const navigate = useNavigate();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
-  const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
-  const [scoresModalOpen, setScoresModalOpen] = useState(false);
-  const [landingFeedbackOpen, setLandingFeedbackOpen] = useState(false);
-  const [feedbacks, setFeedbacks] = useState<PublicFeedbackItem[]>([]);
-  const [loadingFeedbacks, setLoadingFeedbacks] = useState(true);
+  const [plans, setPlans] = useState<BillingPlan[] | null>(null);
+  const [reviews, setReviews] = useState<PublicFeedbackItem[]>([]);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [scoresOpen, setScoresOpen] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
+    let alive = true;
+    Billing.plans()
+      .then((res) => { if (alive) setPlans(res.results || []); })
+      .catch(() => { if (alive) setPlans([]); });
     FeedbackApi.listPublic()
-      .then((res) => {
-        if (mounted) {
-          setFeedbacks(res.results || []);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          setFeedbacks([]);
-        }
-      })
-      .finally(() => {
-        if (mounted) {
-          setLoadingFeedbacks(false);
-        }
-      });
-    return () => {
-      mounted = false;
-    };
+      .then((res) => { if (alive) setReviews((res.results || []).slice(0, 3)); })
+      .catch(() => undefined);
+    return () => { alive = false; };
   }, []);
 
-  // -------------------------------------------------------------------------
-  // HIERARCHICAL 2-LEVEL SUBJECT & EXAM SELECTOR STATE
-  // -------------------------------------------------------------------------
-  const [landingSubject] = useState<MainSubject>(() => {
-    const track = localStorage.getItem('grandec_selected_track');
-    if (track === 'ielts' || track === 'multilevel') return 'english';
-    if (track === 'national_certificate' || track === 'attestation') return 'uzbek';
-    const saved = localStorage.getItem('landing_subject') || localStorage.getItem('lms_subject');
-    return saved === 'english' ? 'english' : 'uzbek';
-  });
+  const cabinetTo = user ? landingFor(user) : '/login';
+  const visiblePlans = useMemo(
+    () => (plans || []).slice().sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)).slice(0, 4),
+    [plans],
+  );
 
-  const [selectedTrack] = useState<ExamTrack>(() => {
-    const track = localStorage.getItem('grandec_selected_track') as ExamTrack | null;
-    if (track && ['ielts', 'multilevel', 'national_certificate', 'attestation'].includes(track)) {
-      return track;
-    }
-    const savedSub = localStorage.getItem('landing_subject') || localStorage.getItem('lms_subject');
-    return savedSub === 'english' ? 'ielts' : 'national_certificate';
-  });
-
-  const startTo = user
-    ? user.role === 'student' && user.onboarding_completed === false
-      ? '/onboarding'
-      : landingFor(user)
-    : '/register';
-
-  // Lock scroll on mobile drawer
-  useEffect(() => {
-    document.body.style.overflow = mobileOpen ? 'hidden' : '';
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [mobileOpen]);
-
-  const handleAction = (destination: string) => {
-    localStorage.setItem('grandec_selected_track', selectedTrack);
-    localStorage.setItem('landing_subject', landingSubject);
-    localStorage.setItem('lms_subject', landingSubject);
-    if (user) {
-      if (destination === '/register' || destination === '/login') {
-        navigate(startTo);
-      } else {
-        navigate(destination);
-      }
-    } else {
-      openAuthModal('register');
-    }
+  const openSubject = (subject: Subject, to = '/tests', track?: string) => {
+    rememberSubject(subject, track);
+    navigate(to);
   };
 
-  // SEO schema
-  const jsonLdData = useMemo(
-    () => [
-      {
-        '@context': 'https://schema.org',
-        '@type': 'EducationalOrganization',
-        name: 'GRAND EDUCATION LMS',
-        url: 'https://grandec.uz',
-        logo: 'https://grandec.uz/grandec.png',
-        description:
-          "Milliy sertifikat (Ona tili) va IELTS & Multi-level (Ingliz tili) bo'yicha AI Esse, AI Speaking va CBT test platformasi.",
-        sameAs: ['https://t.me/uz_essaygrader_bot'],
-      },
-    ],
-    [],
+  const planFeatures = (p: BillingPlan): string[] => {
+    const f: string[] = [];
+    if (p.unlimited_tests) f.push(t('lp2_pricing_unlimited_tests'));
+    else if (p.max_tests_per_day) f.push(t('lp2_pricing_tests_day').replace('{n}', String(p.max_tests_per_day)));
+    if (p.unlimited_essays) f.push(t('lp2_pricing_unlimited_essays'));
+    else if (p.max_essays_per_week) f.push(t('lp2_pricing_essays_week').replace('{n}', String(p.max_essays_per_week)));
+    if (p.detailed_analytics) f.push(t('lp2_pricing_analytics'));
+    if (p.pdf_certificate) f.push(t('lp2_pricing_cert'));
+    return f;
+  };
+
+  const navLinks = (
+    <>
+      <Link to="/tests">{t('lp2_nav_tests')}</Link>
+      <Link to="/groups">{t('lp2_nav_courses')}</Link>
+      <Link to="/essays">{t('lp2_nav_essay')}</Link>
+      <a href="#pricing">{t('lp2_nav_pricing')}</a>
+    </>
   );
 
   return (
-    <div
-      className="landing"
-      style={{
-        background: 'var(--bg)',
-        color: 'var(--ink)',
-        minHeight: '100svh',
-        position: 'relative',
-        overflowX: 'clip',
-      }}
-    >
-      <SEO
-        title={
-          selectedTrack === 'ielts'
-            ? 'IELTS Academic & General LMS | AI Writing & Speaking Simulator'
-            : selectedTrack === 'multilevel'
-            ? 'CEFR Multi-level LMS | Davlat BMB Imtihoni & AI Insho'
-            : selectedTrack === 'attestation'
-            ? 'Pedagoglar Attestatsiyasi 2026 | 70% Ustama & Toifa Testlari'
-            : 'Ona tili va adabiyot LMS | Milliy sertifikat & AI Esse'
-        }
-        description={
-          selectedTrack === 'ielts'
-            ? "IELTS Band 1.0–9.0 bo'yicha Writing Task 1 & 2 AI baholash, interaktiv Speaking trenajyori va IELTS formatidagi Listening/Reading — GRAND EDUCATION."
-            : selectedTrack === 'multilevel'
-            ? "CEFR Multi-level (B2/C1) formatidagi CBT testlar va AI Writing insho tahlili."
-            : selectedTrack === 'attestation'
-            ? "O'qituvchilar attestatsiyasi 2026: 50 talik sinov (mutaxassislik, kasbiy standart, pedagogik mahorat) va toifa diagnostikasi."
-            : "BMB Davlat standarti bo'yicha 12 ta mezonli AI Esse tahlili, 45 talik testlar va 1v1 intellektual Arena."
-        }
-        jsonLd={jsonLdData}
-      />
+    <div className="lp2">
+      <SEO title={t('lp2_seo_title')} description={t('lp2_seo_desc')} canonical="https://grandec.uz/" />
+      <a className="lp2-skip" href="#lp2-main">{t('lp2_skip')}</a>
 
-      {/* Global Background Glow & Ambient Mesh Glow (Warm Academic Luxury) */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          width: '100vw',
-          height: 600,
-          background: 'radial-gradient(ellipse 80% 60% at 50% -10%, rgba(245, 158, 11, 0.08), rgba(248, 250, 252, 0))',
-          pointerEvents: 'none',
-          zIndex: 0,
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          top: 80,
-          left: '8%',
-          width: 380,
-          height: 380,
-          borderRadius: 999,
-          background: 'radial-gradient(circle, rgba(16, 185, 129, 0.06) 0%, transparent 70%)',
-          filter: 'blur(50px)',
-          pointerEvents: 'none',
-          zIndex: 0,
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          top: 100,
-          right: '8%',
-          width: 420,
-          height: 420,
-          borderRadius: 999,
-          background: 'radial-gradient(circle, rgba(245, 158, 11, 0.06) 0%, transparent 70%)',
-          filter: 'blur(50px)',
-          pointerEvents: 'none',
-          zIndex: 0,
-        }}
-      />
-
-      {/* NAVBAR */}
-      <header
-        className="landing-header"
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 50,
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          background: 'var(--header-bg)',
-          borderBottom: '1px solid var(--border)',
-          transition: 'background 0.3s ease, border-color 0.3s ease',
-        }}
-      >
-        <div
-          style={{
-            margin: '0 auto',
-            maxWidth: 1200,
-            padding: '10px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          {/* 1. Chapda: GRANDEC rasmiy logotipi (h-8 w-auto) */}
-          <Link
-            to="/"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              textDecoration: 'none',
-              color: 'inherit',
-              flexShrink: 0,
-            }}
-          >
-            <img
-              src="/logo-mark.png"
-              alt="GRANDEC"
-              style={{
-                height: 32,
-                width: 'auto',
-                objectFit: 'contain',
-              }}
-            />
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span
-                style={{
-                  fontSize: 16,
-                  fontWeight: 900,
-                  letterSpacing: '-0.02em',
-                  color: 'var(--ink)',
-                  lineHeight: 1.1,
-                }}
-              >
-                GRANDEC
-              </span>
-              <span
-                style={{
-                  fontSize: 8,
-                  fontWeight: 800,
-                  letterSpacing: '0.12em',
-                  color: '#D97706',
-                  textTransform: 'uppercase',
-                  marginTop: 1,
-                }}
-              >
-                ACADEMIC EDTECH
-              </span>
-            </div>
+      <header className="lp2-header">
+        <div className="lp2-wrap lp2-nav">
+          <Link to="/" className="lp2-brand-link" aria-label="GRANDEC">
+            <Brand />
           </Link>
-
-          {/* 2. Desktop Nav Anchors — Strictly hidden on mobile (< 768px) */}
-          <nav
-            className="hidden md:flex"
-            aria-label="Asosiy navigatsiya"
-          >
-            <Link
-              to="/tests"
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                fontSize: 14,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('nav_tests', 'Testlar')}
-            </Link>
-            <Link
-              to="/essays"
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                fontSize: 14,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('nav_essays', 'AI Esse')}
-            </Link>
-            <Link
-              to="/arena"
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                fontSize: 14,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('nav_arena', '1v1 Arena')}
-            </Link>
+          <nav className="lp2-links" aria-label="GRANDEC">{navLinks}</nav>
+          <div className="lp2-actions">
+            <div className="lp2-desktop-only"><LanguageSwitcher /></div>
             <button
               type="button"
-              onClick={() => setScoresModalOpen(true)}
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                fontSize: 14,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
+              className="lp2-icon-btn"
+              aria-label={t('lp2_theme')}
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
             >
-              <span>{t('nav_passing_scores', "O'tish ballari")} 2026</span>
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 800,
-                  padding: '2px 6px',
-                  borderRadius: 999,
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: '#059669',
-                }}
-              >
-                Yangi
-              </span>
+              <Icon name={resolvedTheme === 'dark' ? 'sun' : 'moon'} />
             </button>
-            <Link
-              to="/pricing"
-              style={{
-                padding: '8px 14px',
-                borderRadius: 10,
-                fontSize: 14,
-                fontWeight: 700,
-                color: 'var(--ink)',
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {t('nav_pricing', 'Tariflar')}
+            <Link className="lp2-btn lp2-btn--ghost lp2-login" to={cabinetTo}>
+              {user ? t('lp2_cabinet') : t('lp2_login')}
             </Link>
-          </nav>
-
-          {/* 3. O'ng tomon: Desktop (PWA, Lang, Theme, Auth) va Mobile (Faqat Avatar + Gamburger) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {/* Desktop-only right controls */}
-            <div className="hidden md:flex">
-              <PwaInstallButton />
-              {user ? (
-                <UserNavDropdown />
-              ) : (
-                <>
-                  <LanguageSwitcher />
-                  <button
-                    type="button"
-                    onClick={() => setTheme(resolvedTheme === 'light' ? 'dark' : 'light')}
-                    title={resolvedTheme === 'light' ? "Qorong'i rejimga o'tish" : "Yorug' rejimga o'tish"}
-                    aria-label={resolvedTheme === 'light' ? "Qorong'i rejim" : "Yorug' rejim"}
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 10,
-                      background: 'var(--card)',
-                      border: '1px solid var(--border)',
-                      color: 'var(--ink)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    {resolvedTheme === 'light' ? <MoonIcon size={16} /> : <SunIcon size={16} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('login')}
-                    className="btn-glow btn-shimmer"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '9px 20px',
-                      borderRadius: 12,
-                      fontSize: 14,
-                      fontWeight: 800,
-                      color: '#FFFFFF',
-                      background: 'linear-gradient(135deg, #F59E0B, #D97706)',
-                      border: 'none',
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 16px rgba(217, 119, 6, 0.3)',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    <span>{t('login')}</span>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '2px 6px',
-                        borderRadius: 6,
-                        background: 'rgba(9, 13, 22, 0.2)',
-                      }}
-                    >
-                      1-klik
-                    </span>
-                  </button>
-                </>
-              )}
-            </div>
-
-            {/* Mobile-only right controls: Faqat Profil Avatari (NJ / KR) va Gamburger menyu (☰) */}
-            <div className="flex md:hidden">
-              {user ? (
-              <button
-                type="button"
-                onClick={() => setProfileDrawerOpen(true)}
-                aria-label={t('my_profile')}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: '50%',
-                  background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                  color: '#FFFFFF',
-                  border: '2px solid rgba(245, 158, 11, 0.7)',
-                  boxShadow: '0 2px 8px rgba(217, 119, 6, 0.3)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {user.avatar ? (
-                  <img src={user.avatar} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                ) : (
-                  <span style={{ fontSize: 11, fontWeight: 900 }}>
-                    {initialsOf(user.full_name, user.email)}
-                  </span>
-                )}
-              </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('login')}
-                  style={{
-                    height: 44,
-                    padding: '0 14px',
-                    borderRadius: 10,
-                    fontSize: 13,
-                    fontWeight: 800,
-                    color: '#FFFFFF',
-                    background: 'linear-gradient(135deg, #F59E0B, #D97706)',
-                    border: 'none',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 8px rgba(217, 119, 6, 0.3)',
-                  }}
-                >
-                  {t('login')}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setNavDrawerOpen(true)}
-                aria-label={t('lp_menu_open')}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 10,
-                  background: 'var(--card-2)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--ink)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 0,
-                }}
-              >
-                <MenuIcon size={18} />
-              </button>
-            </div>
+            <details className="lp2-menu">
+              <summary className="lp2-icon-btn" aria-label={t('lp2_nav_menu')}><Icon name="menu" /></summary>
+              <nav aria-label={t('lp2_nav_menu')}>
+                {navLinks}
+                <div className="lp2-menu__lang"><LanguageSwitcher /></div>
+              </nav>
+            </details>
           </div>
         </div>
       </header>
 
-      {/* MOBILE DRAWER */}
-      {mobileOpen && (
-        <div style={{ position: 'relative', zIndex: 100 }}>
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(4, 7, 13, 0.75)',
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-            }}
-            onClick={() => setMobileOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              right: 0,
-              bottom: 0,
-              width: '85%',
-              maxWidth: 340,
-              zIndex: 100,
-              background: 'var(--card)',
-              borderLeft: '1px solid var(--border)',
-              padding: '24px 20px',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '-12px 0 40px rgba(0, 0, 0, 0.5)',
-            }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Mobil navigatsiya"
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <img src="/grandec.png" alt="GRANDEC" style={{ width: 30, height: 30 }} />
-                <span style={{ fontWeight: 900, fontSize: 16, color: '#0F172A' }}>GRAND EDUCATION</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#64748B',
-                  cursor: 'pointer',
-                }}
-              >
-                <XIcon size={20} />
-              </button>
-            </div>
-
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
-              {sectionNav.map(([k, href]) => (
-                <a
-                  key={k}
-                  href={href}
-                  onClick={() => setMobileOpen(false)}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 12,
-                    fontSize: 15,
-                    fontWeight: 600,
-                    color: '#64748B',
-                    textDecoration: 'none',
-                  }}
-                >
-                  {t(k)}
+      <main id="lp2-main">
+        <section className="lp2-hero">
+          <div className="lp2-wrap lp2-hero__inner">
+            <div className="lp2-hero__copy">
+              <p className="lp2-eyebrow">{t('lp2_eyebrow')}</p>
+              <h1>
+                {t('lp2_h1_a')} <em>{t('lp2_h1_b')}</em>
+              </h1>
+              <p className="lp2-lead">{t('lp2_lead')}</p>
+              <div className="lp2-hero__cta">
+                <Link className="lp2-btn lp2-btn--gold" to="/tests"><Icon name="book" />{t('lp2_cta_tests')}</Link>
+                <a className="lp2-btn lp2-btn--outline" href={BOT_URL} target="_blank" rel="noreferrer">
+                  <Icon name="send" />{t('lp2_cta_bot')}
                 </a>
-              ))}
-            </nav>
-
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 20 }}>
-              {user ? (
-                <Link
-                  to={startTo}
-                  onClick={() => setMobileOpen(false)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '100%',
-                    padding: '12px 20px',
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #F59E0B, #FBBF24)',
-                    color: '#090d16',
-                    fontWeight: 800,
-                    fontSize: 14,
-                    textDecoration: 'none',
-                  }}
-                >
-                  {formatDisplayName(user.full_name, user.email) || t('user_default')} →
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    openAuthModal('login');
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '100%',
-                    padding: '12px 20px',
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #F59E0B, #FBBF24)',
-                    color: '#090d16',
-                    fontWeight: 800,
-                    fontSize: 14,
-                    border: 'none',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {t('login')} (1-klik)
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MAIN CONTENT WRAPPER */}
-      <main id="main-content">
-        {/* HERO SECTION */}
-        <section id="hero" style={{ padding: '40px 20px 64px' }}>
-          <div
-            style={{
-              margin: '0 auto',
-              maxWidth: 1200,
-            }}
-          >
-            {/* HERO GRID */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
-                gap: 48,
-                alignItems: 'center',
-              }}
-              className="hero-grid"
-            >
-              {/* Left Column: Clean, Elegant Headline & 1-Click CTAs */}
-              <div>
-                {/* 1 Single Elegant Badge */}
-                <div style={{ marginBottom: 20 }}>
-                  <span className="inline-block">
-                    {t('landing.bmb_badge', '2026: BMB Milliy Sertifikat va Attestatsiya formatida mashq')}
-                  </span>
-                </div>
-
-                {/* Main Headline (TestMakon Contrast Sarlavha) */}
-                <h1
-                 
-                  style={{
-                    fontSize: 'clamp(2.4rem, 4.8vw, 3.8rem)',
-                    lineHeight: 1.15,
-                    fontWeight: 900,
-                    letterSpacing: '-0.03em',
-                    color: isDark ? '#FFFFFF' : '#0F172A',
-                    margin: '0 0 20px',
-                  }}
-                >
-                  {t('landing.hero_title', 'Milliy sertifikatga tayyorgarlik')}{' '}
-                  <span
-                    style={{
-                      background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                      color: '#FFFFFF',
-                      padding: '4px 16px',
-                      borderRadius: 18,
-                      display: 'inline-block',
-                      boxShadow: '0 8px 20px -3px rgba(217, 119, 6, 0.45)',
-                    }}
-                  >
-                    {t('landing.hero_ai_analysis', 'AI tahlili')}
-                  </span>{' '}
-                  {t('landing.hero_with', 'bilan')}
-                </h1>
-
-                {/* Subhead */}
-                <p
-                 
-                  style={{
-                    fontSize: 'clamp(1.05rem, 1.8vw, 1.2rem)',
-                    lineHeight: 1.7,
-                    color: '#475569',
-                    maxWidth: 560,
-                    margin: '0 0 32px',
-                  }}
-                >
-                  Shaxsiy AI mentor zaif mavzularingizni topadi, 12 mezonli inshoni baholaydi va kunlik mashq rejasini tuzadi.
-                </p>
-
-                {/* 1-Click Action Buttons */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: 14,
-                    alignItems: 'center',
-                    marginBottom: 28,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => (user ? navigate(startTo) : handleAction('/register'))}
-                    className="shadow-lg inline-flex"
-                    style={{
-                      padding: '14px 32px',
-                      borderRadius: 14,
-                      fontSize: 15,
-                      fontWeight: 800,
-                      color: '#FFFFFF',
-                      background: 'linear-gradient(135deg, #F59E0B, #D97706)',
-                      boxShadow: '0 8px 25px -4px rgba(217, 119, 6, 0.4)',
-                      border: 'none',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <span>⚡️ {t('landing.start_free', 'Bepul boshlash')}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigate('/tests')}
-                    className="inline-flex"
-                    style={{
-                      padding: '13px 28px',
-                      borderRadius: 14,
-                      fontSize: 14.5,
-                      fontWeight: 800,
-                      color: '#1E293B',
-                      background: '#FFFFFF',
-                      border: '2px solid #E2E8F0',
-                      boxShadow: '0 2px 10px rgba(0, 0, 0, 0.04)',
-                    }}
-                  >
-                    <span>{t('landing.browse_tests', "Testlarni ko'rish")}</span>
-                  </button>
-                </div>
-
-                {/* Trust Indicators */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '10px 24px',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: isDark ? '#CBD5E1' : '#64748B',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <CheckIcon size={16} style={{ color: '#059669' }} />
-                    {t('landing.trust_bmb', 'BMB 12 mezoni asosida')}
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <CheckIcon size={16} style={{ color: '#D97706' }} />
-                    {t('landing.trust_accuracy', '99.4% imtihon aniqligi')}
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <CheckIcon size={16} style={{ color: '#0284C7' }} />
-                    {t('landing.trust_languages', 'Ona tili va Ingliz tili')}
-                  </span>
-                </div>
-              </div>
-
-              {/* Right Column: Modern Interactive Hero Carousel (Desktop Only) */}
-              <div className="hidden md:block">
-                <HeroCarousel onAction={handleAction} />
               </div>
             </div>
-          </div>
-        </section>
-        <ExamTracks onOpen={handleAction} />
-
-        {/* 3 CORE DIRECTIONS SECTION ("IMKONIYATLAR") */}
-        <section
-          id="features"
-          className="hidden md:block"
-          style={{
-            padding: '70px 20px',
-            position: 'relative',
-          }}
-        >
-          <div style={{ margin: '0 auto', maxWidth: 1200 }}>
-            <div style={{ textAlign: 'center', maxWidth: 680, margin: '0 auto 48px' }}>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 900,
-                  letterSpacing: '0.22em',
-                  color: '#F59E0B',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {selectedTrack === 'ielts'
-                  ? 'CAMBRIDGE & IDP IELTS ECOSYSTEM'
-                  : selectedTrack === 'multilevel'
-                  ? 'BMB / CEFR RASMIY STANDARTI'
-                  : selectedTrack === 'attestation'
-                  ? 'PEDAGOGLAR ATTESTATSIYASI 2026'
-                  : t('features_main_eyebrow')}
-              </span>
-              <h2
-                style={{
-                  fontSize: 'clamp(1.8rem, 3.5vw, 2.5rem)',
-                  fontWeight: 900,
-                  color: '#0F172A',
-                  margin: '12px 0',
-                }}
-              >
-                {selectedTrack === 'ielts' ? (
-                  <>
-                    IELTS Band 7.5+ ga erishish imkoniyatlari{' '}
-                    <span className="hero-title-gradient">bitta platformada</span>
-                  </>
-                ) : selectedTrack === 'multilevel' ? (
-                  <>
-                    Davlat Multi-level (B2/C1) imkoniyatlari{' '}
-                    <span className="hero-title-gradient">bitta platformada</span>
-                  </>
-                ) : selectedTrack === 'attestation' ? (
-                  <>
-                    Toifa oshirish va 70% ustama olish uchun{' '}
-                    <span className="hero-title-gradient">maxsus tizim</span>
-                  </>
-                ) : (
-                  <>
-                    {t('features_main_title_1')}{' '}
-                    <span className="hero-title-gradient">{t('features_main_title_2')}</span>
-                  </>
-                )}
-              </h2>
-              <p style={{ fontSize: 15, color: '#64748B', lineHeight: 1.6, margin: 0 }}>
-                {selectedTrack === 'ielts'
-                  ? 'Writing Task 1 & 2, real-vaqt Speaking simulyatori va IELTS formatidagi CBT testlari.'
-                  : selectedTrack === 'multilevel'
-                  ? 'DTM/BMB formati boʻyicha yozma insho, 35 talik CBT testlar va leksik trenajyorlar.'
-                  : selectedTrack === 'attestation'
-                  ? '50 talik sinov formati, pedagogik mahorat va toifa ehtimolligi kalkulyatori.'
-                  : t('features_main_subtitle')}
-              </p>
-            </div>
-
-            {/* 3 Core Direction Cards Grid */}
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={selectedTrack}
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -16 }}
-                transition={{ duration: 0.22 }}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
-                  gap: 24,
-                }}
-              >
-                {/* IELTS 3 Cards */}
-                {selectedTrack === 'ielts' && (
-                  <>
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38BDF8' }}>
-                          <PenLineIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(56, 189, 248, 0.15)', color: '#38BDF8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                          Task 1 & 2
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        IELTS Writing AI Grader
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        IELTS 4 ta mezoni (TR, CC, LR, GRA) boʻyicha 15 soniyada toʻliq baholash, xatolar tuzatmasi va Band prognozi.
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>Task 1 (Grafiklar) va Task 2 (Esse) toʻliq qoʻllab-quvvatlash</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>Akademik lugʻat boyligi va sinonimlar tavsiyasi</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>Band 7.5+ namunaviy insholar bilan solishtirish</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/speaking')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.35)', color: '#38BDF8', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feat_ielts_w_btn')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#34D399' }}>
-                          <Mic size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                          Part 1, 2, 3
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feat_ielts_spk_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feat_ielts_spk_sub')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>Part 2 Cue Card va 1 daqiqalik tayyorgarlik taymeri</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>Grammatik va talaffuz xatolarini audio orqali koʻrsatish</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>Jonli ELO reyting va boshqa oʻquvchilar bilan solishtirish</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/speaking')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34D399', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feat_ielts_spk_btn')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818CF8' }}>
-                          <Headphones size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(99, 102, 241, 0.15)', color: '#818CF8', border: '1px solid rgba(99, 102, 241, 0.3)' }}>
-                          Reading & Listening
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feat_ielts_cbt_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feat_ielts_cbt_sub')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>IELTS formatidagi test savollari</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>Vaqt nazorati va avtomatik Band hisoblash</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>Tezkor xatolar ustida ishlash rejimi</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/tests')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.35)', color: '#818CF8', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feat_ielts_cbt_btn')}
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {/* Multi-level 3 Cards */}
-                {selectedTrack === 'multilevel' && (
-                  <>
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818CF8' }}>
-                          <PenLineIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(99, 102, 241, 0.15)', color: '#818CF8', border: '1px solid rgba(99, 102, 241, 0.3)' }}>
-                          B2 / C1 Insho
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        CEFR Writing AI Tahlili
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        BMB standarti boʻyicha insho va xatlar tekshiruvi, leksik boylik va grammatik aniqlik.
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>Part 1 (Xat/Email) va Part 2 (Esse) 20 ballik tizimda</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>B2 va C1 darajasiga mos soʻz birikmalari tahlili</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#818CF8' }} />
-                          <span>Xatolar tuzatmasi bilan bir zumda hisobot</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/essays')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.35)', color: '#818CF8', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feat_multi_w_btn')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#38BDF8' }}>
-                          <FileTextIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(56, 189, 248, 0.15)', color: '#38BDF8', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                          35 talik Savollar
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feat_multi_cbt_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feat_multi_cbt_sub')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>Haqiqiy imtihon interfeysi va taymer</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>Savollar boʻyicha batafsil izoh va tushuntirish</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#38BDF8' }} />
-                          <span>B1, B2, C1 darajasi ehtimolligi kalkulyatori</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/tests')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.35)', color: '#38BDF8', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feat_multi_cbt_btn')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#34D399' }}>
-                          <SwordsIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(16, 185, 129, 0.15)', color: '#34D399', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                          B1 · B2 · C1
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        Lugʻat va Grammatika Arenasi
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        CEFR darajalari uchun maxsus leksik mini-trenajyorlar va boshqa abituriyentlar bilan 1v1 viktorinalar.
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>Oxford 3000 & 5000 soʻzlar bazasi</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>1v1 intellektual bellashuv va ball toʻplash</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#34D399' }} />
-                          <span>Kundalik soʻz yodlash maratoni (Streak)</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/arena')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34D399', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        Arenaga kirish →
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {/* National Certificate 3 Cards */}
-                {selectedTrack === 'national_certificate' && (
-                  <>
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F59E0B' }}>
-                          <PenLineIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(245, 158, 11, 0.15)', color: '#F59E0B', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                          {t('feature_card_essay_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feature_card_essay_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feature_card_essay_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('feature_card_essay_bullet1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('feature_card_essay_bullet2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('feature_card_essay_bullet3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/essays')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#F59E0B', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feature_card_essay_action')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981' }}>
-                          <FileTextIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(16, 185, 129, 0.15)', color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                          {t('feature_card_tests_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feature_card_tests_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feature_card_tests_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('feature_card_tests_bullet1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('feature_card_tests_bullet2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('feature_card_tests_bullet3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/tests')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34D399', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feature_card_tests_action')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(139, 92, 246, 0.12)', border: '1px solid rgba(139, 92, 246, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B5CF6' }}>
-                          <SwordsIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(139, 92, 246, 0.15)', color: '#8B5CF6', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
-                          {t('feature_card_arena_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('feature_card_arena_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('feature_card_arena_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#8B5CF6' }} />
-                          <span>{t('feature_card_arena_bullet1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#8B5CF6' }} />
-                          <span>{t('feature_card_arena_bullet2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#8B5CF6' }} />
-                          <span>{t('feature_card_arena_bullet3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/arena')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.35)', color: '#A78BFA', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('feature_card_arena_action')}
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {/* Attestation 3 Cards */}
-                {selectedTrack === 'attestation' && (
-                  <>
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#F59E0B' }}>
-                          <FileTextIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(245, 158, 11, 0.15)', color: '#F59E0B', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                          {t('att_card1_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('att_card1_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('att_card1_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('att_card1_f1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('att_card1_f2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#F59E0B' }} />
-                          <span>{t('att_card1_f3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/tests')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(245, 158, 11, 0.15)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#F59E0B', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('att_card1_cta')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981' }}>
-                          <LightbulbIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(16, 185, 129, 0.15)', color: '#10B981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                          {t('att_card2_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('att_card2_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('att_card2_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('att_card2_f1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('att_card2_f2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#10B981' }} />
-                          <span>{t('att_card2_f3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/tests')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34D399', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('att_card2_cta')}
-                      </button>
-                    </div>
-
-                    <div className="card lcard-hover" style={{ borderRadius: 24, padding: '32px 28px', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-                        <div style={{ width: 52, height: 52, borderRadius: 16, background: 'rgba(59, 130, 246, 0.12)', border: '1px solid rgba(59, 130, 246, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3B82F6' }}>
-                          <TrophyIcon size={26} />
-                        </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'rgba(59, 130, 246, 0.15)', color: '#3B82F6', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
-                          {t('att_card3_badge')}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)', margin: '0 0 10px' }}>
-                        {t('att_card3_title')}
-                      </h3>
-                      <p style={{ fontSize: 14, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 20px', flex: 1 }}>
-                        {t('att_card3_desc')}
-                      </p>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 24, fontSize: 13, color: 'var(--ink)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#3B82F6' }} />
-                          <span>{t('att_card3_f1')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#3B82F6' }} />
-                          <span>{t('att_card3_f2')}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <CheckIcon size={16} style={{ color: '#3B82F6' }} />
-                          <span>{t('att_card3_f3')}</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => handleAction('/profile')} style={{ width: '100%', padding: '12px', borderRadius: 12, background: 'rgba(59, 130, 246, 0.15)', border: '1px solid rgba(59, 130, 246, 0.35)', color: '#60A5FA', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
-                        {t('att_card3_cta')}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </section>
-
-        {/* HOW IT WORKS SECTION */}
-        <HowItWorks />
-
-        {/* COMPARISON TABLE */}
-        <section
-          id="comparison"
-          className="hidden md:block"
-          style={{
-            padding: '70px 20px',
-            position: 'relative',
-          }}
-        >
-          <div style={{ margin: '0 auto', maxWidth: 960 }}>
-            <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 40px' }}>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 900,
-                  letterSpacing: '0.22em',
-                  color: '#F59E0B',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t('cmp_eyebrow')}
-              </span>
-              <h2
-                style={{
-                  fontSize: 'clamp(1.8rem, 3.5vw, 2.4rem)',
-                  fontWeight: 900,
-                  color: '#0F172A',
-                  margin: '12px 0',
-                }}
-              >
-                {t('cmp_title_1')}{' '}
-                <span className="hero-title-gradient">{t('cmp_title_2')}</span>
-              </h2>
-              <p style={{ fontSize: 14, color: '#64748B', lineHeight: 1.6, margin: 0 }}>
-                {t('cmp_subtitle')}
-              </p>
-            </div>
-
-            <div
-              className="card"
-              style={{
-                borderRadius: 20,
-                overflow: 'hidden',
-                background: 'var(--card)',
-                border: '1px solid var(--border)',
-                boxShadow: '0 10px 30px -10px rgba(0, 0, 0, 0.1)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1.4fr 1fr 1fr',
-                  padding: '16px 20px',
-                  background: 'var(--card-2)',
-                  borderBottom: '1px solid var(--border)',
-                  fontSize: 12,
-                  fontWeight: 800,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
-                  color: 'var(--muted)',
-                }}
-              >
-                <div>{t('cmp_col_param')}</div>
-                <div style={{ textAlign: 'center' }}>{t('cmp_col_traditional')}</div>
-                <div style={{ textAlign: 'center', color: '#F59E0B' }}>GRAND EDUCATION AI</div>
+            <figure className="lp2-sample" aria-label={t('lp2_sample_label')}>
+              <div className="lp2-sample__top">
+                <strong><Icon name="file" /> {t('lp2_sample_subject')}</strong>
+                <span className="lp2-tabular"><Icon name="clock" /> 24:08</span>
               </div>
-
-              {[
-                [t('cmp_row_speed'), t('cmp_row_speed_trad'), t('cmp_row_speed_grand'), true],
-                [t('cmp_row_criteria'), t('cmp_row_criteria_trad'), t('cmp_row_criteria_grand'), true],
-                [t('cmp_row_practice'), t('cmp_row_practice_trad'), t('cmp_row_practice_grand'), true],
-                [t('cmp_row_analytics'), t('cmp_row_analytics_trad'), t('cmp_row_analytics_grand'), true],
-                [t('cmp_row_cost'), t('cmp_row_cost_trad'), t('cmp_row_cost_grand'), true],
-              ].map(([param, trad, grand, isGood], i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1.4fr 1fr 1fr',
-                    padding: '16px 20px',
-                    borderBottom: i < 4 ? '1px solid var(--border)' : 'none',
-                    fontSize: 13,
-                    alignItems: 'center',
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: 'var(--ink)' }}>{param}</div>
-                  <div style={{ textAlign: 'center', color: 'var(--muted)' }}>{trad}</div>
-                  <div
-                    style={{
-                      textAlign: 'center',
-                      fontWeight: 800,
-                      color: isGood ? '#10B981' : '#F59E0B',
-                    }}
-                  >
-                    {grand}
+              <div className="lp2-sample__body">
+                <p className="lp2-sample__meta">{t('lp2_sample_meta')}</p>
+                <p className="lp2-sample__q">{t('lp2_sample_q')}</p>
+                {(['a', 'b', 'c', 'd'] as const).map((k) => (
+                  <div key={k} className={`lp2-choice${k === 'b' ? ' is-on' : ''}`}>
+                    <b>{k.toUpperCase()}</b>
+                    <span>{t(`lp2_sample_${k}`)}</span>
+                    {k === 'b' && <Icon name="check" />}
                   </div>
-                </div>
+                ))}
+              </div>
+              <figcaption className="lp2-sample__foot">
+                <span className="lp2-boxes" aria-hidden="true"><i className="is-on">4</i><i>5</i><i>6</i><i>7</i></span>
+                <span>{t('lp2_sample_label')}</span>
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section className="lp2-section lp2-wrap" aria-labelledby="lp2-subjects">
+          <h2 id="lp2-subjects">{t('lp2_subjects_title')}</h2>
+          <div className="lp2-grid lp2-grid--5">
+            {SUBJECT_ORDER.filter((s) => VALID_SUBJECTS.includes(s)).map((s) => (
+              <button key={s} type="button" className="lp2-card" onClick={() => openSubject(s)}>
+                <span className="lp2-tile"><Icon name={SUBJECT_ICON[s]} /></span>
+                <span className="lp2-card__title">{t(`subject_${s}`)}</span>
+                <span className="lp2-card__desc">{t(`lp2_subj_${s}_d`)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="lp2-section lp2-wrap" aria-labelledby="lp2-tracks">
+          <h2 id="lp2-tracks">{t('lp2_tracks_title')}</h2>
+          <div className="lp2-grid lp2-grid--4">
+            {TRACKS.map((tr) => (
+              <button key={tr.key} type="button" className="lp2-card" onClick={() => openSubject(tr.subject, tr.to, tr.track)}>
+                <span className="lp2-tile"><Icon name={tr.icon} /></span>
+                <span className="lp2-card__title">{t(`lp2_tr_${tr.key}`)}</span>
+                <span className="lp2-card__desc">{t(`lp2_tr_${tr.key}_d`)}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section id="pricing" className="lp2-band" aria-labelledby="lp2-pricing">
+          <div className="lp2-wrap lp2-section">
+            <div className="lp2-section__head">
+              <div>
+                <h2 id="lp2-pricing">{t('lp2_pricing_title')}</h2>
+                <p className="lp2-muted">{t('lp2_pricing_lead')}</p>
+              </div>
+              <Link className="lp2-btn lp2-btn--primary" to="/pricing">{t('lp2_pricing_all')}</Link>
+            </div>
+            {plans === null ? (
+              <div className="lp2-grid lp2-grid--4" aria-busy="true">
+                {[0, 1, 2, 3].map((i) => <div key={i} className="lp2-card lp2-skeleton" />)}
+              </div>
+            ) : visiblePlans.length === 0 ? (
+              <p className="lp2-muted">{t('lp2_pricing_empty')}</p>
+            ) : (
+              <div className="lp2-grid lp2-grid--4">
+                {visiblePlans.map((p) => {
+                  const price = Number(p.price_uzs ?? p.price_monthly ?? 0);
+                  const features = planFeatures(p);
+                  const isPro = /pro|premium/i.test(p.code || p.plan_type || '');
+                  return (
+                    <article key={p.id} className={`lp2-card lp2-plan${isPro ? ' is-pro' : ''}`}>
+                      <h3>{p.name}{isPro && <span className="gx-pro">PRO</span>}</h3>
+                      <p className="lp2-plan__price">
+                        {price > 0 ? <>{formatPrice(price)} <small>so‘m</small></> : t('lp2_pricing_free')}
+                      </p>
+                      {(p.duration_days ?? 0) > 0 && (
+                        <p className="lp2-muted lp2-small">{p.duration_days} {t('lp2_pricing_days')}</p>
+                      )}
+                      {p.telegram_stars_price ? (
+                        <p className="lp2-small">⭐ {p.telegram_stars_price} Stars · {t('lp2_pricing_stars')}</p>
+                      ) : null}
+                      {features.length > 0 && (
+                        <ul>{features.map((f) => <li key={f}><Icon name="check" />{f}</li>)}</ul>
+                      )}
+                      {price > 0 && (
+                        <Link className="lp2-btn lp2-btn--outline-dark" to={`/subscribe/${p.id}`}>{t('lp2_pricing_choose')}</Link>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="lp2-section lp2-wrap" aria-labelledby="lp2-faq">
+          <h2 id="lp2-faq">{t('lp2_faq_title')}</h2>
+          <div className="lp2-faq">
+            {[1, 2, 3, 4].map((n) => (
+              <details key={n} className="lp2-card">
+                <summary>{t(`lp2_faq_q${n}`)}</summary>
+                <p>{t(`lp2_faq_a${n}`)}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {reviews.length > 0 && (
+          <section className="lp2-section lp2-wrap" aria-labelledby="lp2-reviews">
+            <h2 id="lp2-reviews">{t('lp2_reviews_title')}</h2>
+            <div className="lp2-grid lp2-grid--3">
+              {reviews.map((r) => (
+                <figure key={r.id} className="lp2-card lp2-review">
+                  <span className="lp2-stars" aria-label={`${r.rating}/5`}>{'★'.repeat(Math.max(0, Math.min(5, r.rating)))}</span>
+                  <blockquote>{r.message}</blockquote>
+                  <figcaption><strong>{r.name}</strong>{r.role ? ` · ${r.role}` : ''}</figcaption>
+                </figure>
               ))}
             </div>
-          </div>
-        </section>
-
-        {/* PRICING SECTION */}
-        <section
-          id="pricing"
-          className="hidden md:block"
-          style={{
-            padding: '70px 20px',
-            position: 'relative',
-          }}
-        >
-          <div style={{ margin: '0 auto', maxWidth: 1240 }}>
-            <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 48px' }}>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 900,
-                  letterSpacing: '0.22em',
-                  color: '#F59E0B',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t('pricing_eyebrow')}
-              </span>
-              <h2
-                style={{
-                  fontSize: 'clamp(1.8rem, 3.5vw, 2.5rem)',
-                  fontWeight: 900,
-                  color: '#0F172A',
-                  margin: '12px 0',
-                }}
-              >
-                {t('pricing_title_1')}{' '}
-                <span className="hero-title-gradient">{t('pricing_title_2')}</span>
-              </h2>
-              <p style={{ fontSize: 14, color: '#64748B', lineHeight: 1.6, margin: 0 }}>
-                {t('pricing_subtitle')}
-              </p>
-            </div>
-
-            <div
-              className="pricing-4col-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
-              style={{
-                display: 'grid',
-                alignItems: 'stretch',
-              }}
-            >
-              {/* 1. Free Plan */}
-              <div
-                className="card lcard-hover"
-                style={{
-                  borderRadius: 22,
-                  padding: '28px 24px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  background: 'var(--card)',
-                  border: '1px solid var(--border)',
-                  boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.04)',
-                  transition: 'all 0.3s ease',
-                }}
-              >
-                <div style={{ fontSize: 17, fontWeight: 900, color: 'var(--ink)', marginBottom: 6 }}>
-                  {t('plan_free_name')}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 18, minHeight: 36, lineHeight: 1.5 }}>
-                  {t('plan_free_desc')}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 22 }}>
-                  <span style={{ fontSize: 32, fontWeight: 900, color: 'var(--ink)' }}>0</span>
-                  <span style={{ fontSize: 13, color: 'var(--muted)' }}>{t('plan_free_period', "so'm / umrbod")}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 26, flex: 1, fontSize: 12.5 }}>
-                  {[
-                    t('plan_free_f1'),
-                    t('plan_free_f2'),
-                    t('plan_free_f3'),
-                    t('plan_free_f4'),
-                  ].map((f, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckIcon size={15} style={{ color: '#10B981', flexShrink: 0 }} />
-                      <span style={{ color: 'var(--ink)' }}>{f}</span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAction('/register')}
-                  style={{
-                    width: '100%',
-                    padding: 12,
-                    borderRadius: 12,
-                    background: '#F1F5F9',
-                    border: '1px solid #E2E8F0',
-                    color: '#1E293B',
-                    fontWeight: 700,
-                    fontSize: 13.5,
-                    cursor: 'pointer',
-                    marginTop: 'auto',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  {t('plan_free_cta')}
-                </button>
-              </div>
-
-              {/* 2. Starter Plan (New) */}
-              <div
-                className="card lcard-hover"
-                style={{
-                  borderRadius: 22,
-                  padding: '28px 24px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  position: 'relative',
-                  background: '#FFFFFF',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
-                  boxShadow: '0 10px 25px -5px rgba(16, 185, 129, 0.1)',
-                  transition: 'all 0.3s ease',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -11,
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    padding: '3px 12px',
-                    borderRadius: 999,
-                    background: 'rgba(16, 185, 129, 0.18)',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                    color: '#34D399',
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  ⚡ {t('plan_starter_badge', 'Yangi')}
-                </div>
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#0F172A', marginBottom: 6 }}>
-                  ⚡ {t('plan_starter_name', 'Starter')}
-                </div>
-                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 18, minHeight: 36, lineHeight: 1.5 }}>
-                  {t('plan_starter_desc', "Tezkor sinov va 5 ta to'liq test yechish imkoniyati")}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 22 }}>
-                  <span style={{ fontSize: 32, fontWeight: 900, color: '#10B981' }}>7 000</span>
-                  <span style={{ fontSize: 13, color: '#64748B' }}>{t('plan_starter_period', "so'm / to'plam")}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 26, flex: 1, fontSize: 12.5 }}>
-                  {[
-                    t('plan_starter_f1'),
-                    t('plan_starter_f2'),
-                    t('plan_starter_f3'),
-                    t('plan_starter_f4'),
-                  ].map((f, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckIcon size={15} style={{ color: '#10B981', flexShrink: 0 }} />
-                      <span style={{ color: 'var(--ink)' }}>{f}</span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAction('/subscribe?plan=starter')}
-                  className="btn-glow btn-shimmer"
-                  style={{
-                    width: '100%',
-                    padding: 12,
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #10B981, #059669)',
-                    border: 'none',
-                    color: '#FFFFFF',
-                    fontWeight: 800,
-                    fontSize: 13.5,
-                    cursor: 'pointer',
-                    marginTop: 'auto',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  {t('plan_starter_cta', 'Starter paketini olish')}
-                </button>
-              </div>
-
-              {/* 3. Pro Plan (Popular) */}
-              <div
-                className="card lcard-hover"
-                style={{
-                  borderRadius: 22,
-                  padding: '28px 24px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  position: 'relative',
-                  background: '#FFFFFF',
-                  border: '2px solid #D97706',
-                  boxShadow: '0 16px 35px -8px rgba(217, 119, 6, 0.22)',
-                  transform: 'translateY(-4px)',
-                  transition: 'all 0.3s ease',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -13,
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    padding: '4px 12px',
-                    borderRadius: 999,
-                    background: '#B45309',
-                    border: '1px solid #F59E0B',
-                    color: '#FFFFFF',
-                    fontSize: 11,
-                    fontWeight: 800,
-                    letterSpacing: '0.06em',
-                    textTransform: 'uppercase',
-                    boxShadow: '0 4px 12px rgba(180, 83, 9, 0.35)',
-                  }}
-                >
-                  🔥 {t('plan_pro_badge', 'Eng Ommabop')}
-                </div>
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#0F172A', marginBottom: 6 }}>
-                  🔥 {t('plan_pro_name')}
-                </div>
-                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 18, minHeight: 36, lineHeight: 1.5 }}>
-                  {t('plan_pro_desc')}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 22 }}>
-                  <span style={{ fontSize: 32, fontWeight: 900, color: '#F59E0B' }}>15 000</span>
-                  <span style={{ fontSize: 13, color: '#64748B' }}>{t('plan_pro_period', "so'm / oy")}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 26, flex: 1, fontSize: 12.5 }}>
-                  {[
-                    t('plan_pro_f1'),
-                    t('plan_pro_f2'),
-                    t('plan_pro_f3'),
-                    t('plan_pro_f4'),
-                    t('plan_pro_f5'),
-                  ].map((f, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckIcon size={15} style={{ color: '#10B981', flexShrink: 0 }} />
-                      <span style={{ color: 'var(--ink)' }}>{f}</span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAction('/subscribe?plan=pro')}
-                  className="btn-glow btn-shimmer"
-                  style={{
-                    width: '100%',
-                    padding: 12,
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #F59E0B, #FBBF24)',
-                    border: 'none',
-                    color: '#090d16',
-                    fontWeight: 900,
-                    fontSize: 13.5,
-                    cursor: 'pointer',
-                    marginTop: 'auto',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  {t('plan_pro_cta')}
-                </button>
-              </div>
-
-              {/* 4. Premium Plan (VIP) */}
-              <div
-                className="card lcard-hover"
-                style={{
-                  borderRadius: 22,
-                  padding: '28px 24px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  position: 'relative',
-                  background: '#FFFFFF',
-                  border: '1px solid rgba(139, 92, 246, 0.35)',
-                  boxShadow: '0 10px 25px -5px rgba(139, 92, 246, 0.1)',
-                  transition: 'all 0.3s ease',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -11,
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    padding: '3px 12px',
-                    borderRadius: 999,
-                    background: 'rgba(139, 92, 246, 0.2)',
-                    border: '1px solid rgba(139, 92, 246, 0.4)',
-                    color: '#A78BFA',
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  👑 {t('plan_premium_badge', 'VIP / Cheksiz')}
-                </div>
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#0F172A', marginBottom: 6 }}>
-                  👑 {t('plan_master_name')}
-                </div>
-                <div style={{ fontSize: 12, color: '#64748B', marginBottom: 18, minHeight: 36, lineHeight: 1.5 }}>
-                  {t('plan_master_desc')}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginBottom: 22 }}>
-                  <span style={{ fontSize: 32, fontWeight: 900, color: '#A78BFA' }}>27 000</span>
-                  <span style={{ fontSize: 13, color: '#64748B' }}>{t('plan_master_period', "so'm / oy")}</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 26, flex: 1, fontSize: 12.5 }}>
-                  {[
-                    t('plan_master_f1'),
-                    t('plan_master_f2'),
-                    t('plan_master_f3'),
-                    t('plan_master_f4'),
-                  ].map((f, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckIcon size={15} style={{ color: '#10B981', flexShrink: 0 }} />
-                      <span style={{ color: 'var(--ink)' }}>{f}</span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAction('/subscribe?plan=premium')}
-                  className="btn-glow btn-shimmer"
-                  style={{
-                    width: '100%',
-                    padding: 12,
-                    borderRadius: 12,
-                    background: 'linear-gradient(135deg, #8B5CF6, #6366F1)',
-                    border: 'none',
-                    color: '#FFFFFF',
-                    fontWeight: 800,
-                    fontSize: 13.5,
-                    cursor: 'pointer',
-                    marginTop: 'auto',
-                    transition: 'all 0.18s ease',
-                  }}
-                >
-                  {t('plan_master_cta')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* FAQ SECTION */}
-        <section
-          id="faq"
-          style={{
-            padding: '70px 20px',
-            position: 'relative',
-          }}
-        >
-          <div style={{ margin: '0 auto', maxWidth: 840 }}>
-            <div style={{ textAlign: 'center', marginBottom: 44 }}>
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 900,
-                  letterSpacing: '0.22em',
-                  color: '#F59E0B',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {t('faq_eyebrow')}
-              </span>
-              <h2
-                style={{
-                  fontSize: 'clamp(1.8rem, 3.5vw, 2.4rem)',
-                  fontWeight: 900,
-                  color: '#0F172A',
-                  margin: '12px 0',
-                }}
-              >
-                {t('faq_title_1')}{' '}
-                <span className="hero-title-gradient">{t('faq_title_2')}</span>
-              </h2>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {[
-                [t('faq_q1'), t('faq_a1')],
-                [t('faq_q2'), t('faq_a2')],
-                [t('faq_q3'), t('faq_a3')],
-                [t('faq_q4'), t('faq_a4')],
-                [t('faq_q5'), t('faq_a5')],
-              ].map(([q, a], i) => (
-                <details
-                  key={i}
-                  className="card"
-                  style={{
-                    borderRadius: 16,
-                    padding: '16px 20px',
-                    cursor: 'pointer',
-                    background: 'var(--card)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <summary
-                    style={{
-                      minHeight: 44,
-                      fontSize: 15,
-                      fontWeight: 700,
-                      color: 'var(--ink)',
-                      listStyle: 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <span>{q}</span>
-                    <span style={{ fontSize: 18, color: '#F59E0B' }}>+</span>
-                  </summary>
-                  <p
-                    style={{
-                      margin: '12px 0 0',
-                      fontSize: 13,
-                      color: 'var(--muted)',
-                      lineHeight: 1.65,
-                    }}
-                  >
-                    {a}
-                  </p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* TESTIMONIALS / SOCIAL PROOF SECTION */}
-        <section id="testimonials" style={{ padding: '60px 20px 40px' }}>
-          <div style={{ maxWidth: 1200, margin: '0 auto' }}>
-            <div style={{ textAlign: 'center', maxWidth: 720, margin: '0 auto 48px' }}>
-              <span
-                style={{
-                  display: 'inline-block',
-                  fontSize: 12,
-                  fontWeight: 800,
-                  letterSpacing: '1.5px',
-                  textTransform: 'uppercase',
-                  color: '#D97706',
-                  marginBottom: 8,
-                }}
-              >
-                💬 {t('landing.testimonials_tag')}
-              </span>
-              <h2
-                style={{
-                  fontSize: 'clamp(1.8rem, 3.2vw, 2.4rem)',
-                  fontWeight: 900,
-                  margin: '0 0 12px',
-                  color: 'var(--text, #0F172A)',
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {t('landing.testimonials_title')}
-              </h2>
-              <p
-                style={{
-                  fontSize: 15,
-                  color: 'var(--muted, #64748B)',
-                  lineHeight: 1.6,
-                  margin: 0,
-                }}
-              >
-                {t('landing.testimonials_sub')}
-              </p>
-            </div>
-            <PublicFeedbackList
-              items={feedbacks}
-              loading={loadingFeedbacks}
-              onOpen={() => setLandingFeedbackOpen(true)}
-            />
-          </div>
-        </section>
+          </section>
+        )}
       </main>
-      <PassingScoresModal isOpen={scoresModalOpen} onClose={() => setScoresModalOpen(false)} />
-      <FeedbackModal isOpen={landingFeedbackOpen} onClose={() => setLandingFeedbackOpen(false)} />
-      <MobileBottomBar onOpenProfile={() => setProfileDrawerOpen(true)} />
-      <MobileNavDrawer isOpen={navDrawerOpen} onClose={() => setNavDrawerOpen(false)} />
-      <MobileProfileDrawer isOpen={profileDrawerOpen} onClose={() => setProfileDrawerOpen(false)} />
 
-      {/* FOOTER */}
-      <footer
-        style={{
-          borderTop: '1px solid var(--border)',
-          background: 'var(--header-bg)',
-          padding: '48px 20px 32px',
-        }}
-      >
-        <div style={{ margin: '0 auto', maxWidth: 1200 }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 36,
-              marginBottom: 40,
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-                <img src="/logo-mark.png" alt="GRANDEC" style={{ height: 32, width: 'auto', objectFit: 'contain' }} />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span className="text-slate-900 dark:text-white" style={{ fontWeight: 900, fontSize: 16, color: 'var(--text-primary)', lineHeight: 1.1 }}>GRANDEC</span>
-                  <span style={{ fontSize: 8.5, fontWeight: 800, color: '#D97706', letterSpacing: '0.12em', textTransform: 'uppercase' }}>ACADEMIC EDTECH</span>
-                </div>
-              </div>
-              <p style={{ fontSize: 13, color: '#64748B', lineHeight: 1.6, margin: 0 }}>
-                {t('foot_desc')}
-              </p>
-            </div>
-
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>
-                {t('foot_col_platform')}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
-                <Link to="/essays" className="lp-foot-link">AI Esse Grader</Link>
-                <Link to="/tests" className="lp-foot-link">CBT Testlar</Link>
-                <Link to="/speaking" className="lp-foot-link">AI Speaking</Link>
-                <Link to="/arena" className="lp-foot-link">1v1 Arena</Link>
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>
-                {t('foot_col_contact')}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: '#64748B' }}>
-                <a href="https://t.me/uz_essaygrader_bot" target="_blank" rel="noreferrer" className="lp-foot-link lp-foot-link--accent">
-                  @uz_essaygrader_bot
-                </a>
-                <span>Toshkent, Oʻzbekiston</span>
-              </div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              borderTop: '1px solid var(--border)',
-              paddingTop: 24,
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              gap: 12,
-              fontSize: 12,
-              color: '#64748B',
-            }}
-          >
-            <span>&copy; 2026 GRAND EDUCATION (grandec.uz). {t('foot_rights')}</span>
-            <span>
-              Website <a href="https://www.instagram.com/rozievkomiljon/" target="_blank" rel="noopener noreferrer" style={{ color: '#fbbf24', textDecoration: 'underline' }}>Komiljon Roziyev</a> tomonidan ishlab chiqilgan
-            </span>
-          </div>
+      <footer className="lp2-footer">
+        <div className="lp2-wrap lp2-footer__inner">
+          <Brand size="sm" />
+          <nav className="lp2-footer__links" aria-label="GRANDEC">
+            <Link to="/verify">{t('lp2_footer_verify')}</Link>
+            <button type="button" onClick={() => setScoresOpen(true)}>{t('lp2_footer_scores')}</button>
+            <button type="button" onClick={() => setFeedbackOpen(true)}>{t('lp2_footer_feedback')}</button>
+            <a href={BOT_URL} target="_blank" rel="noreferrer">{t('lp2_footer_bot')}</a>
+          </nav>
+          <span className="lp2-small lp2-muted">© {YEAR} GRANDEC · grandec.uz</span>
         </div>
       </footer>
 
-      {/* Style overrides for media queries */}
-      <style>{`
-        @keyframes wavePulse {
-          0%, 100% { height: 6px; }
-          50% { height: 26px; }
-        }
-        .waveform-bar {
-          width: 4px;
-          border-radius: 999px;
-          background: #38BDF8;
-          transition: height 0.2s ease;
-        }
-        .waveform-bar.playing {
-          animation: wavePulse 0.9s ease-in-out infinite;
-        }
-        .hero-subject-switcher {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 5px;
-          background: var(--card-2);
-          border: 1px solid var(--border);
-          border-radius: 999px;
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
-          max-width: 100%;
-        }
-        .hero-switcher-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 8px 18px;
-          border-radius: 999px;
-          font-size: 13px;
-          font-weight: 700;
-          color: var(--muted);
-          background: transparent;
-          border: none;
-          cursor: pointer;
-          transition: all 0.2s ease;
-          white-space: nowrap;
-        }
-        .hero-switcher-btn:hover {
-          color: var(--ink);
-        }
-        .hero-switcher-btn.active {
-          background: linear-gradient(135deg, #F59E0B, #FBBF24);
-          color: #090d16;
-          box-shadow: 0 2px 12px rgba(245, 158, 11, 0.35);
-        }
-        .hero-exam-switcher {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .hero-exam-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 8px 16px;
-          border-radius: 12px;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-          min-height: 42px;
-          background: var(--card-2);
-          border: 1px solid var(--border);
-          color: var(--muted);
-          transition: all 0.2s ease;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-        }
-        .hero-exam-btn:hover {
-          border-color: rgba(245, 158, 11, 0.4);
-          color: var(--ink);
-        }
-        .hero-exam-btn.active.active-eng {
-          background: rgba(56, 189, 248, 0.16);
-          border: 1px solid #38BDF8;
-          color: #38BDF8;
-          box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25);
-        }
-        .hero-exam-btn.active.active-uz {
-          background: rgba(245, 158, 11, 0.16);
-          border: 1px solid #F59E0B;
-          color: #F59E0B;
-          box-shadow: 0 4px 14px rgba(245, 158, 11, 0.25);
-        }
-        .exam-btn-badge {
-          font-size: 11px;
-          font-weight: 800;
-          padding: 2px 7px;
-          border-radius: 6px;
-          background: rgba(255, 255, 255, 0.08);
-        }
-        .switcher-subtag {
-          font-size: 11px;
-          font-weight: 800;
-          padding: 2px 8px;
-          border-radius: 6px;
-          background: rgba(9, 13, 22, 0.22);
-          color: inherit;
-        }
-        .hero-switcher-btn:not(.active) .switcher-subtag {
-          background: var(--border);
-          color: var(--muted);
-        }
-        @media (max-width: 640px) {
-          .hero-subject-switcher {
-            width: 100%;
-            border-radius: 16px;
-            flex-direction: column;
-            gap: 4px;
-            padding: 4px;
-          }
-          .hero-switcher-btn {
-            width: 100%;
-            border-radius: 12px;
-            justify-content: center;
-            padding: 10px 14px;
-          }
-          .hero-exam-switcher {
-            width: 100%;
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 8px;
-          }
-          .hero-exam-btn {
-            width: 100%;
-            justify-content: center;
-            min-height: 44px;
-          }
-        }
-        @media (min-width: 900px) {
-          .hero-grid {
-            grid-template-columns: 1.05fr 0.95fr !important;
-          }
-          .landing-desktop-nav {
-            display: flex !important;
-          }
-          .landing-burger-btn {
-            display: none !important;
-          }
-        }
-      `}</style>
+      <PassingScoresModal isOpen={scoresOpen} onClose={() => setScoresOpen(false)} />
+      <FeedbackModal isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>
   );
 }

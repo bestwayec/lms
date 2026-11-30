@@ -238,8 +238,8 @@ export default function Arena() {
               <span style={{
                 fontSize: '0.82rem',
                 fontWeight: 700,
-                color,
-                background: 'rgba(255, 255, 255, 0.06)',
+                color: 'var(--text-primary)',
+                background: 'var(--bg-elevated)',
                 border: `1px solid ${color}`,
                 borderRadius: 20,
                 padding: '3px 10px',

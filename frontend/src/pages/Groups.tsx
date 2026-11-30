@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Alert, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { School, WhiteLabelApi, ClassroomApi, api } from '../lib/api';
+import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
 import type {
   GroupMember,
@@ -75,6 +76,8 @@ export default function Groups() {
   const [searching, setSearching] = useState(false);
   const [loadingGroups, setLoadingGroups] = useState(true);
   const searchTimer = useRef<number | null>(null);
+  const createIdemKey = useRef<{ name: string; key: string } | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Student join by invite code (optional secondary collapse for teachers/staff)
   const [joinCode, setJoinCode] = useState('');
@@ -128,8 +131,10 @@ export default function Groups() {
       // GET /api/v1/school/groups/
       const list = (await School.groups()) as unknown as SchoolGroup[];
       setGroups(list);
+      setLoadFailed(false);
     } catch (e: unknown) {
       setErr(errMessage(e));
+      setLoadFailed(true);
     } finally {
       setLoadingGroups(false);
     }
@@ -139,7 +144,7 @@ export default function Groups() {
     let active = true;
     School.groups()
       .then((list) => { if (active) setGroups(list as unknown as SchoolGroup[]); })
-      .catch((error: unknown) => { if (active) setErr(errMessage(error)); })
+      .catch((error: unknown) => { if (active) { setErr(errMessage(error)); setLoadFailed(true); } })
       .finally(() => { if (active) setLoadingGroups(false); });
     return () => { active = false; };
   }, []);
@@ -246,8 +251,13 @@ export default function Groups() {
     setErr(null);
     setOk(null);
     try {
-      const idemKey = `grp-${Date.now().toString(36)}-${cleanName.toLowerCase().slice(0, 24)}`;
-      await School.createGroup({ name: cleanName, description: desc.trim() }, idemKey);
+      // One idempotency key per submitted form: a retry after a lost/garbled
+      // response reuses it, so the server never creates a duplicate group.
+      if (!createIdemKey.current || createIdemKey.current.name !== cleanName) {
+        createIdemKey.current = { name: cleanName, key: makeRequestId() };
+      }
+      await School.createGroup({ name: cleanName, description: desc.trim() }, createIdemKey.current.key);
+      createIdemKey.current = null;
       setName('');
       setDesc('');
       flash(t('gf_created'));
@@ -499,6 +509,16 @@ export default function Groups() {
         <div style={{ marginBottom: 14 }}>
           <Alert tone="danger" onClose={() => setErr(null)}>
             {err}
+            {loadFailed && (
+              <button
+                type="button"
+                className="btn sm"
+                style={{ marginInlineStart: 10 }}
+                onClick={() => { setErr(null); setLoadingGroups(true); void load(); }}
+              >
+                {t('error_retry')}
+              </button>
+            )}
           </Alert>
         </div>
       )}
@@ -713,7 +733,7 @@ export default function Groups() {
                                 borderRadius: 10,
                                 fontWeight: 700,
                                 fontSize: '0.8rem',
-                                background: 'var(--brand-telegram)',
+                                background: 'var(--telegram-solid)',
                                 color: '#FFFFFF',
                                 border: 'none',
                                 textDecoration: 'none',
@@ -922,7 +942,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#10b981', color: '#10b981' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#10b981', color: 'var(--success-text)' }}
                               >
                                 <span>📥</span> Excel (.xlsx)
                               </a>
@@ -931,7 +951,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#38bdf8', color: '#38bdf8' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#38bdf8', color: 'var(--info-text)' }}
                               >
                                 <span>📊</span> {t('grp_export_csv')}
                               </a>
@@ -940,7 +960,7 @@ export default function Groups() {
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn sm"
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#ef4444', color: '#ef4444' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderColor: '#ef4444', color: 'var(--danger-text)' }}
                               >
                                 <span>📄</span> PDF Hisobot
                               </a>
@@ -955,7 +975,7 @@ export default function Groups() {
                                   gap: 6,
                                   background: 'rgba(99, 102, 241, 0.15)',
                                   borderColor: '#6366f1',
-                                  color: '#818cf8',
+                                  color: 'var(--info-text)',
                                   fontWeight: 600,
                                 }}
                               >
@@ -1135,7 +1155,7 @@ export default function Groups() {
                                 <button
                                   type="button"
                                   className="btn sm"
-                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: '#f59e0b' }}
+                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: 'var(--warning-text)' }}
                                   onClick={() => activateQuota(g.id, s.id, 'pro')}
                                   title="Ustoz kvotasidan 30 kunlik PRO berish"
                                 >
@@ -1280,7 +1300,7 @@ export default function Groups() {
                                     <td style={{ padding: '6px 8px', opacity: 0.8, fontSize: '0.8rem' }}>
                                       {h.joined_at ? new Date(h.joined_at).toLocaleString() : '—'}
                                       {h.removed_at && (
-                                        <div style={{ color: '#ef4444', fontSize: '0.75rem' }}>
+                                        <div style={{ color: 'var(--danger-text)', fontSize: '0.75rem' }}>
                                           Chiqdi: {new Date(h.removed_at).toLocaleString()}
                                         </div>
                                       )}
@@ -1340,7 +1360,7 @@ export default function Groups() {
                                         <strong>{s.full_name}</strong>
                                         <div className="muted small">
                         {s.email.startsWith('tg_') || s.email.includes('@tma') ? (
-                          <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: '#0284c7', fontSize: '0.7rem' }}>
+                          <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: 'var(--info-text)', fontSize: '0.7rem' }}>
                             📱 Telegram
                           </span>
                         ) : (

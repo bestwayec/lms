@@ -25,7 +25,7 @@ export default function Tournaments() {
 
   useEffect(() => {
     let active = true;
-    api.get<{ tournaments: TournamentItem[] }>('/tournaments/')
+    api.get<{ tournaments: TournamentItem[] }>('/api/v1/tournaments/')
       .then((res) => { if (active) setTournaments(res.tournaments || []); })
       .catch(() => {})
       .finally(() => { if (active) setLoading(false); });
@@ -65,7 +65,7 @@ export default function Tournaments() {
         <div style={{ textAlign: 'center', background: 'var(--card)', padding: '18px 24px', borderRadius: 16, border: '1px solid var(--border)' }}>
           <span className="muted small" style={{ display: 'block', marginBottom: 4 }}>{t('tournaments_next_label')}</span>
           <strong style={{ fontSize: 20, color: 'var(--accent)', display: 'block' }}>{t('tournaments_next_schedule')}</strong>
-          <span style={{ fontSize: 12, color: '#10b981', fontWeight: 700 }}>{t('tournaments_live_stream')}</span>
+          <span style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 700 }}>{t('tournaments_live_stream')}</span>
         </div>
       </div>
 
@@ -159,7 +159,7 @@ export default function Tournaments() {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   {tItem.user_joined && (
-                    <span style={{ fontSize: 12, fontWeight: 700, color: '#10b981' }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--success-text)' }}>
                       {t('tournaments_you_registered')} {tItem.user_rank ? `(${tItem.user_rank}-o'rin, ${tItem.user_score} ball)` : ''}
                     </span>
                   )}

@@ -1,4 +1,5 @@
 import { Ctx } from './authState';
+import { loadGoogleIdentity } from '../lib/googleIdentity';
 import {
   useCallback,
   useEffect,
@@ -232,8 +233,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (loading || user) return;
 
     let cancelled = false;
-    GoogleAuth.getConfig().then((cfg) => {
+    GoogleAuth.getConfig().then(async (cfg) => {
       if (cancelled || !cfg.enabled || !cfg.client_id) return;
+      // Telegram Mini App users sign in with initData; never pull GIS there.
+      if ((window as unknown as { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp?.initData) return;
+      try {
+        await loadGoogleIdentity();
+      } catch {
+        return;
+      }
+      if (cancelled) return;
       const google = (window as unknown as {
         google?: {
           accounts?: {

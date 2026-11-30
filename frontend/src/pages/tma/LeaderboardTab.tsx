@@ -218,7 +218,7 @@ export default function LeaderboardTab() {
                     <p className="tma-title" style={{ fontSize: 14 }}>
                       {item.display_name}
                       {item.is_current_user && (
-                        <span className="tma-badge" style={{ marginLeft: 6, background: '#fef3c7', color: '#b45309' }}>
+                        <span className="tma-badge" style={{ marginLeft: 6, background: '#fef3c7', color: 'var(--warning-text)' }}>
                           Siz
                         </span>
                       )}
@@ -230,7 +230,7 @@ export default function LeaderboardTab() {
                     )}
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <span style={{ fontWeight: 800, fontSize: 15, color: '#d97706' }}>
+                    <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--warning-text)' }}>
                       {item.xp} XP
                     </span>
                   </div>
@@ -279,7 +279,7 @@ export default function LeaderboardTab() {
                     <p className="tma-title" style={{ fontSize: 14 }}>
                       {item.full_name}
                       {item.is_me && (
-                        <span className="tma-badge" style={{ marginLeft: 6, background: '#fef3c7', color: '#b45309' }}>
+                        <span className="tma-badge" style={{ marginLeft: 6, background: '#fef3c7', color: 'var(--warning-text)' }}>
                           Siz
                         </span>
                       )}
@@ -289,7 +289,7 @@ export default function LeaderboardTab() {
                     </p>
                   </div>
                   <div style={{ textAlign: 'right' }}>
-                    <span style={{ fontWeight: 800, fontSize: 14, color: '#16a34a' }}>
+                    <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--success-text)' }}>
                       {item.score_metric} ball
                     </span>
                   </div>

@@ -687,3 +687,75 @@
   font-size: 12px;
   margin-top: 4px;
 }
+
+/* ── GRANDEC palette (2026-11). Telegram theme params still win for the base
+   background/text so the Mini App matches the user's Telegram theme; only
+   fallbacks and the brand accents change. ─────────────────────────────── */
+.tma-root {
+  --tma-bg: var(--tg-theme-bg-color, #F5F6F1);
+  --tma-card: var(--tg-theme-secondary-bg-color, #FFFFFF);
+  --tma-elevated: #EDF2EB;
+  --tma-header-bg: rgba(255, 255, 255, 0.95);
+  --tma-nav-bg: rgba(255, 255, 255, 0.97);
+  --tma-ink: var(--tg-theme-text-color, #16251C);
+  --tma-muted: var(--tg-theme-hint-color, #536459);
+  --tma-border: #DCE4DB;
+  --tma-border-strong: #C3CFC2;
+  --tma-accent: #174936;
+  --tma-accent-light: #E1EEE2;
+  --tma-accent-text: #174936;
+  --tma-hl: #174936;
+  --tma-gold: #765019;
+  --tma-choice-hover: #F3F6F1;
+  --tma-choice-sel-bg: #E1EEE2;
+  --tma-choice-sel-text: #0F3527;
+  --tma-streak-bg: #F3E7D0;
+  --tma-streak-border: #DFC491;
+  --tma-streak-title: #6B4815;
+  --tma-streak-sub: #765019;
+  --tma-info-bg: #E1EEE2;
+  --tma-info-border: #A9CBB0;
+  --tma-info-title: #17553A;
+  --tma-info-sub: #1F6B45;
+  --tma-skel-a: #EDF2EB;
+  --tma-skel-b: #DCE4DB;
+  --tma-shadow: 0 6px 18px -10px rgba(18, 43, 32, 0.25);
+}
+.tma-root.is-dark,
+.tma-root[data-theme="dark"],
+[data-theme="dark"] .tma-root {
+  --tma-bg: var(--tg-theme-bg-color, #101713);
+  --tma-card: var(--tg-theme-secondary-bg-color, #18221C);
+  --tma-elevated: #202E25;
+  --tma-header-bg: rgba(16, 23, 19, 0.95);
+  --tma-nav-bg: rgba(16, 23, 19, 0.97);
+  --tma-ink: var(--tg-theme-text-color, #F5F6F0);
+  --tma-muted: var(--tg-theme-hint-color, #ABBAAE);
+  --tma-border: #34453B;
+  --tma-border-strong: #4A5E51;
+  --tma-accent: #BFE0C7;
+  --tma-accent-light: #26382C;
+  --tma-accent-text: #BFE0C7;
+  --tma-hl: #BFE0C7;
+  --tma-gold: #F2CF91;
+  --tma-choice-hover: #1D2921;
+  --tma-choice-sel-bg: #26382C;
+  --tma-choice-sel-text: #D4EBD9;
+  --tma-streak-bg: #382F21;
+  --tma-streak-border: #6B5634;
+  --tma-streak-title: #F2CF91;
+  --tma-streak-sub: #E7C485;
+  --tma-info-bg: #22362A;
+  --tma-info-border: #3F6A4E;
+  --tma-info-title: #BFE0C7;
+  --tma-info-sub: #9ED4AE;
+  --tma-skel-a: #1D2921;
+  --tma-skel-b: #26382C;
+}
+.tma-header { gap: 10px; }
+.tma-header__brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tma-header__brand h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tma-header .gx-brand__name { color: var(--tma-ink); }
+.tma-root.is-dark .gx-brand__sub { color: #F2CF91; }
+.tma-greet { margin: 4px 2px 12px; font-size: 1.25rem; font-weight: 800; color: var(--tma-ink); }
+@media (max-width: 340px) { .tma-nav button span { font-size: 10px; letter-spacing: -0.01em; } }

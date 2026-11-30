@@ -219,7 +219,7 @@ export default function Home({
             <div style={{ textAlign: 'right' }}>
               <span
                 className="tma-badge"
-                style={{ background: '#D97706', color: '#FFFFFF', fontWeight: 800, display: 'inline-block' }}
+                style={{ background: 'var(--tma-streak-title)', color: 'var(--tma-card)', fontWeight: 800, display: 'inline-block' }}
               >
                 🏆 {league}
               </span>
@@ -363,7 +363,7 @@ export default function Home({
                   </span>
                 </div>
               </div>
-              <span style={{ color: '#6b7280', fontSize: 14 }}>→</span>
+              <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
             </div>
           </button>
         ))}

@@ -36,7 +36,7 @@ export interface ScoreCardModalProps {
  */
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1920;
-const FONT_STACK = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT_STACK = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const SUBJECT_MAP: Record<string, { label: string; icon: string }> = {
   biology: { label: 'BIOLOGIYA (MILLIY SERTIFIKAT & DTM)', icon: '🧬' },
@@ -247,9 +247,9 @@ function drawStoryCard(ctx: CanvasRenderingContext2D, d: StoryCardData): void {
   const startX = (width - (statW * 3 + gap * 2)) / 2;
 
   const stats = [
-    { label: 'TO‘G‘RI', value: String(d.correctCount), color: '#10B981', border: 'rgba(16, 185, 129, 0.35)' },
-    { label: 'NOTO‘G‘RI', value: String(d.incorrectCount), color: '#F43F5E', border: 'rgba(244, 63, 94, 0.35)' },
-    { label: 'VAQT', value: d.timeSpent || '—', color: '#38BDF8', border: 'rgba(56, 189, 248, 0.35)' },
+    { label: 'TO‘G‘RI', value: String(d.correctCount), color: 'var(--success-text)', border: 'rgba(16, 185, 129, 0.35)' },
+    { label: 'NOTO‘G‘RI', value: String(d.incorrectCount), color: 'var(--danger-text)', border: 'rgba(244, 63, 94, 0.35)' },
+    { label: 'VAQT', value: d.timeSpent || '—', color: 'var(--info-text)', border: 'rgba(56, 189, 248, 0.35)' },
   ];
 
   stats.forEach((s, idx) => {
