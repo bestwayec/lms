@@ -1752,6 +1752,39 @@ export interface ManagedPerson {
   role: string;
 }
 
+export interface AdminAttemptRow {
+  id: number;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  voided_at: string | null;
+  student: { id: number; name: string; email: string };
+  score: string | null;
+  max_score: string | null;
+  percentage: string | null;
+  grading_status: string | null;
+}
+
+export interface AdminAttemptPage {
+  test: { id: number; title: string };
+  results: AdminAttemptRow[];
+  page: number;
+  total_pages: number;
+  total: number;
+}
+
+export interface AdminAttemptReview {
+  attempt: {
+    id: number; status: string; voided_at: string | null; void_reason: string; started_at: string; completed_at: string | null;
+    student: { id: number; name: string }; test: { id: number; title: string; subject: string };
+  };
+  result: Record<string, string | number | boolean> | null;
+  answers: { question_id: number; position: number; question: string; type: string; selected: string[]; text_answer: string; is_correct: boolean | null }[];
+  history: { action: string; reason: string; actor_id: number; created_at: string; details: Record<string, unknown> }[];
+  can_void: boolean;
+  can_regrade: boolean;
+}
+
 export interface TestManagementPlan {
   test: { id: number; title: string; status: string; subject: string };
   owner: ManagedPerson | null;
@@ -1867,6 +1900,19 @@ export const Panel = {
   }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
   permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  testAttempts: (id: number | string, params: { status?: string; q?: string; page?: number } = {}) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<AdminAttemptPage>(`/api/v1/panel/tests/${id}/attempts/?${sp.toString()}`);
+  },
+  attemptReview: (id: number) => api<AdminAttemptReview>(`/api/v1/panel/attempts/${id}/`),
+  attemptAction: (id: number, payload: { action: 'void' | 'regrade'; reason: string; confirmation: string; password: string; notify: boolean }) =>
+    api<{ review: AdminAttemptReview }>(`/api/v1/panel/attempts/${id}/`, { method: 'POST', body: JSON.stringify(payload) }),
+  correctAnswerKey: (testId: number | string, questionId: number | string, payload: {
+    correct_choice_ids?: number[]; correct_text?: string; reason: string; confirmation: string; password: string; notify: boolean;
+  }) => api<{ regraded: number; changed: number }>(`/api/v1/panel/tests/${testId}/questions/${questionId}/correct-key/`, {
+    method: 'POST', body: JSON.stringify(payload),
+  }),
   testManagement: (id: number) => api<TestManagementPlan>(`/api/v1/panel/tests/${id}/management/`),
   transferTestOwner: (id: number, payload: { owner_id: number; reason: string }) =>
     api<TestManagementPlan>(`/api/v1/panel/tests/${id}/transfer-owner/`, {

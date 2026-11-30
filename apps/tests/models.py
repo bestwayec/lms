@@ -1010,6 +1010,12 @@ class TestAttempt(models.Model):
         related_name="classroom_attempts",
         verbose_name=_("klassrum vazifasi"),
     )
+    # Superadmin void: the attempt no longer counts toward results, ratings or
+    # attempt limits. Answers and the original result stay for the audit trail.
+    voided_at = models.DateTimeField(_("bekor qilingan vaqt"), null=True, blank=True, editable=False)
+    void_reason = models.CharField(
+        _("bekor qilish sababi"), max_length=500, blank=True, default="", db_default="", editable=False,
+    )
     mode = models.CharField(
         _("rejim"),
         max_length=20,

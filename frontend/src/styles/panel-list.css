@@ -141,3 +141,17 @@
 .lesson-editor__check input { width: auto; }
 .lesson-editor input[type="file"] { padding: .4rem; border: 1px dashed var(--border-strong); border-radius: var(--r-md); background: var(--bg-elevated); color: var(--text-secondary); }
 .lesson-editor input[type="file"]::file-selector-button { margin-inline-end: .75rem; padding: .45rem .8rem; border: 1px solid var(--border-subtle); border-radius: var(--r-sm, 8px); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer; }
+
+/* Superadmin attempt review */
+.ta-row { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 1fr) auto auto; gap: .75rem; align-items: center; padding: .75rem 1rem; border-top: 1px solid var(--border-subtle); }
+.ta-row:first-child { border-top: 0; }
+.ta-answers { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: .4rem; font-size: .875rem; }
+.ta-answers li { display: grid; gap: .15rem; }
+.ta-answers__q { color: var(--text-secondary); overflow-wrap: anywhere; }
+.ta-ok { color: var(--success-text); font-weight: 600; }
+.ta-bad { color: var(--danger-text); font-weight: 600; }
+.kc-choices { border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: .5rem .75rem; display: grid; gap: .4rem; }
+@media (max-width: 720px) {
+  .ta-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ta-row > :nth-child(3), .ta-row > :nth-child(4) { grid-column: 1; }
+}

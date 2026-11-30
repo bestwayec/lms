@@ -22,6 +22,16 @@ from django.utils.translation import gettext_lazy as _
 # ---------------------------------------------------------------------------
 # Result
 # ---------------------------------------------------------------------------
+class CountedResultManager(models.Manager):
+    """Default manager: voided results stay in the database but are never counted."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(grading_status=VOIDED)
+
+
+VOIDED = "voided"
+
+
 class Result(models.Model):
     """
     Aggregated, immutable result record for a completed test attempt.
@@ -29,6 +39,9 @@ class Result(models.Model):
     Created by a Celery task right after TestAttempt status → COMPLETED.
     This model powers the analytics dashboard and certificate eligibility.
     """
+
+    objects = CountedResultManager()
+    all_objects = models.Manager()
 
     attempt = models.OneToOneField(
         "tests.TestAttempt",

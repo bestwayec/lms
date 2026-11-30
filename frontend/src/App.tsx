@@ -37,6 +37,7 @@ const MyHomework = lazyPage(() => import('./pages/MyHomework'));
 const Onboarding = lazyPage(() => import('./pages/Onboarding'));
 const PanelDashboard = lazyPage(() => import('./pages/PanelDashboard'));
 const PanelQuestions = lazyPage(() => import('./pages/PanelQuestions'));
+const PanelTestAttempts = lazyPage(() => import('./pages/PanelTestAttempts'));
 const PanelTestForm = lazyPage(() => import('./pages/PanelTestForm'));
 const PanelTests = lazyPage(() => import('./pages/PanelTests'));
 const PanelTopics = lazyPage(() => import('./pages/PanelTopics'));
@@ -369,6 +370,7 @@ function AnimatedRoutes() {
               <Route path="/panel/tests/smart-create" element={<SmartTestCreate />} />
               <Route path="/panel/tests/:id/edit" element={<PanelTestForm />} />
               <Route path="/panel/tests/:id/questions" element={<PanelQuestions />} />
+              <Route path="/panel/tests/:id/attempts" element={<PanelTestAttempts />} />
               <Route path="/panel/topics" element={<PanelTopics />} />
               <Route path="/panel/feedback" element={<PanelFeedback />} />
               <Route path="/panel/branches" element={<PanelBranches />} />

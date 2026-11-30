@@ -529,6 +529,8 @@ export default function PanelTests() {
                   ...(isPlatformAdmin(user) ? [{
                     id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x),
                   }, {
+                    id: 'attempts', label: t('ta_title'), onClick: () => navigate(`/panel/tests/${x.id}/attempts`),
+                  }, {
                     id: 'permanent-delete', label: t('pt_delete_review', 'Review permanent deletion'),
                     danger: true, onClick: () => setPermanentTarget(x),
                   }] : []),

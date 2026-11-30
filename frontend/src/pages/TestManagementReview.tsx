@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Alert, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { Panel, type TestManagementPlan } from '../lib/api';
@@ -108,6 +109,7 @@ export default function TestManagementReview({ target, onClose, onChanged, onRev
           {plan.options.archive && <button className="btn secondary sm" disabled={busy} onClick={() => void lifecycle('archive')}>{t('panel_archive_test')}</button>}
           {plan.options.restore && <button className="btn secondary sm" disabled={busy} onClick={() => void lifecycle('restore')}>{t('panel_restore_test')}</button>}
           <button className="btn secondary sm" disabled={busy} onClick={onNewVersion}>{t('pq_new_version')}</button>
+          <Link className="btn secondary sm" to={`/panel/tests/${target.id}/attempts`}>{t('ta_title')}</Link>
         </div>
       </section>
 

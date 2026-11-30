@@ -896,6 +896,92 @@ def topic_detail_view(request, topic_id: int):
 # ---------------------------------------------------------------------------
 # Users
 # ---------------------------------------------------------------------------
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def test_attempts_admin_view(request, test_id: int):
+    """Real attempts of one test with their counted or voided result, newest first."""
+    from apps.results.models import Result
+
+    test = get_object_or_404(Test, pk=test_id)
+    attempts = TestAttempt.objects.filter(test=test, is_preview=False).select_related("student").order_by("-started_at")
+    status = request.GET.get("status")
+    if status == "voided":
+        attempts = attempts.filter(voided_at__isnull=False)
+    elif status in {c for c, _ in TestAttempt.Status.choices}:
+        attempts = attempts.filter(status=status, voided_at__isnull=True)
+    q = (request.GET.get("q") or "").strip()
+    if q:
+        attempts = attempts.filter(Q(student__email__icontains=q) | Q(student__first_name__icontains=q)
+                                   | Q(student__last_name__icontains=q))
+    from django.core.paginator import Paginator
+
+    page = Paginator(attempts, 25).get_page(request.GET.get("page", 1))
+    results = {r.attempt_id: r for r in Result.all_objects.filter(attempt__in=list(page.object_list))}
+    return Response({
+        "test": {"id": test.pk, "title": test.title},
+        "results": [{
+            "id": a.pk, "status": a.status, "started_at": a.started_at, "completed_at": a.completed_at,
+            "voided_at": a.voided_at,
+            "student": {"id": a.student_id, "name": a.student.get_full_name() or a.student.email, "email": a.student.email},
+            "score": str(results[a.pk].score) if a.pk in results else None,
+            "max_score": str(results[a.pk].max_score) if a.pk in results else None,
+            "percentage": str(results[a.pk].percentage) if a.pk in results else None,
+            "grading_status": results[a.pk].grading_status if a.pk in results else None,
+        } for a in page.object_list],
+        "page": page.number, "total_pages": page.paginator.num_pages, "total": page.paginator.count,
+    })
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def attempt_admin_view(request, attempt_id: int):
+    """GET review; POST {action: void|regrade, reason, confirmation, password}."""
+    from apps.tests.attempt_admin_service import AttemptAdminError, attempt_review, regrade_attempt, void_attempt
+
+    attempt = get_object_or_404(TestAttempt.objects.select_related("test", "student"), pk=attempt_id)
+    if request.method == "GET":
+        return Response(attempt_review(attempt))
+    action = request.data.get("action")
+    if action not in ("void", "regrade"):
+        return Response({"detail": "Unknown action."}, status=400)
+    reason, password = _deletion_credentials(request, f"{action.upper()} {attempt_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    try:
+        outcome = (void_attempt if action == "void" else regrade_attempt)(
+            attempt_id, request.user, reason=reason, notify=request.data.get("notify", True) is not False,
+        )
+    except AttemptAdminError as exc:
+        return Response({"detail": exc.detail, "code": exc.code}, status=409)
+    attempt.refresh_from_db()
+    return Response({"outcome": outcome, "review": attempt_review(attempt)})
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def question_key_correction_view(request, test_id: int, question_id: int):
+    """Correct a wrong answer key in place and regrade every finished attempt."""
+    from apps.tests.attempt_admin_service import AttemptAdminError, correct_answer_key
+
+    get_object_or_404(Question, pk=question_id, test_id=test_id)
+    reason, password = _deletion_credentials(request, f"CORRECT KEY {question_id}")
+    if not request.user.check_password(password):
+        return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+    choice_ids = request.data.get("correct_choice_ids")
+    if choice_ids is not None and (not isinstance(choice_ids, list) or not all(type(i) is int for i in choice_ids)):
+        return Response({"detail": "correct_choice_ids must be a list of IDs."}, status=400)
+    try:
+        outcome = correct_answer_key(
+            question_id, request.user, reason=reason, correct_choice_ids=choice_ids,
+            correct_text=request.data.get("correct_text"), notify=request.data.get("notify", True) is not False,
+        )
+    except AttemptAdminError as exc:
+        return Response({"detail": exc.detail, "code": exc.code}, status=409)
+    return Response(outcome)
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])

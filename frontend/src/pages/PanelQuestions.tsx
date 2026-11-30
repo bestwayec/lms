@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Panel } from '../lib/api';
+import KeyCorrection from './KeyCorrection';
 import { num, str } from '../lib/billingPanelGames';
 
 interface Choice {
@@ -60,6 +61,7 @@ export default function PanelQuestions() {
   const [form, setForm] = useState<QForm>(EMPTY);
   const [lock, setLock] = useState<{ code: string; attempts: { in_progress: number; total: number } } | null>(null);
   const [versioning, setVersioning] = useState(false);
+  const [keyTarget, setKeyTarget] = useState<Record<string, unknown> | null>(null);
   const navigate = useNavigate();
 
   const load = useCallback(() => {
@@ -464,6 +466,9 @@ export default function PanelQuestions() {
               </p>
             )}
             <div className="row">
+              {lock?.code === 'has_attempts' && (
+                <button className="btn sm" onClick={() => setKeyTarget(q)}>{t('kc_open')}</button>
+              )}
               <button className="btn sm ghost" onClick={() => startEdit(q)} disabled={Boolean(lock)}>
                 {t('edit')}
               </button>
@@ -481,6 +486,14 @@ export default function PanelQuestions() {
           </p>
           <p className="muted small">{t('panel_no_questions_hint')}</p>
         </div>
+      )}
+      {keyTarget && (
+        <KeyCorrection
+          testId={id}
+          question={keyTarget}
+          onClose={() => setKeyTarget(null)}
+          onDone={() => { setKeyTarget(null); load(); }}
+        />
       )}
     </div>
   );
