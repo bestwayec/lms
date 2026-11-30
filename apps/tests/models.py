@@ -1616,3 +1616,43 @@ class ExamScoringProfile(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} {self.version}"
+
+
+# ---------------------------------------------------------------------------
+# Learning path: persistent goals and spaced-repetition review cards
+# ---------------------------------------------------------------------------
+class LearningGoal(models.Model):
+    """A student's own target for one subject; progress is measured from real results."""
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="learning_goals",
+    )
+    subject = models.CharField(_("fan"), max_length=20)
+    target_percentage = models.PositiveSmallIntegerField(_("maqsad foizi"), default=80)
+    weekly_tests = models.PositiveSmallIntegerField(_("haftalik testlar"), default=3)
+    target_date = models.DateField(_("maqsad sanasi"), null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["student", "subject"], name="uniq_learning_goal_subject")]
+
+
+class ReviewCard(models.Model):
+    """Leitner box for a question the student answered wrongly in a released result."""
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="review_cards",
+    )
+    question = models.ForeignKey(Question, on_delete=models.CASCADE, related_name="review_cards")
+    subject = models.CharField(_("fan"), max_length=20, db_index=True)
+    box = models.PositiveSmallIntegerField(_("quti"), default=1)
+    due_at = models.DateTimeField(_("takrorlash vaqti"), db_index=True)
+    reviews = models.PositiveIntegerField(default=0)
+    lapses = models.PositiveIntegerField(default=0)
+    last_reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["student", "question"], name="uniq_review_card")]
+        indexes = [models.Index(fields=["student", "due_at"], name="review_card_due_idx")]

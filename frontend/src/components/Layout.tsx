@@ -332,6 +332,9 @@ export default function Layout() {
               <NavLink to="/groups" className={linkClass} onClick={close} title={t('my_group_ranking', 'Guruhim va Reyting')}>
                 <UsersIcon size={16} className="ico" /> <span className="side-label">{t('my_group_ranking', 'Guruhim va Reyting')}</span>
               </NavLink>
+              <NavLink to="/learning" className={linkClass} onClick={close} title={t('lp_title')}>
+                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('lp_title')}</span>
+              </NavLink>
               <NavLink to="/results" className={linkClass} onClick={close} title={t('results_analysis', 'Natijalar va Tahlil')}>
                 <TrophyIcon size={16} className="ico" /> <span className="side-label">{t('results_analysis', 'Natijalar va Tahlil')}</span>
               </NavLink>

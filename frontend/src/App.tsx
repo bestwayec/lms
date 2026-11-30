@@ -54,6 +54,7 @@ const PublicPlans = lazyPage(() => import('./pages/PublicPlans'));
 const Profile = lazyPage(() => import('./pages/Profile'));
 const Register = lazyPage(() => import('./pages/Register'));
 const Results = lazyPage(() => import('./pages/Results'));
+const LearningPath = lazyPage(() => import('./pages/LearningPath'));
 const Subscribe = lazyPage(() => import('./pages/Subscribe'));
 const TakeTest = lazyPage(() => import('./pages/TakeTest'));
 const TeacherDashboard = lazyPage(() => import('./pages/TeacherDashboard'));
@@ -224,6 +225,7 @@ function AnimatedRoutes() {
             <Route path="/scan-omr" element={<Navigate to="/tests/scan-omr" replace />} />
             <Route path="/titul-scanner" element={<TitulScanner />} />
             <Route path="/results" element={<Results />} />
+            <Route path="/learning" element={<LearningPath />} />
             {/* Legacy /results/<id>/ deep link */}
             <Route path="/results/:id" element={<Results />} />
             <Route path="/certificates" element={<MyCertificates />} />

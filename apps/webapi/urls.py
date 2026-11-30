@@ -33,6 +33,7 @@ from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_blitz,
     views_converter,
+    views_learning,
     views_mistakes,
     views_omr,
     views_placement,
@@ -54,6 +55,9 @@ urlpatterns = [
     path("teacher/studio/media/", views_studio.studio_media_view, name="studio-media"),
     path("teacher/studio/import-file/", views_studio.studio_import_file_view, name="studio-import-file"),
     path("teacher/studio/bank/", views_studio.studio_question_bank_view, name="studio-question-bank"),
+    path("learning/overview/", views_learning.learning_overview_view, name="learning-overview"),
+    path("learning/review/", views_learning.review_due_view, name="learning-review"),
+    path("learning/review/<int:card_id>/answer/", views_learning.review_answer_view, name="learning-review-answer"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),
