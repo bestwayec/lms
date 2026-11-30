@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaAnswerValue, TmaQuestion, TmaSubmitResult, TmaTestStart } from './api';
 import { formatClock, hapticImpact, hapticNotify } from './telegram';
 
 type Phase = 'info' | 'play' | 'result';
+type Answers = Record<number, TmaAnswerValue>;
+
+const sameAnswer = (a?: TmaAnswerValue, b?: TmaAnswerValue) =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
+
+function changedAnswers(answers: Answers, saved: Answers): Answers {
+  return Object.fromEntries(Object.entries(answers).filter(([id, value]) => !sameAnswer(value, saved[Number(id)])));
+}
 
 export default function TestFlow({
   testId,
@@ -19,6 +28,7 @@ export default function TestFlow({
   const [phase, setPhase] = useState<Phase>('info');
   const [start, setStart] = useState<TmaTestStart | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [needsWebExam, setNeedsWebExam] = useState(false);
   const [answers, setAnswers] = useState<Record<number, TmaAnswerValue>>({});
   const [index, setIndex] = useState(0);
   const [remaining, setRemaining] = useState(0);
@@ -32,6 +42,48 @@ export default function TestFlow({
   const [attemptNonce, setAttemptNonce] = useState(0);
   const timerRef = useRef<number | null>(null);
   const autoSubmittedRef = useRef(false);
+  const deadlineRef = useRef(0);
+  const savedAnswers = useRef<Answers>({});
+  const revisions = useRef<Record<number, number>>({});
+  const saveQueue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'unsaved' | 'conflict'>('idle');
+
+  const persistPending = useCallback((attempt: TmaTestStart, desired: Answers) => {
+    try {
+      sessionStorage.setItem(`tma_pending_${attempt.attempt_id}`, JSON.stringify({
+        token: attempt.session_token,
+        answers: changedAnswers(desired, savedAnswers.current),
+        revisions: revisions.current,
+      }));
+    } catch {
+      // A restricted browser may disable sessionStorage.
+    }
+  }, []);
+
+  const flushAnswers = useCallback((attempt: TmaTestStart, desired: Answers) => {
+    const flush = async () => {
+      const changes = Object.entries(changedAnswers(desired, savedAnswers.current));
+      if (!changes.length) return true;
+      setSaveState('saving');
+      try {
+        for (const [id, value] of changes) {
+          const questionId = Number(id);
+          const result = await TmaApi.saveAnswer(testId, attempt, questionId, value, revisions.current[questionId] ?? 0);
+          savedAnswers.current[questionId] = value;
+          revisions.current[questionId] = result.revision;
+        }
+        setSaveState('saved');
+        return true;
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        setSaveState(status === 409 ? 'conflict' : 'unsaved');
+        return false;
+      }
+    };
+    const queued = saveQueue.current.then(flush);
+    saveQueue.current = queued;
+    return queued;
+  }, [testId]);
 
   const stopTimer = () => {
     if (timerRef.current !== null) {
@@ -50,35 +102,61 @@ export default function TestFlow({
       try {
         const data = await TmaApi.startTest(testId);
         if (!alive) return;
-        const restored: Record<number, TmaAnswerValue> = {};
+        if (data.attempt_status && data.attempt_status !== 'in_progress') {
+          const finalResult = await TmaApi.attemptResult(data.attempt_id);
+          if (!alive) return;
+          setStart(data);
+          setResult(finalResult);
+          setResultTitle(data.test_title);
+          setPhase('result');
+          return;
+        }
+        const serverAnswers: Answers = {};
+        const serverRevisions: Record<number, number> = {};
         for (const q of data.questions ?? []) {
+          serverRevisions[q.id] = q.revision ?? 0;
           if (q.question_type === 'text' && q.text_answer) {
-            restored[q.id] = { choice_ids: [], text_answer: q.text_answer };
+            serverAnswers[q.id] = { choice_ids: [], text_answer: q.text_answer };
           } else if (q.selected_choice_ids?.length) {
-            restored[q.id] = [...q.selected_choice_ids];
+            serverAnswers[q.id] = [...q.selected_choice_ids];
           }
         }
+        savedAnswers.current = serverAnswers;
+        revisions.current = serverRevisions;
+        const restored = { ...serverAnswers };
         try {
-          const cached = sessionStorage.getItem(`tma_attempt_${data.attempt_id}`);
+          const cached = sessionStorage.getItem(`tma_pending_${data.attempt_id}`);
           if (cached) {
-            const parsed = JSON.parse(cached) as Record<number, TmaAnswerValue>;
-            Object.assign(restored, parsed);
+            const draft = JSON.parse(cached) as { token?: string; answers: Answers; revisions: Record<number, number> };
+            if (draft.token === data.session_token) {
+              for (const q of data.questions) {
+                if (draft.answers[q.id] !== undefined && (draft.revisions[q.id] ?? 0) === serverRevisions[q.id]) {
+                  restored[q.id] = draft.answers[q.id];
+                }
+              }
+            }
           }
         } catch {
-          /* ignore storage quota */
+          // The server snapshot is the baseline after malformed or unavailable local storage.
         }
+        setSaveState(Object.keys(changedAnswers(restored, serverAnswers)).length ? 'unsaved' : 'idle');
         setAnswers(restored);
         setStart(data);
         const isTestTimed = !!(
           data.is_timed ?? ((data.time_limit_minutes ?? 0) > 0 && data.remaining_seconds !== null)
         );
         if (isTestTimed) {
-          setRemaining(data.remaining_seconds ?? data.time_limit_minutes * 60);
+          const seconds = data.remaining_seconds ?? data.time_limit_minutes * 60;
+          deadlineRef.current = Date.now() + seconds * 1000;
+          setRemaining(seconds);
         } else {
           setRemaining(0);
         }
       } catch (e) {
-        if (alive) setLoadError(tmaErrorMessage(e, t('tma_loading_error')));
+        if (alive) {
+          setLoadError(tmaErrorMessage(e, t('tma_loading_error')));
+          setNeedsWebExam((e as { code?: string }).code === 'unsupported_question_type');
+        }
       }
     })();
     return () => {
@@ -87,15 +165,19 @@ export default function TestFlow({
   }, [testId, attemptNonce, t]);
 
   const doSubmit = useCallback(
-    async (attemptId: number, finalAnswers: Record<number, TmaAnswerValue>) => {
+    async (attemptId: number, finalAnswers: Answers, timedOut = false) => {
       if (!start) return;
       setSubmitting(true);
       setSubmitErr(null);
       setSubmitConfirm(false);
       try {
-        const data = await TmaApi.submitTest(testId, attemptId, finalAnswers);
+        if (!timedOut && !(await flushAnswers(start, finalAnswers))) {
+          setSubmitErr(t('essay_js_not_saved'));
+          return;
+        }
+        const data = await TmaApi.submitTest(testId, attemptId, {});
         try {
-          sessionStorage.removeItem(`tma_attempt_${attemptId}`);
+          sessionStorage.removeItem(`tma_pending_${attemptId}`);
         } catch {
           /* ignore */
         }
@@ -110,7 +192,7 @@ export default function TestFlow({
           try {
             const r = await TmaApi.attemptResult(attemptId);
             try {
-              sessionStorage.removeItem(`tma_attempt_${attemptId}`);
+              sessionStorage.removeItem(`tma_pending_${attemptId}`);
             } catch {
               /* ignore */
             }
@@ -128,7 +210,7 @@ export default function TestFlow({
         setSubmitting(false);
       }
     },
-    [start, testId, t],
+    [flushAnswers, start, testId, t],
   );
 
   const isTimed = !!(
@@ -143,23 +225,23 @@ export default function TestFlow({
   }, [answers]);
 
   useEffect(() => {
-    if (phase !== 'play' || !start || !isTimed) return;
+    if (phase === 'result' || !start || !isTimed) return;
     stopTimer();
     timerRef.current = window.setInterval(() => {
-      setRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
+      setRemaining(Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000)));
     }, 1000);
     return stopTimer;
   }, [phase, start, isTimed]);
 
   // Trigger timed auto-submit outside the state updater so StrictMode never double-submits.
   useEffect(() => {
-    if (phase !== 'play' || !start || !isTimed || remaining > 0) return;
+    if (phase === 'result' || !start || !isTimed || remaining > 0 || submitting) return;
     if (autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
     stopTimer();
     hapticNotify('warning');
-    void doSubmit(start.attempt_id, answersRef.current);
-  }, [phase, start, isTimed, remaining, doSubmit]);
+    void doSubmit(start.attempt_id, answersRef.current, true);
+  }, [phase, start, isTimed, remaining, submitting, doSubmit]);
 
   // BackButton: inline confirmation mid-test, plain back otherwise.
   useEffect(() => {
@@ -171,21 +253,24 @@ export default function TestFlow({
     return () => setBackHandler(null);
   }, [phase, onExit, setBackHandler]);
 
-  // Persist local attempt draft on every answer change so reload/network hiccup never loses work
   useEffect(() => {
     if (!start || phase !== 'play') return;
-    try {
-      sessionStorage.setItem(`tma_attempt_${start.attempt_id}`, JSON.stringify(answers));
-    } catch {
-      /* ignore storage quota */
-    }
-  }, [answers, start, phase]);
+    persistPending(start, answers);
+    if (!Object.keys(changedAnswers(answers, savedAnswers.current)).length) return;
+    const timer = window.setTimeout(() => {
+      void flushAnswers(start, answers).then(() => persistPending(start, answersRef.current));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [answers, start, phase, flushAnswers, persistPending]);
 
   if (loadError) {
     return (
       <div>
         <div className="tma-err">{loadError}</div>
         <div className="tma-btn-row">
+          {needsWebExam && (
+            <Link className="tma-btn tma-btn-hl" to={`/tests/${testId}`}>{t('tma_open_web_exam')}</Link>
+          )}
           <button className="tma-btn tma-btn-card" onClick={onExit}>
             {t('tma_back_home')}
           </button>
@@ -259,7 +344,7 @@ export default function TestFlow({
   }
 
   if (phase === 'info') {
-    const secs = isTimed ? (start.remaining_seconds ?? start.time_limit_minutes * 60) : 0;
+    const secs = isTimed ? remaining : 0;
     return (
       <div className="tma-slide">
         <div className="tma-card tma-center" style={{ padding: 24 }}>
@@ -305,7 +390,7 @@ export default function TestFlow({
     hapticImpact('light');
     setAnswers((prev) => {
       const cur = Array.isArray(prev[q.id]) ? [...(prev[q.id] as number[])] : [];
-      if (q.question_type === 'multiple') {
+      if (q.question_type === 'multiple' || q.question_type === 'MULTIPLE_CHOICE') {
         const i = cur.indexOf(choiceId);
         if (i > -1) cur.splice(i, 1);
         else cur.push(choiceId);
@@ -340,7 +425,6 @@ export default function TestFlow({
       return;
     }
     hapticImpact('heavy');
-    stopTimer();
     void doSubmit(start.attempt_id, answers);
   };
 
@@ -382,7 +466,6 @@ export default function TestFlow({
               className="tma-btn tma-btn-green"
               onClick={() => {
                 hapticImpact('heavy');
-                stopTimer();
                 void doSubmit(start.attempt_id, answers);
               }}
             >
@@ -423,6 +506,34 @@ export default function TestFlow({
           </div>
         </div>
       </div>
+      {saveState !== 'idle' && (
+        <div role="status" className="tma-muted" style={{ marginBottom: 8 }}>
+          {t(saveState === 'saving' ? 'cd_saving' : saveState === 'saved' ? 'cd_saved' : 'essay_js_not_saved')}
+          {saveState === 'conflict' && (
+            <button
+              type="button"
+              className="tma-btn tma-btn-card"
+              onClick={() => {
+                setStart(null);
+                setSubmitErr(null);
+                setPhase('info');
+                setAttemptNonce((nonce) => nonce + 1);
+              }}
+            >
+              {t('refresh')}
+            </button>
+          )}
+          {saveState === 'unsaved' && (
+            <button
+              type="button"
+              className="tma-btn tma-btn-card"
+              onClick={() => void flushAnswers(start, answers).then(() => persistPending(start, answersRef.current))}
+            >
+              {t('retry')}
+            </button>
+          )}
+        </div>
+      )}
       <div className="tma-bar">
         <div style={{ width: `${((index + 1) / total) * 100}%` }} />
       </div>

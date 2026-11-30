@@ -173,7 +173,7 @@ test('Scenario C: PowerPoint import — slides, table questions, notes key, imag
   await page.locator('main select').first().selectOption('uzbek');
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-  await page.locator('input[type=file]').setInputFiles(path.join(FX, 'ona_tili_12.pptx'));
+  await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, 'ona_tili_12.pptx'));
   const report = page.getByRole('list', { name: 'Import hisoboti' });
   await expect(report).toContainText('To‘liq savollar: 9');
   await expect(report).toContainText('Javob kaliti yo‘q: 3');
@@ -202,7 +202,7 @@ test('Scenario D: a scanned (image-only) PDF is refused with guidance, nothing i
   await page.getByPlaceholder('Masalan: Reading Mock 3').fill(`Scan ${Date.now()}`);
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-  await page.locator('input[type=file]').setInputFiles(path.join(FX, 'scan.pdf'));
+  await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, 'scan.pdf'));
   await expect(page.locator('.studio-file-import [role=alert]')).toContainText('skaner');
   await expect(page.getByRole('list', { name: 'Import hisoboti' })).toHaveCount(0);
   await page.context().close();

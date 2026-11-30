@@ -312,3 +312,68 @@ def test_individual_assignment_does_not_grant_the_rest_of_the_group(world):
 
     remove_student_from_group(group, member, actor=world["t_a"])
     assert not allowed(member, private_test).allowed
+
+
+@pytest.mark.django_db
+def test_channel_resume_finalizes_expired_attempt_with_saved_answers(world):
+    from rest_framework.test import APIClient
+    from rest_framework_simplejwt.tokens import AccessToken
+
+    from apps.results.models import Result
+    from apps.tests.models import Choice, Question, TestAttempt
+    from apps.tests.services import SaveAnswerService, StartAttemptService
+
+    test = world["test"]
+    test.time_limit_minutes = 5
+    test.save(update_fields=["time_limit_minutes"])
+    question = Question.objects.create(test=test, text="Saved question?")
+    choice = Choice.objects.create(question=question, text="Correct", is_correct=True)
+    student = world["free_member"]
+    attempt = StartAttemptService.execute(test_id=test.pk, student=student)
+    SaveAnswerService.execute(attempt.pk, question.pk, choice_ids=[choice.pk], student=student)
+    TestAttempt.objects.filter(pk=attempt.pk).update(started_at=timezone.now() - timedelta(minutes=6))
+
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(student)}")
+    response = client.post(f"/tma/api/tests/{test.pk}/start/")
+    assert response.status_code == 200, response.json()
+    assert response.json()["attempt_id"] == attempt.pk
+    assert response.json()["attempt_status"] == TestAttempt.Status.TIMEOUT
+    assert response.json()["questions"] == []
+    assert Result.objects.get(attempt=attempt).correct_answers == 1
+    assert TestAttempt.objects.filter(test=test, student=student).count() == 1
+
+
+@pytest.mark.django_db
+def test_tma_autosave_preserves_newer_web_answer(world):
+    from rest_framework.test import APIClient
+    from rest_framework_simplejwt.tokens import AccessToken
+
+    from apps.tests.models import Choice, Question, StudentAnswer
+    from apps.tests.services import SaveAnswerService, StartAttemptService
+
+    student = world["free_member"]
+    test = world["test"]
+    question = Question.objects.create(test=test, text="Which one?")
+    a = Choice.objects.create(question=question, text="A", position=1, is_correct=True)
+    b = Choice.objects.create(question=question, text="B", position=2)
+    attempt = StartAttemptService.execute(test_id=test.pk, student=student)
+
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(student)}")
+    started = client.post(f"/tma/api/tests/{test.pk}/start/").json()
+    assert started["attempt_id"] == attempt.pk
+    body = {
+        "attempt_id": attempt.pk, "question_id": question.pk,
+        "choice_ids": [a.pk], "expected_revision": started["questions"][0]["revision"],
+        "session_token": started["session_token"],
+    }
+    path = f"/tma/api/tests/{test.pk}/answer/"
+    saved = client.post(path, body, format="json")
+    assert saved.status_code == 200 and saved.json()["revision"] > 0
+    SaveAnswerService.execute(attempt.pk, question.pk, choice_ids=[b.pk], student=student)
+    body["expected_revision"] = saved.json()["revision"]
+    conflict = client.post(path, body, format="json")
+    assert conflict.status_code == 409 and conflict.json()["code"] == "STALE_REVISION"
+    stored = StudentAnswer.objects.get(attempt=attempt, question=question)
+    assert list(stored.selected_choices.values_list("pk", flat=True)) == [b.pk]

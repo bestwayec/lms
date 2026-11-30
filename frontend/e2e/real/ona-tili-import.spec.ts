@@ -78,7 +78,7 @@ async function teacherImportsPublishesAssigns(page: Page, title: string, groupId
   await noOverflow(page);
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-  await page.locator('input[type=file]').setInputFiles(path.join(FX, 'ona_tili_20.docx'));
+  await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, 'ona_tili_20.docx'));
   const report = page.getByRole('list', { name: 'Import hisoboti' });
   await expect(report).toContainText('To‘liq savollar: 20');
   await expect(report).toContainText('Javob kaliti yo‘q: 0');
@@ -317,7 +317,7 @@ for (const file of ['ona_tili_20.csv', 'ona_tili_20.xlsx', 'ona_tili_20.pdf']) {
     await page.locator('main select').first().selectOption('uzbek');
     await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
     await page.getByRole('tab', { name: 'Fayldan yuklash' }).click();
-    await page.locator('input[type=file]').setInputFiles(path.join(FX, file));
+    await page.getByLabel(/^Fayldan import/).setInputFiles(path.join(FX, file));
     const report = page.getByRole('list', { name: 'Import hisoboti' });
     await expect(report).toContainText('To‘liq savollar: 20');
     const preview = page.locator('.studio-file-import');
@@ -360,7 +360,7 @@ test('Stage 1: at 360px a teacher starts a blank 20-question Ona tili test and t
   await page.locator('main select').first().selectOption('uzbek');
   await page.getByRole('button', { name: /Keyingisi: Savollar/ }).click();
   await page.getByRole('tab', { name: 'Bloklar' }).click();
-  await page.getByRole('button', { name: '20 ta savol' }).click();
+  await page.getByRole('button', { name: '20 ta savol', exact: true }).click();
   await expect(page.getByRole('textbox', { name: /^Savol matni \d+$/ })).toHaveCount(20);
   await page.getByLabel('Mavzu (tahlil uchun)').first().selectOption('imlo');
   await noOverflow(page);

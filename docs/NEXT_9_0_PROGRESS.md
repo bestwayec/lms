@@ -37,3 +37,11 @@ Validated 70 scoped classroom, homework and tenant tests with one PostgreSQL-onl
 The existing Studio parser, validation, editor and exam engine now preserve multiple correct options from paste and file input to the saved question and grading. Smart Paste supports unnumbered question prompts followed by choices and wrapped options. It reports conflicting answer cues and duplicate question text. Parse counts and warnings stay visible after the editor switches to the imported questions. It leaves absent or conflicting keys for teacher review.
 
 The 85-test Studio and import run passed. It includes real 10-, 40- and 100-question UTF-8 imports, multiline options, Uzbek Unicode, a chemical formula, a separate answer key and a parse-to-publish-to-grade exercise. Frontend lint, type checking, production build and all 39 unit tests passed. Fixed the active-attempt detail check discovered in the first real browser run. The full subject template catalogue, question bank improvements, published version snapshots and the remaining editor controls are still open.
+
+## Phases 4 and 5
+
+Expired web, chat or Mini App starts finalize the existing timed attempt using the normal grading service and its saved answers. The Mini App opens the result for that attempt without returning an active question set. Its timer continues on the information screen and derives from elapsed wall-clock time.
+
+The Mini App now sends changed answers to Django during the exam. It displays pending and saved states, supports retry and reload, and sends expected answer revisions to reject an overwrite after another channel saves a newer answer. Submission uses the saved server answers. Scoped local pending drafts are restored only against the same session and expected revision. The legacy runner still requires the web runner for unsupported question types.
+
+The Phase 4 suite passed 32 tests with one PostgreSQL-only skip. The Phase 5 suite passed 29 with one PostgreSQL-only skip, including the stale Mini App write regression. Frontend lint and build passed. Updated older Studio Playwright selectors to target the document importer and exact template button. The assertions about parsing, publication, and grading were retained. The full real-backend browser rerun is in progress.

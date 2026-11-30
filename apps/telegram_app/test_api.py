@@ -81,7 +81,7 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
         return err_resp
 
     from apps.payments.entitlements import QuotaDenied
-    from apps.tests.models import Test, Question
+    from apps.tests.models import Test, TestAttempt, Question
     from apps.tests.services import (
         StartAttemptService,
         TestAccessDeniedError,
@@ -123,7 +123,10 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
         return JsonResponse({"error": str(exc)}, status=400)
 
     # Get questions
-    questions = list(test.questions.prefetch_related("choices").order_by("position"))
+    questions = (
+        list(test.questions.prefetch_related("choices").order_by("position"))
+        if attempt.status == TestAttempt.Status.IN_PROGRESS else []
+    )
 
     # Seeded per attempt: stable across Mini App reloads (same rule as the web runner).
     if test.shuffle_questions:
@@ -158,12 +161,15 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
                 "choices": [{"id": c.id, "text": c.text} for c in choices],
                 "selected_choice_ids": list(selected_ids),
                 "text_answer": saved_text,
+                "revision": int(sa.revision or 0) if sa else 0,
             }
         )
 
     return JsonResponse(
         {
             "attempt_id": attempt.id,
+            "attempt_status": attempt.status,
+            "session_token": attempt.session_token if attempt.status == TestAttempt.Status.IN_PROGRESS else "",
             "test_title": test.title,
             "test_description": test.description,
             "time_limit_minutes": test.time_limit_minutes,
@@ -198,16 +204,24 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
         return err_resp
 
     from apps.tests.models import TestAttempt
-    from apps.tests.services import SaveAnswerService
+    from apps.tests.services import SaveAnswerService, SessionLockConflictError, StaleRevisionError
 
     try:
         data = json.loads(request.body)
     except Exception:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
 
+    if not isinstance(data, dict):
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
     attempt_id = data.get("attempt_id")
     question_id = data.get("question_id")
     choice_ids = data.get("choice_ids", [])
+    expected = data.get("expected_revision")
+    session_token = data.get("session_token")
+    if expected is not None and (type(expected) is not int or expected < 0):
+        return JsonResponse({"error": "Invalid revision"}, status=400)
+    if session_token is not None and not isinstance(session_token, str):
+        return JsonResponse({"error": "Invalid session"}, status=400)
 
     if not attempt_id or not question_id:
         return JsonResponse({"error": "attempt_id va question_id kerak"}, status=400)
@@ -242,16 +256,23 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
                 },
                 status=400,
             )
-        SaveAnswerService.execute(
+        answer = SaveAnswerService.execute(
             attempt_id=attempt.id,
             question_id=int(question_id),
             choice_ids=choice_ids if isinstance(choice_ids, list) else [],
             text_answer=str(data.get("text_answer", "")),
             student=user,
             allow_clear=True,
+            expected_revision=expected,
+            session_token=session_token,
         )
     except TestAttempt.DoesNotExist:
         return JsonResponse({"error": "Attempt topilmadi"}, status=404)
+    except (SessionLockConflictError, StaleRevisionError) as exc:
+        return JsonResponse(
+            {"error": str(exc), "code": exc.code, "server_revision": exc.server_revision},
+            status=409,
+        )
     except (TypeError, ValueError) as exc:
         is_timeout = "Vaqt tugadi" in str(exc)
         return JsonResponse(
@@ -259,7 +280,7 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
             status=408 if is_timeout else 400,
         )
 
-    return JsonResponse({"success": True, "saved": True})
+    return JsonResponse({"success": True, "saved": True, "revision": answer.revision if answer else 0})
 
 
 # ---------------------------------------------------------------------------
@@ -491,7 +512,11 @@ def tma_attempt_result_view(request, attempt_id: int) -> JsonResponse:
         student_text = (sa.text_answer or "") if sa else ""
         if student_text and not selected_ids:
             choices.append(
-                {"id": -1, "text": student_text, "is_correct": bool(is_correct)}
+                {
+                    "id": -1,
+                    "text": student_text,
+                    **({"is_correct": bool(is_correct)} if reveal_answers else {}),
+                }
             )
             selected_ids.add(-1)
 
