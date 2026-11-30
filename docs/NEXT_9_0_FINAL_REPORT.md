@@ -30,7 +30,7 @@ The [production feedback report](NEXT_9_0_PRODUCTION_FEEDBACK.md) describes the 
 
 ## Opus continuation
 
-The continuation branch `claude/stoic-fermi-dzfyjy` starts at PR #155 head `0a537c5` and fast-forwards it. It adds the superadmin test management workflow, safe assessment versioning, account anonymization and teacher reassignment, live-socket revocation, classroom lesson authoring with private materials and a mobile menu fix. It fixes seven defects listed in the [progress ledger](NEXT_9_0_PROGRESS.md#opus-continuation), including a deploy-time sign-up outage caused by `accounts.0030`.
+The continuation started at PR #155 head `0a537c5`; the PR branch was fast-forwarded to it (mirrored on `claude/stoic-fermi-dzfyjy`). It adds the superadmin test management workflow, safe assessment versioning, account anonymization and teacher reassignment, live-socket revocation, classroom lesson authoring with private materials and a mobile menu fix. It fixes seven defects listed in the [progress ledger](NEXT_9_0_PROGRESS.md#opus-continuation), including a deploy-time sign-up outage caused by `accounts.0030`.
 
 ### Migrations
 

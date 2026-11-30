@@ -83,7 +83,7 @@ For a cold browser rerun, create a disposable `E2E_DB_PATH`, migrate with `confi
 
 - Fetched GitHub refs on 2026-11-30. PR #155 (`feat/grandec-next-9-0-unified-platform`) was still draft at `0a537c5b3934bb8c0d171f7823ee1f4eae147856`, matching the documented handoff. No later commits existed. PR #154 was open (head `a62bd01`), not merged.
 - Codex's original environment (`/workspace/lms`) is not reachable from this session. Any uncommitted Codex work there is not available and is not assumed.
-- This session may only push to `claude/stoic-fermi-dzfyjy`. That branch was reset to the PR #155 head and every continuation commit sits on top of it, so it fast-forwards `feat/grandec-next-9-0-unified-platform`. Integration: `git fetch origin claude/stoic-fermi-dzfyjy && git checkout feat/grandec-next-9-0-unified-platform && git merge --ff-only FETCH_HEAD && git push`.
+- Work was done on `claude/stoic-fermi-dzfyjy`, created from the PR #155 head. After verifying that the PR branch was still at `0a537c5`, the PR branch was fast-forwarded (no force push) to the continuation head so PR #155 carries the work and its CI. Both branches point to the same commits.
 - Baseline at `0a537c5`: Ruff, `manage.py check`, migration drift and the full SQLite suite (2,110 passed, 15 PostgreSQL-only skips) passed.
 
 ### Commits
