@@ -92,10 +92,10 @@ class Command(BaseCommand):
             )
 
         if opts["tokens"]:
-            from rest_framework_simplejwt.tokens import RefreshToken
+            from apps.accounts.services.session_tokens import SessionRefreshToken
 
             for key, user in users.items():
-                refresh = RefreshToken.for_user(user)
+                refresh = SessionRefreshToken.for_user(user)
                 creds[key]["access"] = str(refresh.access_token)
                 creds[key]["refresh"] = str(refresh)
 

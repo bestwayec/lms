@@ -12,10 +12,12 @@ from typing import Any
 
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
+from django.db import router, transaction
 from django.db.models import Count, Q, QuerySet
+from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 
 from apps.accounts.access import is_center_admin, is_platform_admin
+from apps.accounts.models import AdministrativeAuditEvent
 from apps.tests.models import (
     Choice,
     ExamSection,
@@ -108,19 +110,26 @@ def calculate_test_stats(qs: QuerySet[Test]) -> dict[str, int]:
     }
 
 
-def check_safe_deletion(test: Test) -> tuple[bool, str, dict[str, int]]:
-    """
-    Enforces the safe deletion policy:
-    1. If test has student attempts or results: permanent deletion is BLOCKED (must archive).
-    2. If test has active homework assignments: permanent deletion is BLOCKED.
-    3. If test is published: permanent deletion is BLOCKED (must archive or unpublish first).
-    4. Drafts with 0 attempts and 0 assignments: safe to permanently delete.
-    """
+_DELETABLE_TEST_CONTENT = {
+    "tests.test", "tests.examsection", "tests.readingpassage", "tests.exampart",
+    "tests.questiongroup", "tests.question", "tests.choice", "tests.gapblank",
+    "tests.matchingoption", "tests.matchingpair", "tests.matchingprompt",
+}
+
+
+def check_safe_deletion(test: Test, *, allow_archived=False) -> tuple[bool, str, dict[str, int]]:
+    collector, message, impact = _plan_test_deletion(test, allow_archived=allow_archived)
+    return collector is not None, message, impact
+
+
+def _plan_test_deletion(test: Test, *, allow_archived: bool) -> tuple[Collector | None, str, dict[str, int]]:
+    """Retain published material, assignments, and student history by default."""
     attempts_cnt = test.attempts.count()
     results_cnt = test.results.count()
-    assignments_cnt = test.homework_assignments.count()
+    assignments_cnt = test.homework_assignments.count() + int(test.assigned_group_id is not None)
 
     details = {
+        "questions_count": test.questions.count(),
         "attempts_count": attempts_cnt,
         "results_count": results_cnt,
         "assignments_count": assignments_cnt,
@@ -128,7 +137,7 @@ def check_safe_deletion(test: Test) -> tuple[bool, str, dict[str, int]]:
 
     if attempts_cnt > 0 or results_cnt > 0:
         return (
-            False,
+            None,
             f"Ushbu testda {attempts_cnt} ta o'quvchi urinishi va {results_cnt} ta natija mavjud. "
             "Tarixiy natijalarni saqlash uchun testni o'chirish o'rniga arxivlang.",
             details,
@@ -136,21 +145,68 @@ def check_safe_deletion(test: Test) -> tuple[bool, str, dict[str, int]]:
 
     if assignments_cnt > 0:
         return (
-            False,
-            f"Ushbu test {assignments_cnt} ta faol uy vazifasiga biriktirilgan. "
+            None,
+            f"Ushbu test {assignments_cnt} ta topshiriqqa yoki guruhga biriktirilgan. "
             "O'chirishdan oldin topshiriqlarni bekor qiling yoki testni arxivlang.",
             details,
         )
 
     if test.status == "published":
         return (
-            False,
+            None,
             "E'lon qilingan testni to'g'ridan-to'g'ri o'chirib bo'lmaydi. "
             "Avval uni arxivlang yoki qoralamaga o'tkazing.",
             details,
         )
 
-    return True, "Test xavfsiz o'chirish uchun mos.", details
+    if test.status == Test.Status.ARCHIVED and not allow_archived:
+        return None, "Arxivlangan testni doimiy o'chirish alohida tasdiqlashni talab qiladi.", details
+
+    try:
+        collector = _collect_test_content(test)
+    except (ProtectedError, RestrictedError):
+        collector = None
+    if collector is None:
+        return None, "Test bilan bog'liq yozuvlar saqlanishi kerak.", details
+
+    return collector, "Test xavfsiz o'chirish uchun mos.", details
+
+
+def _collect_test_content(test: Test) -> Collector | None:
+    """Allow deletion of test content only. Preserve every other related record."""
+    collector = Collector(using=router.db_for_write(Test, instance=test))
+    collector.collect([test])
+    if any(model._meta.label_lower not in _DELETABLE_TEST_CONTENT for model in collector.data):
+        return None
+    fast_deletes = []
+    for queryset in collector.fast_deletes:
+        if queryset.model._meta.label_lower in _DELETABLE_TEST_CONTENT:
+            fast_deletes.append(queryset)
+        elif queryset.exists():
+            return None
+    collector.fast_deletes = fast_deletes
+    for (field, value), batches in list(collector.field_updates.items()):
+        if field.model._meta.label_lower not in _DELETABLE_TEST_CONTENT:
+            if any(batch.exists() if isinstance(batch, QuerySet) else bool(batch) for batch in batches):
+                return None
+            del collector.field_updates[(field, value)]
+    return collector
+
+
+def delete_test_content(test: Test, actor, *, reason="", allow_archived=False):
+    """Check dependencies and record the audit in the caller's locked transaction."""
+    collector, message, impact = _plan_test_deletion(test, allow_archived=allow_archived)
+    if collector is None:
+        return False, message, impact
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=test.pk,
+        action="test.permanent_delete",
+        reason=reason,
+        details={"status": test.status, **impact},
+    )
+    collector.delete()
+    return True, message, impact
 
 
 @transaction.atomic
@@ -400,16 +456,14 @@ def execute_bulk_action(test_ids: list[int], action: str, user: Any) -> dict[str
         blocked_count = 0
         blocked_items = []
 
-        for t in tests:
+        for t in Test.objects.select_for_update().filter(pk__in=[test.pk for test in tests]).order_by("pk"):
             if action == "delete_unused_drafts" and t.status != "draft":
                 blocked_count += 1
                 blocked_items.append({"id": t.id, "title": t.title, "reason": "Faqat qoralama testlar o'chiriladi."})
                 continue
 
-            is_safe, reason, _ = check_safe_deletion(t)
+            is_safe, reason, _ = delete_test_content(t, user)
             if is_safe:
-                log_test_audit(user, t, DELETION, f"Test o'chirildi: #{t.id} {t.title}")
-                t.delete()
                 deleted_count += 1
             else:
                 blocked_count += 1

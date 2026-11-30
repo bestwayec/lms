@@ -241,7 +241,7 @@ CORS_ALLOWED_ORIGINS = env(
 REST_FRAMEWORK = {
     # Authentication
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.services.session_tokens.SessionJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     # Permissions
@@ -334,7 +334,7 @@ SPECTACULAR_SETTINGS = {
     "SORTERS": ["drf_spectacular.generators.OpenApiSchemaGenerator"],
     # Authentication classes for Swagger UI
     "AUTHENTICATION_WHITELIST": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.services.session_tokens.SessionJWTAuthentication",
     ],
     # Search
     "SCHEMA_PATH_PREFIX": r"/api/",

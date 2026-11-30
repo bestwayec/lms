@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { BranchApi, type BranchItem, type RetentionRiskResponse } from '../lib/api';
 import { useToast } from '../context/toastState';
+import { Modal } from '../components/ui';
 
 const SUBJECT_OPTIONS = [
   { value: 'biology', label: '🧬 Biologiya' },
@@ -262,7 +263,7 @@ export default function PanelBranches() {
             gap: 8,
             padding: '12px 22px',
             borderRadius: 12,
-            background: 'linear-gradient(135deg, #C8922A 0%, #D97706 100%)',
+            background: 'var(--brand-primary)',
             color: '#fff',
             fontWeight: 600,
             fontSize: 14,
@@ -667,46 +668,13 @@ export default function PanelBranches() {
       )}
 
       {/* Modal: Create / Edit Branch */}
-      {modalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.7)',
-            backdropFilter: 'blur(5px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              background: 'var(--card-bg, #1E293B)',
-              width: '100%',
-              maxWidth: 580,
-              borderRadius: 20,
-              padding: '24px 28px',
-              border: '1px solid rgba(255,255,255,0.1)',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ fontSize: 19, fontWeight: 700, margin: 0 }}>
-                {editingBranch ? 'Filialni Tahrirlash' : 'Yangi Filial (Kursxona) Qo‘shish'}
-              </h2>
-              <button
-                onClick={() => setModalOpen(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <Modal open={modalOpen} onClose={() => { if (!saving) setModalOpen(false); }}
+        title={editingBranch ? 'Filialni Tahrirlash' : 'Yangi filial qo‘shish'} maxWidth={580}
+        footer={<>
+          <button type="button" className="btn" disabled={saving} onClick={() => setModalOpen(false)}>Bekor qilish</button>
+          <button type="submit" form="branch-settings" className="btn primary" disabled={saving}>{saving ? 'Saqlanmoqda…' : 'Saqlash'}</button>
+        </>}>
+        <form id="branch-settings" onSubmit={handleSubmit} className="pu-form">
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                   Filial Nomi *
@@ -721,8 +689,8 @@ export default function PanelBranches() {
                     width: '100%',
                     padding: '11px 14px',
                     borderRadius: 10,
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-strong)',
                     color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
@@ -730,7 +698,7 @@ export default function PanelBranches() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 11rem), 1fr))', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                     Filial Kodi (Unikal)
@@ -744,8 +712,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -766,8 +734,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -789,8 +757,8 @@ export default function PanelBranches() {
                     width: '100%',
                     padding: '11px 14px',
                     borderRadius: 10,
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-strong)',
                     color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
@@ -798,7 +766,7 @@ export default function PanelBranches() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 11rem), 1fr))', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                     Aloqa Telefoni
@@ -812,8 +780,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -834,8 +802,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -880,7 +848,7 @@ export default function PanelBranches() {
               </div>
 
               {/* Limits */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 11rem), 1fr))', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                     Maksimal Ustozlar Limiti
@@ -895,8 +863,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -918,8 +886,8 @@ export default function PanelBranches() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -928,44 +896,8 @@ export default function PanelBranches() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 12 }}>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 10,
-                    background: 'transparent',
-                    border: '1px solid rgba(255,255,255,0.15)',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    fontSize: 14,
-                  }}
-                >
-                  Bekor qilish
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{
-                    padding: '10px 24px',
-                    borderRadius: 10,
-                    background: '#C8922A',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontSize: 14,
-                    opacity: saving ? 0.7 : 1,
-                  }}
-                >
-                  {saving ? 'Saqlanmoqda...' : editingBranch ? 'O‘zgarishlarni saqlash' : 'Filialni yaratish'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     
       {/* Modal: Retention Risk & Churn Warning Engine */}
       {retentionModalOpen && selectedBranchForRetention && (

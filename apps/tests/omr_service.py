@@ -306,18 +306,20 @@ def omr_tests_queryset(user=None):
     author / staff) and PIN-protected tests are left out, so the scanner never
     lists or reads a test the student could not open online.
     """
-    from django.db.models import Q
-
+    from apps.tests.admin_test_service import get_scoped_tests_queryset
     from apps.tests.models import Test
+    from apps.tests.visibility import visible_tests
 
-    qs = Test.objects.filter(is_active=True).exclude(status=Test.Status.ARCHIVED)
-    if user is None or getattr(user, "is_superuser", False) or getattr(user, "role", "") in ("admin", "center_admin"):
+    qs = Test.objects.filter(is_active=True, access_pin="").exclude(status=Test.Status.ARCHIVED)
+    if user is None:
         return qs
-    visible = Q(access_type=Test.AccessType.PUBLIC) | Q(access_type=Test.AccessType.PRO_ONLY)
-    visible |= Q(access_type=Test.AccessType.STUDENTS_ONLY, assigned_group__students=user)
-    visible |= Q(created_by=user)
-    visible |= Q(assigned_group__teacher=user)
-    return qs.filter(visible).filter(Q(access_pin="") | Q(created_by=user)).distinct()
+    if not user.is_active:
+        return qs.none()
+    allowed = visible_tests(qs, user)
+    if user.role == "center_admin":
+        scoped = qs.filter(pk__in=get_scoped_tests_queryset(user).values("pk"))
+        return allowed | scoped
+    return allowed
 
 
 def resolve_test(test_id: int | None, mock_code: str | None, detected_code: str = "", user=None):

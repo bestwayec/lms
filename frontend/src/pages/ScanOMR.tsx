@@ -202,10 +202,13 @@ export default function ScanOMR() {
               <div role="alert"><p>{t('omr_tests_load_error', 'Testlarni yuklab bo‘lmadi.')}</p>
                 <button type="button" onClick={() => setTestReload((n) => n + 1)}>{t('retry', 'Qayta urinish')}</button></div>
             ) : filteredTests.length === 0 ? (
-              <p className="muted small">{t('omr_no_tests')}</p>
+              <p className="muted small" role="status">{subjectTests.length
+                ? t('omr_no_test_matches', 'No eligible tests match these filters. Try a different exam type or search.')
+                : t('omr_no_tests_subject', 'No eligible answer-sheet tests for this subject. Select another subject or publish a compatible test.')}</p>
             ) : (
               <select
                 className="omr-input"
+                aria-label={t('omr_choose_test', 'Testni tanlang')}
                 value={testId ?? ''}
                 onChange={(e) => setTestId(e.target.value ? Number(e.target.value) : null)}
               >

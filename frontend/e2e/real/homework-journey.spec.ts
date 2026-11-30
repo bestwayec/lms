@@ -122,7 +122,7 @@ test(`teacher → student → result → teacher → one queued notification (re
   await card.getByRole('button', { name: /Boshlash/ }).click();
   await expect(page).toHaveURL(new RegExp(`/tests/${testId}`));
   await page.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-  await page.getByRole('button', { name: /Practice/ }).click();
+  await page.getByRole('button', { name: /mashq|practice/i }).click();
   await expect(page).toHaveURL(/\/english-exam\/\d+/);
   const runnerUrl = page.url();
 

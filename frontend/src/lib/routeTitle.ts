@@ -7,6 +7,7 @@ export interface WorkspaceUserShape {
   is_staff?: boolean;
   is_superuser?: boolean;
   is_platform_admin?: boolean;
+  is_active?: boolean;
 }
 
 const ROUTE_TITLES: ReadonlyArray<readonly [string, string, string]> = [
@@ -66,30 +67,28 @@ export function resolveRouteTitle(
   tr?: (key: string, fallback?: string) => string,
 ): string {
   const clean = (pathname || '/').replace(/\/+$/, '') || '/';
-  if (clean === '/') return 'GRANDEC 2.0 — Milliy Sertifikat, IELTS/CEFR va BMBA Intellektual LMS';
+  if (clean === '/') return 'GRANDEC — Milliy Sertifikat, IELTS/CEFR va BMBA Intellektual LMS';
   for (const [prefix, key, fallback] of ROUTE_TITLES) {
     if (clean === prefix || clean.startsWith(`${prefix}/`)) {
       const label = tr ? tr(key, fallback) : fallback;
       const resolved = label && label !== key ? label : fallback;
-      return `${resolved} | GRANDEC 2.0`;
+      return `${resolved} | GRANDEC`;
     }
   }
-  return 'GRANDEC 2.0';
+  return 'GRANDEC';
 }
 
 export function isAdminRole(user: WorkspaceUserShape | null | undefined): boolean {
-  if (!user) return false;
+  if (!user || user.is_active === false) return false;
   return Boolean(
     user.is_platform_admin ||
       user.is_superuser ||
-      user.is_staff ||
-      user.role === 'admin' ||
-      user.role === 'superadmin',
+      user.role === 'admin',
   );
 }
 
 export function getAvailableWorkspaces(user: WorkspaceUserShape | null | undefined): WorkspaceMode[] {
-  if (!user) return ['student'];
+  if (!user || user.is_active === false) return ['student'];
   const admin = isAdminRole(user);
   const teacher = admin || user.role === 'teacher' || user.role === 'center_admin';
   const parent = user.role === 'parent';
@@ -105,22 +104,36 @@ export function getAvailableWorkspaces(user: WorkspaceUserShape | null | undefin
 export function getDefaultWorkspace(
   user: WorkspaceUserShape | null | undefined,
   pathname?: string,
+  preference?: WorkspaceMode | null,
 ): WorkspaceMode {
-  if (!user) return 'student';
+  if (!user || user.is_active === false) return 'student';
   const admin = isAdminRole(user);
   if (pathname) {
-    if (pathname.startsWith('/panel') && admin) return 'admin';
-    if (pathname.startsWith('/enterprise') && (admin || user.role === 'center_admin')) {
+    if (inRoute(pathname, '/panel') && admin) return 'admin';
+    if (inRoute(pathname, '/enterprise') && (admin || user.role === 'center_admin')) {
       return admin ? 'admin' : 'teacher';
     }
-    if (pathname.startsWith('/teacher') && (admin || user.role === 'teacher' || user.role === 'center_admin')) {
+    if (inRoute(pathname, '/teacher') && (admin || user.role === 'teacher')) {
       return 'teacher';
     }
+    if (inRoute(pathname, '/dashboard/student') && getAvailableWorkspaces(user).includes('student')) return 'student';
   }
+  if (preference && getAvailableWorkspaces(user).includes(preference)) return preference;
   if (admin) return 'admin';
   if (user.role === 'teacher' || user.role === 'center_admin') return 'teacher';
   if (user.role === 'parent') return 'parent';
   return 'student';
+}
+
+function inRoute(pathname: string, prefix: string) {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+export function workspaceLanding(workspace: WorkspaceMode, user?: WorkspaceUserShape | null): string {
+  if (workspace === 'teacher') return user?.role === 'center_admin' && !isAdminRole(user) ? '/enterprise' : '/teacher';
+  if (workspace === 'admin') return '/panel';
+  if (workspace === 'parent') return '/parent';
+  return user && (user.role !== 'student' || isAdminRole(user)) ? '/dashboard/student' : '/dashboard';
 }
 
 export function shouldShowSubjectSwitcher(workspace: WorkspaceMode, pathname: string): boolean {

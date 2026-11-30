@@ -14,7 +14,7 @@ import type { ComponentType } from 'react';
 const lazyPage = (load: () => Promise<{ default: ComponentType }>) => lazy(load);
 const Analytics = lazyPage(() => import('./pages/Analytics'));
 const Arena = lazyPage(() => import('./pages/Arena'));
-const DashboardRouter = lazyPage(() => import('./pages/DashboardRouter'));
+const DashboardRouter = lazy(() => import('./pages/DashboardRouter'));
 const DuelRoom = lazyPage(() => import('./pages/DuelRoom'));
 const EssayLeaderboard = lazyPage(() => import('./pages/EssayLeaderboard'));
 const EssayResult = lazyPage(() => import('./pages/EssayResult'));
@@ -188,7 +188,12 @@ function AnimatedRoutes() {
                 </ErrorBoundary>
               }
             />
+            <Route
+              path="/dashboard/student"
+              element={<ErrorBoundary backTo="/" backKey="error_boundary_home"><DashboardRouter studentView /></ErrorBoundary>}
+            />
             <Route path="/groups" element={<GroupsRouter />} />
+            <Route path="/groups/manage/:managedGroupId" element={<GroupsRouter />} />
             <Route path="/groups/:groupId" element={<StudentGroupDetail />} />
             <Route path="/my-homework" element={<MyHomework />} />
             <Route path="/homework" element={<Navigate to="/my-homework" replace />} />
@@ -322,6 +327,7 @@ function AnimatedRoutes() {
               <Route path="/teacher/analytics" element={<Navigate to="/analytics" replace />} />
               <Route path="/teacher/groups" element={<Groups />} />
               <Route path="/panel/groups" element={<Groups />} />
+              <Route path="/panel/groups/manage/:managedGroupId" element={<Groups />} />
               {/* Legacy group CRUD pages → Groups hub (modal states) */}
               <Route path="/groups/create" element={<Navigate to="/groups" replace />} />
               <Route path="/groups/:groupId/edit" element={<Navigate to="/groups" replace />} />

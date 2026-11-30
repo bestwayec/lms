@@ -17,13 +17,15 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.serializers import (
     TokenObtainPairSerializer,
     TokenRefreshSerializer,
 )
-from rest_framework_simplejwt.tokens import RefreshToken as JWTRefreshToken
 
 from .models import Profile
+from .services.auth_rules import user_authentication_rule
+from .services.session_tokens import SessionRefreshToken, verify_session_version
 
 User = get_user_model()
 
@@ -46,6 +48,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     These claims are embedded in the access token payload so the
     frontend can display role-based UI without an extra API call.
     """
+
+    token_class = SessionRefreshToken
 
     @classmethod
     def get_token(cls, user: Any) -> dict[str, Any]:
@@ -695,33 +699,15 @@ class ConnectTelegramSerializer(serializers.Serializer):
 
 
 class CustomTokenRefreshSerializer(TokenRefreshSerializer):
-    """Ensure inactive users cannot refresh — defense-in-depth beyond SIMPLE_JWT."""
+    """Reject revoked tokens before issuing or rotating an access token."""
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        data = super().validate(attrs)
-        try:
-            refresh = JWTRefreshToken(attrs["refresh"])
-            user_id = refresh.payload.get("user_id") or refresh.payload.get("userId")
-            if user_id is not None:
-                try:
-                    u = User.objects.get(id=user_id)
-                except User.DoesNotExist:
-                    pass
-                else:
-                    if not u.is_active:
-                        from rest_framework_simplejwt.exceptions import InvalidToken
-
-                        raise InvalidToken(
-                            "No active account found with the given credentials"
-                        )
-        except Exception as e:
-            from rest_framework_simplejwt.exceptions import InvalidToken as _Invalid
-
-            if isinstance(e, _Invalid):
-                raise
-            # let super()'s error surface — ignore decode errors here
-            pass
-        return data
+        refresh = self.token_class(attrs["refresh"])
+        user = User.objects.filter(pk=refresh.get("user_id")).first()
+        if not user_authentication_rule(user):
+            raise InvalidToken("No active account found with the given credentials.")
+        verify_session_version(user, refresh)
+        return super().validate(attrs)
 
 
 class OnboardingPlanSerializer(serializers.Serializer):

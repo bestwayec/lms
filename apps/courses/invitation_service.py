@@ -237,6 +237,36 @@ def join_group_by_token(student: Any, token: str) -> dict[str, Any]:
         }
 
 
+def find_invitation(reference: str):
+    raw = reference.strip()
+    invitations = GroupInvitation.objects.select_related("group__teacher")
+    return (
+        invitations.filter(token=raw).first()
+        or invitations.filter(code__iexact=raw.removeprefix("#")).first()
+    )
+
+
+def join_group_by_reference(student, reference: str) -> dict[str, Any]:
+    """Prefer modern invitation constraints, with legacy links still supported."""
+    from apps.courses.group_service import find_group_by_token_or_code, join_group_by_token as join_legacy
+
+    if not getattr(student, "is_authenticated", False) or not student.is_active:
+        raise ValidationError("Guruhga qo'shilish uchun faol hisob talab qilinadi.")
+    invitation = find_invitation(reference)
+    if invitation is not None:
+        return join_group_by_token(student, invitation.token)
+    group = find_group_by_token_or_code(reference)
+    if group is None:
+        raise ValidationError("Taklifnoma havolasi noto'g'ri yoki topilmadi.")
+    result, group = join_legacy(student, reference)
+    return {
+        "status": "already_member" if result == "ALREADY_MEMBER" else "joined",
+        "group_id": group.pk,
+        "group_name": group.name,
+        "message": f"'{group.name}' guruhiga qo'shildingiz.",
+    }
+
+
 def join_group_by_code(student: Any, code: str) -> dict[str, Any]:
     """Validates an invitation code or group invite_code and enrolls student."""
     if student is None or not getattr(student, "is_authenticated", False):

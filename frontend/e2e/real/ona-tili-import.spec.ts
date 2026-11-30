@@ -89,9 +89,9 @@ async function teacherImportsPublishesAssigns(page: Page, title: string, groupId
   // Correct the wrong key (D → A) in the answer matrix.
   await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
   const q20 = page.getByRole('radiogroup', { name: /20$/ });
-  await expect(q20.getByRole('radio', { name: 'D' })).toHaveAttribute('aria-checked', 'true');
+  await expect(q20.getByRole('radio', { name: 'D' })).toBeChecked();
   await q20.getByRole('radio', { name: 'A' }).click();
-  await expect(q20.getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true');
+  await expect(q20.getByRole('radio', { name: 'A' })).toBeChecked();
   await page.getByRole('button', { name: /Keyingisi: Tekshirish/ }).click();
   await page.getByRole('button', { name: /^E'lon qilish$/ }).first().click();
   await expect(page.getByRole('button', { name: 'Biriktirish' })).toBeVisible();
@@ -133,7 +133,7 @@ for (const teacherWidth of [1280, 360]) {
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash/ }).click();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-    const practice = sp.getByRole('button', { name: /Practice/ });
+    const practice = sp.getByRole('button', { name: /mashq|practice/i });
     if (await practice.isVisible().catch(() => false)) await practice.click();
     // Studio tests have section/part structure and run on the CD/BMB kiosk engine (by design, any subject).
     await expect(sp).toHaveURL(/\/english-exam\/\d+/);
@@ -250,7 +250,7 @@ print(test.id)`]);
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash|Davom ettirish/ }).click();
     await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-    const practice = sp.getByRole('button', { name: /Practice/ });
+    const practice = sp.getByRole('button', { name: /mashq|practice/i });
     if (await practice.isVisible().catch(() => false)) await practice.click();
     await expect(sp).toHaveURL(/\/take\/\d+/);
 
@@ -325,8 +325,8 @@ for (const file of ['ona_tili_20.csv', 'ona_tili_20.xlsx', 'ona_tili_20.pdf']) {
     await expect(preview).toContainText('Abdulla Qodiriy');
     await page.getByRole('button', { name: 'Tasdiqlash' }).click();
     await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
-    await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'B' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('radiogroup', { name: /20$/ }).getByRole('radio', { name: 'D' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'B' })).toBeChecked();
+    await expect(page.getByRole('radiogroup', { name: /20$/ }).getByRole('radio', { name: 'D' })).toBeChecked();
     await page.context().close();
   });
 }
@@ -344,8 +344,8 @@ test('Scenario B: Smart Paste with Uzbek ‘ apostrophes and Cyrillic А/Б/В/�
   );
   await page.getByRole('button', { name: 'Bloklarga ajratish' }).click();
   await page.getByRole('tab', { name: 'Javoblar kaliti' }).click();
-  await expect(page.getByRole('radiogroup', { name: /\b1$/ }).getByRole('radio', { name: 'B' })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'A' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radiogroup', { name: /\b1$/ }).getByRole('radio', { name: 'B' })).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: /\b2$/ }).getByRole('radio', { name: 'A' })).toBeChecked();
   await page.getByRole('tab', { name: 'Bloklar' }).click();
   await expect(page.locator('textarea').filter({ hasText: 'Қайси сўз от?' })).toHaveCount(1);
   await page.context().close();

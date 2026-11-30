@@ -260,6 +260,7 @@ urlpatterns = [
         name="panel-cohort-analytics",
     ),
     path("panel/tests/", views_panel.tests_view, name="panel-tests"),
+    path("panel/tests/<int:test_id>/permanent-delete/", views_panel.test_permanent_delete_view, name="panel-test-permanent-delete"),
     path(
         "panel/tests/bulk-preview/",
         views_panel.test_bulk_preview_view,
@@ -337,6 +338,8 @@ urlpatterns = [
         name="panel-topic-detail",
     ),
     path("panel/users/", views_panel.users_view, name="panel-users"),
+    path("panel/users/<int:user_id>/", views_panel.user_details_view, name="panel-user-details"),
+    path("panel/users/<int:user_id>/subscription/", views_panel.user_subscription_view, name="panel-user-subscription"),
     path(
         "panel/users/<int:user_id>/role/",
         views_panel.user_role_view,
@@ -458,6 +461,7 @@ urlpatterns = [
     ),
     # -- School ----------------------------------------------------------
     path("school/groups/", views_school.groups_view, name="school-groups"),
+    path("school/groups/<int:group_id>/content/", views_school.group_content_view, name="school-group-content"),
     path(
         "school/groups/<int:group_id>/",
         views_school.group_detail_view,

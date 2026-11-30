@@ -131,7 +131,7 @@ test('Scenario E: FREE group member takes the assigned private test with no payw
   await mp.goto('/my-homework');
   await mp.locator(`[data-homework-id="${c.homeworkId}"]`).getByRole('button', { name: /boshlash/i }).click();
   await mp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
-  const practice = mp.getByRole('button', { name: /Practice/ });
+  const practice = mp.getByRole('button', { name: /mashq|practice/i });
   if (await practice.isVisible().catch(() => false)) await practice.click();
   await expect(mp).toHaveURL(/\/(english-exam|take)\/\d+/);
   await expect(mp.getByText(/tarif bilan ochiladi|Tariflarni ko'rish/)).toHaveCount(0);

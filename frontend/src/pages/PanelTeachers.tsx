@@ -6,13 +6,13 @@ import {
   Search,
   Filter,
   CheckCircle2,
-  X,
   Phone,
   Mail,
   Settings,
 } from 'lucide-react';
 import { TeacherManagementApi, type TeacherManagementItem } from '../lib/api';
 import { useToast } from '../context/toastState';
+import { Modal } from '../components/ui';
 
 const SUBJECT_LABELS: Record<string, string> = {
   biology: '🧬 Biologiya',
@@ -185,7 +185,7 @@ export default function PanelTeachers() {
             gap: 8,
             padding: '12px 22px',
             borderRadius: 12,
-            background: 'linear-gradient(135deg, #C8922A 0%, #D97706 100%)',
+            background: 'var(--brand-primary)',
             color: '#fff',
             fontWeight: 600,
             fontSize: 14,
@@ -516,46 +516,13 @@ export default function PanelTeachers() {
       )}
 
       {/* Modal: Assign / Edit Teacher */}
-      {modalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.7)',
-            backdropFilter: 'blur(5px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              background: 'var(--card-bg, #1E293B)',
-              width: '100%',
-              maxWidth: 520,
-              borderRadius: 20,
-              padding: '24px 28px',
-              border: '1px solid rgba(255,255,255,0.1)',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ fontSize: 19, fontWeight: 700, margin: 0 }}>
-                {editingTeacher ? 'Ustoz Sozlamalari' : 'Yangi Ustoz Biriktirish'}
-              </h2>
-              <button
-                onClick={() => setModalOpen(false)}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <Modal open={modalOpen} onClose={() => { if (!saving) setModalOpen(false); }}
+        title={editingTeacher ? 'Ustoz sozlamalari' : 'Yangi ustoz biriktirish'} maxWidth={520}
+        footer={<>
+          <button type="button" className="btn" disabled={saving} onClick={() => setModalOpen(false)}>Bekor qilish</button>
+          <button type="submit" form="teacher-settings" className="btn primary" disabled={saving}>{saving ? 'Saqlanmoqda…' : 'Saqlash'}</button>
+        </>}>
+        <form id="teacher-settings" onSubmit={handleSubmit} className="pu-form">
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                   Ustoz Emaili *
@@ -571,8 +538,8 @@ export default function PanelTeachers() {
                     width: '100%',
                     padding: '11px 14px',
                     borderRadius: 10,
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-strong)',
                     color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
@@ -595,8 +562,8 @@ export default function PanelTeachers() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -605,7 +572,7 @@ export default function PanelTeachers() {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 11rem), 1fr))', gap: 12 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                     Filial (Kursxona)
@@ -617,8 +584,8 @@ export default function PanelTeachers() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
@@ -644,18 +611,18 @@ export default function PanelTeachers() {
                       width: '100%',
                       padding: '11px 14px',
                       borderRadius: 10,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
                       color: 'var(--text-primary)',
                       fontSize: 14,
                       boxSizing: 'border-box',
                     }}
                   >
-                    <option value="biology">🧬 Biologiya</option>
-                    <option value="chemistry">🧪 Kimyo</option>
-                    <option value="law">⚖️ Huquqshunoslik</option>
-                    <option value="uzbek">🇺🇿 Ona tili</option>
-                    <option value="english">🇬🇧 Ingliz tili</option>
+                    <option value="biology">Biologiya</option>
+                    <option value="chemistry">Kimyo</option>
+                    <option value="law">Huquqshunoslik</option>
+                    <option value="uzbek">Ona tili</option>
+                    <option value="english">Ingliz tili</option>
                   </select>
                 </div>
               </div>
@@ -673,8 +640,8 @@ export default function PanelTeachers() {
                     width: '100%',
                     padding: '11px 14px',
                     borderRadius: 10,
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-strong)',
                     color: 'var(--text-primary)',
                     fontSize: 14,
                     boxSizing: 'border-box',
@@ -710,44 +677,8 @@ export default function PanelTeachers() {
                 </label>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 14 }}>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: 10,
-                    background: 'transparent',
-                    border: '1px solid rgba(255,255,255,0.15)',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    fontSize: 14,
-                  }}
-                >
-                  Bekor qilish
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{
-                    padding: '10px 24px',
-                    borderRadius: 10,
-                    background: '#C8922A',
-                    border: 'none',
-                    color: '#fff',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontSize: 14,
-                    opacity: saving ? 0.7 : 1,
-                  }}
-                >
-                  {saving ? 'Saqlanmoqda...' : 'Saqlash'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

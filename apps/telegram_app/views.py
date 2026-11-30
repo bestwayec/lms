@@ -29,7 +29,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
-from rest_framework_simplejwt.tokens import RefreshToken
+from apps.accounts.services.session_tokens import SessionRefreshToken
 
 from .services import TelegramMiniAppService
 from apps.accounts.services.telegram_identity import (
@@ -155,7 +155,7 @@ def tma_auth_view(request: Request) -> Response:
         )
 
     # Generate JWT tokens
-    refresh = RefreshToken.for_user(user)
+    refresh = SessionRefreshToken.for_user(user)
     access_token = str(refresh.access_token)
     refresh_token = str(refresh)
 

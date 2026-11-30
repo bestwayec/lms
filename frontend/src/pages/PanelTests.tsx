@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
-import { Panel } from '../lib/api';
+import { isPlatformAdmin, Panel } from '../lib/api';
+import TestPermanentDeletion from './TestPermanentDeletion';
 
 interface TestItem {
   id: number;
@@ -55,6 +57,8 @@ interface BulkPreviewData {
 export default function PanelTests() {
   const { t } = useLang();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
   const [tests, setTests] = useState<TestItem[]>([]);
   const [statuses, setStatuses] = useState<{ value: string; label: string }[]>([]);
   const [stats, setStats] = useState<TestStats | null>(null);
@@ -62,6 +66,8 @@ export default function PanelTests() {
   const [status, setStatus] = useState('');
   const [subject, setSubject] = useState('');
   const [audience, setAudience] = useState('');
+  const [creator, setCreator] = useState('');
+  const [authors, setAuthors] = useState<NonNullable<Awaited<ReturnType<typeof Panel.tests>>['authors']>>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -93,10 +99,11 @@ export default function PanelTests() {
 
   const load = useCallback(() => {
     setLoading(true);
-    Panel.tests({ q, status, subject, audience, page, page_size: 25 })
+    Panel.tests({ q, status, subject, audience, creator_id: creator, page, page_size: 25 })
       .then((r) => {
         setTests(r.results as unknown as TestItem[]);
         if (r.statuses) setStatuses(r.statuses);
+        setAuthors(r.authors ?? []);
         if (r.stats) setStats(r.stats);
         if (r.total !== undefined) setTotalCount(r.total);
         if (r.total_pages !== undefined) setTotalPages(r.total_pages);
@@ -104,7 +111,7 @@ export default function PanelTests() {
       })
       .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Yuklashda xatolik.'))
       .finally(() => setLoading(false));
-  }, [q, status, subject, audience, page]);
+  }, [q, status, subject, audience, creator, page]);
 
   useEffect(() => {
     const id = setTimeout(load, 250);
@@ -390,12 +397,15 @@ export default function PanelTests() {
             </option>
           ))}
         </select>
-        <input
-          style={{ width: '160px' }}
-          placeholder="Fan (Subject)"
-          value={subject}
-          onChange={(e) => { setSubject(e.target.value); setPage(1); }}
-        />
+        <select aria-label={t('subject')} value={subject} onChange={(e) => { setSubject(e.target.value); setPage(1); }}>
+          <option value="">{t('subject')}</option>
+          {['uzbek', 'english', 'biology', 'chemistry', 'law'].map((value) => <option key={value} value={value}>{t(`subject_${value}`, value)}</option>)}
+        </select>
+        {authors.length > 0 && <select aria-label={t('panel_author', 'Author')} value={creator}
+          onChange={(event) => { setCreator(event.target.value); setPage(1); }}>
+          <option value="">{t('panel_author', 'Author')}</option>
+          {authors.map((author) => <option key={author.id} value={author.id}>{`${author.first_name} ${author.last_name}`.trim() || author.email}</option>)}
+        </select>}
         <select
           aria-label={t('panel_audience_filter')}
           value={audience}
@@ -502,6 +512,8 @@ export default function PanelTests() {
                 const tasks = x.assignments_count ?? 0;
                 const menu = [
                   { id: 'edit', label: t('pt_edit'), onClick: () => navigate(`/panel/tests/${x.id}/edit`) },
+                  { id: 'preview', label: t('pt_preview_test', 'Preview test'), onClick: () => navigate(`/tests/${x.id}`) },
+                  { id: 'results', label: t('pt_results_history', 'Result history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
                   { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
                   x.status === 'archived'
                     ? { id: 'restore', label: t('panel_restore_test'), onClick: () => void restoreSingle(x.id) }
@@ -509,7 +521,13 @@ export default function PanelTests() {
                   ...(x.status === 'published'
                     ? [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]
                     : []),
-                  { id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) },
+                  ...(x.status !== 'archived'
+                    ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
+                    : []),
+                  ...(isPlatformAdmin(user) ? [{
+                    id: 'permanent-delete', label: t('pt_delete_review', 'Review permanent deletion'),
+                    danger: true, onClick: () => setPermanentTarget(x),
+                  }] : []),
                 ];
 
                 return (
@@ -687,6 +705,18 @@ export default function PanelTests() {
         danger={singleConfirm?.mode === 'delete'}
         loading={singleBusy}
       />
+
+      {permanentTarget && <TestPermanentDeletion
+        key={permanentTarget.id}
+        test={permanentTarget}
+        onClose={() => setPermanentTarget(null)}
+        onDeleted={() => {
+          setPermanentTarget(null);
+          setSelectedIds((ids) => ids.filter((id) => id !== permanentTarget.id));
+          setSuccessMsg(t('pt_deleted_permanently', 'Test permanently deleted.'));
+          load();
+        }}
+      />}
 
       {/* Visibility Audit Modal */}
       <Modal

@@ -162,11 +162,26 @@ class User(AbstractUser):
     )
 
     # -- Anti-fraud & Security ------------------------------------------------
+    session_version = models.PositiveBigIntegerField(default=0, editable=False)
     fraud_strikes = models.PositiveIntegerField(
         _("fraud strikes"),
         default=0,
         help_text=_("Qalbaki chek yuklashlar soni."),
     )
+
+    def _get_session_auth_hash(self, secret=None):
+        from django.utils.crypto import salted_hmac
+
+        password_hash = super()._get_session_auth_hash(secret=secret)
+        if not self.session_version:
+            return password_hash
+        return salted_hmac(
+            "apps.accounts.user.session_version",
+            f"{password_hash}:{self.session_version}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
+
     is_banned = models.BooleanField(
         _("bloklangan"),
         default=False,
@@ -790,6 +805,35 @@ class ReferralHistory(models.Model):
 
     def __str__(self) -> str:
         return f"{self.referrer} -> {self.referred_user} ({self.referral_code})"
+
+
+class AdministrativeAuditQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Administrative audit events are append-only.")
+
+    def delete(self):
+        raise ValueError("Administrative audit events are retained.")
+
+
+class AdministrativeAuditEvent(models.Model):
+    """Append-only record for sensitive actions, independent of the target's lifetime."""
+
+    actor_id = models.PositiveBigIntegerField()
+    subject_id = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=40, db_index=True)
+    reason = models.CharField(max_length=500, blank=True)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = AdministrativeAuditQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Administrative audit events are append-only.")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Administrative audit events are retained.")
 
 
 class EducationalXPEvent(models.Model):

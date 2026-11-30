@@ -55,6 +55,7 @@ export interface GroupMembershipHistoryItem {
 export interface SchoolGroup {
   id: number;
   name: string;
+  subject: string;
   description: string;
   status?: 'active' | 'archived';
   invite_code?: string;

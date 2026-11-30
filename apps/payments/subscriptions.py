@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
@@ -107,6 +108,8 @@ def grant_subscription(
         duration = timedelta(days=int(days or plan.duration_days or 30))
     now = timezone.now()
 
+    # There may be no subscription row on the customer's first purchase.
+    get_user_model().objects.select_for_update().only("pk").get(pk=user.pk)
     existing = UserSubscription.objects.select_for_update().filter(user=user).first()
 
     if existing is None:
@@ -196,10 +199,11 @@ def revoke_subscription(
     user, *, actor=None, reason: str = "", status: str = UserSubscription.Status.REVOKED
 ) -> bool:
     """Administratively revoke the active subscription (history preserved)."""
+    get_user_model().objects.select_for_update().only("pk").get(pk=user.pk)
     subscription = (
         UserSubscription.objects.select_for_update().filter(user=user).first()
     )
-    if subscription is None:
+    if subscription is None or subscription.status == status:
         return False
     subscription.status = status
     subscription.cancelled_at = timezone.now()

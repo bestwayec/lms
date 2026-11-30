@@ -15,7 +15,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
+from apps.accounts.services.session_tokens import SessionRefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .serializers import (
@@ -80,7 +80,7 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        refresh = RefreshToken.for_user(user)
+        refresh = SessionRefreshToken.for_user(user)
 
         return Response(
             {
@@ -232,7 +232,7 @@ class LogoutView(APIView):
             )
 
         try:
-            token = RefreshToken(refresh_token)
+            token = SessionRefreshToken(refresh_token)
             token.blacklist()
         except Exception:
             return Response(
@@ -420,10 +420,9 @@ class SessionStatusView(APIView):
         tokens = None
         user_data = None
         if authed:
-            from rest_framework_simplejwt.tokens import RefreshToken
             from apps.accounts.access import is_platform_admin
 
-            refresh = RefreshToken.for_user(user)
+            refresh = SessionRefreshToken.for_user(user)
             tokens = {
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
@@ -745,7 +744,7 @@ class TelegramWidgetAuthView(APIView):
         request.session.set_expiry(60 * 60 * 24 * 30)
         get_token(request)
 
-        refresh = RefreshToken.for_user(user)
+        refresh = SessionRefreshToken.for_user(user)
 
         is_admin = is_platform_admin(user)
         return Response(

@@ -1079,13 +1079,17 @@ def duplicate_test(user, test: Test) -> Test:
 
 @transaction.atomic
 def delete_draft_test(user, test: Test) -> None:
-    """Delete a draft test if it has no real student answers."""
+    """Apply the same retention rules as the control panel."""
+    from apps.tests.admin_test_service import delete_test_content
+
+    test = Test.objects.select_for_update().get(pk=test.pk)
     if not owns_test(user, test):
         raise StudioError("unauthorized")
-    if has_real_answers(test):
-        raise StudioConflict("has_attempts")
-    _clear_content(test)
-    test.delete()
+    permitted, message, impact = delete_test_content(test, user)
+    if not permitted:
+        if impact["attempts_count"]:
+            raise StudioConflict("has_attempts")
+        raise StudioConflict(message)
 
 
 def parse_csv_test_file(content: str | bytes, default_section: str = "GENERAL") -> dict[str, Any]:

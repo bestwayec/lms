@@ -1,540 +1,213 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal } from '../components/ui';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
+import { Ellipsis } from 'lucide-react';
+import { useAuth } from '../auth/authState';
+import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
-import { Auth, Panel } from '../lib/api';
-import { formatDate, str } from '../lib/billingPanelGames';
+import { Panel, type PanelUser } from '../lib/api';
+import { formatDate } from '../lib/billingPanelGames';
 
-/**
- * Users admin — parity with templates/panel/user_list.html.
- * Backend: GET /api/v1/panel/users/?q=&role=&status=&joined=
- * (joined: today/7d/30d), POST .../role/ (role), POST .../block/ (toggle),
- * POST .../grant-subscription/ (grant PRO/Premium).
- * Self-demote/self-block are rejected by the API — surfaced as errors.
- */
+const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
+type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
+type Action = { kind: 'details' | 'subscription' | 'status'; user: PanelUser };
+
+function displayName(user: PanelUser) {
+  return user.full_name || user.email;
+}
+
 export default function PanelUsers() {
   const { t } = useLang();
-  const [users, setUsers] = useState<Record<string, unknown>[]>([]);
-  const [roles, setRoles] = useState<{ value: string; label: string }[]>([]);
+  const { user: actor } = useAuth();
+  const [filters, setFilters] = useState({ q: '', role: '', status: '', joined: '', plan: '', center: '', subject: '' });
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<UsersPage>();
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState('');
-  const [role, setRole] = useState('');
-  const [status, setStatus] = useState('');
-  const [joined, setJoined] = useState('');
-  const [meId, setMeId] = useState<number | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  // Grant Subscription Modal State
-  const [grantModalUser, setGrantModalUser] = useState<Record<string, unknown> | null>(null);
-  const [grantPlanType, setGrantPlanType] = useState<'pro' | 'premium'>('pro');
-  const [grantDays, setGrantDays] = useState<number>(30);
-  const [grantLoading, setGrantLoading] = useState<boolean>(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [reload, setReload] = useState(0);
+  const [action, setAction] = useState<Action>();
+  const [statusBusy, setStatusBusy] = useState(false);
 
   useEffect(() => {
-    Auth.me()
-      .then((me) => setMeId(me.id))
-      .catch(() => undefined);
-  }, []);
+    let current = true;
+    const timer = window.setTimeout(() => {
+      Panel.users({ ...filters, page: String(page) }).then((result) => {
+        if (current) { setData(result); setError(''); }
+      }).catch((err: unknown) => {
+        if (current) setError(err instanceof Error ? err.message : t('error'));
+      }).finally(() => { if (current) setLoading(false); });
+    }, 200);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [filters, page, reload, t]);
 
-  const load = useCallback(() => {
+  function changeFilter(key: keyof typeof filters, value: string) {
     setLoading(true);
-    const params: Record<string, string> = {};
-    if (q) params.q = q;
-    if (role) params.role = role;
-    if (status) params.status = status;
-    if (joined) params.joined = joined;
-    Panel.users(params)
-      .then((r) => {
-        setUsers(r.results as unknown as Record<string, unknown>[]);
-        setRoles(r.roles);
-        setErr(null);
-      })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Failed.'))
-      .finally(() => setLoading(false));
-  }, [q, role, status, joined]);
+    setFilters((previous) => ({ ...previous, [key]: value }));
+    setPage(1);
+  }
 
-  const [isDebouncing, setIsDebouncing] = useState(true);
+  function changed(msg: string) {
+    setMessage(msg);
+    setAction(undefined);
+    setReload((count) => count + 1);
+  }
 
-  useEffect(() => {
-    const id = setTimeout(() => {
-      setIsDebouncing(false);
-      load();
-    }, 250);
-    return () => clearTimeout(id);
-  }, [load]);
-
-  const setR = async (id: number | string, r: string) => {
-    try {
-      await Panel.setRole(id, r);
-      setErr(null);
-      load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : t('panel_msg_invalid_role'));
-    }
+  const editable = (user: PanelUser) => actor?.id !== user.id && (actor?.is_superuser || (!user.is_superuser && user.role !== 'admin'));
+  const options = {
+    role: data?.roles.map((r) => [r.value, r.label]) ?? [],
+    status: [['active', t('panel_active')], ['blocked', t('panel_blocked')]],
+    plan: [['free', 'Free'], ['pro', 'PRO'], ['premium', 'Premium']],
+    center: data?.centers?.map((center) => [String(center.id), center.name]) ?? [],
+    subject: subjects.map((subject) => [subject, t(`subject_${subject}`, subject)]),
+    joined: [['today', t('panel_joined_today')], ['7d', t('panel_joined_7d')], ['30d', t('panel_joined_30d')]],
   };
+  const filterLabels = { role: t('role'), status: t('status_header'), plan: t('pu_subscription', 'Subscription'), center: t('enterprise_title'), subject: t('subject'), joined: t('panel_joined') };
 
-  const toggle = async (id: number | string, blocked: boolean) => {
-    if (!window.confirm(blocked ? t('panel_confirm_unblock') : t('panel_confirm_block'))) return;
-    try {
-      await Panel.toggleBlock(id);
-      setErr(null);
-      load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed.');
-    }
-  };
-
-  const handleGrant = async () => {
-    if (!grantModalUser) return;
-    setGrantLoading(true);
-    try {
-      const res = await Panel.grantSubscription(grantModalUser.id as number, grantPlanType, grantDays);
-      setSuccessMsg(res.message);
-      setGrantModalUser(null);
-      setErr(null);
-      load();
-      setTimeout(() => setSuccessMsg(null), 6000);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Obuna berishda xatolik yuz berdi.');
-    } finally {
-      setGrantLoading(false);
-    }
-  };
-
-  const isBusy = loading || isDebouncing;
-
-  return (
-    <div>
-      <style>{`
-        @media (min-width: 768px) {
-          .panel-mobile-cards { display: none !important; }
-        }
-      `}</style>
-      <h1>{t('users')}</h1>
-      <p className="muted">{t('panel_users_by_role')}</p>
-      {err && (
-        <div style={{ marginBottom: 14 }}>
-          <Alert tone="danger" onClose={() => setErr(null)}>
-            {err}
-          </Alert>
-        </div>
-      )}
-      {successMsg && (
-        <div style={{ marginBottom: 14 }}>
-          <Alert tone="success" onClose={() => setSuccessMsg(null)}>
-            ✓ {successMsg}
-          </Alert>
-        </div>
-      )}
-      <div className="toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-        <input
-          placeholder={t('panel_search_users')}
-          value={q}
-          onChange={(e) => { setIsDebouncing(true); setQ(e.target.value); }}
-          style={{ flex: '1 1 200px', width: '100%', fontSize: '16px', minHeight: '42px', boxSizing: 'border-box' }}
-        />
-        <select value={role} onChange={(e) => { setIsDebouncing(true); setRole(e.target.value); }} style={{ minHeight: '42px' }}>
-          <option value="">
-            {t('all')} · {t('role')}
-          </option>
-          {roles.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-        <select value={status} onChange={(e) => { setIsDebouncing(true); setStatus(e.target.value); }} style={{ minHeight: '42px' }}>
-          <option value="">
-            {t('all')} · {t('status_header')}
-          </option>
-          <option value="active">{t('panel_active')}</option>
-          <option value="blocked">{t('panel_blocked')}</option>
-        </select>
-        <select value={joined} onChange={(e) => { setIsDebouncing(true); setJoined(e.target.value); }} style={{ minHeight: '42px' }}>
-          <option value="">{t('panel_joined')}</option>
-          <option value="today">{t('panel_joined_today')}</option>
-          <option value="7d">{t('panel_joined_7d')}</option>
-          <option value="30d">{t('panel_joined_30d')}</option>
-        </select>
-      </div>
-
-      {isBusy ? (
-        <div style={{ display: 'grid', gap: 12, padding: '24px 0' }}>
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="card animate-pulse" style={{ padding: 16, borderRadius: 14, background: 'var(--card)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-                <div style={{ height: 18, width: '45%', background: 'rgba(255,255,255,0.08)', borderRadius: 6 }} />
-                <div style={{ height: 18, width: '20%', background: 'rgba(255,255,255,0.08)', borderRadius: 6 }} />
-              </div>
-              <div style={{ height: 14, width: '65%', background: 'rgba(255,255,255,0.05)', borderRadius: 4, marginBottom: 12 }} />
-              <div style={{ height: 32, width: '100%', background: 'rgba(255,255,255,0.04)', borderRadius: 8 }} />
-            </div>
-          ))}
-        </div>
-      ) : users.length === 0 ? (
-        <p className="muted" style={{ padding: '24px 0', textAlign: 'center' }}>{t('panel_no_users')}</p>
-      ) : (
-        <>
-          {/* Mobile User Cards (< 768px) */}
-          <div className="panel-mobile-cards block md:hidden" style={{ gap: 12 }}>
-            {users.map((u) => {
-              const isMe = meId !== null && Number(u.id) === meId;
-              const blocked = !u.is_active;
-              const planStr = str(u.plan || 'free').toLowerCase();
-              const hasPro = Boolean(u.has_pro || planStr === 'pro' || planStr === 'premium');
-              const expDate = str(u.subscription_expires_at);
-              const displayName = (() => {
-                const fn = str(u.full_name).trim();
-                const em = str(u.email).trim();
-                if (fn && fn !== em) return fn;
-                if (em.startsWith('tg_') || em.includes('@tma')) return `Foydalanuvchi #${u.id}`;
-                return em || `Foydalanuvchi #${u.id}`;
-              })();
-
-              return (
-                <div
-                  key={`card-${str(u.id)}`}
-                  className="card"
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: 14,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {/* Card Header: Name, You badge, Status */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-                      <strong style={{ fontSize: '0.95rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {displayName}
-                      </strong>
-                      {isMe && <span className="badge">{t('panel_you')}</span>}
-                    </div>
-                    <span className={`badge ${u.is_active ? 'green' : 'rose'}`} style={{ flexShrink: 0, fontSize: '0.72rem' }}>
-                      {u.is_active ? t('panel_active') : t('panel_blocked')}
-                    </span>
-                  </div>
-
-                  {/* Card Meta: Email/Telegram SSO & Date */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--muted)', minWidth: 0 }}>
-                    <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {str(u.email).startsWith('tg_') || str(u.email).includes('@tma') ? (
-                        <span
-                          className="badge"
-                          style={{
-                            background: 'var(--info-bg)',
-                            color: 'var(--info-text)',
-                            border: '1px solid var(--info-border)',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                          }}
-                        >
-                          📱 Telegram SSO
-                        </span>
-                      ) : (
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{str(u.email)}</span>
-                      )}
-                    </div>
-                    <span style={{ flexShrink: 0, marginLeft: 8 }}>{formatDate(u.date_joined)}</span>
-                  </div>
-
-                  {/* Card Controls: Role & Subscription */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>Roli:</span>
-                      <select
-                        value={str(u.role)}
-                        onChange={(e) => setR(u.id as number, e.target.value)}
-                        aria-label="role"
-                        style={{ padding: '3px 8px', fontSize: '0.82rem', borderRadius: 6, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)' }}
-                      >
-                        {roles.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      {str(u.role) === 'admin' ? (
-                        <span className="badge" style={{ background: 'var(--warning-bg)', color: 'var(--warning-text)', fontWeight: 700, fontSize: '0.75rem' }}>
-                          👑 Admin
-                        </span>
-                      ) : hasPro ? (
-                        <span className="badge" style={{ background: 'var(--success-bg)', color: 'var(--success-text)', fontWeight: 700, fontSize: '0.75rem' }} title={expDate ? `${expDate} gacha` : undefined}>
-                          ⭐ {planStr.toUpperCase()}
-                        </span>
-                      ) : (
-                        <span className="badge muted" style={{ fontSize: '0.75rem' }}>Free</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Card Actions: PRO Grant & Block */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      style={{
-                        flex: 1,
-                        background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                        color: '#fff',
-                        border: 'none',
-                        fontWeight: 700,
-                        fontSize: '12px',
-                        padding: '7px 12px',
-                        borderRadius: 8,
-                        cursor: 'pointer',
-                        textAlign: 'center',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 4,
-                      }}
-                      onClick={() => {
-                        setGrantModalUser(u);
-                        setGrantPlanType('pro');
-                        setGrantDays(30);
-                        setErr(null);
-                      }}
-                    >
-                      <span>⚡</span> PRO Berish
-                    </button>
-                    {!isMe && (
-                      <button
-                        type="button"
-                        className={`btn sm ${blocked ? 'ghost' : 'danger'}`}
-                        style={{ flexShrink: 0, padding: '7px 12px', fontSize: '12px', borderRadius: 8 }}
-                        onClick={() => toggle(u.id as number, blocked)}
-                      >
-                        {blocked ? `✓ ${t('panel_unblock')}` : `🚫 ${t('panel_block')}`}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Desktop Table (>= 768px) */}
-          <div className="table-wrap hidden md:block">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>{t('th_student')}</th>
-                  <th>{t('email')}</th>
-                  <th>{t('role')}</th>
-                  <th>Obuna (Tarif)</th>
-                  <th>{t('status_header')}</th>
-                  <th>{t('date')}</th>
-                  <th>{t('actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u) => {
-                  const isMe = meId !== null && Number(u.id) === meId;
-                  const blocked = !u.is_active;
-                  const planStr = str(u.plan || 'free').toLowerCase();
-                  const hasPro = Boolean(u.has_pro || planStr === 'pro' || planStr === 'premium');
-                  const expDate = str(u.subscription_expires_at);
-
-                  return (
-                    <tr key={str(u.id)}>
-                      <td>
-                        {(() => {
-                          const fn = str(u.full_name).trim();
-                          const em = str(u.email).trim();
-                          if (fn && fn !== em) return fn;
-                          if (em.startsWith('tg_') || em.includes('@tma')) return `Foydalanuvchi #${u.id}`;
-                          return em || `Foydalanuvchi #${u.id}`;
-                        })()}
-                        {isMe && (
-                          <>
-                            {' '}
-                            <span className="badge">{t('panel_you')}</span>
-                          </>
-                        )}
-                      </td>
-                      <td>
-                        {str(u.email).startsWith('tg_') || str(u.email).includes('@tma') ? (
-                          <span
-                            className="badge"
-                            style={{
-                              background: 'var(--info-bg)',
-                              color: 'var(--info-text)',
-                              border: '1px solid var(--info-border)',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                            }}
-                          >
-                            📱 Telegram SSO
-                          </span>
-                        ) : (
-                          <small className="muted">{str(u.email)}</small>
-                        )}
-                      </td>
-                      <td>
-                        <select
-                          value={str(u.role)}
-                          onChange={(e) => setR(u.id as number, e.target.value)}
-                          aria-label="role"
-                        >
-                          {roles.map((r) => (
-                            <option key={r.value} value={r.value}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        {str(u.role) === 'admin' ? (
-                          <span className="badge" style={{ background: 'var(--warning-bg)', color: 'var(--warning-text)', fontWeight: 700 }}>
-                            👑 Admin
-                          </span>
-                        ) : hasPro ? (
-                          <div>
-                            <span className="badge" style={{ background: 'var(--success-bg)', color: 'var(--success-text)', fontWeight: 700 }}>
-                              ⭐ {planStr.toUpperCase()}
-                            </span>
-                            {expDate && (
-                              <div className="muted" style={{ fontSize: '11px', marginTop: '2px' }}>
-                                {expDate} gacha
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="badge muted">Free</span>
-                        )}
-                      </td>
-                      <td>
-                        <span className={`badge ${u.is_active ? 'green' : 'rose'}`}>
-                          {u.is_active ? t('panel_active') : t('panel_blocked')}
-                        </span>
-                      </td>
-                      <td>
-                        <small className="muted">{formatDate(u.date_joined)}</small>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          <button
-                            className="btn sm"
-                            style={{ background: 'var(--brand-gold-strong)', color: '#16251C', border: 'none', fontWeight: 600, fontSize: '11px', padding: '4px 8px', borderRadius: '6px', cursor: 'pointer' }}
-                            onClick={() => {
-                              setGrantModalUser(u);
-                              setGrantPlanType('pro');
-                              setGrantDays(30);
-                              setErr(null);
-                            }}
-                            title="Foydalanuvchiga bepul obuna berish"
-                          >
-                            ⭐ PRO Berish
-                          </button>
-                          {isMe ? (
-                            <span className="muted small">—</span>
-                          ) : (
-                            <button
-                              className="btn sm danger"
-                              onClick={() => toggle(u.id as number, blocked)}
-                            >
-                              {blocked ? t('panel_unblock') : t('panel_block')}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      {/* Grant Subscription Modal */}
-      <Modal
-        open={Boolean(grantModalUser)}
-        onClose={() => {
-          if (!grantLoading) setGrantModalUser(null);
-        }}
-        title="⭐ Bepul Obuna Biriktirish"
-        subtitle={
-          grantModalUser
-            ? `${str(grantModalUser.full_name) || str(grantModalUser.email) || `ID #${grantModalUser.id}`} uchun cheksiz ruxsat taqdim etish`
-            : undefined
-        }
-        maxWidth={440}
-        footer={
-          <>
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => setGrantModalUser(null)}
-              disabled={grantLoading}
-            >
-              Bekor qilish
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={handleGrant}
-              disabled={grantLoading}
-            >
-              {grantLoading ? 'Yuklanmoqda...' : 'Tasdiqlash va Berish'}
-            </button>
-          </>
-        }
-      >
-        {err && (
-          <div style={{ marginBottom: 14 }}>
-            <Alert tone="danger" onClose={() => setErr(null)}>
-              {err}
-            </Alert>
-          </div>
-        )}
-
-        <div style={{ marginBottom: '14px' }}>
-          <label
-            htmlFor="panel-grant-plan"
-            style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '6px' }}
-          >
-            Obuna Rejasi
-          </label>
-          <select
-            id="panel-grant-plan"
-            value={grantPlanType}
-            onChange={(e) => setGrantPlanType(e.target.value as 'pro' | 'premium')}
-            style={{ width: '100%' }}
-          >
-            <option value="pro">⭐ PRO — Cheksiz testlar, kunlik 50 AI, Mock testlar</option>
-            <option value="premium">💎 PREMIUM — Mutlaq to'liq ruxsat, ustoz vositalari</option>
-          </select>
-        </div>
-
-        <div style={{ marginBottom: '4px' }}>
-          <label
-            htmlFor="panel-grant-days"
-            style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '6px' }}
-          >
-            Obuna Muddati
-          </label>
-          <select
-            id="panel-grant-days"
-            value={grantDays}
-            onChange={(e) => setGrantDays(Number(e.target.value))}
-            style={{ width: '100%' }}
-          >
-            <option value={30}>📅 1 Oy (30 kun)</option>
-            <option value={90}>📅 3 Oy (90 kun)</option>
-            <option value={180}>📅 6 Oy (180 kun)</option>
-            <option value={365}>🎉 1 Yil (365 kun)</option>
-          </select>
-        </div>
-      </Modal>
+  return <div className="pu-page">
+    <h1>{t('users')}</h1>
+    {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
+    {message && <Alert tone="success" onClose={() => setMessage('')}>{message}</Alert>}
+    <div className="pu-filters">
+      <input type="search" aria-label={t('panel_search_users')} placeholder={t('panel_search_users')}
+        value={filters.q} onChange={(event) => changeFilter('q', event.target.value)} />
+      {(Object.keys(options) as (keyof typeof options)[]).map((key) => <select key={key} aria-label={filterLabels[key]}
+        value={filters[key]} onChange={(event) => changeFilter(key, event.target.value)}>
+        <option value="">{filterLabels[key]}</option>
+        {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>)}
     </div>
-  );
+    <section aria-busy={loading}>
+      {loading && !data ? <p role="status" className="muted">{t('loading')}</p> : !data?.results.length ? (
+        <p className="muted">{t('panel_no_users')}</p>
+      ) : <div className="pu-list">
+        <div className="pu-list__head" aria-hidden="true"><span>{t('users')}</span><span>{t('role')}</span>
+          <span>{t('status_header')}</span><span>{t('pu_subscription', 'Subscription')}</span><span>{t('panel_joined')}</span><span />
+        </div>
+        {data.results.map((user) => <article key={user.id} className="pu-row" aria-label={displayName(user)}>
+          <div className="pu-row__identity"><strong>{displayName(user)}</strong><small>{user.email}</small></div>
+          <span>{data.roles.find(({ value }) => value === user.role)?.label ?? user.role}</span>
+          <span className={`badge ${user.is_active ? 'green' : 'rose'}`}>{t(user.is_active ? 'panel_active' : 'panel_blocked')}</span>
+          <span>{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
+          <small className="pu-row__joined">{formatDate(user.date_joined)}</small>
+          <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={18} aria-hidden /></span>} items={[
+            { id: 'details', label: t('pu_account', 'Account details'), onClick: () => setAction({ kind: 'details', user }) },
+            { id: 'subscription', label: t('pu_subscription', 'Subscription'), onClick: () => setAction({ kind: 'subscription', user }) },
+            ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
+          ]} />
+        </article>)}
+      </div>}
+    </section>
+    {data && data.total_pages > 1 && <nav className="pt-pager" aria-label={t('pu_user_pages', 'User pages')}>
+      <button type="button" className="btn" disabled={loading || data.page <= 1} onClick={() => { setLoading(true); setPage(data.page - 1); }}>{t('pt_prev')}</button>
+      <span>{data.page} / {data.total_pages} · {data.total}</span>
+      <button type="button" className="btn" disabled={loading || data.page >= data.total_pages} onClick={() => { setLoading(true); setPage(data.page + 1); }}>{t('pt_next')}</button>
+    </nav>}
+    {action?.kind === 'details' && <AccountDetails key={action.user.id} user={action.user} editable={Boolean(editable(action.user))}
+      roles={data?.roles ?? []} allowAdminRole={Boolean(actor?.is_superuser)} close={() => setAction(undefined)} done={changed} />}
+    {action?.kind === 'subscription' && <SubscriptionEditor key={action.user.id} user={action.user} close={() => setAction(undefined)} done={changed} />}
+    <ConfirmDialog open={action?.kind === 'status'} title={t(action?.user.is_active ? 'panel_block' : 'panel_unblock')}
+      message={t(action?.user.is_active ? 'panel_confirm_block' : 'panel_confirm_unblock')}
+      danger={action?.user.is_active} loading={statusBusy} onClose={() => { if (!statusBusy) setAction(undefined); }}
+      onConfirm={async () => {
+        if (!action || statusBusy) return;
+        setStatusBusy(true);
+        try { await Panel.setUserActive(action.user.id, !action.user.is_active); changed(t('pu_saved', 'Changes saved.')); }
+        catch (err) { setError(err instanceof Error ? err.message : t('error')); setAction(undefined); }
+        finally { setStatusBusy(false); }
+      }} />
+  </div>;
+}
+
+function AccountDetails({ user, editable, allowAdminRole, roles, close, done }: {
+  user: PanelUser; editable: boolean; allowAdminRole: boolean; roles: UsersPage['roles']; close: () => void; done: (message: string) => void;
+}) {
+  const { t } = useLang();
+  const [first, setFirst] = useState(user.first_name);
+  const [last, setLast] = useState(user.last_name);
+  const [role, setRole] = useState(user.role);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !editable) return;
+    setBusy(true);
+    try {
+      if (first !== user.first_name || last !== user.last_name || role !== user.role) {
+        await Panel.updateUser(user.id, {
+          ...(first !== user.first_name && { first_name: first }),
+          ...(last !== user.last_name && { last_name: last }),
+          ...(role !== user.role && { role }),
+        });
+      }
+      done(t('pu_saved', 'Changes saved.'));
+    } catch (err) { setError(err instanceof Error ? err.message : t('error')); }
+    finally { setBusy(false); }
+  }
+  return <Modal open title={t('pu_account', 'Account details')} subtitle={user.email} onClose={() => { if (!busy) close(); }}
+    footer={<><button className="btn" disabled={busy} onClick={close}>{t('pt_cancel')}</button>
+      {editable && <button type="submit" form="account-details" disabled={busy} className="btn primary">{t('save')}</button>}</>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    {(user.center || user.branch) && <p className="muted">{[user.center, user.branch].filter(Boolean).join(' · ')}</p>}
+    <form className="pu-form" id="account-details" onSubmit={submit}>
+      <label>{t('first_name', 'First name')}<input value={first} maxLength={150} readOnly={!editable} onChange={(event) => setFirst(event.target.value)} /></label>
+      <label>{t('last_name', 'Last name')}<input value={last} maxLength={150} readOnly={!editable} onChange={(event) => setLast(event.target.value)} /></label>
+      <label>{t('role')}<select value={role} disabled={!editable} onChange={(event) => setRole(event.target.value)}>
+        {roles.filter(({ value }) => allowAdminRole || value !== 'admin' || value === user.role).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+    </form>
+  </Modal>;
+}
+
+function SubscriptionEditor({ user, close, done }: { user: PanelUser; close: () => void; done: (message: string) => void }) {
+  const { t } = useLang();
+  const [plan, setPlan] = useState('pro');
+  const [days, setDays] = useState(30);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof Panel.subscriptionHistory>>['history']>();
+  const requestId = useRef<string | undefined>(undefined);
+  const inFlight = useRef(false);
+  useEffect(() => {
+    let current = true;
+    Panel.subscriptionHistory(user.id).then((result) => { if (current) setHistory(result.history); })
+      .catch((err: unknown) => { if (current) setError(err instanceof Error ? err.message : t('error')); });
+    return () => { current = false; };
+  }, [user.id, t]);
+
+  async function update(revoke: boolean) {
+    if (!reason.trim() || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (revoke) {
+        await Panel.revokeSubscription(user.id, reason);
+        done(t('pu_saved', 'Changes saved.'));
+      } else {
+        requestId.current ??= crypto.randomUUID();
+        const result = await Panel.grantSubscription(user.id, { plan_type: plan, days, reason, request_id: requestId.current });
+        done(result.message);
+      }
+    } catch (err) { setError(err instanceof Error ? err.message : t('error')); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+
+  return <Modal open title={t('pu_subscription', 'Subscription')} subtitle={displayName(user)} onClose={() => { if (!busy) close(); }}
+    footer={<><button className="btn" disabled={busy} onClick={close}>{t('pt_cancel')}</button>
+      {user.subscription_active && <button className="btn danger" type="button" disabled={busy || !reason.trim()} onClick={() => void update(true)}>{t('pu_revoke', 'Revoke subscription')}</button>}
+      <button className="btn primary" type="submit" form="account-subscription" disabled={busy || !reason.trim()}>{t('pu_grant', 'Grant or extend')}</button>
+    </>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <p>{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <> · {formatDate(user.subscription_expires_at)}</>}</p>
+    <form className="pu-form" id="account-subscription" onSubmit={(event) => { event.preventDefault(); void update(false); }}>
+      <label>{t('pu_subscription', 'Subscription')}<select value={plan} disabled={busy} onChange={(event) => { requestId.current = undefined; setPlan(event.target.value); }}><option value="pro">PRO</option><option value="premium">Premium</option></select></label>
+      <label>{t('pu_duration_days', 'Duration in days')}<input type="number" min={1} max={3650} required value={days} disabled={busy} onChange={(event) => { requestId.current = undefined; setDays(Number(event.target.value)); }} /></label>
+      <label>{t('pt_delete_reason', 'Administrative reason')}<textarea rows={3} maxLength={500} required value={reason} disabled={busy} onChange={(event) => { requestId.current = undefined; setReason(event.target.value); }} /></label>
+    </form>
+    <h3>{t('pu_subscription_history', 'Subscription history')}</h3>
+    {history?.length ? <ul className="pu-history">{history.map((entry, index) => <li key={`${entry.created_at}-${index}`}>
+      <strong>{t(`pu_event_${entry.action}`, entry.action)}{entry.details.plan && ` · ${entry.details.plan.toUpperCase()}`}</strong>
+      <small>{formatDate(entry.created_at)}{entry.details.reason && ` · ${entry.details.reason}`}</small>
+    </li>)}</ul> : <p className="muted">{history ? t('pu_no_history', 'No subscription activity yet.') : t('loading')}</p>}
+  </Modal>;
 }

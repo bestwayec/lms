@@ -28,9 +28,9 @@ def _jwt_auth(request):
     Django session user only when CSRF checks succeed on unsafe methods.
     """
     try:
-        from rest_framework_simplejwt.authentication import JWTAuthentication
+        from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
-        authenticated = JWTAuthentication().authenticate(request)
+        authenticated = SessionJWTAuthentication().authenticate(request)
         if authenticated:
             return authenticated[0]
     except Exception:

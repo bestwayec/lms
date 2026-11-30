@@ -15,7 +15,7 @@ from rest_framework.decorators import (
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +214,7 @@ def card_info_view(request):
 
 @csrf_exempt
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, CsrfExemptSessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 @parser_classes([MultiPartParser, FormParser])
 def payment_receipt_upload_view(request):
@@ -287,7 +287,7 @@ def payment_receipt_upload_view(request):
 
 @csrf_exempt
 @api_view(["GET"])
-@authentication_classes([JWTAuthentication, CsrfExemptSessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
 @permission_classes([IsAuthenticated])
 def my_payment_receipts_view(request):
     """GET /api/v1/payments/my-receipts/ — User's uploaded payment receipts."""
@@ -298,7 +298,7 @@ def my_payment_receipts_view(request):
 @api_view(["POST"])
 # Approving a receipt grants a paid plan, so a *session* caller must pass Django's CSRF
 # check (SessionAuthentication enforces it); JWT callers are unaffected by CSRF.
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def receipt_review_view(request, receipt_id: int):
     """

@@ -1,3 +1,4 @@
+import { workspaceLanding } from '../lib/routeTitle';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BarChart3, FileText, Home, ShieldCheck, Trophy, User, Users } from 'lucide-react';
@@ -130,10 +131,10 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
       : workspace === 'teacher'
       ? [
           {
-            to: '/dashboard',
+            to: workspaceLanding('teacher', user),
             label: t('bnav_home', 'Kabinet'),
             Icon: Home,
-            isActive: pathname === '/' || pathname === '/dashboard',
+            isActive: pathname === workspaceLanding('teacher', user) || pathname === '/dashboard',
           },
           {
             to: '/groups',
@@ -163,10 +164,10 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
         ]
       : [
           {
-            to: user ? '/dashboard' : '/',
+            to: user ? workspaceLanding('student', user) : '/',
             label: t('bnav_home', 'Bosh sahifa'),
             Icon: Home,
-            isActive: pathname === '/' || pathname === '/dashboard',
+            isActive: pathname === '/' || pathname === workspaceLanding('student', user),
           },
           {
             to: '/tests',

@@ -1700,12 +1700,29 @@ export interface PanelAiMetricsResponse {
   >;
 }
 
+export interface PanelUser {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+  is_superuser: boolean;
+  center: string;
+  branch: string;
+  date_joined: string;
+  plan: string;
+  subscription_expires_at: string | null;
+  subscription_active: boolean;
+}
+
 export const Panel = {
   dashboard: () => api<PanelDashboardResponse>('/api/v1/panel/dashboard/'),
   aiMetrics: () => api<PanelAiMetricsResponse>('/api/v1/panel/ai-metrics/'),
   cohorts: () => api<CohortAnalyticsResponse>('/api/v1/panel/analytics/cohorts/'),
   tests: (
-    qOrParams: string | { q?: string; status?: string; subject?: string; audience?: string; page?: number; page_size?: number } = '',
+    qOrParams: string | { q?: string; status?: string; subject?: string; audience?: string; creator_id?: string; page?: number; page_size?: number } = '',
     status = '',
   ) => {
     let qs = '';
@@ -1715,6 +1732,7 @@ export const Panel = {
       if (qOrParams.status) sp.set('status', qOrParams.status);
       if (qOrParams.subject) sp.set('subject', qOrParams.subject);
       if (qOrParams.audience) sp.set('audience', qOrParams.audience);
+      if (qOrParams.creator_id) sp.set('creator_id', qOrParams.creator_id);
       if (qOrParams.page) sp.set('page', String(qOrParams.page));
       if (qOrParams.page_size) sp.set('page_size', String(qOrParams.page_size));
       qs = sp.toString() ? `?${sp.toString()}` : '';
@@ -1726,6 +1744,7 @@ export const Panel = {
     }
     return api<{
       results: Record<string, unknown>[];
+      authors?: { id: number; first_name: string; last_name: string; email: string }[];
       statuses: { value: string; label: string }[];
       stats?: {
         total_count: number;
@@ -1783,6 +1802,13 @@ export const Panel = {
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteTest: (id: number | string) =>
     api<unknown>(`/api/v1/panel/tests/${id}/`, { method: 'DELETE' }),
+  permanentDeletionPreview: (id: number) => api<{
+    eligible: boolean;
+    detail: string;
+    impact: { questions_count: number; attempts_count: number; results_count: number; assignments_count: number };
+  }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
+  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+    api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   setStatus: (id: number | string, status: string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, {
       method: 'POST',
@@ -1847,7 +1873,7 @@ export const Panel = {
   deleteTopic: (id: number | string) =>
     api<unknown>(`/api/v1/panel/topics/${id}/`, { method: 'DELETE' }),
   users: (params: Record<string, string> = {}) =>
-    api<{ results: Record<string, unknown>[]; roles: { value: string; label: string }[] }>(
+    api<{ results: PanelUser[]; roles: { value: string; label: string }[]; centers: { id: number; name: string }[]; page: number; total_pages: number; total: number }>(
       `/api/v1/panel/users/?${new URLSearchParams(params).toString()}`,
     ),
   setRole: (id: number | string, role: string) =>
@@ -1855,16 +1881,22 @@ export const Panel = {
       method: 'POST',
       body: JSON.stringify({ role }),
     }),
-  toggleBlock: (id: number | string) =>
-    api<Record<string, unknown>>(`/api/v1/panel/users/${id}/block/`, { method: 'POST' }),
-  grantSubscription: (id: number | string, planType: string = 'pro', days: number = 30) =>
-    api<{ status: string; message: string; plan_type: string; expires_at: string; user: Record<string, unknown> }>(
+  updateUser: (id: number, changes: { first_name?: string; last_name?: string; role?: string }) =>
+    api<PanelUser>(`/api/v1/panel/users/${id}/`, { method: 'PATCH', body: JSON.stringify(changes) }),
+  setUserActive: (id: number, active: boolean) =>
+    api<PanelUser>(`/api/v1/panel/users/${id}/block/`, { method: 'POST', body: JSON.stringify({ active }) }),
+  grantSubscription: (id: number, payload: { plan_type: string; days: number; reason: string; request_id: string }) =>
+    api<{ status: string; message: string; user: PanelUser }>(
       `/api/v1/panel/users/${id}/grant-subscription/`,
       {
         method: 'POST',
-        body: JSON.stringify({ plan_type: planType, days }),
+        body: JSON.stringify(payload),
       },
     ),
+  subscriptionHistory: (id: number) => api<{ history: { action: string; created_at: string; details: { plan?: string; reason?: string } }[] }>(`/api/v1/panel/users/${id}/subscription/`),
+  revokeSubscription: (id: number, reason: string) => api<PanelUser>(`/api/v1/panel/users/${id}/subscription/`, {
+    method: 'POST', body: JSON.stringify({ reason }),
+  }),
   groups: () => api<{ results: PanelGroupItem[] }>('/api/v1/panel/groups/'),
   createGroup: (payload: { name: string; subject: string; teacher_id: number; monthly_fee?: number }) =>
     api<PanelGroupItem & { message?: string }>('/api/v1/panel/groups/', {
@@ -3296,8 +3328,6 @@ export interface GroupJoinPreview {
   subject: string;
   subject_display: string;
   student_count: number;
-  invite_token: string;
-  invite_code: string;
   is_member?: boolean;
 }
 
@@ -3311,7 +3341,7 @@ export interface GroupJoinResult {
 
 export const GroupInviteApi = {
   preview: (token: string) =>
-    api<GroupJoinPreview>(`/api/v1/groups/join/${encodeURIComponent(token)}/`),
+    api<GroupJoinPreview | { requires_login: true }>(`/api/v1/groups/join/${encodeURIComponent(token)}/`),
   join: (token: string) =>
     api<GroupJoinResult>(`/api/v1/groups/join/${encodeURIComponent(token)}/`, {
       method: 'POST',
@@ -3391,7 +3421,7 @@ export const ClassroomApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  studentJoin: (payload: { code?: string; token?: string }) =>
+  studentJoin: (payload: { code?: string; token?: string; reference?: string }) =>
     api<StudentJoinResponse>('/api/classroom/student/join/', {
       method: 'POST',
       body: JSON.stringify(payload),

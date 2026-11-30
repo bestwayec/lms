@@ -59,9 +59,9 @@ def _forget_pending(request: HttpRequest, token: str) -> None:
 
 def _jwt_pair_for(user) -> dict:
     """Mint a SimpleJWT pair for *user* (same shape as /api/auth/login/)."""
-    from rest_framework_simplejwt.tokens import RefreshToken
+    from apps.accounts.services.session_tokens import SessionRefreshToken
 
-    refresh = RefreshToken.for_user(user)
+    refresh = SessionRefreshToken.for_user(user)
     return {"access": str(refresh.access_token), "refresh": str(refresh)}
 
 

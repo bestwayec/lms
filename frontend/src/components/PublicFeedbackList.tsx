@@ -93,7 +93,7 @@ export default function PublicFeedbackList({ items, loading, onOpen }: Props) {
             Platforma Imkoniyatlari Vitrinasi
           </span>
           <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--muted, #64748b)' }}>
-            GRANDEC 2.0 intellektual LMS platformasining ilg‘or imkoniyatlari
+            GRANDEC intellektual LMS platformasining ilg‘or imkoniyatlari
           </p>
         </div>
 

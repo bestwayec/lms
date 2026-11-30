@@ -110,7 +110,7 @@ def arena_room_view(request: HttpRequest, room_code: str) -> HttpResponse:
 
 import functools
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
 
 def arena_auth_required(view_func):
@@ -122,7 +122,7 @@ def arena_auth_required(view_func):
 
     @functools.wraps(view_func)
     def _wrapped_view(request: HttpRequest, *args, **kwargs):
-        jwt_auth = JWTAuthentication()
+        jwt_auth = SessionJWTAuthentication()
         header = jwt_auth.get_header(request)
         if header is not None:
             try:

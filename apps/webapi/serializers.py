@@ -262,6 +262,9 @@ class UserAdminSerializer(serializers.ModelSerializer):
     plan = serializers.SerializerMethodField()
     has_pro = serializers.SerializerMethodField()
     subscription_expires_at = serializers.SerializerMethodField()
+    subscription_active = serializers.SerializerMethodField()
+    center = serializers.CharField(source="learning_center.name", read_only=True, default="")
+    branch = serializers.CharField(source="branch.name", read_only=True, default="")
 
     class Meta:
         model = User
@@ -273,10 +276,14 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "full_name",
             "role",
             "is_active",
+            "is_superuser",
+            "center",
+            "branch",
             "date_joined",
             "plan",
             "has_pro",
             "subscription_expires_at",
+            "subscription_active",
         ]
         read_only_fields = ["email", "date_joined"]
 
@@ -294,6 +301,9 @@ class UserAdminSerializer(serializers.ModelSerializer):
         if sub and getattr(sub, "is_active", False) and sub.expires_at:
             return sub.expires_at.strftime("%Y-%m-%d")
         return None
+
+    def get_subscription_active(self, obj):
+        return bool(getattr(getattr(obj, "subscription", None), "is_active", False))
 
 
 # ---------------------------------------------------------------------------

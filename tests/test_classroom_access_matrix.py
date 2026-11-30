@@ -10,6 +10,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
+from django.test import override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -253,6 +254,7 @@ def test_assigned_attempt_never_uses_public_allowance_across_channels(world):
 
 
 @pytest.mark.django_db(transaction=True)
+@override_settings(SUBSCRIPTION_DEFAULT_TEST_LIMIT=1)
 def test_competing_public_starts_reserve_the_last_allowance_once(world):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier

@@ -716,9 +716,8 @@ img.brand-badge {
     justify-content: center;
     padding: 0;
   }
-  .app.sidebar-collapsed .side-brand-text,
+  .app.sidebar-collapsed .side-brand .gx-brand__type,
   .app.sidebar-collapsed .side-section,
-  .app.sidebar-collapsed .side-label,
   .app.sidebar-collapsed .side-user-meta,
   .app.sidebar-collapsed .side-workspace-switch {
     display: none;
@@ -726,6 +725,14 @@ img.brand-badge {
   .app.sidebar-collapsed .side-link {
     justify-content: center;
     padding: 0.65rem;
+  }
+  .app.sidebar-collapsed .side-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .app.sidebar-collapsed .side-user {
     flex-direction: column;
@@ -2624,14 +2631,18 @@ html.dark .results-xp-desc { color: #FCD34D !important; }
 .fbi-item header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .fbi-stars { color: var(--accent); letter-spacing: 0.05em; }
 .fbi-message { margin: 0; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
-.fbi-context { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.4rem 1rem; font-size: 0.8rem; }
+.fbi-context { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0.4rem 1rem; font-size: 0.8rem; }
+.fbi-context-button { align-self: flex-start; }
 .fbi-context dt { color: var(--muted); font-weight: 700; }
 .fbi-context dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .fbi-controls { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: flex-end; }
 .fbi-controls label { display: flex; flex-direction: column; gap: 0.25rem; }
 .fbi-publish { flex-direction: row !important; align-items: center; min-height: 2.75rem; gap: 0.5rem !important; color: var(--ink); }
-.fbi-reply { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
-.fbi-reply textarea { flex: 1 1 14rem; resize: vertical; }
+.fbi-reply { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
+.fbi-reply textarea { grid-column: 1 / -1; width: 100%; min-width: 0; resize: vertical; }
+.fbi-reply .btn { grid-column: 2; grid-row: 2; }
+.fbi-reply > span { grid-column: 1; grid-row: 2; }
+.fbi-reply textarea:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; box-shadow: none; }
 .fbi-empty { padding: 1.25rem; text-align: center; }
 
 /* Feedback: profile list and one-tap result prompt */
