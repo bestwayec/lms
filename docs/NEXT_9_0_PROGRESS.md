@@ -45,3 +45,7 @@ Expired web, chat or Mini App starts finalize the existing timed attempt using t
 The Mini App now sends changed answers to Django during the exam. It displays pending and saved states, supports retry and reload, and sends expected answer revisions to reject an overwrite after another channel saves a newer answer. Submission uses the saved server answers. Scoped local pending drafts are restored only against the same session and expected revision. The legacy runner still requires the web runner for unsupported question types.
 
 The Phase 4 suite passed 32 tests with one PostgreSQL-only skip. The Phase 5 suite passed 29 with one PostgreSQL-only skip, including the stale Mini App write regression. Frontend lint and build passed. Updated older Studio Playwright selectors to target the document importer and exact template button. The assertions about parsing, publication, and grading were retained. The full real-backend browser rerun is in progress.
+
+## Phase 6
+
+Chat catalogue pages now have bounded forward/back navigation. An unsupported exam is handed off to the Mini App or the full exam runner, including when an old callback is pressed. Supported chat tests still use the same server attempt and grade once. The focused suite passed 23 tests and 10 subtests with one PostgreSQL-only skip. Wider bot menu and localization changes remain open.
