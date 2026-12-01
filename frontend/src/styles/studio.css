@@ -100,6 +100,11 @@ html.dark .studio-status.is-draft, html.dark .studio-status.is-dirty { color: va
 .studio-paste textarea { min-height: 260px; }
 .studio-warnings { margin: var(--sp-2) 0 0; padding-left: 18px; font-size: var(--fs-xs); color: var(--accent-dark); }
 html.dark .studio-warnings { color: var(--accent); }
+.studio-formula { margin-block: .75rem; padding: .55rem .7rem; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.studio-formula summary { font-weight: 650; cursor: pointer; }
+.studio-formula p { margin: .5rem 0; }
+.studio-formula > div { display: flex; flex-wrap: wrap; gap: .3rem; }
+.studio-formula .btn { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
 .studio-quickadd { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--sp-3); }
 .studio-blocks { display: grid; gap: var(--sp-3); border: 0; padding: 0; margin: 0; min-width: 0; }
 

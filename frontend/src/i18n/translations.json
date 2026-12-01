@@ -1,5 +1,7 @@
 {
   "uz": {
+    "next93_formula_symbols": "Formula belgilari",
+    "next93_formula_target": "Belgi qo‘shishdan oldin kursorni savol yoki javob variantiga qo‘ying.",
     "converter_intro": "Imtihon hujjatini import qiling va savollarni Smart Builder’da tekshiring.",
     "converter_document": "Imtihon hujjati",
     "converter_choose": "Faylni tanlang yoki shu yerga tashlang",
@@ -4372,6 +4374,8 @@
     "print_key": "Javoblar kaliti (ustoz)"
   },
   "ru": {
+    "next93_formula_symbols": "Символы формул",
+    "next93_formula_target": "Перед вставкой символа установите курсор в вопросе или варианте ответа.",
     "converter_intro": "Импортируйте экзаменационный документ и проверьте вопросы в Smart Builder.",
     "converter_document": "Экзаменационный документ",
     "converter_choose": "Выберите или перетащите файл",
@@ -8744,6 +8748,8 @@
     "print_key": "Ключ ответов (учитель)"
   },
   "en": {
+    "next93_formula_symbols": "Formula symbols",
+    "next93_formula_target": "Place the cursor in a question or answer choice before inserting a symbol.",
     "converter_intro": "Import an exam document and review the questions in Smart Builder.",
     "converter_document": "Exam document",
     "converter_choose": "Choose or drop a file",

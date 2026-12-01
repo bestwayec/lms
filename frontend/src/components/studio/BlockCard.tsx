@@ -32,6 +32,8 @@ interface Props {
   subject?: string;
 }
 
+const FORMULA_SYMBOLS = ['₂', '₃', '₄', '⁺', '⁻', '²⁺', '³⁺', '²⁻', '³⁻', '→', '⇌', 'Δ', '℃', '²', '³', 'π', '√', '±', 'α', 'β', 'γ', '≈', '≠', '≤', '≥'];
+
 const has = (issues: StudioIssue[], code: string, number: number | null = null, option: number | null = null) =>
   issues.some((i) => i.code === code && i.number === number && (option === null || i.option === option));
 
@@ -43,10 +45,29 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
   const audioRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLElement>(null);
+  const formulaTarget = useRef<{ field: HTMLInputElement | HTMLTextAreaElement; number: number; option?: number } | null>(null);
 
   const set = (patch: Partial<StudioBlock>) => onChange({ ...block, ...patch });
   const setQ = (qi: number, patch: Partial<StudioQuestion>) =>
     set({ questions: block.questions.map((q, i) => (i === qi ? { ...q, ...patch } : q)) });
+
+  function insertSymbol(symbol: string) {
+    const target = formulaTarget.current;
+    const index = block.questions.findIndex(({ number }) => number === target?.number);
+    if (!target || !target.field.isConnected || index === -1) return;
+    const { field, option } = target;
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    const value = `${field.value.slice(0, start)}${symbol}${field.value.slice(end)}`;
+    const question = block.questions[index];
+    setQ(index, option === undefined ? { text: value } : {
+      options: question.options.map((choice, position) => position === option ? value : choice),
+    });
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(start + symbol.length, start + symbol.length);
+    });
+  }
 
   const addQuestion = (focus = true) => {
     const q: StudioQuestion = {
@@ -372,6 +393,13 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
             <button type="button" className="btn sm ghost" onClick={() => setSelected(new Set())}>{t('cancel')}</button>
           </div>
         )}
+        {subject === 'chemistry' && block.questions.length > 0 && <details className="studio-formula">
+          <summary>{t('next93_formula_symbols')}</summary>
+          <p className="muted small">{t('next93_formula_target')}</p>
+          <div>{FORMULA_SYMBOLS.map((symbol) => (
+            <button key={symbol} className="btn secondary sm" type="button" onClick={() => insertSymbol(symbol)}>{symbol}</button>
+          ))}</div>
+        </details>}
         <ol className="studio-qs">
           {block.questions.map((q, qi) => {
             const missing = has(issues, 'missing_answer', q.number);
@@ -434,6 +462,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                     aria-label={`${t('studio_q_text')} ${q.number}`}
                     placeholder={t(block.type === 'matching' ? 'studio_prompt_ph' : 'studio_q_ph')}
                     value={q.text}
+                    onFocus={(event) => { if (subject === 'chemistry') formulaTarget.current = { field: event.currentTarget, number: q.number }; }}
                     onChange={(e) => setQ(qi, { text: e.target.value })}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey && qi === block.questions.length - 1) {
@@ -509,6 +538,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                         <input
                           className={has(issues, 'empty_option', q.number, oi) ? 'is-invalid' : ''}
                           value={o}
+                          onFocus={(event) => { if (subject === 'chemistry') formulaTarget.current = { field: event.currentTarget, number: q.number, option: oi }; }}
                           aria-label={`${t('studio_option')} ${LETTERS[oi]}`}
                           onChange={(e) => setQ(qi, { options: q.options.map((x, i) => (i === oi ? e.target.value : x)) })}
                         />

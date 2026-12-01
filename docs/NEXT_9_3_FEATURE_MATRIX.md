@@ -9,7 +9,7 @@
 | 5 Student and teacher destinations | Classroom, test and subject deep links, old fragments, and authenticated role destinations. Full staff tools open in the browser when framed. |
 | 6 Import | Text PDF and DOCX enter Smart Builder directly. PNG and scanned PDF are recognized locally by Tesseract. The optional hosted vision provider awaits credentials. |
 | 7 Converted questions reach Smart Builder | The import returns canonical blocks and a report. The converter creates a reviewable draft. |
-| 8 Teacher review and publish | Smart Builder's existing editors, validation and publication endpoint. |
+| 8 Teacher review and publish | Smart Builder's editors, formula symbols for chemistry, validation, classroom assignment and QR sharing. |
 | 9 Student attempt | Real-Django browser regression covers the converter draft through classroom assignment and exam taking. |
 | 10 Delete unused account | Existing transactional deletion guarded by current password, explicit phrase and reason. Real browser fixture verifies the target is gone. |
 | 11 Protected dependency report | Reproduced for an Arena bot with zero education counts and retained rooms and player history. |

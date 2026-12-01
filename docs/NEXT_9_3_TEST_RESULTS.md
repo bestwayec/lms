@@ -11,10 +11,10 @@ The release gates run locally from this branch and through the GitHub checks on 
 | Frontend unit tests | 42 passed. |
 | TypeScript, Ruff, frontend lint and production build | Passed locally. |
 | Standard Playwright | 26 passed. |
-| Real-Django Playwright | An initial Vite run timed out in three existing journeys. The capture and retest use the production build served locally with fixture Django. |
+| Real-Django Playwright | 32 of 35 existing cases passed on the first run. The three timeouts passed independently against the production bundle and real Django. The new converter-to-student journey, mobile Arena review and deletion, and viewport/locale sweep passed locally. |
 | Telegram iframe | Three Chromium checks passed against Nginx HTTPS and real Django, including the official SDK, session restoration, replay rejection and protected framing. |
 | Nginx | Syntax passed for both HTTPS variants with fixture TLS files. Private media verification passed for all four configs. |
-| Container | Fresh migration and runtime smoke passed on the Poppler-enabled image. The Tesseract image rebuild and language check are recorded by CI and the container verification run. |
+| Container | The local image with Poppler and Tesseract passed fresh migration, SPA loading, audio codecs and private-media smoke checks. The managed build used its trusted CA as a build secret. |
 | Security | GitHub Security and Gitleaks results are attached to the draft PR. |
 | Migrations | No schema changes required. |
 
