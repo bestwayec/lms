@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import TelegramRoster from '../components/TelegramRoster';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
@@ -686,117 +687,33 @@ export default function Groups() {
                       const isBroadcasting = broadcastingId === g.id;
                       const isTgConnected = Boolean(g.telegram_chat_id);
                       return (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            padding: '12px 14px',
-                            borderRadius: 12,
-                            background: 'var(--bg-elevated)',
-                            border: '1px solid var(--border-subtle)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 10,
-                          }}
-                        >
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                            <a
-                              href={`https://t.me/uz_essaygrader_bot?startgroup=link_${encodeURIComponent(code)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn sm"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '6px 12px',
-                                borderRadius: 10,
-                                fontWeight: 700,
-                                fontSize: '0.8rem',
-                                background: 'var(--telegram-solid)',
-                                color: '#FFFFFF',
-                                border: 'none',
-                                textDecoration: 'none',
-                              }}
-                            >
-                              {isTgConnected ? '🔄 Telegram guruhni almashtirish' : '📲 Telegram guruhga 1-klikda ulash'}
+                        <div className="tg-panel">
+                          <div className="tg-panel__actions">
+                            <a href={`https://t.me/uz_essaygrader_bot?startgroup=link_${encodeURIComponent(code)}`}
+                              target="_blank" rel="noopener noreferrer" className="btn sm tg-panel__link">
+                              {isTgConnected ? t('tgp_replace', 'Replace the Telegram group') : t('tgp_connect', 'Connect a Telegram group')}
                             </a>
-
-                            <button
-                              type="button"
-                              className="btn sm"
-                              disabled={isBroadcasting || !isTgConnected}
-                              title={!isTgConnected ? 'Avval Telegram guruhni ulab oling' : undefined}
-                              onClick={() => void handleBroadcastVedomost(g)}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '6px 12px',
-                                borderRadius: 10,
-                                fontWeight: 700,
-                                fontSize: '0.8rem',
-                                background: isTgConnected ? 'var(--brand-primary)' : 'var(--disabled-bg)',
-                                color: isTgConnected ? '#FFFFFF' : 'var(--disabled-text)',
-                                border: 'none',
-                                cursor: isBroadcasting || !isTgConnected ? 'not-allowed' : 'pointer',
-                                opacity: isBroadcasting ? 0.7 : 1,
-                              }}
-                            >
-                              {isBroadcasting
-                                ? '⏳ Yuborilmoqda...'
-                                : isTgConnected
-                                ? '📤 Reyting va Vedomostni yuborish'
-                                : '📤 Vedomost (Telegram ulangan emas)'}
+                            <button type="button" className="btn sm primary" disabled={isBroadcasting || !isTgConnected}
+                              title={!isTgConnected ? t('tgp_connect_first', 'Connect a Telegram group first') : undefined}
+                              onClick={() => void handleBroadcastVedomost(g)}>
+                              {isBroadcasting ? t('tgp_sending', 'Sending…') : t('tgp_send_report', 'Send ranking and report')}
                             </button>
                           </div>
-
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: '6px 14px',
-                              alignItems: 'center',
-                              fontSize: '0.76rem',
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            <span
-                              style={{ cursor: 'pointer' }}
-                              title="Nusxalash uchun bosing"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(manualCmd);
-                                flash(`Komanda nusxalandi: ${manualCmd}`);
-                              }}
-                            >
-                              Qo&apos;lda ulash: guruhda{' '}
-                              <code
-                                style={{
-                                  padding: '2px 6px',
-                                  borderRadius: 6,
-                                  background: 'var(--bg-surface)',
-                                  border: '1px solid var(--border-subtle)',
-                                  color: 'var(--text-primary)',
-                                  fontWeight: 700,
-                                }}
-                              >
-                                {manualCmd}
-                              </code>{' '}
-                              deb yozing 📋
-                            </span>
-                            <span
-                              style={{ cursor: 'pointer' }}
-                              title="Havolani nusxalash uchun bosing"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(studentJoinLink);
-                                flash(`O'quvchilar havolasi nusxalandi: ${studentJoinLink}`);
-                              }}
-                            >
-                              O&apos;quvchi havolasi:{' '}
-                              <strong style={{ color: 'var(--brand-primary)', textDecoration: 'underline' }}>
-                                {studentJoinLink}
-                              </strong>
-                            </span>
+                          <div className="tg-panel__hints">
+                            <button type="button" className="tg-panel__copy" onClick={() => {
+                              void navigator.clipboard.writeText(manualCmd);
+                              flash(t('tgp_copied', 'Copied: {v}').replace('{v}', manualCmd));
+                            }}>
+                              {t('tgp_manual', 'Manual link: write in the group')} <code>{manualCmd}</code>
+                            </button>
+                            <button type="button" className="tg-panel__copy" onClick={() => {
+                              void navigator.clipboard.writeText(studentJoinLink);
+                              flash(t('tgp_copied', 'Copied: {v}').replace('{v}', studentJoinLink));
+                            }}>
+                              {t('tgp_student_link', 'Student link:')} <strong>{studentJoinLink}</strong>
+                            </button>
                           </div>
+                          <TelegramRoster groupId={g.id} />
                         </div>
                       );
                     })()}

@@ -461,6 +461,7 @@ class OutboxMessage(models.Model):
         ESSAY_APPEAL = "essay_appeal", _("Esse apellatsiyasi (ustozga)")
         ESSAY_REVIEWED = "essay_reviewed", _("Esse ustoz tomonidan tekshirildi")
         RESULT_CORRECTED = "result_corrected", _("Natija tuzatildi yoki bekor qilindi")
+        TEACHER_SUMMARY = "teacher_summary", _("Vazifa yakuni (ustozga)")
 
     dedup_key = models.CharField(_("idempotentlik kaliti"), max_length=200, unique=True)
     recipient = models.ForeignKey(

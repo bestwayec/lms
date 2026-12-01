@@ -1121,3 +1121,16 @@ def classroom_group_essay_gradebook_view(
         "roster": rows,
     })
 
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def teacher_group_telegram_view(request, group_id: int):
+    """Registered, linked and pending students GRANDEC knows for a classroom's Telegram chat."""
+    from apps.courses.teacher_workspace_service import get_teacher_groups
+    from apps.courses.telegram_classroom import telegram_roster
+
+    group = get_teacher_groups(request.user).filter(pk=group_id).first()
+    if group is None:
+        return JsonResponse({"error": "Guruh topilmadi."}, status=404)
+    return JsonResponse(telegram_roster(group))

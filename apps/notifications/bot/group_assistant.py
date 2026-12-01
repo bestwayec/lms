@@ -110,6 +110,24 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await send_group_welcome_message(chat.id, context)
 
 
+async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Join / leave / removal of a user in a linked classroom chat (bot must be an administrator)."""
+    result: ChatMemberUpdated | None = update.chat_member
+    chat = update.effective_chat
+    if not result or not chat or chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP, "group", "supergroup"):
+        return
+    member = result.new_chat_member
+    tg_user = getattr(member, "user", None)
+    if tg_user is None:
+        return
+    from apps.courses.telegram_classroom import sync_chat_member
+
+    try:
+        await _run_db(sync_chat_member, chat.id, tg_user.id, str(member.status), is_bot=bool(tg_user.is_bot))
+    except Exception:  # noqa: BLE001 - a sync failure must not break the update loop
+        logger.exception("chat_member sync failed chat=%s", chat.id)
+
+
 async def on_new_chat_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Fallback handler for service message when bot is added to group."""
     message = update.message
@@ -1997,6 +2015,7 @@ def setup_group_handlers(app) -> None:
     )
 
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
+    app.add_handler(ChatMemberHandler(on_chat_member, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_chat_members))
     app.add_handler(CommandHandler(["menu", "guruh", "boshqaruv"], group_menu_command))
     app.add_handler(CommandHandler(["ulash", "link", "link_group"], cmd_link_group))

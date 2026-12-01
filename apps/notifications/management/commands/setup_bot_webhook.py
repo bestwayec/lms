@@ -71,7 +71,7 @@ class Command(BaseCommand):
             with httpx.Client(timeout=10.0) as client:
                 payload = {
                     "url": webhook_url,
-                    "allowed_updates": ["message", "callback_query"],
+                    "allowed_updates": ["message", "callback_query", "inline_query", "my_chat_member", "chat_member"],
                     "drop_pending_updates": True,
                 }
                 payload["secret_token"] = secret_token

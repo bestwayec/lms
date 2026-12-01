@@ -773,7 +773,9 @@ def enqueue_homework_reminders_task(self: Any) -> dict[str, Any]:
     if not outbox_enabled():
         return {"skipped": "disabled"}
     try:
-        return {"enqueued": enqueue_deadline_reminders()}
+        from apps.courses.telegram_classroom import enqueue_teacher_summaries
+
+        return {"enqueued": enqueue_deadline_reminders(), "teacher_summaries": enqueue_teacher_summaries()}
     except Exception as exc:
         logger.warning("Homework reminder enqueue failed: %s", exc)
         raise self.retry(exc=exc)

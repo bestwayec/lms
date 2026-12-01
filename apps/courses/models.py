@@ -1113,3 +1113,42 @@ class GroupJoinRequest(models.Model):
     def __str__(self) -> str:
         return f"{self.student} -> {self.group.name} ({self.status})"
 
+
+
+class ClassroomTelegramMember(models.Model):
+    """What GRANDEC has observed about a Telegram user in a linked classroom chat.
+
+    Telegram cannot list a group's historical members, so this table only holds
+    users the bot has seen through ``chat_member`` updates. ``user`` is filled
+    only from a verified Telegram link (``User.telegram_chat_id`` with
+    ``telegram_identity_verified_at``), never from a display name or username.
+    """
+
+    class Status(models.TextChoices):
+        PRESENT = "present", _("Guruhda")
+        LEFT = "left", _("Chiqib ketgan")
+        REMOVED = "removed", _("Chiqarilgan")
+
+    group = models.ForeignKey(StudentGroup, on_delete=models.CASCADE, related_name="telegram_members")
+    telegram_user_id = models.BigIntegerField(_("Telegram foydalanuvchi ID"))
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="classroom_telegram_presence",
+    )
+    status = models.CharField(_("holat"), max_length=10, choices=Status.choices, default=Status.PRESENT)
+    join_request = models.ForeignKey(
+        "GroupJoinRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+        help_text=_("Telegram orqali yaratilgan qo'shilish so'rovi"),
+    )
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+    last_event_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Telegram guruh a'zosi")
+        verbose_name_plural = _("Telegram guruh a'zolari")
+        constraints = [
+            models.UniqueConstraint(fields=["group", "telegram_user_id"], name="uniq_classroom_telegram_member"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.group_id}:{self.telegram_user_id}:{self.status}"

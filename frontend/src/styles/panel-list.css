@@ -273,3 +273,15 @@
 .uzc-section h2 { margin: 0; font-size: 1.05rem; }
 .uzc-section p { margin: 0; }
 .uzc-section .pt-status { margin-left: 6px; }
+
+/* Classroom Telegram tab */
+.tg-panel { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); display: grid; gap: 10px; }
+.tg-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tg-panel__actions .btn { min-height: 40px; }
+.tg-panel__link { background: var(--telegram-solid); color: #fff; border: 0; text-decoration: none; }
+.tg-panel__hints { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--text-secondary); }
+.tg-panel__copy { background: none; border: 0; padding: 4px 0; min-height: 32px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tg-panel__copy code { padding: 2px 6px; border-radius: 6px; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary); font-weight: 700; }
+.tg-panel__copy strong { color: var(--brand-primary); text-decoration: underline; overflow-wrap: anywhere; }
+.tg-roster { display: grid; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+.tg-roster__counts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
