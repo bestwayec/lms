@@ -2,7 +2,7 @@
 
 Local runs on the Opus continuation (Python 3.13, Django 5.2, Node with the repository's lockfile). Disposable SQLite and PostgreSQL 16 databases with synthetic accounts only.
 
-| Check | Result (head `775e83e` + docs) | First continuation | Previous (Sol) |
+| Check | Result (head `537b29b` + docs) | First continuation | Previous (Sol) |
 |---|---|---|---|
 | Backend pytest, SQLite | 2,228 passed, 15 skipped, 282 subtests | 2,201 | 2,159 |
 | Backend pytest, PostgreSQL 16 | 2,243 passed, 282 subtests | 2,216 | 2,174 |
@@ -41,4 +41,27 @@ The first PostgreSQL run aborted when the local server lost access to its data d
 ## Not run locally
 
 - Container runtime and nginx private-media verification: run inside the hosted CI workflow (Docker build); no container or nginx files changed.
-- Hosted Security fails only on the gitleaks full-history scan (seven findings of one synthetic fixture password in `ea015e2`, `e4cc61b`, `f1e13d8`). The approved-pending cleanup is in [the security resolution](NEXT_9_2_SECURITY_RESOLUTION.md). Hosted CI status for the final head is recorded in the PR checks.
+- Hosted Security fails only on the gitleaks full-history scan (seven findings of one synthetic fixture password in `9c23898`, `1c05103`, `478b497`). The approved-pending cleanup is in [the security resolution](NEXT_9_2_SECURITY_RESOLUTION.md). Hosted CI status for the final head is recorded in the PR checks.
+
+## Final round (local, 2026-12-01)
+
+| Check | Result | Previous round |
+|---|---|---|
+| Backend pytest, SQLite | 2,280 passed, 15 skipped, 282 subtests | 2,228 |
+| Backend pytest, PostgreSQL 16 | 2,295 passed, 282 subtests | 2,243 |
+| Django test runner | 1,318 run, OK, 3 skipped | 1,318 |
+| `check`, `makemigrations --check` | No issues, no changes | — |
+| Upgrade rehearsal v5.2.0 → head (PostgreSQL 16) | `courses.0019`, `courses.0020`, `notifications.0019` apply; unapply and reapply cleanly | 2 migrations |
+| Ruff | Passed | Passed |
+| Frontend type check, lint, unit | Passed; 42 unit tests | 42 |
+| Production build | Passed | Passed |
+| Standard Playwright | 28 passed | 28 |
+| Real-Django Playwright | 35 passed (incl. 96-combination sweep and Mini App Ona tili) | 34 |
+| Gitleaks | Working tree and branch history (`origin/main..HEAD`): no leaks | — |
+| Hosted Security on rewritten head `48646ce` | Success | failed (history) |
+
+New tests this round: `test_telegram_webhook_deploy.py` (19), `test_telegram_permission_check.py` (12), `test_bot_i18n.py` (10), `test_printable_exams.py` (5), `test_media_cleanup.py` (6), `e2e/real/tma-uzbek.spec.ts`.
+
+Fixed during the round: `test_tma_test_start_timed_vs_untimed` depended on plan rows created by earlier tests and failed in isolation (also on the previous head); its FREE student now gets an explicit bonus test, assertions unchanged.
+
+Container runtime verification (now also asserts the DejaVu font) and nginx private-media verification run in hosted CI; see the PR checks for the final head.

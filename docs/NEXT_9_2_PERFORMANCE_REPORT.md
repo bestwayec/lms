@@ -29,3 +29,17 @@ Both builds were produced in the same session and served the same way: the v5.2.
 | Mini App (`/tma` in Chromium) | 2.644 → **2.296 s** | 2.376 → 2.012 s | 20 → 13 | 318 → 252 KiB |
 
 Landing and the browser Mini App meet the 2.5 s lab target under these conditions; the dashboard improved by about one second but remains 76 ms above it. These numbers are not comparable with the earlier tables, which used gzip and another session. Native Telegram and production field data remain unmeasured.
+
+## Final round — dashboard (2026-12-01)
+
+Same conditions as above (`vite preview`, local Django, synthetic onboarded student, 412 × 823, 4× CPU, 150 ms, ~1.6 Mbps), now **median of five** uncached runs, builds of the commit before and after the change served side by side.
+
+| Dashboard | Before (`9716823`) | After (`735efa5`) |
+|---|---:|---:|
+| LCP (lab) | 2.548 s | 2.668 s |
+| FCP | 2.528 s | 2.288 s |
+| `/api/v1/dashboard/` response finished | 3.716 s | 2.877 s |
+| `/api/auth/me/` finished | 2.526 s | 2.226 s |
+| Requests / transfer | 37 / 467 KiB | 31 / 334 KiB |
+
+Cause found: the session restore (`/api/auth/me/`) only started after ~25 chunks, and students downloaded the teacher dashboard and the charts vendor. The fix starts the restore from the entry chunk (consumed once, same token only) and lazy-loads `TeacherDashboard`. The **lab LCP number got worse while the page got faster**: before, the LCP element was the route placeholder "Yuklanmoqda…", painted before any dashboard content; after, LCP lands on real content. The 2.5 s target is therefore **not met** by an honest LCP reading. Remaining bottleneck: the dashboard API waits for the session restore and then issues five parallel calls; prefetching `/api/v1/dashboard/` alongside the session restore is the next step. Landing (2.284 s) and Mini App (2.304 s) remain below 2.5 s in the same run.

@@ -1,6 +1,6 @@
 # GRANDEC NEXT 9.2 security report
 
-Scope: the Opus continuation of PR #156 (from `cb22745`) plus a targeted review of Sol's authenticated listening change (`290c8d5`). Production was not accessed.
+Scope: the Opus continuation of PR #156 (from `7aa24e2`) plus a targeted review of Sol's authenticated listening change (`290c8d5`). Production was not accessed.
 
 ## Findings fixed
 

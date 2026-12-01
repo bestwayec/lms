@@ -2,7 +2,7 @@
 
 Statuses: **VERIFIED** (implemented and covered by an automated test or a recorded browser check on this branch), **IMPLEMENTED** (in code, not separately verified here), **PARTIAL** (part of the scope exists), **MISSING**, **BLOCKED** (needs the owner, a device, a provider or an official document).
 
-Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends at `290c8d5`; the Opus continuation starts at `cb22745`. Codex's original environment was not accessible, so any uncommitted Codex work could not be recovered. Everything below was checked against the code on the branch, not against earlier reports.
+Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends at `290c8d5`; the Opus continuation starts at `7aa24e2`. Codex's original environment was not accessible, so any uncommitted Codex work could not be recovered. Everything below was checked against the code on the branch, not against earlier reports.
 
 ## Phase 0–1 — superadmin platform management
 
@@ -22,7 +22,7 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Last active superadmin, PR #155 attempt administration, regrading, voiding, anonymization | VERIFIED | Unchanged; existing suites pass |
 | Browser regression for administrative deletion | VERIFIED | `e2e/real/next92-admin-uzbek.spec.ts` at 1366 light and 390 dark |
 | Account anonymization from the Resource Center | PARTIAL | Available on `/panel/users`; the Resource Center does not list accounts |
-| Uploaded file clean-up after deletion | PARTIAL | Rows are removed; files on disk are left in place because duplicated tests may share paths |
+| Uploaded file clean-up after deletion | VERIFIED | `cleanup_orphan_media` keeps shared and historical files; see the file cleanup guide |
 
 ## Phase 2 — Ona tili va adabiyot center
 
@@ -73,10 +73,10 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Essay criterion progress and teacher-verified label in the Uzbek center | VERIFIED | `test_uzbek_center.py` |
 | Official essay rubric compatibility | BLOCKED | Official criteria not verified |
 | OMR review (clear / multiple / blank / unread), no guessing, online-pipeline grading | VERIFIED | Existing `test_omr_*` suites |
-| Printable papers and answer sheets | IMPLEMENTED | Existing seed and PDF tooling; not re-verified |
+| Printable papers, answer sheets, separate teacher keys | VERIFIED | `apps/tests/print_service.py`, `tests/test_printable_exams.py`; rendered PDFs inspected (Latin ʻ, Cyrillic, subscripts). GRANDEC practice layouts |
 | Telegram Mini App design, role menus, entitlement sharing, attempt continuation | VERIFIED | Sol's work and existing suites pass |
 | Bot message bodies in Russian and English | PARTIAL | Menus and every private outbox card (results, homework, join requests, welcome, essay review, voiding, regrading, teacher summaries) follow the account language; interactive bot command replies in `handlers.py` remain mostly Uzbek |
-| Uzbek subject center in the Mini App | PARTIAL | The web route works inside the Mini App browser; no dedicated Mini App tile |
+| Uzbek subject center in the Mini App | VERIFIED | Home entry and panel (`tma/UzbekPanel.tsx`); real-Django browser test opens an assigned National Certificate test in the Mini App flow |
 | Subject-specific analytics from released results | VERIFIED | Learning Path and Uzbek center |
 | Physical Android and iOS Telegram | BLOCKED | Owner device testing |
 
@@ -95,7 +95,7 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Requirement | Status | Evidence / remaining work |
 |---|---|---|
 | Teacher links an authorized Telegram group, teacher ownership and Telegram administrator verified | VERIFIED | Existing `bind_telegram_group_by_code` (ownership, `get_chat_member` admin check, one chat per classroom, advisory lock) |
-| Bot receives membership updates in webhook mode | VERIFIED (code) | `setup_bot_webhook` and `run_all` now request `my_chat_member` and `chat_member`; previously only messages and callbacks. Requires the bot to be a group administrator |
+| Bot receives membership updates | VERIFIED | Polling (`run_bot`) requests `chat_member`; webhook mode is configured automatically at deploy. **Fixed:** the `chat_member` handler had been registered in an unused function and is now on the live application (`test_bot_application_registers_the_chat_member_handler`) | `setup_bot_webhook` and `run_all` now request `my_chat_member` and `chat_member`; previously only messages and callbacks. Requires the bot to be a group administrator |
 | Student registration through the classroom deep link, secure linking of existing accounts, duplicate-account prevention | VERIFIED | Existing `/start join_<code>` and Telegram link challenge flows and suites |
 | Membership verification, join/leave/removal synchronization | VERIFIED | `apps/courses/telegram_classroom.py`, `tests/test_telegram_classroom_sync.py`: verified links only, join creates one pending request, leave removes only Telegram-originated memberships and cancels pending requests |
 | Never link by display name or username | VERIFIED | Unverified and unknown Telegram users stay unlinked (test) |
@@ -105,7 +105,7 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Essay, test and homework assignment through Telegram | VERIFIED | Existing teacher Telegram assignment suites |
 | Private student result notifications, retry-safe delivery | VERIFIED | Existing outbox (dedup key, leases, retries), private recipient checks |
 | Authorized teacher summaries | VERIFIED | Private, deduplicated homework summary after the deadline (`TEACHER_SUMMARY`) |
-| Uzbek, Russian and English messages | VERIFIED (outbox cards) · PARTIAL (interactive bot replies) | `apps/notifications/card_i18n.py`; tests for ru/en |
+| Uzbek, Russian and English messages | VERIFIED (cards, menus, help, joins, linking, permissions) · PARTIAL (248 other reply sites) | `card_i18n.py`, `bot/bot_i18n.py`, parity and functional tests; ratchet test |
 | Physical Telegram clients | BLOCKED | Owner device testing |
 
 ## Advanced Exam Analytics 3.0
@@ -141,4 +141,18 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Groups, tests, Telegram links | VERIFIED | Resource Center; audited "Unlink Telegram group" action |
 | Attempts and results | VERIFIED | Listed in the Resource Center; retained as history with "void attempt" remedy; voiding and regrading in test administration |
 | Classroom membership | IMPLEMENTED | Teacher and admin classroom tools; no separate Resource Center membership editor |
-| Uploaded files | PARTIAL | Removed with their owning records; orphaned files on disk are not swept |
+| Uploaded files | VERIFIED | Safe orphan cleanup (dry run default, explicit confirmation, audit) — `tests/test_media_cleanup.py` |
+
+## Final completion round
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Security history cleanup | VERIFIED | `NEXT_9_2_SECURITY_RESOLUTION.md` outcome; hosted Security green on `48646ce` |
+| Automatic Telegram webhook configuration | VERIFIED (mocked) · REQUIRES OWNER DEPLOYMENT | `ensure_telegram_webhook`, `remote-deploy.sh`, `deploy.yml`; 19 tests incl. retries, redaction, polling skip, gate script |
+| Classroom permission checker | VERIFIED (mocked Bot API) · REQUIRES OWNER TELEGRAM ACCEPTANCE | `apps/courses/telegram_check.py`, `tests/test_telegram_permission_check.py` (12) |
+| Bot localization | PARTIAL | Shared catalog, converted high-traffic flows; 248 Uzbek-only reply sites remain (ratchet) |
+| Ona tili in the Mini App | VERIFIED | `e2e/real/tma-uzbek.spec.ts`, screenshots light/dark 390 |
+| Printable exams and OMR parity | VERIFIED | Paper/sheet/key PDFs; OMR confirm grades like online. Physical camera: owner |
+| Safe orphan file cleanup | VERIFIED | Service, command, read-only report; 6 tests |
+| Dashboard performance | PARTIAL | Data ready 3.716 → 2.877 s, transfer −133 KiB; lab LCP 2.668 s (see performance report) |
+| Visual QA at 8 widths × 2 themes | VERIFIED (continuation screens) | 96 combinations incl. Mini App home and Learning Path |

@@ -43,8 +43,12 @@ Source: [Ta'lim nazorati Telegram channel](https://t.me/s/uztdi?before=9084), a 
 | `ms_law45` | 32 choice + 3 situational + 10 short |
 | `att50` (all subjects) | 35 + 5 + 10 choice |
 
+## Printable formats
+
+Exam papers, answer sheets and teacher keys (`apps/tests/print_service.py`) follow each test's own numbering and carry a content-derived version code. They are GRANDEC practice layouts: they do not reproduce official UZBMB booklets or scanner sheets, and OMR reading uses GRANDEC's own review-and-confirm flow.
+
 ## Known gaps
 
-- The Builder cannot create `written` questions. The profile check reports the missing O-2 task for Uzbek until it is added through Essay Studio or the package importer.
+- The Builder now authors `written` questions; the Uzbek O-2 task is graded through Essay Studio with the GRANDEC 24-point practice rubric, not an official one.
 - The science result breakdown in `apps/results/serializers.py` still labels the open block "36–45" from the legacy 45-task practice format.
 - Official per-task points and essay criteria for the Uzbek written task were not readable from the specification extract.

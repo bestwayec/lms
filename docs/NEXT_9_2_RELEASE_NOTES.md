@@ -15,6 +15,8 @@ Not merged or deployed. Production remains v5.2.0 (`sha-ccfc82c`). The owner per
 - **Reliable finalization:** a test's scheduled window now ends in-progress attempts; the server finalizes abandoned attempts once, with saved answers.
 - **Written task in the Smart Builder:** Ona tili task 45 can be authored directly; it is graded through Essay Studio and the result stays pending until assessed.
 
+- **Final round:** automatic, idempotent Telegram webhook configuration in the deployment (skips polling mode, keeps pending updates, reports status separately from application health); classroom Telegram **Check connection**; shared bot reply translations for help, joins and group linking; Ona tili inside the Telegram Mini App; printable exam papers, answer sheets and separate teacher keys with Unicode fonts; safe orphan media cleanup (dry run by default); faster dashboard data.
+
 ## Fixes
 
 - Private Listening audio is served only while the attempt runs and plays remain.
@@ -23,8 +25,11 @@ Not merged or deployed. Production remains v5.2.0 (`sha-ccfc82c`). The owner per
 - Partial points no longer reveal correctness before answers are released; voided attempts no longer count in teacher analytics.
 - The Telegram webhook now subscribes to membership updates.
 - The Resource Center no longer overflows at tablet widths.
+- Classroom chat membership updates were never handled (handler registered in an unused function).
+- The Mini App showed raw error codes such as `LIMIT_EXCEEDED`, and could fire two concurrent test starts.
+- `setup_bot_webhook` dropped pending updates and could print the bot token in errors.
 
 ## Upgrade notes
 
-- Migrations: `courses.0019_next92_telegram_classroom` creates `ClassroomTelegramMember` (new table only); `notifications.0019_next92_telegram_classroom` only adds an event choice. Both are reversible. After deploying, re-run `setup_bot_webhook` so Telegram sends `chat_member` updates. New endpoints include `/api/v1/classroom/teacher/groups/<id>/telegram/`, `/api/v1/teacher/studio/tests/<id>/report/…` and `/api/v1/panel/resources/<key>/<id>/actions/<name>/`, plus the earlier `/api/v1/panel/resources/…`, `/api/v1/exam-profiles/`, `/api/v1/teacher/studio/tests/<id>/profile-check/`, `/api/v1/subjects/uzbek/center/`, `/api/v1/learning/bookmarks/`.
+- Migrations: `courses.0020_next92_telegram_check` adds two StudentGroup columns (database default for rolling deploys); `courses.0019_next92_telegram_classroom` creates `ClassroomTelegramMember` (new table only); `notifications.0019_next92_telegram_classroom` only adds an event choice. Both are reversible. The deployment configures the webhook automatically when webhook mode is enabled; polling mode (default) needs nothing. The runtime image now installs `fonts-dejavu-core`. New endpoints include `/api/v1/classroom/teacher/groups/<id>/telegram/`, `/api/v1/teacher/studio/tests/<id>/report/…` and `/api/v1/panel/resources/<key>/<id>/actions/<name>/`, plus the earlier `/api/v1/panel/resources/…`, `/api/v1/exam-profiles/`, `/api/v1/teacher/studio/tests/<id>/profile-check/`, `/api/v1/subjects/uzbek/center/`, `/api/v1/learning/bookmarks/`.
 - Known limitations are listed in the [final report](NEXT_9_2_FINAL_REPORT.md).

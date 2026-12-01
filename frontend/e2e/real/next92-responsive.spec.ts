@@ -50,6 +50,8 @@ test('continuation screens fit every target width in both themes', async ({ brow
     { name: 'teacher-report', path: `/teacher/studio/${built.test.id}/results`, tokens: teacher, ready: '.exr-section' },
   ];
   if (groupId) screens.push({ name: 'classroom', path: `/groups/manage/${groupId}`, tokens: teacher, ready: 'main' });
+  screens.push({ name: 'mini-app-home', path: '/tma', tokens: student, ready: '.tma-uzbek-entry' });
+  screens.push({ name: 'learning', path: '/learning', tokens: student, ready: 'main h1' });
 
   const failures: string[] = [];
   for (const screen of screens) {
@@ -65,6 +67,7 @@ test('continuation screens fit every target width in both themes', async ({ brow
           localStorage.setItem('lms_lang', 'uz');
           localStorage.setItem('theme_v2', th);
         }, [screen.tokens.access, screen.tokens.refresh, theme]);
+        await page.route('https://telegram.org/**', (route) => route.abort());
         await page.goto(screen.path);
         await page.locator(screen.ready).first().waitFor({ timeout: 20_000 });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

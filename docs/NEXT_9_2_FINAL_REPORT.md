@@ -14,13 +14,18 @@ The second continuation added Telegram Classroom 5.0, Exam Analytics 3.0, schedu
 
 Sol's redesign was reviewed through its recorded screenshots and the new screens' renders; no Sol component was rewritten. Three small defects found during review were fixed (untyped confirmation input in the existing deletion dialog, raw timestamps, generated model names).
 
+## Final completion round
+
+Security is resolved by the authorized, verified history cleanup (hosted Security green, Gitleaks unchanged). Deployments now configure the Telegram webhook automatically (only in webhook mode) and report its status separately from application health. Teachers can check a classroom's Telegram connection and permissions. Interactive bot replies share one translation catalog. Ona tili is reachable from the Mini App home. Teachers can print exam papers, answer sheets and separate keys. Orphan media can be cleaned up safely. The dashboard loads its data about 0.8 s sooner. A latent defect — classroom membership updates were never handled by the live bot — was found and fixed.
+
+Exact final commit: see the PR head (recorded in the PR description).
+
 ## Limitations and owner decisions
 
-- **Security workflow:** gitleaks reports seven findings of one synthetic fixture password in `ea015e2`, `e4cc61b` and `f1e13d8`. The tree is clean; the verified history cleanup in `NEXT_9_2_SECURITY_RESOLUTION.md` waits for explicit owner approval before the shared branch is rewritten.
 - Attestation structure comes from a secondary source; confirm the 2026 cycle before treating it as official.
 - Official per-task points and the Uzbek written-task criteria were not verified, so GRANDEC keeps its practice percentage bands and labels them as estimates.
-- Interactive bot command replies are still mostly Uzbek; menus and notification cards are localized.
-- Dashboard LCP is 2.576 s in the paired lab run (landing and Mini App are below 2.5 s).
+- 248 interactive bot reply sites still carry Uzbek-only text (help, joins, linking, permissions, menus and notification cards are localized).
+- Dashboard lab LCP is 2.668 s (data ready 2.877 s); landing and Mini App are below 2.5 s.
 - Telegram cannot list historical group members; only linked and observed users appear.
 - Codex's original environment was inaccessible; only committed work was recovered.
 - Physical Telegram, camera, live payment and assistive-technology acceptance remain manual.

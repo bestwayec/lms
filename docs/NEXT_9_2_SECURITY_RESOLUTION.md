@@ -60,3 +60,18 @@ Dry runs in an isolated clone (nothing pushed): on `18e6585` the rewritten final
 
 - **Squash merge:** the PR's commits never reach `main`, but the PR's own Security check stays red until merge.
 - **Fingerprint ignore:** a `.gitleaksignore` with the seven exact fingerprints. This was requested not to be used and is not proposed.
+
+## Outcome (executed 2026-12-01 with explicit owner approval)
+
+| Check | Result |
+|---|---|
+| Findings before | 7, all the one synthetic fixture string in `tests/test_exam_profiles.py`, `tests/test_listening_audio_access.py`, `docs/NEXT_9_2_SECURITY_REPORT.md`; absent from settings, environment files and deployment files. No credential rotation needed. |
+| Other writers | Remote head and PR #156 head were both `bbfacd1` immediately before the push; the push used `--force-with-lease` pinned to it. |
+| Backup | Local bundle of `bbfacd1` (full history, `git bundle verify` OK, cloned and `git fsck` clean, tree `786a207…`). Pushing a `refs/backup/` ref was refused by the session's git proxy; `bbfacd1` also stays reachable by SHA from the PR timeline. The bundle lives in the session scratchpad and is not durable after the session ends. |
+| Rewrite | `git filter-repo --replace-text` on `290c8d5..feat/grandec-next-9-2-premium-redesign` only. Sol's history up to `290c8d5` and `main` untouched. 18 commits rewritten, identical subjects, each differing only in lines containing the literal. |
+| Final tree | Byte-identical: `786a207bcbd95a836b69d7b5793ba29501e22091` before and after. |
+| Gitleaks | Full-history scan of the rewritten branch: no leaks found. |
+| Push | `bbfacd1...48646ce (forced update)`; remote and PR head verified at `48646ce`. |
+| Hosted Security on `48646ce` | **success** (Gitleaks enabled, unchanged configuration, no ignore rules). |
+
+Old → new commit IDs (continuation only): cb22745→7aa24e2, ea015e2→9c23898, bb18258→c1e9f17, 1ab4b37→fd825ed, e4cc61b→1c05103, 86b3762→5403626, defddb2→4a5669f, f1e13d8→478b497, 18e6585→1bac6f8, c33e286→c3ef4e7, e730c2e→9475943, dee3d1d→bf639de, 511daa3→2f29942, 4a2185a→d3f8a89, 9b45006→ca42e2d, 775e83e→537b29b, 8a6e5a1→bcdc27e, bbfacd1→48646ce.

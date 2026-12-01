@@ -43,6 +43,15 @@ Use staging with synthetic accounts. Never run destructive checks against produc
 - [ ] Set a test window end during an attempt: the attempt ends at the window.
 - [ ] Builder: author task 45 as a written block, take the test, confirm the result stays pending until the essay is graded.
 
+## Final round
+
+- [ ] Classroom Telegram tab → **Check connection** with the bot removed, as a member, and as an administrator: the state changes accordingly.
+- [ ] Bot: switch the account language to Russian and English and run `/help`, a classroom join link and `/ulash` without a code.
+- [ ] Mini App: Ona tili entry → open an assigned test (free for the classroom), Essay Studio, Smart Revision; BackButton returns home.
+- [ ] Print paper, answer sheet and key for a National Certificate test; confirm the paper has no answers and all three show the same version code.
+- [ ] Run `cleanup_orphan_media` (dry run) on staging and review the report before any deletion.
+- [ ] After a deployment, the release report shows the Telegram webhook status.
+
 ## Device and provider acceptance (owner only)
 
 - [ ] Telegram Mini App on Android and iOS: theme, safe areas, keyboard, BackButton, resume.
