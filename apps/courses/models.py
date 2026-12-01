@@ -337,6 +337,8 @@ class StudentGroup(models.Model):
         blank=True,
         default="",
     )
+    telegram_checked_at = models.DateTimeField(_("Telegram tekshirilgan vaqt"), null=True, blank=True)
+    telegram_check_status = models.CharField(_("Telegram tekshiruv natijasi"), max_length=24, blank=True, default="", db_default="")
     created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
     updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
 

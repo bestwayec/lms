@@ -326,3 +326,10 @@
 .studio-written label { display: grid; gap: 2px; font-size: 0.85rem; }
 .studio-written input { width: 96px; }
 .cd-written { width: 100%; min-height: 140px; }
+
+.tg-check { display: grid; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+.tg-check__head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tg-check__head h3 { margin: 0; margin-right: auto; }
+.tg-check__head .btn { min-height: 40px; }
+.tg-check__facts { margin: 0; }
+.tg-check__steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }

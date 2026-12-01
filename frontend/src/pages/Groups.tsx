@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import TelegramRoster from '../components/TelegramRoster';
+import TelegramConnectionCheck from '../components/TelegramConnectionCheck';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
@@ -713,6 +714,7 @@ export default function Groups() {
                               {t('tgp_student_link', 'Student link:')} <strong>{studentJoinLink}</strong>
                             </button>
                           </div>
+                          <TelegramConnectionCheck groupId={g.id} />
                           <TelegramRoster groupId={g.id} />
                         </div>
                       );

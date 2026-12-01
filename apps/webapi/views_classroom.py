@@ -27,8 +27,9 @@ from django.db.models import Q
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.throttling import UserRateThrottle
 
 from apps.accounts.access import is_platform_admin
 from apps.courses.group_service import get_group_analytics
@@ -1134,3 +1135,33 @@ def teacher_group_telegram_view(request, group_id: int):
     if group is None:
         return JsonResponse({"error": "Guruh topilmadi."}, status=404)
     return JsonResponse(telegram_roster(group))
+
+
+class _TelegramCheckThrottle(UserRateThrottle):
+    scope = "classroom-telegram-check"
+    rate = "10/min"
+
+    def allow_request(self, request, view):
+        return request.method == "GET" or super().allow_request(request, view)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+@throttle_classes([_TelegramCheckThrottle])
+def teacher_group_telegram_check_view(request, group_id: int):
+    """GET: last recorded state. POST: verify the bot's access and administrator status now."""
+    from apps.courses.teacher_workspace_service import get_teacher_groups
+    from apps.courses.telegram_check import check_connection, sync_status
+
+    group = get_teacher_groups(request.user).filter(pk=group_id).first()
+    if group is None:
+        return JsonResponse({"error": "Guruh topilmadi."}, status=404)
+    if request.method == "POST":
+        return JsonResponse(check_connection(group))
+    return JsonResponse({
+        "linked": bool(group.telegram_chat_id),
+        "chat_title": group.telegram_chat_title or "",
+        "state": group.telegram_check_status or ("not_linked" if not group.telegram_chat_id else "unchecked"),
+        "last_success_at": group.telegram_checked_at,
+        "sync": sync_status(group),
+    })

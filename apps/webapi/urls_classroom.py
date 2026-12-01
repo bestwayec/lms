@@ -8,6 +8,7 @@ urlpatterns = [
     path("teacher/overview/", views_classroom.teacher_classroom_overview_view, name="teacher-overview"),
     path("teacher/groups/<int:group_id>/", views_classroom.teacher_group_detail_view, name="teacher-group-detail"),
     path("teacher/groups/<int:group_id>/telegram/", views_classroom.teacher_group_telegram_view, name="teacher-group-telegram"),
+    path("teacher/groups/<int:group_id>/telegram/check/", views_classroom.teacher_group_telegram_check_view, name="teacher-group-telegram-check"),
     path("teacher/invitations/create/", views_classroom.teacher_create_invitation_view, name="teacher-invitation-create"),
     path("teacher/invitations/<int:inv_id>/revoke/", views_classroom.teacher_revoke_invitation_view, name="teacher-invitation-revoke"),
     path("teacher/invitations/<int:inv_id>/rotate/", views_classroom.teacher_rotate_invitation_view, name="teacher-invitation-rotate"),
