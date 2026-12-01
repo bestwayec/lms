@@ -1,0 +1,279 @@
+"""Superadmin Resource Center: platform-wide management with dependency-aware deletion."""
+
+import pytest
+from django.core.cache import cache
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.accounts.models import AdministrativeAuditEvent, User
+from apps.courses.models import Category, Homework, StudentGroup, Subject
+from apps.organizations.models import CenterBranch, LearningCenter
+from apps.payments.models import PaymentHistory, SubscriptionPlan, UserSubscription
+from apps.results.models import Result
+from apps.tests.mock_service import _get_or_create_mock_course
+from apps.tests.models import Question, Test, TestAttempt
+
+pytestmark = pytest.mark.django_db
+PASSWORD = "Fixture-password-1"
+BASE = "/api/v1/panel/resources"
+
+
+@pytest.fixture(autouse=True)
+def _clear_throttle():
+    cache.clear()
+
+
+@pytest.fixture
+def admin():
+    return User.objects.create_superuser(email="rc-admin@example.test", password=PASSWORD)
+
+
+@pytest.fixture
+def teacher():
+    return User.objects.create_user(email="rc-teacher@example.test", role="teacher", password=PASSWORD)
+
+
+@pytest.fixture
+def other_teacher():
+    return User.objects.create_user(email="rc-teacher2@example.test", role="teacher", password=PASSWORD)
+
+
+@pytest.fixture
+def student():
+    return User.objects.create_user(email="rc-student@example.test", role="student", password=PASSWORD)
+
+
+def _client(user):
+    client = APIClient()
+    client.force_authenticate(user)
+    return client
+
+
+def _delete(client, key, pk, **extra):
+    body = {"reason": "Removing synthetic fixture", "confirmation": f"DELETE {key} {pk}", "password": PASSWORD}
+    body.update(extra)
+    return client.post(f"{BASE}/{key}/{pk}/delete/", body, format="json")
+
+
+def test_catalogue_requires_platform_admin(admin, teacher, student):
+    assert _client(teacher).get(f"{BASE}/").status_code == 403
+    assert _client(student).get(f"{BASE}/groups/").status_code == 403
+    assert APIClient().get(f"{BASE}/").status_code in (401, 403)
+    response = _client(admin).get(f"{BASE}/")
+    assert response.status_code == 200
+    keys = {item["key"] for item in response.data["resources"]}
+    assert {"groups", "centers", "branches", "courses", "subjects", "topics", "tests", "questions",
+            "assignments", "lessons", "essay_topics", "feedback", "notifications", "plans"} <= keys
+
+
+def test_unknown_resource_and_action_are_rejected(admin):
+    client = _client(admin)
+    assert client.get(f"{BASE}/users_secret/").status_code == 404
+    group = StudentGroup.objects.create(teacher=admin, name="G")
+    assert client.post(f"{BASE}/groups/{group.pk}/explode/", {"reason": "x" * 12}, format="json").status_code == 404
+
+
+def test_group_with_members_is_deletable_and_members_are_kept(admin, teacher, student):
+    group = StudentGroup.objects.create(teacher=teacher, name="Fixture group")
+    group.students.add(student)
+    client = _client(admin)
+
+    plan = client.get(f"{BASE}/groups/{group.pk}/delete/").data
+    assert plan["eligible"] is True
+    assert plan["confirmation"] == f"DELETE groups {group.pk}"
+    assert any(d["category"] == "removed" for d in plan["dependencies"])
+
+    assert _delete(client, "groups", group.pk, confirmation="DELETE groups 0").status_code == 400
+    assert _delete(client, "groups", group.pk, password="wrong").status_code == 403
+    assert StudentGroup.objects.filter(pk=group.pk).exists()
+
+    response = _delete(client, "groups", group.pk)
+    assert response.status_code == 200, response.data
+    assert not StudentGroup.objects.filter(pk=group.pk).exists()
+    assert User.objects.filter(pk__in=[student.pk, teacher.pk]).count() == 2
+    event = AdministrativeAuditEvent.objects.get(action="resource.permanent_delete", subject_id=group.pk)
+    assert event.actor_id == admin.pk and event.details["resource"] == "groups"
+
+
+def test_group_with_student_history_is_retained_with_remedies(admin, teacher, student):
+    group = StudentGroup.objects.create(teacher=teacher, name="History group")
+    test = Test.objects.create(title="T", course=_get_or_create_mock_course(teacher), created_by=teacher)
+    homework = Homework.objects.create(group=group, title="HW", test=test, created_by=teacher,
+                                       due_date=timezone.now())
+    from apps.courses.models import HomeworkSubmission
+
+    HomeworkSubmission.objects.create(homework=homework, student=student)
+    client = _client(admin)
+    plan = client.get(f"{BASE}/groups/{group.pk}/delete/").data
+    assert plan["eligible"] is False
+    assert "history" in plan["retention"]
+    assert {"archive", "transfer", "preserve_history"} <= set(plan["remedies"])
+    history = next(b for b in plan["blockers"] if b["category"] == "history")
+    assert history["model"] == "courses.homeworksubmission" and history["count"] == 1
+
+    assert _delete(client, "groups", group.pk).status_code == 409
+    assert StudentGroup.objects.filter(pk=group.pk).exists()
+
+    archived = client.post(f"{BASE}/groups/{group.pk}/archive/", {"reason": "End of term archive"}, format="json")
+    assert archived.status_code == 200 and archived.data["state"] == "archived"
+    restored = client.post(f"{BASE}/groups/{group.pk}/restore/", {"reason": "Reopened for review"}, format="json")
+    assert restored.data["state"] == "active"
+    assert client.post(f"{BASE}/groups/{group.pk}/archive/", {"reason": "short"}, format="json").status_code == 400
+
+
+def test_group_transfer_keeps_history_and_rejects_ineligible_owner(admin, teacher, other_teacher, student):
+    group = StudentGroup.objects.create(teacher=teacher, name="Transfer group")
+    client = _client(admin)
+    owners = client.get(f"{BASE}/groups/{group.pk}/transfer/").data["owners"]
+    assert other_teacher.pk in {o["id"] for o in owners}
+    assert student.pk not in {o["id"] for o in owners}
+
+    bad = client.post(f"{BASE}/groups/{group.pk}/transfer/",
+                      {"owner_id": student.pk, "reason": "Teacher leaving the center"}, format="json")
+    assert bad.status_code == 409
+    ok = client.post(f"{BASE}/groups/{group.pk}/transfer/",
+                     {"owner_id": other_teacher.pk, "reason": "Teacher leaving the center"}, format="json")
+    assert ok.status_code == 200
+    group.refresh_from_db()
+    assert group.teacher_id == other_teacher.pk
+    assert AdministrativeAuditEvent.objects.filter(action="resource.transfer", subject_id=group.pk).exists()
+
+
+def test_transfer_respects_center_boundaries(admin, teacher, other_teacher):
+    center = LearningCenter.objects.create(name="North", slug="north", owner=admin)
+    other = LearningCenter.objects.create(name="South", slug="south", owner=admin)
+    branch = CenterBranch.objects.create(center=center, name="Main", slug="main")
+    teacher.learning_center = center
+    teacher.save(update_fields=["learning_center"])
+    other_teacher.learning_center = other
+    other_teacher.save(update_fields=["learning_center"])
+    group = StudentGroup.objects.create(teacher=teacher, name="Center group", branch=branch)
+    response = _client(admin).post(f"{BASE}/groups/{group.pk}/transfer/",
+                                   {"owner_id": other_teacher.pk, "reason": "Cross-center attempt"}, format="json")
+    assert response.status_code == 409
+    group.refresh_from_db()
+    assert group.teacher_id == teacher.pk
+
+
+def test_plan_with_payments_is_financially_retained(admin, student):
+    plan_row = SubscriptionPlan.objects.filter(plan_type="family").first() or SubscriptionPlan.objects.create(
+        name="Fixture family", plan_type="family", price_monthly=10, description="fixture")
+    plan_row.is_active = plan_row.is_public = True
+    plan_row.save()
+    UserSubscription.objects.filter(plan=plan_row).delete()
+    client = _client(admin)
+    review = client.get(f"{BASE}/plans/{plan_row.pk}/delete/").data
+    assert review["eligible"] is False
+    assert any(b.get("detail") for b in review["blockers"])  # still on sale
+
+    client.post(f"{BASE}/plans/{plan_row.pk}/archive/", {"reason": "Plan discontinued"}, format="json")
+    plan_row.refresh_from_db()
+    assert plan_row.is_active is False and plan_row.is_public is False
+    UserSubscription.objects.create(user=student, plan=plan_row, expires_at=timezone.now())
+    review = client.get(f"{BASE}/plans/{plan_row.pk}/delete/").data
+    assert review["eligible"] is False
+    assert "financial" in review["retention"]
+    assert _delete(client, "plans", plan_row.pk).status_code == 409
+    assert SubscriptionPlan.objects.filter(pk=plan_row.pk).exists()
+
+
+def test_archived_test_bulk_deletion_retains_history(admin, teacher, student):
+    course = _get_or_create_mock_course(teacher)
+    empty = [Test.objects.create(title=f"Old {i}", course=course, created_by=teacher, status="archived")
+             for i in range(3)]
+    used = Test.objects.create(title="Used", course=course, created_by=teacher, status="archived")
+    attempt = TestAttempt.objects.create(test=used, student=student)
+    draft = Test.objects.create(title="Draft", course=course, created_by=teacher, status="draft")
+    ids = [t.pk for t in empty] + [used.pk, draft.pk]
+    client = _client(admin)
+
+    review = client.post(f"{BASE}/tests/bulk-review/", {"ids": ids}, format="json").data
+    assert set(review["eligible"]) >= {t.pk for t in empty}
+    assert used.pk in {r["id"] for r in review["retained"]}
+    assert review["confirmation"] == f"DELETE {len(ids)} tests"
+
+    body = {"ids": ids, "reason": "Clean archived fixtures", "confirmation": review["confirmation"],
+            "password": PASSWORD}
+    assert client.post(f"{BASE}/tests/bulk-delete/", {**body, "password": "no"}, format="json").status_code == 403
+    outcome = client.post(f"{BASE}/tests/bulk-delete/", body, format="json")
+    assert outcome.status_code == 200, outcome.data
+    assert outcome.data["deleted"] == 3
+    reasons = {r["id"]: r["reason"] for r in outcome.data["retained"]}
+    assert reasons[draft.pk] == "not_archived" and reasons[used.pk] == "blocked"
+    assert not Test.objects.filter(pk__in=[t.pk for t in empty]).exists()
+    assert TestAttempt.objects.filter(pk=attempt.pk).exists()
+    assert Test.objects.filter(pk=draft.pk).exists()
+
+
+def test_bulk_limits(admin):
+    client = _client(admin)
+    assert client.post(f"{BASE}/tests/bulk-review/", {"ids": []}, format="json").status_code == 400
+    assert client.post(f"{BASE}/tests/bulk-review/", {"ids": list(range(1, 102))}, format="json").status_code == 400
+    assert client.post(f"{BASE}/tests/bulk-review/", {"ids": ["1"]}, format="json").status_code == 400
+
+
+def test_question_deletion_locked_after_attempts(admin, teacher, student):
+    test = Test.objects.create(title="Locked", course=_get_or_create_mock_course(teacher), created_by=teacher)
+    question = Question.objects.create(test=test, text="Q?")
+    client = _client(admin)
+    assert client.get(f"{BASE}/questions/{question.pk}/delete/").data["eligible"] is True
+    TestAttempt.objects.create(test=test, student=student)
+    plan = client.get(f"{BASE}/questions/{question.pk}/delete/").data
+    assert plan["eligible"] is False
+    assert plan["blockers"][0]["name"] == "assessment_locked"
+
+
+def test_subject_and_topic_create_edit_delete(admin):
+    client = _client(admin)
+    created = client.post(f"{BASE}/topics/", {"reason": "Uzbek syllabus topic",
+                                              "fields": {"name": "Imlo", "description": "Spelling"}}, format="json")
+    assert created.status_code == 201, created.data
+    parent = Category.objects.get(name="Imlo")
+    child = client.post(f"{BASE}/topics/", {"reason": "Uzbek syllabus subtopic",
+                                            "fields": {"name": "Qo'shma so'zlar imlosi", "parent_id": parent.pk}}, format="json")
+    assert child.status_code == 201
+    assert Category.objects.get(name="Qo'shma so'zlar imlosi").parent_id == parent.pk
+
+    edited = client.patch(f"{BASE}/topics/{parent.pk}/", {"reason": "Rename topic for clarity",
+                                                         "fields": {"name": "Imlo qoidalari"}}, format="json")
+    assert edited.status_code == 200 and edited.data["title"] == "Imlo qoidalari"
+    bad = client.patch(f"{BASE}/topics/{parent.pk}/", {"reason": "Rename topic for clarity",
+                                                      "fields": {"slug": "x"}}, format="json")
+    assert bad.status_code == 400
+
+    plan = client.get(f"{BASE}/topics/{parent.pk}/delete/").data
+    assert plan["eligible"] is True and plan["dependencies"][0]["count"] == 1  # the subtopic
+    assert _delete(client, "topics", parent.pk).status_code == 200
+    assert not Category.objects.exists()
+
+    subject = Subject.objects.create(name="Kimyo", slug="chemistry")
+    Test.objects.create(title="Uses subject", subject="chemistry", created_by=admin, course=_get_or_create_mock_course(admin))
+    assert client.get(f"{BASE}/subjects/{subject.pk}/delete/").data["eligible"] is False
+
+
+def test_payment_and_audit_records_survive_user_scoped_resources(admin, student):
+    plan_row = SubscriptionPlan.objects.first() or SubscriptionPlan.objects.create(
+        name="Fixture", plan_type="pro", price_monthly=10, description="fixture")
+    PaymentHistory.objects.create(user=student, plan=plan_row, amount=1000)
+    center = LearningCenter.objects.create(name="Fixture center", slug="fixture-center", owner=admin)
+    student.learning_center = center
+    student.save(update_fields=["learning_center"])
+    client = _client(admin)
+    plan = client.get(f"{BASE}/centers/{center.pk}/delete/").data
+    detached = [d for d in plan["dependencies"] if d["category"] == "detached"]
+    assert detached and detached[0]["model"] == "accounts.user"
+    assert _delete(client, "centers", center.pk).status_code == 200
+    student.refresh_from_db()
+    assert student.learning_center_id is None
+    assert PaymentHistory.objects.filter(user=student).count() == 1
+    assert Result.objects.count() == 0
+    assert AdministrativeAuditEvent.objects.filter(action="resource.permanent_delete").count() == 1
+
+
+def test_list_search_and_state_filter(admin, teacher):
+    StudentGroup.objects.create(teacher=teacher, name="Alpha")
+    StudentGroup.objects.create(teacher=teacher, name="Beta", status="archived")
+    client = _client(admin)
+    assert client.get(f"{BASE}/groups/", {"q": "alp"}).data["count"] == 1
+    assert client.get(f"{BASE}/groups/", {"state": "archived"}).data["results"][0]["title"] == "Beta"
+    assert client.get(f"{BASE}/groups/", {"page_size": 1000}).data["page_size"] == 100

@@ -65,6 +65,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/users', 'users'],
   ['/panel/teachers', 'manage_teachers'],
   ['/panel/branches', 'branches'],
+  ['/panel/resources', 'rc_title'],
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
   ['/panel/billing', 'bl_title'],
@@ -246,6 +247,9 @@ export default function Layout() {
               </NavLink>
               <NavLink to="/enterprise" className={linkClass} onClick={close} title={t('enterprise_title', "O'quv Markazlari")}>
                 <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('enterprise_title', "O'quv Markazlari")}</span>
+              </NavLink>
+              <NavLink to="/panel/resources" className={linkClass} onClick={close} title={t('rc_title', 'Resource Center')}>
+                <ShieldCheckIcon size={16} className="ico" /> <span className="side-label">{t('rc_title', 'Resource Center')}</span>
               </NavLink>
               <NavLink to="/panel/branches" className={linkClass} onClick={close} title={t('branches', 'Filiallar')}>
                 <HomeIcon size={16} className="ico" /> <span className="side-label">{t('branches', 'Filiallar')}</span>

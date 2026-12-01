@@ -1810,6 +1810,77 @@ export interface TestManagementPlan {
   candidate_owners: ManagedPerson[];
 }
 
+/* ── Superadmin Resource Center ─────────────────────────────────────────── */
+export interface ResourceCatalogueItem {
+  key: string;
+  count: number;
+  archivable: boolean;
+  transferable: boolean;
+  creatable: boolean;
+  editable: string[];
+  list_fields: string[];
+}
+export interface ResourceRow {
+  id: number;
+  title: string;
+  state: 'active' | 'archived' | 'draft';
+  fields: Record<string, string | number | boolean | null | { id: number; label: string }>;
+  editable: Record<string, string | number | boolean>;
+  owner?: { id: number; label: string } | null;
+  editor?: string;
+}
+export interface ResourceDependency {
+  category: 'removed' | 'detached' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
+  model: string;
+  name: string;
+  count: number;
+  samples: { id: number; label: string }[];
+  detail?: string;
+}
+export interface ResourceDeletionPlan {
+  resource: string;
+  id: number;
+  title: string;
+  state: string;
+  eligible: boolean;
+  confirmation: string;
+  dependencies: ResourceDependency[];
+  blockers: ResourceDependency[];
+  remedies: string[];
+  retention: string[];
+}
+type DestructivePayload = { reason: string; confirmation: string; password: string };
+const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(key)}`;
+const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+
+export const Resources = {
+  catalogue: () => api<{ resources: ResourceCatalogueItem[] }>('/api/v1/panel/resources/'),
+  list: (key: string, params: { q?: string; state?: string; page?: number; page_size?: number }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<{ count: number; page: number; page_size: number; results: ResourceRow[] }>(`${rcBase(key)}/?${sp}`);
+  },
+  create: (key: string, fields: Record<string, unknown>, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/`, postJson({ fields, reason })),
+  update: (key: string, id: number, fields: Record<string, unknown>, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/`, { method: 'PATCH', body: JSON.stringify({ fields, reason }) }),
+  setState: (key: string, id: number, action: 'archive' | 'restore', reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/${action}/`, postJson({ reason })),
+  owners: (key: string, id: number, q = '') =>
+    api<{ owners: { id: number; label: string; role: string }[] }>(`${rcBase(key)}/${id}/transfer/?q=${encodeURIComponent(q)}`),
+  transfer: (key: string, id: number, ownerId: number, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/transfer/`, postJson({ owner_id: ownerId, reason })),
+  deletionPlan: (key: string, id: number) => api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/`),
+  remove: (key: string, id: number, payload: DestructivePayload) =>
+    api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
+  bulkReview: (key: string, ids: number[]) => api<{
+    selected: number; eligible: number[]; confirmation: string;
+    retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
+  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids })),
+  bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
+    api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
+};
+
 export const Panel = {
   dashboard: () => api<PanelDashboardResponse>('/api/v1/panel/dashboard/'),
   aiMetrics: () => api<PanelAiMetricsResponse>('/api/v1/panel/ai-metrics/'),

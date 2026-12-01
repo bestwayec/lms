@@ -28,6 +28,7 @@ from . import (
     views_homework,
     views_classroom,
     views_teacher_english,
+    views_resources,
 )
 from apps.organizations import views as views_enterprise
 from apps.tests import (
@@ -358,6 +359,15 @@ urlpatterns = [
         views_panel.question_detail_view,
         name="panel-question-detail",
     ),
+    # Superadmin Resource Center (platform-wide management, dependency-aware deletion)
+    path("panel/resources/", views_resources.resource_catalogue_view, name="panel-resources"),
+    path("panel/resources/<str:resource>/", views_resources.resource_list_view, name="panel-resource-list"),
+    path("panel/resources/<str:resource>/bulk-review/", views_resources.resource_bulk_review_view, name="panel-resource-bulk-review"),
+    path("panel/resources/<str:resource>/bulk-delete/", views_resources.resource_bulk_delete_view, name="panel-resource-bulk-delete"),
+    path("panel/resources/<str:resource>/<int:pk>/", views_resources.resource_detail_view, name="panel-resource-detail"),
+    path("panel/resources/<str:resource>/<int:pk>/transfer/", views_resources.resource_transfer_view, name="panel-resource-transfer"),
+    path("panel/resources/<str:resource>/<int:pk>/delete/", views_resources.resource_delete_view, name="panel-resource-delete"),
+    path("panel/resources/<str:resource>/<int:pk>/<str:action>/", views_resources.resource_archive_view, name="panel-resource-archive"),
     path("panel/topics/", views_panel.topics_view, name="panel-topics"),
     path(
         "panel/topics/<int:topic_id>/",

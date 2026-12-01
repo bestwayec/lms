@@ -209,6 +209,9 @@ export default function MobileNavDrawer({
                   <NavLink to="/panel/billing" style={linkStyle} onClick={onClose}>
                     <CreditCardIcon size={18} /> <span>{t('bl_title')}</span>
                   </NavLink>
+                  <NavLink to="/panel/resources" style={linkStyle} onClick={onClose}>
+                    <PenLineIcon size={18} /> <span>{t('rc_title', 'Resource Center')}</span>
+                  </NavLink>
                   <NavLink to="/panel/feedback" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
                     <span>{t('fbi_title', 'Fikrlar')}</span>
