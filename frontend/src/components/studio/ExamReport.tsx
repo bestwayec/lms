@@ -54,7 +54,8 @@ export default function ExamReport({ testId, groupId }: { testId: number; groupI
       <section className="card exr-section" aria-labelledby="exr-completion">
         <header className="exr-head">
           <h2 id="exr-completion">{t('exr_completion', 'Completion')}</h2>
-          <span className="exr-exports">
+          <span className="exr-exports" role="group" aria-label={t('exr_export', 'Download report')}>
+            <span className="muted small">{t('exr_export', 'Download report')}:</span>
             {(['csv', 'xlsx', 'pdf'] as const).map((type) => (
               <button key={type} type="button" className="btn sm secondary" onClick={() => download(type)}>{type.toUpperCase()}</button>
             ))}
@@ -94,7 +95,7 @@ export default function ExamReport({ testId, groupId }: { testId: number; groupI
         </section>
       )}
 
-      {data.options.length > 0 && (
+      {data.options.some((q) => q.total > 0) && (
         <section className="card exr-section" aria-labelledby="exr-options">
           <h2 id="exr-options">{t('exr_options', 'Answer choices')}</h2>
           <div className="exr-options">

@@ -116,6 +116,8 @@ export default function TeacherStudioResults() {
         </div>
       )}
 
+      {data && <ExamReport testId={Number(id)} groupId={groupId ?? null} />}
+
       {data && data.students > 0 && (
         <>
           <div className="studio-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
@@ -260,8 +262,6 @@ export default function TeacherStudioResults() {
               </ul>
             </section>
           )}
-
-          <ExamReport testId={Number(id)} groupId={groupId ?? null} />
 
           <section className="card studio-matrix-card">
             <button type="button" className="btn sm" aria-expanded={showMatrix} onClick={() => setShowMatrix((v) => !v)}>

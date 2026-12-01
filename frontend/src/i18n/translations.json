@@ -4255,7 +4255,8 @@
     "rc_action_done": "Bajarildi.",
     "rc_res_telegram_members": "Telegram chat a'zolari",
     "rc_res_attempts": "Urinishlar",
-    "rc_remedy_void_attempt": "Test boshqaruvida urinishni bekor qilish"
+    "rc_remedy_void_attempt": "Test boshqaruvida urinishni bekor qilish",
+    "exr_export": "Hisobotni yuklab olish"
   },
   "ru": {
     "next92_audio_load_error": "Не удалось загрузить аудио.",
@@ -8513,7 +8514,8 @@
     "rc_action_done": "Готово.",
     "rc_res_telegram_members": "Участники Telegram-чата",
     "rc_res_attempts": "Попытки",
-    "rc_remedy_void_attempt": "Аннулировать попытку в управлении тестами"
+    "rc_remedy_void_attempt": "Аннулировать попытку в управлении тестами",
+    "exr_export": "Скачать отчёт"
   },
   "en": {
     "next92_audio_load_error": "Audio could not be loaded.",
@@ -12771,6 +12773,7 @@
     "rc_action_done": "Done.",
     "rc_res_telegram_members": "Telegram chat members",
     "rc_res_attempts": "Attempts",
-    "rc_remedy_void_attempt": "Void the attempt in test administration"
+    "rc_remedy_void_attempt": "Void the attempt in test administration",
+    "exr_export": "Download report"
   }
 }
