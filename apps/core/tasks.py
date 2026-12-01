@@ -77,9 +77,11 @@ def check_timeout_attempts() -> dict[str, Any]:
     from apps.tests.models import TestAttempt
     from apps.tests.services import SubmitAttemptService
 
+    from django.db.models import Q
+
     attempts = TestAttempt.objects.filter(
+        Q(test__time_limit_minutes__gt=0) | Q(test__available_until__lte=timezone.now()),
         status=TestAttempt.Status.IN_PROGRESS,
-        test__time_limit_minutes__gt=0,
     ).select_related("test", "student")
     completed = 0
     errors = 0

@@ -1173,23 +1173,27 @@ class TestAttempt(models.Model):
 
     # -- Business helpers -----------------------------------------------------
     @property
+    def deadline(self):
+        """Server cut-off: start + time limit, or the end of the test's scheduled window if earlier."""
+        candidates = []
+        if self.test.has_time_limit:
+            candidates.append(self.started_at + timezone.timedelta(minutes=self.test.time_limit_minutes))
+        if self.test.available_until:
+            candidates.append(self.test.available_until)
+        return min(candidates) if candidates else None
+
+    @property
     def is_time_expired(self) -> bool:
-        """Check if the allowed time has elapsed."""
-        if not self.test.has_time_limit:
-            return False
-        deadline = self.started_at + timezone.timedelta(
-            minutes=self.test.time_limit_minutes
-        )
-        return timezone.now() > deadline
+        """Check if the allowed time (or the scheduled window) has elapsed."""
+        deadline = self.deadline
+        return deadline is not None and timezone.now() > deadline
 
     @property
     def remaining_seconds(self) -> int | None:
-        """Seconds left for this attempt, or None if no time limit."""
-        if not self.test.has_time_limit:
+        """Seconds left for this attempt, or None if there is no deadline."""
+        deadline = self.deadline
+        if deadline is None:
             return None
-        deadline = self.started_at + timezone.timedelta(
-            minutes=self.test.time_limit_minutes
-        )
         delta = deadline - timezone.now()
         return max(0, int(delta.total_seconds()))
 
