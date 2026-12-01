@@ -277,3 +277,35 @@ def test_list_search_and_state_filter(admin, teacher):
     assert client.get(f"{BASE}/groups/", {"q": "alp"}).data["count"] == 1
     assert client.get(f"{BASE}/groups/", {"state": "archived"}).data["results"][0]["title"] == "Beta"
     assert client.get(f"{BASE}/groups/", {"page_size": 1000}).data["page_size"] == 100
+
+
+def test_unlink_telegram_action_is_audited_and_clears_presence(admin, teacher):
+    from apps.courses.models import ClassroomTelegramMember
+
+    group = StudentGroup.objects.create(teacher=teacher, name="TG linked", telegram_chat_id=-1001, telegram_chat_title="9-A")
+    ClassroomTelegramMember.objects.create(group=group, telegram_user_id=55)
+    client = _client(admin)
+    row = client.get(f"{BASE}/groups/{group.pk}/").data
+    assert row["actions"] == ["unlink_telegram"]
+    assert client.post(f"{BASE}/groups/{group.pk}/actions/explode/", {"reason": "Reason long enough"}, format="json").status_code == 404
+    done = client.post(f"{BASE}/groups/{group.pk}/actions/unlink_telegram/", {"reason": "Chat moved elsewhere"}, format="json")
+    assert done.status_code == 200 and done.data["outcome"]["presence_rows_removed"] == 1
+    group.refresh_from_db()
+    assert group.telegram_chat_id is None
+    assert AdministrativeAuditEvent.objects.filter(action="resource.unlink_telegram", subject_id=group.pk).exists()
+    again = client.post(f"{BASE}/groups/{group.pk}/actions/unlink_telegram/", {"reason": "Chat moved elsewhere"}, format="json")
+    assert again.status_code == 409
+    assert _client(teacher).post(f"{BASE}/groups/{group.pk}/actions/unlink_telegram/", {"reason": "x" * 12}, format="json").status_code == 403
+
+
+def test_attempts_with_results_are_retained_and_point_to_voiding(admin, teacher, student):
+    from apps.tests.services import SubmitAttemptService
+
+    test = Test.objects.create(title="Attempted", course=_get_or_create_mock_course(teacher), created_by=teacher,
+                               status="published")
+    attempt = TestAttempt.objects.create(test=test, student=student)
+    SubmitAttemptService.execute(attempt.pk, student)
+    plan = _client(admin).get(f"{BASE}/attempts/{attempt.pk}/delete/").data
+    assert plan["eligible"] is False and "history" in plan["retention"]
+    assert "void_attempt" in plan["remedies"]
+    assert Result.objects.filter(attempt=attempt).exists()

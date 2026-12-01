@@ -13,6 +13,7 @@ type Dialog =
   | { kind: 'delete'; row: ResourceRow }
   | { kind: 'state'; row: ResourceRow; action: 'archive' | 'restore' }
   | { kind: 'transfer'; row: ResourceRow }
+  | { kind: 'action'; row: ResourceRow; name: string }
   | { kind: 'edit'; row: ResourceRow | null }
   | { kind: 'bulk' };
 
@@ -179,6 +180,7 @@ export default function PanelResources() {
                       ...(spec?.archivable ? [row.state === 'archived'
                         ? { id: 'restore', label: t('rc_restore', 'Restore'), onClick: () => setDialog({ kind: 'state', row, action: 'restore' }) }
                         : { id: 'archive', label: t('rc_archive', 'Archive'), onClick: () => setDialog({ kind: 'state', row, action: 'archive' }) }] : []),
+                      ...(row.actions ?? []).map((name) => ({ id: name, label: t(`rc_action_${name}`, name), onClick: () => setDialog({ kind: 'action', row, name }) })),
                       { id: 'delete', label: t('rc_delete', 'Review deletion'), danger: true, onClick: () => setDialog({ kind: 'delete', row }) },
                     ]} />
                   </td>
@@ -205,6 +207,9 @@ export default function PanelResources() {
         subtitle={dialog.row.title} onClose={() => setDialog(null)}
         onSubmit={(reason) => Resources.setState(resource, dialog.row.id, dialog.action, reason)}
         onDone={() => done(dialog.action === 'archive' ? t('rc_archived', 'Archived.') : t('rc_restored', 'Restored.'))} />}
+      {dialog?.kind === 'action' && <ReasonDialog title={t(`rc_action_${dialog.name}`, dialog.name)} subtitle={dialog.row.title}
+        onClose={() => setDialog(null)} onSubmit={(reason) => Resources.action(resource, dialog.row.id, dialog.name, reason)}
+        onDone={() => done(t('rc_action_done', 'Done.'))} />}
       {dialog?.kind === 'transfer' && <TransferDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
         onDone={() => done(t('rc_transferred', 'Ownership transferred.'))} />}
       {dialog?.kind === 'edit' && spec && <EditDialog resource={resource} fields={spec.editable} row={dialog.row}

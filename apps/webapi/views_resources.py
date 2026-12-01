@@ -171,3 +171,18 @@ def resource_bulk_delete_view(request, resource: str):
         return Response(outcome)
     except rc.ResourceError as exc:
         return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def resource_action_view(request, resource: str, pk: int, name: str):
+    """POST {reason}: a resource-specific, audited administrative action (e.g. unlink_telegram)."""
+    try:
+        spec = rc.get_spec(resource)
+        reason = _admin_reason(request)
+        with transaction.atomic():
+            obj = rc.lock(spec, pk)
+            outcome = rc.run_action(spec, obj, request.user, name, reason=reason)
+        return Response({"outcome": outcome, "row": rc.serialize(spec, obj)})
+    except rc.ResourceError as exc:
+        return _error(exc)

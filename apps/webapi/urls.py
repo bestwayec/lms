@@ -374,6 +374,7 @@ urlpatterns = [
     path("panel/resources/<str:resource>/<int:pk>/", views_resources.resource_detail_view, name="panel-resource-detail"),
     path("panel/resources/<str:resource>/<int:pk>/transfer/", views_resources.resource_transfer_view, name="panel-resource-transfer"),
     path("panel/resources/<str:resource>/<int:pk>/delete/", views_resources.resource_delete_view, name="panel-resource-delete"),
+    path("panel/resources/<str:resource>/<int:pk>/actions/<str:name>/", views_resources.resource_action_view, name="panel-resource-action"),
     path("panel/resources/<str:resource>/<int:pk>/<str:action>/", views_resources.resource_archive_view, name="panel-resource-archive"),
     path("panel/topics/", views_panel.topics_view, name="panel-topics"),
     path(

@@ -104,6 +104,8 @@ class ResourceSpec:
     editor_route: str = ""
     guard: Callable[[Any], list[dict[str, Any]]] | None = None
     select_related: tuple[str, ...] = ()
+    actions: tuple[str, ...] = ()
+    extra_remedies: tuple[str, ...] = ()
 
     @property
     def model(self) -> type[models.Model]:
@@ -164,7 +166,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         ("status", "subject", "teacher", "created_at"),
         archive=ArchiveRule("status", "archived", "active"), owner_field="teacher",
         editable=("name", "description", "max_students"), editor_route="/groups/{id}",
-        select_related=("teacher",),
+        select_related=("teacher",), actions=("unlink_telegram",),
     ),
     ResourceSpec(
         "centers", "organizations.LearningCenter", "name", ("name", "slug", "phone"),
@@ -252,12 +254,53 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         ("channel", "status", "notification_type", "created_at"), select_related=("recipient",),
     ),
     ResourceSpec(
+        "telegram_members", "courses.ClassroomTelegramMember", "telegram_user_id", ("group__name",),
+        ("group", "status", "user", "last_event_at"), select_related=("group", "user"),
+    ),
+    ResourceSpec(
+        "attempts", "tests.TestAttempt", "test", ("test__title", "student__email"),
+        ("student", "status", "started_at", "voided_at"), select_related=("test", "student"),
+        editor_route="/panel/tests/{test_id}/attempts", extra_remedies=("void_attempt",),
+    ),
+    ResourceSpec(
         "plans", "payments.SubscriptionPlan", "name", ("name", "plan_type"),
         ("plan_type", "is_active", "is_public", "price_monthly"),
         archive=ArchiveRule("is_active", False, True, {"is_public": False}),
         editor_route="/panel/billing", guard=_plan_guard,
     ),
 )}
+
+
+def _unlink_telegram_available(group) -> bool:
+    return bool(group.telegram_chat_id)
+
+
+def _unlink_telegram(group, actor, reason: str) -> dict[str, Any]:
+    from apps.courses.models import ClassroomTelegramMember
+
+    previous = group.telegram_chat_id
+    group.telegram_chat_id = None
+    group.telegram_chat_title = ""
+    group.save(update_fields=["telegram_chat_id", "telegram_chat_title"])
+    removed, _ = ClassroomTelegramMember.objects.filter(group=group).delete()
+    return {"previous_chat": previous, "presence_rows_removed": removed}
+
+
+#: name -> (available(obj), run(obj, actor, reason)); every run is audited by ``run_action``.
+ACTIONS: dict[str, tuple[Callable[[Any], bool], Callable[[Any, Any, str], dict[str, Any]]]] = {
+    "unlink_telegram": (_unlink_telegram_available, _unlink_telegram),
+}
+
+
+def run_action(spec: ResourceSpec, obj, actor, name: str, *, reason: str) -> dict[str, Any]:
+    if name not in spec.actions:
+        raise ResourceError("Unknown action.", code="unknown_action", status=404)
+    available, run = ACTIONS[name]
+    if not available(obj):
+        raise ResourceError("This action does not apply to the record.", code="not_applicable", status=409)
+    outcome = run(obj, actor, reason)
+    _audit(actor, obj, spec, name, reason, **{k: v for k, v in outcome.items() if isinstance(v, (int, str))})
+    return outcome
 
 
 def _available_specs() -> dict[str, ResourceSpec]:
@@ -323,6 +366,8 @@ def serialize(spec: ResourceSpec, obj) -> dict[str, Any]:
         row["owner"] = {"id": owner.pk, "label": owner.email or owner.get_full_name()} if owner else None
     if spec.editor_route:
         row["editor"] = spec.editor_route.format(id=obj.pk, test_id=getattr(obj, "test_id", ""))
+    if spec.actions:
+        row["actions"] = [name for name in spec.actions if ACTIONS[name][0](obj)]
     return row
 
 
@@ -336,6 +381,7 @@ def catalogue() -> list[dict[str, Any]]:
             "archivable": spec.archive is not None or key == "tests",
             "transferable": bool(spec.owner_field),
             "creatable": spec.creatable,
+            "actions": list(spec.actions),
             "editable": list(spec.editable),
             "list_fields": list(spec.list_fields),
         })
@@ -456,6 +502,7 @@ def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict
         remedies.append("preserve_history")
     if "identity" in categories:
         remedies.append("detach_members")
+    remedies.extend(spec.extra_remedies)
 
     eligible = collected and not blockers
     plan = {

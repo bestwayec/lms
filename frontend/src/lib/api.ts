@@ -1828,6 +1828,7 @@ export interface ResourceRow {
   editable: Record<string, string | number | boolean>;
   owner?: { id: number; label: string } | null;
   editor?: string;
+  actions?: string[];
 }
 export interface ResourceDependency {
   category: 'removed' | 'detached' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
@@ -1871,6 +1872,8 @@ export const Resources = {
     api<{ owners: { id: number; label: string; role: string }[] }>(`${rcBase(key)}/${id}/transfer/?q=${encodeURIComponent(q)}`),
   transfer: (key: string, id: number, ownerId: number, reason: string) =>
     api<ResourceRow>(`${rcBase(key)}/${id}/transfer/`, postJson({ owner_id: ownerId, reason })),
+  action: (key: string, id: number, name: string, reason: string) =>
+    api<{ outcome: Record<string, unknown> }>(`${rcBase(key)}/${id}/actions/${encodeURIComponent(name)}/`, postJson({ reason })),
   deletionPlan: (key: string, id: number) => api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/`),
   remove: (key: string, id: number, payload: DestructivePayload) =>
     api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
