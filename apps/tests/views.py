@@ -960,6 +960,18 @@ class ListeningAudioStreamView(APIView):
         part = ExamPart.objects.filter(pk=part_id, section__test_id=attempt.test_id).first()
         if part is None or not part.audio:
             raise Http404
+        # The authenticated client downloads the whole file before the first
+        # counted play. Serve it only while the attempt is running and the
+        # server-side play allowance is not used up, so a reload or a direct
+        # request cannot re-obtain the recording after the limit or the exam.
+        from .listening_service import _schedule_key, effective_play_limit
+
+        if attempt.status != TestAttempt.Status.IN_PROGRESS:
+            return Response({"error": "Audio is available only during the attempt."}, status=status.HTTP_403_FORBIDDEN)
+        limit = effective_play_limit(attempt, part)
+        used = int(((attempt.media_state or {}).get(_schedule_key(part.pk)) or {}).get("plays_used") or 0)
+        if limit > 0 and used >= limit:
+            return Response({"error": "Audio eshitish limiti tugadi."}, status=status.HTTP_403_FORBIDDEN)
         return stream_range_file_response(
             request,
             part.audio,
