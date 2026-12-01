@@ -111,6 +111,24 @@ test('landing product previews show localized headings', async ({ page }) => {
   }
 });
 
+test('the public hero renders both real product images without loading the Telegram SDK', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  const sdkRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/telegram-web-app.js')) sdkRequests.push(request.url());
+  });
+  await page.goto('/');
+  const preview = page.locator('.lp2-hero__product');
+  await expect(preview.getByRole('img', { name: 'GRANDEC exam screen with a sample practice question' })).toBeVisible();
+  await expect(preview.getByRole('img', { name: 'Home screen of the GRANDEC Telegram Mini App' })).toBeVisible();
+  expect(await preview.locator('img').evaluateAll((images) => images.every((image) => (
+    image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
+  )))).toBe(true);
+  expect(sdkRequests).toEqual([]);
+});
+
 test('onboarding rejection preserves selections, retry saves once and survives refresh', async ({ page }) => {
   const errors = await mockApp(page, { onboarded: false });
   await page.goto('/onboarding');

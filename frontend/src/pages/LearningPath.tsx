@@ -45,13 +45,24 @@ export default function LearningPath() {
   return <div className="lp-page">
     <header className="lp-head">
       <h1>{t('lp_title')}</h1>
-      <select aria-label={t('subject')} value={subject} onChange={(e) => { setData(undefined); setSubject(e.target.value as Subject); }}>
+      <select aria-label={t('subject')} value={subject} onChange={(e) => {
+        setData(undefined);
+        setError('');
+        setReviewing(false);
+        setSubject(e.target.value as Subject);
+      }}>
         {VALID_SUBJECTS.map((s) => <option key={s} value={s}>{t(`subject_${s}`, s)}</option>)}
       </select>
     </header>
     <p className="muted small">{t('lp_source_note')}</p>
     {error && <Alert tone="danger">{error}</Alert>}
     {!data || !p ? !error && <p role="status">{t('loading')}</p> : <>
+      {data.review_due > 0 && !reviewing && <section className="card lp-next-review">
+        <h2>{t('lp_review_due')}</h2>
+        <p>{t('lp_rec_review').replace('{n}', String(data.review_due))}</p>
+        <button type="button" className="btn primary" onClick={() => setReviewing(true)}>{t('lp_start_review')}</button>
+      </section>}
+      {reviewing && <ReviewSession subject={subject} onClose={() => { setReviewing(false); setReload((n) => n + 1); }} />}
       <section className="lp-tiles" aria-label={t('lp_progress')}>
         <Tile label={t('lp_avg_30d')} value={p.average_30d !== null ? `${p.average_30d}%` : '—'}
           hint={p.trend !== null ? `${p.trend > 0 ? '+' : ''}${p.trend} ${t('lp_vs_prev')}` : t('lp_no_trend')} />
@@ -66,8 +77,7 @@ export default function LearningPath() {
           <h2 id="lp-recs">{t('lp_recommendations')}</h2>
           {!data.recommendations.length ? <p className="muted">{t('lp_no_recs')}</p> : <ul className="lp-recs">
             {data.recommendations.map((r, i) => <li key={i}>
-              {r.kind === 'review' && <><span>{t('lp_rec_review').replace('{n}', String(r.count))}</span>
-                <button type="button" className="btn sm primary" onClick={() => setReviewing(true)}>{t('lp_start_review')}</button></>}
+              {r.kind === 'review' && <span>{t('lp_rec_review').replace('{n}', String(r.count))}</span>}
               {r.kind === 'topic' && <span>{t('lp_rec_topic').replace('{topic}', r.topic).replace('{n}', String(r.accuracy))}</span>}
               {r.kind === 'weekly_goal' && <span>{t('lp_rec_weekly').replace('{n}', String(r.remaining))}</span>}
               {r.kind === 'tests' && <div className="lp-rec-tests"><span>{t('lp_rec_tests').replace('{level}', t(`lp_level_${r.difficulty}`))}</span>
@@ -75,7 +85,6 @@ export default function LearningPath() {
             </li>)}
           </ul>}
         </section>
-        {reviewing && <ReviewSession subject={subject} onClose={() => { setReviewing(false); setReload((n) => n + 1); }} />}
         <section className="card lp-section" aria-labelledby="lp-topics">
           <h2 id="lp-topics">{t('lp_topics')}</h2>
           {!data.topics.length ? <p className="muted">{t('lp_no_topics')}</p> : <ul className="lp-topics">

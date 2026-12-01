@@ -114,7 +114,7 @@ export default function Register() {
   };
 
   return (
-    <div className="auth-wrap">
+    <main className="auth-wrap" id="main-content" tabIndex={-1}>
       <SEO
         title={t('register_title')}
         description={t('register_subtitle')}
@@ -244,6 +244,6 @@ export default function Register() {
           <Link to="/login">{t('login')}</Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

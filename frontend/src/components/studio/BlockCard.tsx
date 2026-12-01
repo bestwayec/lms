@@ -147,6 +147,7 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
       ref={rootRef}
       className={`studio-block${issues.length ? ' has-issues' : ''}`}
       id={`studio-block-${index}`}
+      tabIndex={-1}
       aria-label={`${t('studio_block')} ${index + 1}`}
     >
       <header className="studio-block__head">

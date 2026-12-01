@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
  *   F  a PRO outsider gets only explicitly published paid-catalog tests
  */
 
-const API = 'http://127.0.0.1:8000';
+const API = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000';
 const PASSWORD = 'E2e-Journey-2026!';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const FX = process.env.E2E_FIXTURES || '/tmp/e2e-fixtures';

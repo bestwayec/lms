@@ -262,94 +262,27 @@ export default function TeacherDashboard() {
   if (loading && !err) return <p className="muted" role="status" aria-live="polite">{t('loading')}</p>;
 
   return (
-    <div>
-      <h1>
-        <UsersIcon size={24} className="ico" /> {t('teacher_dashboard')}
-      </h1>
+    <div className="gx-teacher-page">
+      <header className="gx-page-header">
+        <h1>{t('teacher_dashboard')}</h1>
+        <div className="gx-page-actions">
+          <Link className="btn" to="/groups"><UsersIcon size={16} /> {t('my_classrooms')}</Link>
+          <Link className="btn primary" to="/teacher/studio/new"><PlusCircle size={16} /> {t('create_smart_test')}</Link>
+        </div>
+      </header>
       {err && <p className="error" role="alert">{err}</p>}
 
-      {/* 3 Asosiy Rejim Tablari (Stage 5) */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 8,
-          background: 'var(--bg-surface)',
-          padding: 6,
-          borderRadius: 16,
-          border: '1px solid var(--border-subtle)',
-          margin: '16px 0 24px',
-          maxWidth: 620,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setTab('converter')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'converter' ? '1px solid rgba(99, 102, 241, 0.5)' : '1px solid transparent',
-            background: activeMode === 'converter' ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(99, 102, 241, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'converter' ? '#818cf8' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <Sparkles size={16} /> AI Konvertor
+      <nav className="gx-mode-nav" aria-label={t('teacher_dashboard')}>
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'converter'} onClick={() => setTab('converter')}>
+          <Sparkles size={16} /> {t('next92_teacher_tools')}
         </button>
-
-        <button
-          type="button"
-          onClick={() => setTab('live')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'live' ? '1px solid rgba(245, 158, 11, 0.5)' : '1px solid transparent',
-            background: activeMode === 'live' ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(245, 158, 11, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'live' ? '#F59E0B' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <Radio size={16} /> Jonli tablo
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'live'} onClick={() => setTab('live')}>
+          <Radio size={16} /> {t('next92_live_board')}
         </button>
-
-        <button
-          type="button"
-          onClick={() => setTab('vedomost')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'vedomost' ? '1px solid rgba(14, 165, 233, 0.5)' : '1px solid transparent',
-            background: activeMode === 'vedomost' ? 'linear-gradient(135deg, rgba(14, 165, 233, 0.15) 0%, rgba(14, 165, 233, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'vedomost' ? '#0ea5e9' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <span>📊</span> Vedomost
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'vedomost'} onClick={() => setTab('vedomost')}>
+          <BookOpen size={16} /> {t('next92_gradebook')}
         </button>
-      </div>
+      </nav>
 
       {/* 🔔 Kutilayotgan O'quvchilar So'rovlari (Pending Join Requests) */}
       {pendingRequests.length > 0 && (

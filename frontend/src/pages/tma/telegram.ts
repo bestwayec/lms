@@ -68,16 +68,38 @@ export function tg(): TelegramWebApp | null {
   }
 }
 
+export function hasTelegramLaunch(): boolean {
+  if (tg()) return true;
+  if (/(?:[?#&])tgWebApp(?:Data|Version|Platform|StartParam)=/.test(location.search + location.hash)) return true;
+  try {
+    return Boolean(sessionStorage.getItem('__telegram__initParams'));
+  } catch {
+    return false;
+  }
+}
+
+let telegramScript: Promise<void> | undefined;
+
 export function loadTelegramScript(): Promise<void> {
   if (tg()) return Promise.resolve();
-  return new Promise((resolve) => {
+  telegramScript ??= new Promise((resolve) => {
     const s = document.createElement('script');
     s.src = 'https://telegram.org/js/telegram-web-app.js';
     s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => resolve();
+    const complete = () => {
+      window.clearTimeout(timeout);
+      if (!tg()) {
+        s.remove();
+        telegramScript = undefined;
+      }
+      resolve();
+    };
+    const timeout = window.setTimeout(complete, 4000);
+    s.onload = complete;
+    s.onerror = complete;
     document.head.appendChild(s);
   });
+  return telegramScript;
 }
 
 /**
@@ -97,8 +119,8 @@ export function initTelegramWebApp(): TelegramWebApp | null {
     }
     const isDark = wa.colorScheme === 'dark';
     try {
-      wa.setHeaderColor(isDark ? '#0F172A' : '#FFFFFF');
-      wa.setBackgroundColor(isDark ? '#0B0F19' : '#F8FAFC');
+      wa.setHeaderColor(wa.themeParams?.header_bg_color || (isDark ? '#202320' : '#FFFFFF'));
+      wa.setBackgroundColor(wa.themeParams?.bg_color || (isDark ? '#171917' : '#F7F7F4'));
     } catch {
       /* older clients */
     }

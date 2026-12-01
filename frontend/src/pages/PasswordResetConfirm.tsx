@@ -36,7 +36,7 @@ export default function PasswordResetConfirm() {
   };
 
   return (
-    <div className="auth-wrap">
+    <main className="auth-wrap" id="main-content" tabIndex={-1}>
       <SEO title={t('pr_title')} robots="noindex, nofollow" canonical="/password-reset" />
       <div className="auth-card">
         <div className="auth-brand"><Brand /></div>
@@ -85,6 +85,6 @@ export default function PasswordResetConfirm() {
           </>
         )}
       </div>
-    </div>
+    </main>
   );
 }

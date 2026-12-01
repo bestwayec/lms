@@ -1,7 +1,7 @@
 import { workspaceLanding } from '../lib/routeTitle';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, FileText, Home, ShieldCheck, Trophy, User, Users } from 'lucide-react';
+import { BarChart3, FileText, Home, Route, ShieldCheck, User, Users } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { hapticSelect } from '../lib/haptics';
@@ -182,10 +182,10 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
             isActive: pathname.startsWith('/groups') || pathname.startsWith('/join'),
           },
           {
-            to: '/leaderboard',
-            label: t('bnav_leaderboard', 'Reyting'),
-            Icon: Trophy,
-            isActive: pathname.startsWith('/leaderboard') || pathname.startsWith('/arena'),
+            to: '/learning',
+            label: t('lp_title'),
+            Icon: Route,
+            isActive: pathname.startsWith('/learning'),
           },
           {
             to: '/profile',

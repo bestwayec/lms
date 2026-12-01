@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
  * queued in the outbox (never sent: the worker is disabled).
  */
 
-const API = 'http://127.0.0.1:8000';
+const API = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000';
 const PASSWORD = 'E2e-Journey-2026!';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 

@@ -492,14 +492,14 @@ export default function Groups() {
       {transferGroup && <ClassroomTransfer key={transferGroup.id} group={transferGroup}
         onClose={() => setTransferGroup(null)} onTransferred={(message) => { setTransferGroup(null); flash(message); void load(); }} />}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
+      <header className="gx-page-header">
         <div>
           <h1 style={{ margin: 0 }}>
             <FolderOpenIcon size={24} className="ico" /> {managedGroupId ? visibleGroups[0]?.name || t('groups') : t('groups')}
           </h1>
           {managedGroupId && <Link to={overview} className="muted small">{t('groups')}</Link>}
         </div>
-        {!managedGroupId && <button
+        {!managedGroupId && <div className="gx-page-actions"><button
           type="button"
           onClick={openBrandingModal}
           className="btn sm"
@@ -515,15 +515,15 @@ export default function Groups() {
         >
           <SettingsIcon size={14} />
           <span>Markaz brendi va muhri</span>
-        </button>}
-        {!managedGroupId && <button
+        </button>
+        <button
           type="button"
           onClick={() => setShowJoinForm((prev) => !prev)}
           className="btn sm ghost"
         >
           {showJoinForm ? t('cancel') : t('jg_page_title')}
-        </button>}
-      </div>
+        </button></div>}
+      </header>
 
       {err && (
         <div style={{ marginBottom: 14 }}>

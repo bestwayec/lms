@@ -22,7 +22,7 @@ export default function PanelUsers() {
   const { t } = useLang();
   const { user: actor } = useAuth();
   const [searchParams] = useSearchParams();
-  const [filters, setFilters] = useState({ q: searchParams.get('q') || '', role: '', status: '', joined: '', plan: '', center: '', subject: '' });
+  const [filters, setFilters] = useState({ q: searchParams.get('q') || '', role: searchParams.get('role') || '', status: '', joined: '', plan: '', center: '', subject: '' });
   const [page, setPage] = useState(1);
   const [data, setData] = useState<UsersPage>();
   const [loading, setLoading] = useState(true);
@@ -31,6 +31,7 @@ export default function PanelUsers() {
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<Action>();
   const [statusBusy, setStatusBusy] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(Boolean(searchParams.get('role')));
 
   useEffect(() => {
     let current = true;
@@ -68,17 +69,21 @@ export default function PanelUsers() {
   const filterLabels = { role: t('role'), status: t('status_header'), plan: t('pu_subscription', 'Subscription'), center: t('enterprise_title'), subject: t('subject'), joined: t('panel_joined') };
 
   return <div className="pu-page">
-    <h1>{t('users')}</h1>
+    <header className="gx-page-header"><h1>{t('users')}</h1></header>
     {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
     {message && <Alert tone="success" onClose={() => setMessage('')}>{message}</Alert>}
-    <div className="pu-filters">
-      <input type="search" aria-label={t('panel_search_users')} placeholder={t('panel_search_users')}
-        value={filters.q} onChange={(event) => changeFilter('q', event.target.value)} />
-      {(Object.keys(options) as (keyof typeof options)[]).map((key) => <select key={key} aria-label={filterLabels[key]}
-        value={filters[key]} onChange={(event) => changeFilter(key, event.target.value)}>
-        <option value="">{filterLabels[key]}</option>
-        {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>)}
+    <div className={`gx-mobile-filters${filtersExpanded ? ' is-expanded' : ''}`}>
+      <button className="btn gx-filter-toggle" type="button" aria-expanded={filtersExpanded} aria-controls="user-filters"
+        onClick={() => setFiltersExpanded(!filtersExpanded)}>{t('next92_filters')}</button>
+      <div className="pu-filters" id="user-filters">
+        <input type="search" aria-label={t('panel_search_users')} placeholder={t('panel_search_users')}
+          value={filters.q} onChange={(event) => changeFilter('q', event.target.value)} />
+        {(Object.keys(options) as (keyof typeof options)[]).map((key) => <select key={key} aria-label={filterLabels[key]}
+          value={filters[key]} onChange={(event) => changeFilter(key, event.target.value)}>
+          <option value="">{filterLabels[key]}</option>
+          {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>)}
+      </div>
     </div>
     <section aria-busy={loading}>
       {loading && !data ? <p role="status" className="muted">{t('loading')}</p> : !data?.results.length ? (

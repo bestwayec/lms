@@ -192,10 +192,17 @@ export default function Landing() {
                 </a>
               </div>
             </div>
-            <img className="lp2-hero__image" src="/brand/landing/study-840.webp"
-              srcSet="/brand/landing/study-480.webp 480w, /brand/landing/study-840.webp 840w, /brand/landing/study-1120.webp 1120w"
-              sizes="(max-width: 760px) calc(100vw - 32px), (max-width: 1280px) 45vw, 552px"
-              width={840} height={655} fetchPriority="high" alt="" />
+            <figure className="lp2-hero__product">
+              <div className="lp2-hero__exam">
+                <span className="lp2-hero__preview-label" aria-hidden="true"><Icon name="file" />{t('cbt_tests')}</span>
+                <img src="/brand/landing/preview-exam.webp" width={1050} height={592}
+                  fetchPriority="high" alt={t('lp92_exam_alt')} />
+              </div>
+              <div className="lp2-hero__phone">
+                <img src="/brand/landing/preview-mini-app.webp" width={349} height={760}
+                  alt={t('lp92_telegram_alt')} />
+              </div>
+            </figure>
           </div>
         </section>
 

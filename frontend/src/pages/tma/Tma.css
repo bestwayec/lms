@@ -759,3 +759,33 @@
 .tma-root.is-dark .gx-brand__sub { color: #F2CF91; }
 .tma-greet { margin: 4px 2px 12px; font-size: 1.25rem; font-weight: 800; color: var(--tma-ink); }
 @media (max-width: 340px) { .tma-nav button span { font-size: 10px; letter-spacing: -0.01em; } }
+
+/* Mini App shares the web system's fallbacks and keeps Telegram theme overrides. */
+.tma-root, .tma-root.is-dark, .tma-root[data-theme="dark"], [data-theme="dark"] .tma-root {
+  --tma-bg: var(--tg-theme-bg-color, var(--bg-main));
+  --tma-card: var(--tg-theme-secondary-bg-color, var(--bg-surface));
+  --tma-header-bg: var(--tg-theme-header-bg-color, var(--bg-surface));
+  --tma-nav-bg: var(--tg-theme-bg-color, var(--bg-surface));
+  --tma-ink: var(--tg-theme-text-color, var(--text-primary));
+  --tma-muted: var(--tg-theme-hint-color, var(--text-muted));
+  --tma-border: var(--border-subtle);
+  --tma-accent: var(--brand-primary);
+  --tma-accent-light: var(--brand-tint);
+  --tma-shadow: none;
+}
+.tma-wrap { min-height: var(--vvh, 100dvh); }
+.tma-header { padding-top: max(.65rem, env(safe-area-inset-top, 0px)); backdrop-filter: none; }
+.tma-main { padding: .9rem .85rem calc(5.25rem + env(safe-area-inset-bottom, 0px)); }
+.tma-greet { font-size: clamp(1.45rem, 6vw, 1.95rem); letter-spacing: -.035em; line-height: 1.15; margin: .15rem 0 .8rem; }
+.tma-card, .tma-stat { border-radius: var(--r-md); }
+.tma-test-list { gap: .3rem; }
+.tma-test-list .tma-card { padding: .6rem .7rem; min-height: 3.2rem; }
+.tma-test-list .tma-ico { display: none; }
+.tma-classroom-entry { min-height: 3.4rem; padding: .6rem .7rem; background: var(--brand-tint); border-color: var(--border-strong); }
+.tma-nav { padding-inline: .45rem; box-shadow: none; backdrop-filter: none; }
+.tma-nav button { border-radius: var(--r-sm); padding-inline: .25rem; }
+.tma-nav button.on { background: var(--tma-accent-light); font-weight: 750; }
+.tma-nav button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.1; }
+.tma-chip, .tma-btn { border-radius: var(--r-sm); min-height: 2.75rem; }
+.tma-profile-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .85rem; }
+.tma-profile-links a { display: grid; place-items: center; text-align: center; text-decoration: none; }

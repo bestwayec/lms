@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLang } from '../../i18n/LangContext';
 import type { StudentInsightsResponse } from '../../lib/api';
 import { TmaApi } from './api';
@@ -69,6 +70,10 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>👤 {t('profile') || 'Mening profilim'}</h2>
       </div>
+      {user?.role === 'student' && <nav className="tma-profile-links" aria-label={t('profile')}>
+        <Link className="tma-btn tma-btn-card" to="/learning">{t('lp_title')}</Link>
+        <Link className="tma-btn tma-btn-card" to="/my-subscription">{t('sub_my_title')}</Link>
+      </nav>}
 
       {/* User info card */}
       <div className="tma-card" style={{ marginBottom: 16, padding: 20 }}>

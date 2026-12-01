@@ -16,7 +16,7 @@ export default function PublicPlans() {
     Billing.plans().then((r) => { if (alive) setPlans(r.results); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [attempt]);
-  return <main className="public-plans">
+  return <main className="public-plans" id="main-content" tabIndex={-1}>
     <SEO title={t('pay_plans_title')} canonical="/pricing" />
     <header><Link to="/" className="btn">GRANDEC</Link><h1>{t('pay_plans_title')}</h1><p className="muted">{t('pl_subtitle')}</p></header>
     {!plans && !failed && <p role="status">{t('loading')}</p>}

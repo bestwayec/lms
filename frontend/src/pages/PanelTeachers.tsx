@@ -142,65 +142,15 @@ export default function PanelTeachers() {
   });
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 16px 80px' }}>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 42,
-                height: 42,
-                borderRadius: 12,
-                background: 'linear-gradient(135deg, rgba(16,185,129,0.2) 0%, rgba(16,185,129,0.05) 100%)',
-                color: 'var(--success-text)',
-                border: '1px solid rgba(16,185,129,0.3)',
-              }}
-            >
-              <GraduationCap size={24} />
-            </span>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>
-              Ustozlar va Kursxona Boshqaruvi
-            </h1>
-          </div>
-          <p style={{ margin: '6px 0 0', color: 'var(--text-secondary, #64748B)', fontSize: 14 }}>
-            O‘qituvchilarni filiallar va fanlarga (Biologiya, Kimyo, Huquq, Ona tili, Ingliz tili) biriktiring va ruxsatlarini boshqaring.
-          </p>
+    <div className="pu-page gx-teachers-page">
+      <header className="gx-page-header">
+        <h1>{t('manage_teachers')}</h1>
+        <div className="gx-page-actions">
+          <button type="button" className="btn primary" onClick={openCreateModal}>
+            <Plus size={18} /> {t('next92_add_teacher')}
+          </button>
         </div>
-
-        <button
-          onClick={openCreateModal}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '12px 22px',
-            borderRadius: 12,
-            background: 'var(--brand-primary)',
-            color: '#fff',
-            fontWeight: 600,
-            fontSize: 14,
-            border: 'none',
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(200,146,42,0.3)',
-          }}
-        >
-          <Plus size={18} />
-          Yangi Ustoz Biriktirish
-        </button>
-      </div>
+      </header>
 
       {/* Filter and Search Bar */}
       <div

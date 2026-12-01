@@ -75,7 +75,40 @@ html[data-theme='dark'] .lp2 {
 .lp2-hero h1 em { display: block; color: var(--moss); }
 .lp2-lead { margin: 1.15rem 0 0; max-width: 38rem; font-size: clamp(1rem, 2vw, 1.125rem); color: var(--ink-muted); text-wrap: pretty; }
 .lp2-hero__cta { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.5rem; }
-.lp2-hero__image { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--inset); border-radius: var(--pilot-radius); }
+.lp2-hero__product {
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4.25rem, 24%);
+  align-items: center;
+  padding: clamp(.65rem, 2.8vw, 1.75rem);
+  gap: .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--inset);
+}
+.lp2-hero__exam, .lp2-hero__phone {
+  min-width: 0;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.lp2-hero__exam { border-radius: var(--r-md); }
+.lp2-hero__phone { border: 3px solid var(--ink-display); border-radius: var(--r-lg); transform: translateY(.4rem); }
+.lp2-hero__product img { display: block; width: 100%; height: auto; }
+.lp2-hero__preview-label {
+  min-height: 2rem;
+  padding: .3rem .6rem;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  font-size: .7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line);
+}
+.lp2-hero__preview-label svg { width: .9rem; height: .9rem; flex: none; }
 
 .lp2-section { padding-block: clamp(2.4rem, 5.6vw, 5rem); }
 .lp2-section + .lp2-section { padding-top: 0; }
@@ -151,7 +184,7 @@ button.lp2-card:hover { border-color: var(--moss); background: var(--inset); }
 }
 @media (min-width: 48rem) {
   .lp2-hero__inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 6vw, 5rem); }
-  .lp2-hero__image { aspect-ratio: 1.2; }
+  .lp2-hero__product { gap: .7rem; }
   .lp2-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lp2-products { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
   .lp2-product--classroom { grid-column: 1 / -1; }

@@ -21,7 +21,7 @@ import {
 } from '../lib/api';
 import type { AuthUser, TokenPair } from '../lib/api';
 import { storeLang } from '../i18n/LangContext';
-import { initTelegramWebApp } from '../pages/tma/telegram';
+import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript } from '../pages/tma/telegram';
 
 /** Public SPA paths where an expired session must NOT force a /login bounce. */
 const PUBLIC_PREFIXES = ['/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
@@ -72,109 +72,116 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Also check URL parameters for OAuth redirect tokens (?access=...&refresh=...)
   // and fallback to active Django session.
   useEffect(() => {
-    // 1. Initialize Telegram WebApp viewport and settings if opened inside Telegram
-    const tma = initTelegramWebApp();
-    const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
-    const params = new URLSearchParams(window.location.search);
-    const startParam = tma?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
+    let mounted = true;
+    const restore = () => {
+      if (!mounted) return;
+      // 1. Initialize Telegram WebApp viewport and settings if opened inside Telegram
+      const tma = initTelegramWebApp();
+      const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
+      const params = new URLSearchParams(window.location.search);
+      const startParam = tma?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
 
-    const handleDeepLink = (sp: string) => {
-      if (!sp) return;
-      if (sp.startsWith('test_')) {
-        const testId = sp.replace('test_', '');
-        if (testId && !window.location.pathname.includes(`/take-test/${testId}`)) {
-          window.location.assign(`/take-test/${testId}`);
-        }
-      } else if (sp.startsWith('group_')) {
-        const groupCode = sp.replace('group_', '');
-        if (groupCode) window.location.assign(`/groups/${groupCode}`);
-      }
-    };
-
-    // 2. Zero-friction Telegram Mini App authentication if within Telegram
-    if (tmaInitData && !getTokens().access) {
-      const safetyTimer = setTimeout(() => {
-        setLoading(false);
-      }, 5000);
-
-      // Shared single-flight request: Login.tsx signs in with the same
-      // initData on mount, and the backend accepts each initData only once.
-      TelegramAuth.loginWithInitData(tmaInitData)
-        .then((raw) => {
-          const data = raw as typeof raw & { success?: boolean; start_param?: string };
-          if (data.success && data.tokens) {
-            setTokens(data.tokens.access, data.tokens.refresh);
-            const resolved = normalizeUser(data.user);
-            setUser(resolved);
-            adoptServerLang(resolved.language);
-            syncFromMe(setUser);
-            const targetParam = data.start_param || startParam;
-            if (targetParam) {
-              handleDeepLink(targetParam);
-            } else if (window.location.pathname === '/login' || window.location.pathname === '/register') {
-              window.location.assign('/dashboard');
-            }
+      const handleDeepLink = (sp: string) => {
+        if (!sp) return;
+        if (sp.startsWith('test_')) {
+          const testId = sp.replace('test_', '');
+          if (testId && !window.location.pathname.includes(`/take-test/${testId}`)) {
+            window.location.assign(`/take-test/${testId}`);
           }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          clearTimeout(safetyTimer);
+        } else if (sp.startsWith('group_')) {
+          const groupCode = sp.replace('group_', '');
+          if (groupCode) window.location.assign(`/groups/${groupCode}`);
+        }
+      };
+
+      // 2. Zero-friction Telegram Mini App authentication if within Telegram
+      if (tmaInitData && !getTokens().access) {
+        const safetyTimer = setTimeout(() => {
           setLoading(false);
-        });
-      return;
-    }
+        }, 5000);
 
-    // Credentials are never accepted from the URL: a crafted link could otherwise log a
-    // victim into the attacker's account, and tokens in URLs leak through history, Referer
-    // headers and logs. A legacy ?access=&refresh= link is only stripped from the address bar;
-    // the Google/Telegram session is picked up through SessionAuth.status() below.
-    if (params.has('access') || params.has('refresh') || params.get('oauth')) {
-      params.delete('access');
-      params.delete('refresh');
-      params.delete('oauth');
-      const query = params.toString();
-      window.history.replaceState({}, document.title, window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
-    }
+        // Shared single-flight request: Login.tsx signs in with the same
+        // initData on mount, and the backend accepts each initData only once.
+        TelegramAuth.loginWithInitData(tmaInitData)
+          .then((raw) => {
+            const data = raw as typeof raw & { success?: boolean; start_param?: string };
+            if (data.success && data.tokens) {
+              setTokens(data.tokens.access, data.tokens.refresh);
+              const resolved = normalizeUser(data.user);
+              setUser(resolved);
+              adoptServerLang(resolved.language);
+              syncFromMe(setUser);
+              const targetParam = data.start_param || startParam;
+              if (targetParam) {
+                handleDeepLink(targetParam);
+              } else if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+                window.location.assign('/dashboard');
+              }
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            clearTimeout(safetyTimer);
+            setLoading(false);
+          });
+        return;
+      }
 
-    const { access, refresh } = getTokens();
-    if (!access && !refresh) {
-      SessionAuth.status()
-        .then((st) => {
-          if (st.authenticated && st.tokens) {
-            setTokens(st.tokens.access, st.tokens.refresh);
-            // The session payload has no plan, subject or onboarding state, so a
-            // cookie-restored user (Telegram / Google) showed "FREE" next to an
-            // active PRO subscription. /me is the single source for those.
-            const fallback = st.user ? normalizeUser(st.user) : null;
-            return Auth.me()
-              .catch(() => fallback)
-              .then((u) => {
-                if (u) {
-                  setUser(u);
-                  adoptServerLang(u.language);
-                }
-              });
-          }
-          return undefined;
+      // Credentials are never accepted from the URL: a crafted link could otherwise log a
+      // victim into the attacker's account, and tokens in URLs leak through history, Referer
+      // headers and logs. A legacy ?access=&refresh= link is only stripped from the address bar;
+      // the Google/Telegram session is picked up through SessionAuth.status() below.
+      if (params.has('access') || params.has('refresh') || params.get('oauth')) {
+        params.delete('access');
+        params.delete('refresh');
+        params.delete('oauth');
+        const query = params.toString();
+        window.history.replaceState({}, document.title, window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+      }
+
+      const { access, refresh } = getTokens();
+      if (!access && !refresh) {
+        SessionAuth.status()
+          .then((st) => {
+            if (st.authenticated && st.tokens) {
+              setTokens(st.tokens.access, st.tokens.refresh);
+              // The session payload has no plan, subject or onboarding state, so a
+              // cookie-restored user (Telegram / Google) showed "FREE" next to an
+              // active PRO subscription. /me is the single source for those.
+              const fallback = st.user ? normalizeUser(st.user) : null;
+              return Auth.me()
+                .catch(() => fallback)
+                .then((u) => {
+                  if (u) {
+                    setUser(u);
+                    adoptServerLang(u.language);
+                  }
+                });
+            }
+            return undefined;
+          })
+          .catch(() => undefined)
+          .finally(() => setLoading(false));
+        return;
+      }
+
+      Auth.me()
+        .then((u) => {
+          setUser(u);
+          adoptServerLang(u.language);
+          if (startParam) handleDeepLink(startParam);
         })
-        .catch(() => undefined)
+        .catch((e) => {
+          setUser(null);
+          if (e instanceof AuthExpiredError && isProtectedPath(window.location.pathname)) {
+            window.location.assign('/login');
+          }
+        })
         .finally(() => setLoading(false));
-      return;
-    }
-
-    Auth.me()
-      .then((u) => {
-        setUser(u);
-        adoptServerLang(u.language);
-        if (startParam) handleDeepLink(startParam);
-      })
-      .catch((e) => {
-        setUser(null);
-        if (e instanceof AuthExpiredError && isProtectedPath(window.location.pathname)) {
-          window.location.assign('/login');
-        }
-      })
-      .finally(() => setLoading(false));
+    };
+    if (hasTelegramLaunch()) void loadTelegramScript().then(restore);
+    else restore();
+    return () => { mounted = false; };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
