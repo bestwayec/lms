@@ -1833,6 +1833,7 @@ export interface ResourceDependency {
   category: 'removed' | 'detached' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
   model: string;
   name: string;
+  links?: boolean;
   count: number;
   samples: { id: number; label: string }[];
   detail?: string;

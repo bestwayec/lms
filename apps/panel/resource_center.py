@@ -403,12 +403,14 @@ def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict
         if count <= 0:
             return
         label = model._meta.label_lower
+        links = bool(model._meta.auto_created)  # many-to-many link rows (e.g. group membership)
         entry = groups.setdefault((category, label), {
-            "category": category, "model": label,
+            "category": category, "model": label, "links": links,
             "name": str(model._meta.verbose_name_plural), "count": 0, "samples": [],
         })
         entry["count"] += count
-        entry["samples"] = (entry["samples"] + list(samples))[:5]
+        if not links:
+            entry["samples"] = (entry["samples"] + list(samples))[:5]
 
     collected = True
     try:

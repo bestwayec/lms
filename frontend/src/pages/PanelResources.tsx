@@ -17,6 +17,14 @@ type Dialog =
   | { kind: 'bulk' };
 
 const PAGE_SIZE = 25;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
+
+function formatField(value: ResourceRow['fields'][string]): string {
+  if (value && typeof value === 'object') return value.label;
+  if (typeof value === 'string' && ISO_DATE.test(value)) return new Date(value).toLocaleDateString();
+  if (typeof value === 'boolean') return value ? '✓' : '—';
+  return String(value ?? '—').slice(0, 24);
+}
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -156,7 +164,7 @@ export default function PanelResources() {
                     <div className="pt-meta">
                       <span>#{row.id}</span>
                       {Object.entries(row.fields).filter(([k]) => !['status', 'is_active'].includes(k)).slice(0, 3).map(([k, v]) => (
-                        <span key={k}>{typeof v === 'object' && v ? v.label : String(v ?? '—').slice(0, 24)}</span>
+                        <span key={k}>{formatField(v)}</span>
                       ))}
                     </div>
                   </td>
@@ -343,7 +351,7 @@ function DependencyList({ plan }: { plan: ResourceDeletionPlan }) {
     {plan.dependencies.map((d) => (
       <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
         <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
-        <span className="rc-dep__name">{d.name}</span>
+        <span className="rc-dep__name">{d.links ? t('rc_model_links', 'Membership and link rows (the linked accounts are kept)') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}</span>
         <b>{d.count}</b>
         {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
       </li>
@@ -392,7 +400,7 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
       {plan.eligible && <form id="rc-delete" className="pt-deletion-form" onSubmit={submit}>
         <ReasonField id="rc-delete-reason" value={reason} onChange={setReason} />
         <label htmlFor="rc-delete-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', plan.confirmation)}</label>
-        <input id="rc-delete-confirm" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
+        <input id="rc-delete-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
         <label htmlFor="rc-delete-password">{t('pt_delete_password', 'Current password')}</label>
         <input id="rc-delete-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       </form>}
@@ -446,7 +454,7 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
           {t('rc_archived_only', 'Only delete records that are already archived')}</label>
         <ReasonField id="rc-bulk-reason" value={reason} onChange={setReason} />
         <label htmlFor="rc-bulk-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', review.confirmation)}</label>
-        <input id="rc-bulk-confirm" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
+        <input id="rc-bulk-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
         <label htmlFor="rc-bulk-password">{t('pt_delete_password', 'Current password')}</label>
         <input id="rc-bulk-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       </form>

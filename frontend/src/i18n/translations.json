@@ -4188,7 +4188,8 @@
     "uzc_area_reading": "O'qish va matn tahlili",
     "uzc_area_writing": "Yozma nutq",
     "uzc_area_mixed": "Aralash",
-    "uzc_area_other": "Boshqa"
+    "uzc_area_other": "Boshqa",
+    "rc_model_links": "A'zolik va bog'lanish yozuvlari (bog'langan hisoblar saqlanadi)"
   },
   "ru": {
     "next92_audio_load_error": "Не удалось загрузить аудио.",
@@ -8379,7 +8380,8 @@
     "uzc_area_reading": "Чтение и анализ текста",
     "uzc_area_writing": "Письменная речь",
     "uzc_area_mixed": "Смешанные",
-    "uzc_area_other": "Другое"
+    "uzc_area_other": "Другое",
+    "rc_model_links": "Записи участия и связей (связанные аккаунты сохраняются)"
   },
   "en": {
     "next92_audio_load_error": "Audio could not be loaded.",
@@ -12570,6 +12572,7 @@
     "uzc_area_reading": "Reading and text analysis",
     "uzc_area_writing": "Written expression",
     "uzc_area_mixed": "Mixed",
-    "uzc_area_other": "Other"
+    "uzc_area_other": "Other",
+    "rc_model_links": "Membership and link rows (the linked accounts are kept)"
   }
 }
