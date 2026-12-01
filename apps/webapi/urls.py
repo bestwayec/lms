@@ -369,6 +369,7 @@ urlpatterns = [
     ),
     # Superadmin Resource Center (platform-wide management, dependency-aware deletion)
     path("panel/resources/", views_resources.resource_catalogue_view, name="panel-resources"),
+    path("panel/media-cleanup/", views_resources.media_cleanup_report_view, name="panel-media-cleanup"),
     path("panel/resources/<str:resource>/", views_resources.resource_list_view, name="panel-resource-list"),
     path("panel/resources/<str:resource>/bulk-review/", views_resources.resource_bulk_review_view, name="panel-resource-bulk-review"),
     path("panel/resources/<str:resource>/bulk-delete/", views_resources.resource_bulk_delete_view, name="panel-resource-bulk-delete"),

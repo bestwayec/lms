@@ -186,3 +186,12 @@ def resource_action_view(request, resource: str, pk: int, name: str):
         return Response({"outcome": outcome, "row": rc.serialize(spec, obj)})
     except rc.ResourceError as exc:
         return _error(exc)
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def media_cleanup_report_view(request):
+    """Read-only orphan media report (dry run). Deletion is only possible from the management command."""
+    from apps.core.media_cleanup import scan
+
+    return Response(scan(dry_run=True, limit=200).summary())
