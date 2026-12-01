@@ -8,6 +8,9 @@ Scope: the Opus continuation of PR #156 (from `cb22745`) plus a targeted review 
 |---|---|---|---|
 | Private listening audio | The 9.2 client downloads the whole recording before the first counted play. The stream endpoint already checked attempt ownership and that the part belongs to the attempt's test, but it also served finished attempts and attempts whose play allowance was used up. A reload or a direct request could re-obtain the audio after the limit. | `ListeningAudioStreamView` now serves audio only to an in-progress attempt with remaining allowance (practice mode stays unlimited). | `tests/test_listening_audio_access.py`: owner, other student, anonymous, part from another test, finished attempt, exhausted allowance, practice mode |
 
+| Result review | `earned_points` for `dual_open_calc` and `matching_matrix` questions was computed from the answer key even while the teacher withheld answers, so partial points revealed partial correctness. | Points are now `null` until answers are released. | `tests/test_exam_analytics.py::test_student_result_withholds_points_and_correctness_until_release` |
+| Item analysis | Voided attempts counted in teacher analytics. | `real_attempts` excludes voided attempts. | `tests/test_exam_analytics.py` |
+
 A recording already downloaded in a running attempt can still be replayed by a determined user from browser memory. That limit applies to any audio delivered to a browser; the server-side play counter and the refusal above are the enforceable controls.
 
 ## New surfaces reviewed
@@ -20,6 +23,16 @@ A recording already downloaded in a running attempt can still be replayed by a d
 | Profile check | Owner-scoped through `teacher_tests` (404 for other teachers). Profiles contain no answer keys. |
 | Uzbek center and bookmarks | Data limited to the requesting student's released answers and graded results. A question can be bookmarked only when the student answered it in a released, non-voided attempt, so unreleased material is never exposed. |
 | Results | The `exam_profile` field only adds labels and official thresholds; no grading change. |
+
+## Second continuation surfaces
+
+| Surface | Controls |
+|---|---|
+| Telegram membership sync | Accounts are matched only through a verified Telegram link; usernames and display names are never used. Joining never grants membership by itself; leaving removes only memberships that came from a Telegram join request. Bots and unlinked chats are ignored. |
+| Telegram roster | Resolved through `get_teacher_groups`, so only the owning teacher, center staff in scope and platform admins see it. |
+| Teacher summaries and outbox cards | Delivered privately to the recipient; renders re-check ownership (summary only to the homework's teacher) and current state. |
+| Exam analytics and exports | Tests resolved through `teacher_tests`, groups through `teacher_groups`; attempts must belong to the test. CSV/XLSX cells are formula-escaped. |
+| Resource Center actions | Whitelisted per resource, platform admin only, reason required, row locked, audited (`resource.unlink_telegram`). |
 
 ## Not re-audited in this continuation
 

@@ -10,16 +10,18 @@ PR #156 remains a draft on `feat/grandec-next-9-2-premium-redesign`. Nothing was
 4. **Ona tili va adabiyot center** built from released results, graded essays, assignments and the visible catalogue, plus bookmarks into Smart Revision.
 5. **Listening audio hardening** for Sol's authenticated playback.
 
+The second continuation added Telegram Classroom 5.0, Exam Analytics 3.0, scheduled-window finalization with server-side tests, the Smart Builder written block, Resource Center Telegram and attempt management, an eight-width sweep, a paired performance re-measurement and a migration upgrade rehearsal. It also fixed a result-review leak of partial correctness before release.
+
 Sol's redesign was reviewed through its recorded screenshots and the new screens' renders; no Sol component was rewritten. Three small defects found during review were fixed (untyped confirmation input in the existing deletion dialog, raw timestamps, generated model names).
 
 ## Limitations and owner decisions
 
-- **Security workflow:** gitleaks reports four synthetic fixture passwords in commits `ea015e2` and `e4cc61b`. The tree is clean now, but history scanning still fails until the owner approves an ignore entry or a history rewrite.
+- **Security workflow:** gitleaks reports seven findings of one synthetic fixture password in `ea015e2`, `e4cc61b` and `f1e13d8`. The tree is clean; the verified history cleanup in `NEXT_9_2_SECURITY_RESOLUTION.md` waits for explicit owner approval before the shared branch is rewritten.
 - Attestation structure comes from a secondary source; confirm the 2026 cycle before treating it as official.
 - Official per-task points and the Uzbek written-task criteria were not verified, so GRANDEC keeps its practice percentage bands and labels them as estimates.
-- The Smart Builder cannot author a `written` question yet (Uzbek task 45).
-- Bot message bodies are still mostly Uzbek; menus are localized.
-- New screens were checked at 390 and 1366 px in both themes, not the full eight-width sweep. LCP was not re-measured.
+- Interactive bot command replies are still mostly Uzbek; menus and notification cards are localized.
+- Dashboard LCP is 2.576 s in the paired lab run (landing and Mini App are below 2.5 s).
+- Telegram cannot list historical group members; only linked and observed users appear.
 - Codex's original environment was inaccessible; only committed work was recovered.
 - Physical Telegram, camera, live payment and assistive-technology acceptance remain manual.
 

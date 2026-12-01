@@ -18,6 +18,14 @@ The landing transferred 52 KiB less and the browser Mini App transferred 70 KiB 
 
 Earlier measurements from other lab sessions recorded 3.436 s for Dashboard and 2.876 s for Mini App. The initial 9.2 landing pilot measured 2.972 s against 2.980 s in its own paired run. Use the table above for the comparisons with consistent conditions in this continuation.
 
-## Opus continuation
+## Opus continuation — paired re-measurement (2026-12-01)
 
-No new paired measurement was taken. The new pages (`PanelResources`, `UzbekCenter`) are lazy routes and add no code to the landing, dashboard or Mini App entry chunks; the production build succeeded without new shared dependencies. The 2.5 s LCP target remains open and should be re-measured with the paired method above.
+Both builds were produced in the same session and served the same way: the v5.2.0 production baseline (`ccfc82c`, built in a separate worktree) and the branch head, each with `vite preview` (no compression), proxied to the same local Django and the same synthetic onboarded student. Chromium 1243, 412 × 823, 4× CPU slowdown, 150 ms latency, ~1.6 Mbps down, cache disabled, Google Fonts and the Telegram SDK blocked. Median of three uncached navigations per route; the script is `measure.cjs` (kept in the session scratchpad, not committed).
+
+| Route | LCP v5.2.0 → head | FCP v5.2.0 → head | Requests | Transfer |
+|---|---:|---:|---:|---:|
+| Landing | 2.548 → **2.336 s** | 2.548 → 2.236 s | 24 → 20 | 321 → 271 KiB |
+| Dashboard | 3.620 → **2.576 s** | 2.728 → 2.576 s | 35 → 37 | 464 → 467 KiB |
+| Mini App (`/tma` in Chromium) | 2.644 → **2.296 s** | 2.376 → 2.012 s | 20 → 13 | 318 → 252 KiB |
+
+Landing and the browser Mini App meet the 2.5 s lab target under these conditions; the dashboard improved by about one second but remains 76 ms above it. These numbers are not comparable with the earlier tables, which used gzip and another session. Native Telegram and production field data remain unmeasured.

@@ -27,6 +27,22 @@ Use staging with synthetic accounts. Never run destructive checks against produc
 - [ ] Save a reviewed question, then find it in Smart Revision.
 - [ ] Graded essay: criterion bars appear; a teacher-reviewed essay shows the teacher label.
 
+## Telegram classrooms
+
+- [ ] After deployment, run `setup_bot_webhook` and confirm the bot is an administrator of a test group.
+- [ ] A linked student joins the group: a pending request appears for the teacher; leaving cancels it.
+- [ ] Approve the request, then the student leaves the group: membership is removed. A manually added student who leaves stays a member and shows "left the chat".
+- [ ] A Telegram user without a linked account never appears as a student.
+- [ ] Teacher receives one summary after a homework deadline; switch the teacher's language to Russian and English and compare.
+
+## Analytics and finalization
+
+- [ ] Teacher report: statuses match reality; drill-down shows each mistake with the key; CSV, Excel and PDF open correctly.
+- [ ] Student result before release shows no points or correctness; after release shows the breakdown and "Add to Smart Revision".
+- [ ] Start a timed test, close the browser, wait past the limit: the result appears once with saved answers.
+- [ ] Set a test window end during an attempt: the attempt ends at the window.
+- [ ] Builder: author task 45 as a written block, take the test, confirm the result stays pending until the essay is graded.
+
 ## Device and provider acceptance (owner only)
 
 - [ ] Telegram Mini App on Android and iOS: theme, safe areas, keyboard, BackButton, resume.

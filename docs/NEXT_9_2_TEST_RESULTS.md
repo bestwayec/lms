@@ -2,20 +2,20 @@
 
 Local runs on the Opus continuation (Python 3.13, Django 5.2, Node with the repository's lockfile). Disposable SQLite and PostgreSQL 16 databases with synthetic accounts only.
 
-| Check | Result | Previous (Sol) |
-|---|---|---|
-| Backend pytest, SQLite | 2,201 passed, 15 skipped, 282 subtests | 2,159 passed |
-| Backend pytest, PostgreSQL 16 | 2,216 passed, 282 subtests | 2,174 passed |
-| Django test runner | 1,318 run, OK, 3 skipped | 1,318 |
-| `manage.py check` | No issues | — |
-| `makemigrations --check` | No changes (no migrations added) | — |
-| Ruff (repository) | Passed | Passed |
-| Frontend type check (`tsc -b`) | Passed | Passed |
-| Frontend lint (oxlint) | Passed | Passed |
-| Frontend unit tests | 42 passed | 41 |
-| Production build | Passed | Passed |
-| Standard Playwright | 28 passed | 28 |
-| Real-Django Playwright | 32 passed (26 existing + 6 new) | 26 |
+| Check | Result (head `775e83e` + docs) | First continuation | Previous (Sol) |
+|---|---|---|---|
+| Backend pytest, SQLite | 2,228 passed, 15 skipped, 282 subtests | 2,201 | 2,159 |
+| Backend pytest, PostgreSQL 16 | 2,243 passed, 282 subtests | 2,216 | 2,174 |
+| Django test runner | 1,318 run, OK, 3 skipped | 1,318 | 1,318 |
+| `manage.py check`, `makemigrations --check` | No issues, no changes | — | — |
+| Upgrade rehearsal (PostgreSQL 16) | v5.2.0 schema → head applies `courses.0019` and `notifications.0019`; both unapply and reapply cleanly | — | — |
+| Ruff (repository) | Passed | Passed | Passed |
+| Frontend type check, lint | Passed | Passed | Passed |
+| Frontend unit tests | 42 passed | 42 | 41 |
+| Production build | Passed | Passed | Passed |
+| Standard Playwright | 28 passed | 28 | 28 |
+| Real-Django Playwright | 34 passed | 32 | 26 |
+| Gitleaks, working tree | No leaks found | — | — |
 
 The first PostgreSQL run aborted when the local server lost access to its data directory inside the scratch folder (PostgreSQL log: `PANIC: could not open file "global/pg_control": Permission denied`). The cluster was recreated elsewhere and the full suite passed. This was an environment fault, not a test failure.
 
@@ -30,9 +30,15 @@ The first PostgreSQL run aborted when the local server lost access to its data d
 | `tests/test_listening_audio_access.py` | 3: allowance exhaustion, finished attempt, other student, foreign part, practice mode |
 | `frontend/tests/studio-builder.test.ts` | Official chemistry layout and attestation template for every subject |
 | `frontend/e2e/real/next92-admin-uzbek.spec.ts` | 6: Resource Center deletion (1366 light, 390 dark) and Uzbek center (390/1366 × light/dark) |
+| `tests/test_telegram_classroom_sync.py` | 7: verified-only matching, one pending request per join, Telegram-origin removal, manual memberships kept, roster and scoping, teacher summary dedup and ru/en, localized student card |
+| `tests/test_exam_analytics.py` | 6: completion states with voided excluded, option distribution and most missed, drill-down with key, CSV/XLSX/PDF, ownership, release gating of points |
+| `tests/test_exam_finalization.py` | 9: disappearing student, idempotent expiry task, scheduled window, timer cap, late autosave, submit after expiry, expiry racing submit, resume, voided |
+| `tests/test_studio_written_block.py` | 3: save/load round trip, word-limit validation, pending grading through the essay bridge |
+| `tests/test_resource_center.py` | +2: audited Telegram unlink action, attempts retained with void remedy |
+| `frontend/e2e/real/studio-interactions.spec.ts` | Keyboard and drag reordering, bulk points and duplication, Question Bank insertion, saved result read back |
+| `frontend/e2e/real/next92-responsive.spec.ts` | 64 combinations: four continuation screens × 8 widths × 2 themes |
 
 ## Not run locally
 
-- Upgrade rehearsal and container runtime verification: no migrations or container changes in the continuation; rely on CI and Sol's recorded runs.
-- Nginx private-media verification: no nginx change.
-- Hosted CI passed on `86b3762`. The hosted Security workflow fails on the gitleaks history scan because of four synthetic fixture passwords in earlier continuation commits; see the [security report](NEXT_9_2_SECURITY_REPORT.md#automated-checks) for the owner decision.
+- Container runtime and nginx private-media verification: run inside the hosted CI workflow (Docker build); no container or nginx files changed.
+- Hosted Security fails only on the gitleaks full-history scan (seven findings of one synthetic fixture password in `ea015e2`, `e4cc61b`, `f1e13d8`). The approved-pending cleanup is in [the security resolution](NEXT_9_2_SECURITY_RESOLUTION.md). Hosted CI status for the final head is recorded in the PR checks.

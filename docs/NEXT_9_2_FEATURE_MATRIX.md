@@ -61,8 +61,8 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | 10, 40 and 100-question imports with separate key | VERIFIED | Parametrized parser test plus existing Codex import suites |
 | Missing answers never invented | VERIFIED | Parser test |
 | TXT, DOCX, XLSX, CSV, PDF, PPTX, JSON | VERIFIED | Existing suites and real-Django import journeys |
-| Written (essay) block in the Builder | MISSING | Uzbek task 45 is reported by the profile check and assigned through Essay Studio |
-| Browser automation of drag-and-drop, keyboard ordering, bulk edit | PARTIAL | Existing real-Django Smart Builder editing and recovery journeys pass; no new drag-and-drop automation |
+| Written (essay) block in the Builder | VERIFIED | `written` block with word limits and points, essay-bridge grading, pending until assessed; `tests/test_studio_written_block.py`. Rubric is a labelled GRANDEC practice configuration |
+| Browser automation of Question Bank, drag-and-drop, keyboard ordering, bulk edit | VERIFIED | `e2e/real/studio-interactions.spec.ts` (real Django), including the saved result |
 | Publication-to-assignment navigation | VERIFIED | Existing real-Django journey passes |
 
 ## Phases 5–8
@@ -75,7 +75,7 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | OMR review (clear / multiple / blank / unread), no guessing, online-pipeline grading | VERIFIED | Existing `test_omr_*` suites |
 | Printable papers and answer sheets | IMPLEMENTED | Existing seed and PDF tooling; not re-verified |
 | Telegram Mini App design, role menus, entitlement sharing, attempt continuation | VERIFIED | Sol's work and existing suites pass |
-| Bot message bodies in Russian and English | PARTIAL | Menus are localized; many message bodies remain Uzbek |
+| Bot message bodies in Russian and English | PARTIAL | Menus and every private outbox card (results, homework, join requests, welcome, essay review, voiding, regrading, teacher summaries) follow the account language; interactive bot command replies in `handlers.py` remain mostly Uzbek |
 | Uzbek subject center in the Mini App | PARTIAL | The web route works inside the Mini App browser; no dedicated Mini App tile |
 | Subject-specific analytics from released results | VERIFIED | Learning Path and Uzbek center |
 | Physical Android and iOS Telegram | BLOCKED | Owner device testing |
@@ -85,7 +85,60 @@ Scope: PR #156 (`feat/grandec-next-9-2-premium-redesign`). Sol's redesign ends a
 | Requirement | Status | Evidence / remaining work |
 |---|---|---|
 | New screens follow Design System 3.0 in both themes | VERIFIED | Screenshots in `docs/ux-evidence/next9-2-opus` |
-| Full application visual sweep at 8 widths | PARTIAL | Sol's 272-combination sweep stands; new screens checked at 390 and 1366 |
-| LCP below 2.5 s | PARTIAL | Not re-measured in this continuation |
+| Full application visual sweep at 8 widths | VERIFIED (continuation screens) | 64 combinations: Resource Center, Uzbek center, teacher report, classroom × 320–1920 px × both themes (`next92-responsive.spec.ts`); found and fixed a 768 px overflow. Sol's 272-combination sweep covers the earlier routes |
+| LCP below 2.5 s | PARTIAL | Paired same-session medians: landing 2.336 s and Mini App 2.296 s meet the target; dashboard 2.576 s remains just above it ([performance report](NEXT_9_2_PERFORMANCE_REPORT.md)) |
 | Private listening playback limits | VERIFIED | Stream refused after the allowance or the attempt; `tests/test_listening_audio_access.py` |
 | PostgreSQL suite, CI and Security on the final commit | See [test results](NEXT_9_2_TEST_RESULTS.md) | |
+
+## Telegram Classroom Integration 5.0
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Teacher links an authorized Telegram group, teacher ownership and Telegram administrator verified | VERIFIED | Existing `bind_telegram_group_by_code` (ownership, `get_chat_member` admin check, one chat per classroom, advisory lock) |
+| Bot receives membership updates in webhook mode | VERIFIED (code) | `setup_bot_webhook` and `run_all` now request `my_chat_member` and `chat_member`; previously only messages and callbacks. Requires the bot to be a group administrator |
+| Student registration through the classroom deep link, secure linking of existing accounts, duplicate-account prevention | VERIFIED | Existing `/start join_<code>` and Telegram link challenge flows and suites |
+| Membership verification, join/leave/removal synchronization | VERIFIED | `apps/courses/telegram_classroom.py`, `tests/test_telegram_classroom_sync.py`: verified links only, join creates one pending request, leave removes only Telegram-originated memberships and cancels pending requests |
+| Never link by display name or username | VERIFIED | Unverified and unknown Telegram users stay unlinked (test) |
+| Preserve manually granted memberships | VERIFIED | Manual memberships kept and flagged "left chat" (test) |
+| Registered, linked and pending students known to GRANDEC | VERIFIED | Roster API `classroom/teacher/groups/<id>/telegram/` (owner/center scoped) and classroom Telegram tab |
+| Historical group members | BLOCKED by design | The Bot API cannot list past members; the roster says so |
+| Essay, test and homework assignment through Telegram | VERIFIED | Existing teacher Telegram assignment suites |
+| Private student result notifications, retry-safe delivery | VERIFIED | Existing outbox (dedup key, leases, retries), private recipient checks |
+| Authorized teacher summaries | VERIFIED | Private, deduplicated homework summary after the deadline (`TEACHER_SUMMARY`) |
+| Uzbek, Russian and English messages | VERIFIED (outbox cards) · PARTIAL (interactive bot replies) | `apps/notifications/card_i18n.py`; tests for ru/en |
+| Physical Telegram clients | BLOCKED | Owner device testing |
+
+## Advanced Exam Analytics 3.0
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Student: correct, incorrect, unanswered, partially correct | VERIFIED | `partial` status from earned points; `ResultBreakdown` component |
+| Question-by-question content, permitted media, student answer, key after release, points, explanations | VERIFIED | Existing review plus release gating test; earned points now hidden until release (leak fixed) |
+| Topic and section performance, teacher feedback, targeted Smart Revision | VERIFIED | Breakdown panel, `teacher_feedback` field, one-tap bookmarks of missed questions |
+| Teacher: started / completed / expired / awaiting grading / not started | VERIFIED | `apps/tests/exam_analytics.py`, `tests/test_exam_analytics.py` |
+| Averages, distribution, weak topics | VERIFIED | Existing item analysis (now excludes voided attempts) |
+| Individual drill-down with every incorrect and unanswered question | VERIFIED | `report/students/<attempt>/` and dialog |
+| Answer-option distribution, most-missed questions | VERIFIED | Report endpoint and panels |
+| Individual and group PDF, XLSX, CSV | VERIFIED | Export endpoint (formula-safe cells) |
+| Ownership, center isolation, answer release | VERIFIED | Owner-scoped tests, teacher-scoped groups, student 403/404 tests |
+
+## Reliable exam finalization
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Timer expiry when the student disappears (browser, Telegram, network) | VERIFIED | One-minute `core.check_timeout_attempts`; `tests/test_exam_finalization.py` |
+| Scheduled deadline | VERIFIED | New `TestAttempt.deadline` includes the test's `available_until` window |
+| Resume, late autosave rejection, submit after expiry, expiry racing submit | VERIFIED | Same file; one result, at most one XP event |
+| Pending subjective grading | VERIFIED | Written answers keep the attempt `pending_grading` (`test_studio_written_block.py`) |
+| Voiding and regrading | VERIFIED | Voided attempts are not finalized again; PR #155 suites unchanged |
+| Duplicate notification prevention | VERIFIED | Outbox dedup keys (existing suites) |
+
+## Superadmin completion
+
+| Requirement | Status | Evidence / remaining work |
+|---|---|---|
+| Accounts: edit, block, revoke, anonymize, reassign, delete unused | VERIFIED | `/panel/users` (PR #155) |
+| Groups, tests, Telegram links | VERIFIED | Resource Center; audited "Unlink Telegram group" action |
+| Attempts and results | VERIFIED | Listed in the Resource Center; retained as history with "void attempt" remedy; voiding and regrading in test administration |
+| Classroom membership | IMPLEMENTED | Teacher and admin classroom tools; no separate Resource Center membership editor |
+| Uploaded files | PARTIAL | Removed with their owning records; orphaned files on disk are not swept |

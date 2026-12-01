@@ -31,9 +31,21 @@ Recovered PR #156 at the verified remote head `290c8d5` and continued on the sam
 | `e4cc61b` | Listening audio served only within the attempt and the play allowance |
 | `86b3762` | Real-Django browser journeys for the new screens and UI polish |
 
+### Second continuation
+
+| Commit | Delivered |
+|---|---|
+| `18e6585`, `c33e286` | Clean tree for gitleaks; history-cleanup procedure awaiting owner approval |
+| `e730c2e` | Telegram classroom 5.0: membership sync, roster, teacher summaries, localized outbox cards, webhook updates |
+| `dee3d1d` | Exam analytics 3.0 (teacher report, drill-down, exports; student breakdown); release leak and voided-attempt fixes |
+| `511daa3` | Scheduled-window deadline and server finalization tests |
+| `4a2185a` | Written block in the Smart Builder; browser coverage of builder interactions |
+| `9b45006` | Resource Center actions (Telegram unlink), attempts and observed chat members |
+| `775e83e` | Eight-width sweep and the 768 px fix |
+
 ### Continuation instructions
 
-1. Add a `written` block to the Smart Builder (parser, `studio_service` save/load, `BlockCard`, preview) so Uzbek task 45 can be authored in the Builder.
-2. Localize remaining bot message bodies into Russian and English.
-3. Confirm the 2026 attestation structure with the owner and, if official, change `attestation_general.status`.
-4. Re-run the paired LCP measurement from the performance report on identical conditions.
+1. After owner approval, run the history cleanup in `NEXT_9_2_SECURITY_RESOLUTION.md` and re-run Security.
+2. Localize interactive bot command replies in `apps/notifications/bot/handlers.py` (outbox cards are done).
+3. Confirm the 2026 attestation structure and the official Uzbek written-task criteria with the owner.
+4. Reduce dashboard LCP (2.576 s) below 2.5 s.
