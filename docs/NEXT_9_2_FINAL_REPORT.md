@@ -14,6 +14,7 @@ Sol's redesign was reviewed through its recorded screenshots and the new screens
 
 ## Limitations and owner decisions
 
+- **Security workflow:** gitleaks reports four synthetic fixture passwords in commits `ea015e2` and `e4cc61b`. The tree is clean now, but history scanning still fails until the owner approves an ignore entry or a history rewrite.
 - Attestation structure comes from a secondary source; confirm the 2026 cycle before treating it as official.
 - Official per-task points and the Uzbek written-task criteria were not verified, so GRANDEC keeps its practice percentage bands and labels them as estimates.
 - The Smart Builder cannot author a `written` question yet (Uzbek task 45).

@@ -11,12 +11,13 @@ from apps.tests.models import Choice, Question, ReviewCard, StudentAnswer, Test,
 from apps.tests.services import SubmitAttemptService
 
 pytestmark = pytest.mark.django_db
+PASSWORD = "x-Fixture-1"  # synthetic test fixture
 URL = "/api/v1/subjects/uzbek/center/"
 
 
 @pytest.fixture
 def student():
-    return User.objects.create_user(email="uz-center@example.test", role="student", password="x-Fixture-1")
+    return User.objects.create_user(email="uz-center@example.test", role="student", password=PASSWORD)
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_catalogue_is_subject_specific(student, world):
 
 
 def test_empty_student_gets_empty_state_not_demo_data():
-    newcomer = User.objects.create_user(email="uz-new@example.test", role="student", password="x-Fixture-1")
+    newcomer = User.objects.create_user(email="uz-new@example.test", role="student", password=PASSWORD)
     data = _client(newcomer).get(URL).json()
     assert data["areas"] == [] and data["history"] == [] and data["essays"]["criteria"] == []
     assert data["essays"]["graded_count"] == 0 and data["bookmarks"] == 0
@@ -106,5 +107,5 @@ def test_bookmarks_only_for_released_answers(student, world):
     assert first.status_code == 201
     assert client.post("/api/v1/learning/bookmarks/", {"question_id": released_q.pk}, format="json").status_code == 200
     assert ReviewCard.objects.filter(student=student, question=released_q).count() == 1
-    other = User.objects.create_user(email="uz-other@example.test", role="student", password="x-Fixture-1")
+    other = User.objects.create_user(email="uz-other@example.test", role="student", password=PASSWORD)
     assert _client(other).post("/api/v1/learning/bookmarks/", {"question_id": released_q.pk}, format="json").status_code == 404

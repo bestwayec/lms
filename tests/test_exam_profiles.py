@@ -9,11 +9,12 @@ from apps.tests.mock_service import _get_or_create_mock_course
 from apps.tests.models import Question, Test
 
 pytestmark = pytest.mark.django_db
+PASSWORD = "Fixture-password-1"  # synthetic test fixture
 
 
 @pytest.fixture
 def teacher():
-    return User.objects.create_user(email="profile-teacher@example.test", role="teacher", password="Fixture-password-1")
+    return User.objects.create_user(email="profile-teacher@example.test", role="teacher", password=PASSWORD)
 
 
 def _client(user):
@@ -71,7 +72,7 @@ def test_uzbek_layout_matches_official_blocks_except_written_task(teacher):
 
 def test_profile_check_endpoint_is_owner_scoped(teacher):
     test = _test(teacher, [("MULTIPLE_CHOICE", 30)], )
-    other = User.objects.create_user(email="profile-other@example.test", role="teacher", password="Fixture-password-1")
+    other = User.objects.create_user(email="profile-other@example.test", role="teacher", password=PASSWORD)
     assert _client(other).get(f"/api/v1/teacher/studio/tests/{test.pk}/profile-check/").status_code == 404
     report = _client(teacher).get(f"/api/v1/teacher/studio/tests/{test.pk}/profile-check/").data
     assert report["profile"] == "ms_uzbek" and report["matches"] is False

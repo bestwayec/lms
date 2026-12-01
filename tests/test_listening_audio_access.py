@@ -9,6 +9,7 @@ from apps.tests.mock_service import _get_or_create_mock_course
 from apps.tests.models import ExamPart, ExamSection, Test, TestAttempt
 
 pytestmark = pytest.mark.django_db
+PASSWORD = "Fixture-password-1"  # synthetic test fixture
 WAV = b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00@\x1f\x00\x00\x80>\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
 
 
@@ -19,7 +20,7 @@ def _media(settings, tmp_path):
 
 @pytest.fixture
 def student():
-    return User.objects.create_user(email="listen-student@example.test", role="student", password="Fixture-password-1")
+    return User.objects.create_user(email="listen-student@example.test", role="student", password=PASSWORD)
 
 
 def _part(teacher, limit=1, exam_type="cefr_multilevel"):
@@ -60,7 +61,7 @@ def test_finished_attempt_and_other_students_cannot_stream(student):
     teacher = User.objects.create_user(email="listen-teacher2@example.test", role="teacher")
     test, part = _part(teacher, limit=2)
     attempt = TestAttempt.objects.create(test=test, student=student, status=TestAttempt.Status.IN_PROGRESS)
-    intruder = User.objects.create_user(email="listen-other@example.test", role="student", password="Fixture-password-1")
+    intruder = User.objects.create_user(email="listen-other@example.test", role="student", password=PASSWORD)
     assert _client(intruder).get(_url(attempt, part)).status_code == 404
     assert APIClient().get(_url(attempt, part)).status_code in (401, 403)
 

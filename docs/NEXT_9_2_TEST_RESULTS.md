@@ -35,4 +35,4 @@ The first PostgreSQL run aborted when the local server lost access to its data d
 
 - Upgrade rehearsal and container runtime verification: no migrations or container changes in the continuation; rely on CI and Sol's recorded runs.
 - Nginx private-media verification: no nginx change.
-- Hosted CI and Security workflows: see the PR checks for the final commit.
+- Hosted CI passed on `86b3762`. The hosted Security workflow fails on the gitleaks history scan because of four synthetic fixture passwords in earlier continuation commits; see the [security report](NEXT_9_2_SECURITY_REPORT.md#automated-checks) for the owner decision.

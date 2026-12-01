@@ -27,4 +27,6 @@ Telegram authentication, payment provider callbacks, JWT lifetime, cross-center 
 
 ## Automated checks
 
-Ruff passes on the whole repository. Bandit and Gitleaks run in the hosted Security workflow on the pushed commit; see [test results](NEXT_9_2_TEST_RESULTS.md).
+Ruff passes on the whole repository. Bandit and dependency audit pass in the hosted Security workflow.
+
+**Gitleaks currently fails (owner decision needed).** The workflow scans the full history (`fetch-depth: 0`). Commits `ea015e2` and `e4cc61b` added synthetic test passwords inline (`password="Fixture-password-1"` in `tests/test_exam_profiles.py` and `tests/test_listening_audio_access.py`), which the `generic-api-key` rule reports as four findings. They are fixture strings for disposable test users, not credentials. The current tree uses a `PASSWORD` constant like the other suites, but the history still contains the literals. Two options for the owner: squash the PR on merge after approving a fingerprint-level `.gitleaksignore` for those four findings, or rewrite the branch history. Neither was done here because both change review or security controls.
