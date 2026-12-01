@@ -10,6 +10,7 @@ import '../styles/converter.css';
 
 const ACCEPT = '.pdf,.docx,.jpg,.jpeg,.png,.webp';
 const MB = 1024 * 1024;
+const fileSize = (bytes: number) => bytes < MB ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / MB).toFixed(2)} MB`;
 
 export default function TeacherAiConverter() {
   const { t } = useLang();
@@ -99,7 +100,7 @@ export default function TeacherAiConverter() {
           onDragLeave={() => setDragging(false)}
           onDrop={(event) => { event.preventDefault(); setDragging(false); select(event.dataTransfer.files[0]); }}>
           <FileText size={22} aria-hidden />
-          <div><strong>{file?.name || t('converter_choose')}</strong><small>{file ? `${(file.size / MB).toFixed(2)} MB` : t('converter_formats')}</small></div>
+          <div><strong>{file?.name || t('converter_choose')}</strong><small>{file ? fileSize(file.size) : t('converter_formats')}</small></div>
           <input ref={input} type="file" accept={ACCEPT} hidden onChange={(event) => {
             select(event.target.files?.[0]); event.target.value = '';
           }} />

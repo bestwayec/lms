@@ -24,7 +24,7 @@ import { storeLang } from '../i18n/LangContext';
 import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript } from '../pages/tma/telegram';
 
 /** Public SPA paths where an expired session must NOT force a /login bounce. */
-const PUBLIC_PREFIXES = ['/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
+const PUBLIC_PREFIXES = ['/tma', '/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
 
 function isProtectedPath(pathname: string): boolean {
   if (pathname === '/') return false;
@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (tmaInitData && !getTokens().access) {
         const safetyTimer = setTimeout(() => {
           setLoading(false);
-        }, 5000);
+        }, 12_000);
 
         // Shared single-flight request: Login.tsx signs in with the same
         // initData on mount, and the backend accepts each initData only once.

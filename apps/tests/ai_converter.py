@@ -170,13 +170,11 @@ def save_converted_test(
 
     # Agar savollar massivi berilmagan bo'lsa, xom matn orqali parse qilish
     if not questions_data and payload.get("raw_text"):
-        parsed = _parse_raw_text_regex(str(payload.get("raw_text")), subject=norm_subject)
-        questions_data = parsed.get("questions") or []
-        for q in questions_data:
-            if q.pop("_has_explicit_answer", True) is False:
-                q["correct_answer"] = ""
+        raw_text = str(payload["raw_text"]).encode()
+        parsed = import_test_file(raw_text, "pasted.txt")
+        questions_data = _legacy_questions(parsed["blocks"])
         if not reading_passage_text:
-            reading_passage_text = parsed.get("reading_passage") or ""
+            reading_passage_text = next((block["passage"] for block in parsed["blocks"] if block.get("passage")), "")
 
     if not questions_data:
         raise ValueError("Saqlash uchun kamida 1 ta savol bo'lishi kerak.")

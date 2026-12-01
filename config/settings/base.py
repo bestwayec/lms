@@ -600,6 +600,7 @@ ESSAY_IMAGE_MAX_BYTES = env.int("ESSAY_IMAGE_MAX_BYTES", default=10 * 1024 * 102
 # unavailability instead of producing empty text. Set to "openrouter_vision"
 # (and fill ESSAY_OCR_VISION_MODEL) to enable multimodal transcription.
 ESSAY_OCR_PROVIDER = env("ESSAY_OCR_PROVIDER", default="")
+CONVERTER_OCR_PROVIDER = env("CONVERTER_OCR_PROVIDER", default="")
 ESSAY_OCR_VISION_MODEL = env("ESSAY_OCR_VISION_MODEL", default="")
 ESSAY_OCR_TIMEOUT = env.int("ESSAY_OCR_TIMEOUT", default=120)
 

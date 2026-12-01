@@ -526,6 +526,10 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
         old_role = teacher.role
         old_branch_id = teacher.branch_id
         teacher.role = "teacher"
+        name = str(data.get("name", "")).strip().split(maxsplit=1)
+        if name:
+            teacher.first_name = name[0][:150]
+            teacher.last_name = name[1][:150] if len(name) > 1 else ""
 
         if unassign:
             teacher.branch = None
@@ -568,7 +572,7 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
             prof.active_subject = subject
             fields = ["active_subject"]
             phone = str(data.get("phone", "")).strip()
-            if phone:
+            if "phone" in data:
                 prof.phone = phone
                 fields.append("phone")
             prof.save(update_fields=fields)

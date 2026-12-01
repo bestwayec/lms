@@ -13,29 +13,47 @@ from apps.accounts.models import AdministrativeAuditEvent, User
 
 def lock_account_mutation(actor_id, target_id, *, new_role=None):
     """Call inside a transaction. Serialize changes to platform-admin accounts."""
+    actor, targets = lock_account_mutations(actor_id, [target_id])
+    target = targets[0]
+    if new_role == User.Role.ADMIN and not actor.is_superuser:
+        raise PermissionDenied("Only a platform superuser can change platform administrator accounts.")
+    return actor, target
+
+
+def lock_account_mutations(actor_id, target_ids):
+    """Lock all requested and privileged accounts in one stable order."""
     platform_users = Q(role=User.Role.ADMIN) | Q(is_superuser=True)
     accounts = {
         user.pk: user for user in User.objects.select_for_update().filter(
-            platform_users | Q(pk__in=(actor_id, target_id)),
+            platform_users | Q(pk__in=[actor_id, *target_ids]),
         ).order_by("pk")
     }
     actor = accounts.get(actor_id)
     if not is_platform_admin(actor):
         raise PermissionDenied()
-    target = accounts.get(target_id)
-    if target is None:
-        raise Http404
+    try:
+        targets = [accounts[i] for i in target_ids]
+    except KeyError as exc:
+        raise Http404 from exc
+    for target in targets:
+        _check_account_mutation(actor, target)
+        if target.is_superuser and target.is_active:
+            remaining = [
+                user for user in accounts.values()
+                if user.is_superuser and user.is_active and user.pk not in target_ids
+            ]
+            if not remaining:
+                raise ValidationError({"detail": "The last active platform superuser must be kept."})
+    return actor, targets
+
+
+def _check_account_mutation(actor, target):
     if is_system_account(target):
         raise ValidationError({"code": "system_account", "detail": "This Arena service identity is managed by server configuration."})
     if actor.pk == target.pk:
         raise ValidationError({"detail": "You cannot change your own administrative role or account status."})
-    if (target.role == User.Role.ADMIN or target.is_superuser or new_role == User.Role.ADMIN) and not actor.is_superuser:
+    if (target.role == User.Role.ADMIN or target.is_superuser) and not actor.is_superuser:
         raise PermissionDenied("Only a platform superuser can change platform administrator accounts.")
-    if target.is_superuser and target.is_active:
-        remaining = [u for u in accounts.values() if u.is_superuser and u.is_active and u.pk != target.pk]
-        if not remaining:
-            raise ValidationError({"detail": "The last active platform superuser must be kept."})
-    return actor, target
 
 
 def revoke_account_sessions(user):
@@ -82,6 +100,7 @@ def account_dependency_report(target, *, code):
     """Read direct dependency counts by model and identify authorized remedies."""
     from django.conf import settings
 
+    from apps.arena.models import ArenaAnswerLog, ArenaRoom
     from apps.panel.resource_center import AUDIT, FINANCIAL
 
     system = is_system_account(target)
@@ -134,6 +153,8 @@ def account_dependency_report(target, *, code):
         ).count(), "audit"),
         ("accounts.telegram_identity", int(bool(target.telegram_chat_id)), "disposable"),
     ]
+    rooms = ArenaRoom.objects.using(db).filter(Q(player1=target) | Q(player2=target))
+    explicit_rows.append(("arena.arenaanswerlog", ArenaAnswerLog.objects.using(db).filter(room__in=rooms).count(), "arena_history"))
     profile = getattr(target, "teacher_profile", None)
     if profile:
         explicit_rows.extend(

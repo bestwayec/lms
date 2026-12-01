@@ -46,6 +46,7 @@ export default function Tma() {
     if (destination === 'tests' || destination === 'results' || destination === 'profile') return destination;
     return 'home';
   });
+  const [joinCode, setJoinCode] = useState('');
   const [uzbekOpen, setUzbekOpen] = useState(() => destination === 'uzbek');
   const closeUzbek = useCallback(() => setUzbekOpen(false), []);
   const [activeTestId, setActiveTestId] = useState<number | null>(() => {
@@ -55,6 +56,11 @@ export default function Tma() {
   const initialStartParam = useRef(startParam);
   useEffect(() => {
     const value = initialStartParam.current || startParam;
+    const group = value.match(/^group_([A-Za-z0-9_-]{1,80})$/);
+    if (group && !destination) {
+      setJoinCode(group[1]);
+      setTab('classroom');
+    }
     const test = value.match(/^test_(\d+)$/);
     if (test && !params.has('test') && !legacyRoute?.[2]) {
       const id = Number(test[1]);
@@ -63,7 +69,7 @@ export default function Tma() {
   // The SDK may populate the initial launch destination after the first render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startParam]);
-  const backHandlerRef = useRef<(() => void) | null>(null);
+  const [backHandler, registerBackHandler] = useState<(() => void) | null>(null);
   const keyboardOpen = useKeyboardOpen();
   useVisualViewport(true);
 
@@ -72,26 +78,9 @@ export default function Tma() {
   const isTeacher = !isAdmin && (canTeach(user) || profile?.user?.role === 'teacher');
   const roleKind: 'admin' | 'teacher' | 'student' = isAdmin ? 'admin' : isTeacher ? 'teacher' : 'student';
 
-  const setBackHandler = useCallback((fn: (() => void) | null) => {
-    backHandlerRef.current = fn;
+  const setBackHandler = useCallback((handler: (() => void) | null) => {
+    registerBackHandler(() => handler);
   }, []);
-
-  // Sync Telegram BackButton with the registered handler (every render).
-  useEffect(() => {
-    const bb = tg()?.BackButton;
-    if (!bb) return;
-    const h = backHandlerRef.current;
-    if (!h) {
-      bb.hide();
-      return;
-    }
-    bb.show();
-    bb.onClick(h);
-    return () => {
-      bb.offClick(h);
-      bb.hide();
-    };
-  });
 
   useEffect(() => {
     if (loading) return;
@@ -112,25 +101,33 @@ export default function Tma() {
     TmaApi.profile().then(setProfile).catch(() => undefined);
   }, []);
 
-  const openTest = (id: number) => {
-    backHandlerRef.current = null;
-    setActiveTestId(id);
-  };
+  const openTest = useCallback((id: number) => setActiveTestId(id), []);
 
-  const exitFlow = () => {
-    backHandlerRef.current = null;
+  const exitFlow = useCallback(() => {
     setActiveTestId(null);
     refreshProfile(true);
-  };
+  }, [refreshProfile]);
 
-  const switchTab = (next: Tab) => {
-    backHandlerRef.current = null;
+  const switchTab = useCallback((next: Tab) => {
     setActiveTestId(null);
     setUzbekOpen(false);
     setTab(next);
     window.scrollTo({ top: 0 });
     refreshProfile(false);
-  };
+  }, [refreshProfile]);
+
+  useEffect(() => {
+    const button = tg()?.BackButton;
+    if (!button || loading || !user) return;
+    const handler = backHandler ?? (activeTestId ? exitFlow : tab !== 'home' ? () => switchTab('home') : null);
+    if (!handler) return;
+    button.show();
+    button.onClick(handler);
+    return () => {
+      button.offClick(handler);
+      button.hide();
+    };
+  }, [activeTestId, backHandler, exitFlow, loading, switchTab, tab, user]);
 
   if (loading) {
     return (
@@ -270,7 +267,7 @@ export default function Tma() {
             ) : tab === 'tests' ? (
               <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
             ) : tab === 'classroom' ? (
-              <ClassroomTab onOpenTest={openTest} />
+              <ClassroomTab onOpenTest={openTest} initialCode={joinCode} />
             ) : tab === 'results' ? (
               <ResultsTab />
             ) : (

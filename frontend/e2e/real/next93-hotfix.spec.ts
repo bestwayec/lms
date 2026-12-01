@@ -1,0 +1,170 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+const api = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000';
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const password = 'E2e-Journey-2026!';
+const widths = [320, 360, 390, 430, 768, 1024, 1366, 1920];
+type Tokens = { access: string; refresh: string };
+
+function shell(source: string) {
+  return execFileSync(process.env.E2E_PYTHON || 'python', ['manage.py', 'shell', '--no-imports', '-c', source], {
+    cwd: repo, env: { ...process.env, DJANGO_SETTINGS_MODULE: 'config.settings.e2e' },
+  }).toString().trim();
+}
+
+async function login(request: APIRequestContext, role: string) {
+  const response = await request.post(`${api}/api/auth/login/`, { data: { email: `e2e-${role}@example.test`, password } });
+  expect(response.status(), await response.text()).toBe(200);
+  return (await response.json()) as { tokens: Tokens; user: { id: number } };
+}
+
+async function authenticate(page: Page, tokens: Tokens, theme = 'light', lang = 'en') {
+  await page.addInitScript(({ tokens, theme, lang }) => {
+    sessionStorage.setItem('lms_access', tokens.access);
+    sessionStorage.setItem('lms_refresh', tokens.refresh);
+    localStorage.setItem('theme_v2', theme);
+    localStorage.setItem('lms_lang', lang);
+  }, { tokens, theme, lang });
+}
+
+const auth = (tokens: Tokens) => ({ Authorization: `Bearer ${tokens.access}` });
+
+test('converter imports a text PDF, stays draft until reviewed, then a student takes it', async ({ browser, request }) => {
+  const teacher = await login(request, 'teacher');
+  const student = await login(request, 'student1');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await authenticate(page, teacher.tokens);
+  await page.goto('/teacher/ai-converter');
+  const file = execFileSync(process.env.E2E_PYTHON || 'python', ['-c',
+    'import django, sys; django.setup(); from tests.test_next93_document_converter import digital_pdf; sys.stdout.buffer.write(digital_pdf(1, 2))',
+  ], { cwd: repo, env: { ...process.env, DJANGO_SETTINGS_MODULE: 'config.settings.e2e' } });
+  await page.locator('input[type=file]').setInputFiles({ name: `Converter fixture ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: file });
+  await page.getByRole('button', { name: 'Import questions' }).click();
+  await expect(page.locator('.gx-converter__counts')).toContainText('2');
+  await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();
+  await expect(page).toHaveURL(/\/teacher\/studio\/\d+\/edit$/);
+  const id = page.url().split('/').at(-2)!;
+  const detail = `${api}/api/v1/teacher/studio/tests/${id}/`;
+  const T = auth(teacher.tokens);
+  expect((await (await request.get(detail, { headers: T })).json()).test.status).toBe('draft');
+  const publish = page.waitForResponse((response) => response.url().endsWith(`/tests/${id}/publish/`));
+  await page.getByRole('button', { name: 'Publish', exact: true }).first().click();
+  expect((await publish).status()).toBe(200);
+  await context.close();
+
+  const groupResponse = await request.post(`${api}/api/v1/school/groups/`, {
+    headers: T, data: { name: `Converter group ${id}`, subject: 'uzbek' },
+  });
+  expect(groupResponse.ok(), await groupResponse.text()).toBe(true);
+  const group = await groupResponse.json();
+  expect((await request.post(`${api}/api/v1/school/groups/${group.id}/members/`, {
+    headers: T, data: { add: [student.user.id] },
+  })).status()).toBe(200);
+  const assignmentResponse = await request.post(`${detail}assign/`, {
+    headers: T, data: { group_id: group.id, due_at: new Date(Date.now() + 172_800_000).toISOString() },
+  });
+  expect(assignmentResponse.status(), await assignmentResponse.text()).toBe(201);
+  const assignment = (await assignmentResponse.json()).assignment.id;
+  const S = auth(student.tokens);
+  const started = await request.post(`${api}/api/v1/school/student/homeworks/${assignment}/start/`, { headers: S });
+  expect(started.ok(), await started.text()).toBe(true);
+  const attempt = (await started.json()).attempt_id;
+  const studentPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(studentPage, student.tokens);
+  await studentPage.goto(`/take/${attempt}`);
+  await expect(studentPage.getByText('Sample examination question number 1?', { exact: false })).toBeVisible();
+  const questions = studentPage.locator('fieldset.cd-question');
+  await expect(questions).toHaveCount(2);
+  for (const question of await questions.all()) await question.locator('label.cd-option').nth(1).click();
+  await studentPage.getByRole('button', { name: /^(Submit|Finish)$/ }).first().click();
+  const confirm = studentPage.getByRole('dialog').getByRole('button', { name: /submit|finish|yes/i });
+  if (await confirm.count()) await confirm.first().click();
+  await expect.poll(async () => {
+    const list = await (await request.get(`${api}/api/v1/school/student/homeworks/`, { headers: S })).json();
+    return list.results.find((entry: { id: number }) => entry.id === assignment)?.status;
+  }).toBe('graded');
+  await studentPage.close();
+});
+
+test('account preview reports Arena history, and mobile account actions delete only an unused synthetic account', async ({ browser, request }) => {
+  const stamp = Date.now();
+  const result = shell('from apps.accounts.models import User; from apps.arena.services import create_bot_room; '
+    + `target=User.objects.create_user(email="unused-${stamp}@example.test",first_name="Unused fixture ${stamp}",is_active=False); `
+    + 'admin=User.objects.get(email="e2e-platform-admin@example.test"); admin.is_superuser=True; admin.save(); '
+    + 's=User.objects.get(email="e2e-student1@example.test"); create_bot_room(s); print(target.pk)');
+  const admin = await login(request, 'platform-admin');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await authenticate(page, admin.tokens, 'dark');
+  await page.goto('/panel/users');
+  const search = page.getByRole('searchbox');
+  await search.fill('Arena Bot');
+  const bot = page.locator('.pu-row').filter({ hasText: 'Arena Bot' });
+  await bot.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('button', { name: 'Review account deletion' }).click();
+  const review = page.getByRole('dialog');
+  await expect(review).toContainText('Arena rooms');
+  await expect(review).toContainText('Arena player records');
+  await expect(review).toContainText('ARENA_BOT_ENABLED=false');
+  await expect(review.locator('button[type=submit]')).toHaveCount(0);
+  if (process.env.NEXT93_EVIDENCE === '1') {
+    await page.screenshot({ path: path.join(repo, 'docs/ux-evidence/next9-3/after-arena-dependencies-390.jpg'), type: 'jpeg', quality: 76 });
+  }
+  await page.keyboard.press('Escape');
+  await search.fill(`Unused fixture ${stamp}`);
+  await page.locator('.pu-row').filter({ hasText: `Unused fixture ${stamp}` }).getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('button', { name: 'Review account deletion' }).click();
+  await review.locator('#account-permanent-deletion-reason').fill('Deleting the synthetic account from this browser test.');
+  await review.locator('#account-permanent-deletion-confirm').fill(`DELETE ACCOUNT ${result}`);
+  await review.locator('#account-permanent-deletion-password').fill(password);
+  await review.getByRole('button', { name: 'Permanently delete' }).click();
+  await expect(review).toBeHidden();
+  expect(shell(`from apps.accounts.models import User; print(User.objects.filter(pk=${result}).exists(), User.objects.filter(email="e2e-student1@example.test").exists())`)).toBe('False True');
+  await context.close();
+});
+
+test('teacher, user, converter and Mini App layouts fit eight widths in all locales and both themes', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const admin = await login(request, 'platform-admin');
+  const teacher = await login(request, 'teacher');
+  const student = await login(request, 'student1');
+  const failures: string[] = [];
+  for (const lang of ['uz', 'ru', 'en']) for (const theme of ['light', 'dark']) {
+    const contexts = await Promise.all([admin, teacher, student].map(async ({ tokens }) => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 860 }, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await authenticate(page, tokens, theme, lang);
+      return page;
+    }));
+    const [staff, tutor, learner] = contexts;
+    const locations: Array<[Page, string, string]> = [
+      [staff, '/panel/teachers', '.gx-teacher-filters'], [staff, '/panel/users', '.pu-list'],
+      [tutor, '/teacher/ai-converter', '.gx-converter'], [learner, '/tma/?tab=classroom', '.tma-nav'],
+    ];
+    for (const [page, route, selector] of locations) {
+      await page.goto(route);
+      await page.locator(selector).first().waitFor();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 860 });
+        if (route === '/panel/users' && width <= 620) {
+          const toggle = page.locator('.pu-filters__toggle');
+          if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+        }
+        const issue = await page.evaluate(() => {
+          const bounds = Array.from(document.querySelectorAll('.gx-management-filters input, .gx-management-filters select'))
+            .filter((item) => item.getClientRects().length).map((item) => item.getBoundingClientRect());
+          const overlap = bounds.some((a, i) => bounds.slice(i + 1).some((b) =>
+            a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1));
+          return { overflow: document.documentElement.scrollWidth - innerWidth, overlap };
+        });
+        if (issue.overflow > 1 || issue.overlap) failures.push(`${route} ${width} ${lang} ${theme}: ${JSON.stringify(issue)}`);
+      }
+    }
+    await Promise.all(contexts.map((page) => page.context().close()));
+  }
+  expect(failures).toEqual([]);
+});

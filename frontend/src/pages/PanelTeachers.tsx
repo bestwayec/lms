@@ -80,7 +80,7 @@ export default function PanelTeachers() {
       <label>{t('next93_branch')}
         <select value={branch} onChange={(event) => setBranch(event.target.value)}>
           <option value="">{t('next93_all_branches')}</option>
-          {data?.branches.map((item) => <option key={item.id} value={String(item.id)}>{item.name}</option>)}
+          {data?.branches.map((item) => <option key={item.id} value={String(item.id)}>{item.name} [{item.branch_code}]</option>)}
         </select>
       </label>
       <label>{t('subject')}
@@ -129,7 +129,7 @@ export default function PanelTeachers() {
       footer={platformAdmin && <Link className="btn secondary" to={userRoute(current)}>{t('next93_account_lifecycle')}</Link>}>
       <dl className="pt-preview">
         <dt>{t('email')}</dt><dd>{current.email}</dd>
-        {current.phone && <><dt>{t('phone')}</dt><dd>{current.phone}</dd></>}
+        {current.phone && <><dt>{t('tf_phone')}</dt><dd>{current.phone}</dd></>}
         <dt>{t('status_header')}</dt><dd>{statusLabel(current)}</dd>
         <dt>{t('panel_total_students', 'Students')}</dt><dd>{current.students_count}</dd>
       </dl>
@@ -144,7 +144,7 @@ export default function PanelTeachers() {
         <button className="btn secondary" type="button" onClick={close}>{t('pt_cancel')}</button>
         <button className={`btn ${current.is_active ? 'danger' : 'primary'}`} type="button" disabled={saving}
           onClick={() => void save({
-            teacher_id: current.id, branch_id: null, subject: current.subject,
+            teacher_id: current.id, branch_id: null, subject: '',
             can_create_test: current.can_create_test, can_create_essay_topic: current.can_create_essay_topic, is_active: !current.is_active,
           })}>{t(current.is_active ? 'panel_block' : 'panel_unblock')}</button>
       </>}>
@@ -184,8 +184,8 @@ function TeacherEditor({ teacher, branches, global, busy, onClose, save }: {
     </>}>
     <form className="pu-form" id="teacher-settings" onSubmit={submit}>
       <label>{t('email')}<input name="email" type="email" required readOnly={Boolean(teacher)} defaultValue={teacher?.email} /></label>
-      <label>{t('name', 'Name')}<input name="name" defaultValue={teacher?.name} readOnly={Boolean(teacher)} /></label>
-      <label>{t('phone', 'Phone')}<input name="phone" type="tel" defaultValue={teacher?.phone} /></label>
+      <label>{t('name', 'Name')}<input name="name" defaultValue={teacher?.name === teacher?.email ? undefined : teacher?.name} /></label>
+      <label>{t('tf_phone')}<input name="phone" type="tel" defaultValue={teacher?.phone} /></label>
       {!teacher && <label>{t('password')}<input name="password" type="password" autoComplete="new-password"
         placeholder={t('next93_password_optional')} /></label>}
       <label>{t('next93_branch')}<select name="branch" required={!global} defaultValue={teacher?.branch?.id ?? (global ? '' : branches[0]?.id)}>

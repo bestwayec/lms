@@ -117,9 +117,17 @@ def tma_auth_view(request: Request) -> Response:
     # Validate Telegram initData
     telegram_user = TelegramMiniAppService.validate_init_data(init_data)
 
-    if not telegram_user or not telegram_user.get("id"):
+    if not telegram_user or type(telegram_user.get("id")) is not int:
         return Response(
             {"success": False, "error": "Telegram autentifikatsiya xatoligi."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    # The signature is canonical even if the same signed fields are reordered.
+    # Atomic cache.add protects concurrent requests across production workers.
+    if not cache.add(f"tma-auth-used:{telegram_user['_signature']}", True, TMA_DATA_MAX_AGE + 300):
+        return Response(
+            {"success": False, "error": "Telegram launch already used. Reopen GRANDEC from Telegram."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
 
@@ -154,14 +162,6 @@ def tma_auth_view(request: Request) -> Response:
         return Response(
             {"success": False, "error": "Hisob faol emas."},
             status=status.HTTP_403_FORBIDDEN,
-        )
-
-    # The signature is canonical even if the same signed fields are reordered.
-    # Atomic cache.add protects concurrent requests across production workers.
-    if not cache.add(f"tma-auth-used:{telegram_user['_signature']}", True, TMA_DATA_MAX_AGE + 300):
-        return Response(
-            {"success": False, "error": "Telegram launch already used. Reopen GRANDEC from Telegram."},
-            status=status.HTTP_401_UNAUTHORIZED,
         )
 
     # Generate JWT tokens

@@ -98,6 +98,7 @@ export default function PanelResources() {
       </header>
 
       <nav className="rc-types" aria-label={t('rc_types', 'Resource types')}>
+        <Link className="btn secondary" to="/panel/users">{t('next93_account_lifecycle')}</Link>
         {catalogue.map((item) => (
           <button key={item.key} type="button" aria-pressed={item.key === resource}
             className={item.key === resource ? 'on' : ''} onClick={() => switchResource(item.key)}>

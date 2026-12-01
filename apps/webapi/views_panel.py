@@ -21,6 +21,7 @@ from apps.accounts.services.admin_accounts import (
     anonymization_review,
     anonymize_account,
     lock_account_mutation,
+    lock_account_mutations,
     owned_resources,
     reassign_teacher_resources,
     record_account_change,
@@ -559,10 +560,7 @@ def user_lifecycle_view(request):
     phrase = f"{action.replace('_', ' ').upper()} {','.join(map(str, sorted(ids)))}"
     reason, password = _deletion_credentials(request, phrase)
     with transaction.atomic():
-        targets = []
-        for account_id in sorted(ids):
-            actor, target = lock_account_mutation(request.user.pk, account_id)
-            targets.append(target)
+        actor, targets = lock_account_mutations(request.user.pk, sorted(ids))
         if not actor.check_password(password):
             return Response({"detail": "Confirm with your current password."}, status=403)
         for target in targets:

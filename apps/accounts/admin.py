@@ -30,6 +30,16 @@ class UserAdmin(BaseUserAdmin):
         "grant_premium_1_year",
     )
 
+    def has_delete_permission(self, request, obj=None):
+        # The panel review enforces retention, reauthentication, and audit
+        # logging. Django Admin's generic cascade cannot apply these rules.
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        from .services.admin_accounts import is_system_account
+
+        return super().has_change_permission(request, obj) and not (obj and is_system_account(obj))
+
     @admin.display(description="Obuna (Tarif)")
     def subscription_plan_display(self, obj):
         if getattr(obj, "is_superuser", False) or getattr(obj, "role", "") == "admin":

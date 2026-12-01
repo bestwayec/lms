@@ -128,4 +128,4 @@ class StartHandlerRegressionTests(TestCase):
         self.assertIn("20 daqiqa", text)
         self.assertEqual(kwargs.get("parse_mode"), "HTML")
         urls = [b.web_app.url for row in kwargs["reply_markup"].inline_keyboard for b in row if b.web_app]
-        self.assertTrue(urls and urls[0].endswith(f"/tma?test={public.id}"))
+        self.assertTrue(urls and urls[0].endswith(f"/tma/?test={public.id}"))

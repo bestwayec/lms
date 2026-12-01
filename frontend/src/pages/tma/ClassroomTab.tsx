@@ -21,12 +21,15 @@ interface StudentGroupItem {
   assignments: GroupAssignment[];
 }
 
-export default function ClassroomTab({ onOpenTest }: { onOpenTest: (testId: number) => void }) {
+export default function ClassroomTab({ onOpenTest, initialCode = '' }: {
+  onOpenTest: (testId: number) => void;
+  initialCode?: string;
+}) {
   const { t } = useLang();
   const [groups, setGroups] = useState<StudentGroupItem[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(initialCode);
   const [joining, setJoining] = useState(false);
   const [joinMsg, setJoinMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -89,6 +92,7 @@ export default function ClassroomTab({ onOpenTest }: { onOpenTest: (testId: numb
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             className="tma-input"
+            aria-label={t('tma_join_placeholder')}
             placeholder={t('tma_join_placeholder')}
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value)}
