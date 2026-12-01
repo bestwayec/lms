@@ -333,3 +333,4 @@
 .tg-check__head .btn { min-height: 40px; }
 .tg-check__facts { margin: 0; }
 .tg-check__steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.studio-print { display: inline-flex; flex-wrap: wrap; gap: 6px; }

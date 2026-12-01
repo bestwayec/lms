@@ -4287,7 +4287,11 @@
     "tma_uz_assigned": "Sinfga berilgan testlar",
     "tma_uz_mistakes": "Xatolar tahlili",
     "tma_uz_assigned_essays": "Berilgan esselar",
-    "tma_uz_entry_sub": "Milliy sertifikat, attestatsiya, mavzuli testlar, esse, takrorlash"
+    "tma_uz_entry_sub": "Milliy sertifikat, attestatsiya, mavzuli testlar, esse, takrorlash",
+    "print_group": "Chop etish",
+    "print_paper": "Test varaqasi",
+    "print_sheet": "Javoblar varaqasi",
+    "print_key": "Javoblar kaliti (ustoz)"
   },
   "ru": {
     "next92_audio_load_error": "Не удалось загрузить аудио.",
@@ -8577,7 +8581,11 @@
     "tma_uz_assigned": "Тесты от учителя",
     "tma_uz_mistakes": "Анализ ошибок",
     "tma_uz_assigned_essays": "Заданные эссе",
-    "tma_uz_entry_sub": "Нацсертификат, аттестация, тематические тесты, эссе, повторение"
+    "tma_uz_entry_sub": "Нацсертификат, аттестация, тематические тесты, эссе, повторение",
+    "print_group": "Печать",
+    "print_paper": "Бланк заданий",
+    "print_sheet": "Бланк ответов",
+    "print_key": "Ключ ответов (учитель)"
   },
   "en": {
     "next92_audio_load_error": "Audio could not be loaded.",
@@ -12867,6 +12875,10 @@
     "tma_uz_assigned": "Assigned classroom tests",
     "tma_uz_mistakes": "Mistake analysis",
     "tma_uz_assigned_essays": "Assigned essays",
-    "tma_uz_entry_sub": "National Certificate, attestation, topic tests, essays, revision"
+    "tma_uz_entry_sub": "National Certificate, attestation, topic tests, essays, revision",
+    "print_group": "Print",
+    "print_paper": "Exam paper",
+    "print_sheet": "Answer sheet",
+    "print_key": "Answer key (teacher)"
   }
 }

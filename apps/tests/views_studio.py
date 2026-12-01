@@ -424,3 +424,25 @@ def studio_exam_export_view(request, test_id: int):
     response = HttpResponse(content, content_type=ctype)
     response["Content-Disposition"] = f'attachment; filename="{name}"'
     return response
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_print_view(request, test_id: int):
+    """?kind=paper|sheet|key — printable PDFs for the teacher's own test (key is a separate document)."""
+    from django.http import HttpResponse
+
+    from apps.tests.print_service import KINDS, version_code
+
+    kind = request.query_params.get("kind", "paper")
+    if kind not in KINDS:
+        return Response({"code": "bad_kind"}, status=400)
+    test = _own_test(request, test_id)
+    try:
+        content = KINDS[kind](test)
+    except RuntimeError as exc:
+        return Response({"code": "font_missing", "detail": str(exc)}, status=503)
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{version_code(test)}-{kind}.pdf"'
+    response["Cache-Control"] = "private, no-store"
+    return response
