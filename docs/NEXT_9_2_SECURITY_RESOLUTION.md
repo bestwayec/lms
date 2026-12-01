@@ -30,7 +30,8 @@ git push origin "$OLD:refs/backup/grandec-next-9-2-before-history-cleanup"
 
 # 1. Rewrite in an isolated clone.
 git clone --no-local --branch feat/grandec-next-9-2-premium-redesign <repo> clean && cd clean
-printf 'Fixture-password-1==>Fixture-password-1\n' > /tmp/replace.txt
+LITERAL="Fixture-""pass-1"   # assembled so this document is not itself rewritten
+printf '%s==>Fixture-password-1\n' "$LITERAL" > /tmp/replace.txt
 git filter-repo --force --replace-text /tmp/replace.txt \
   --refs 290c8d5a78ca9940b2b40fcb0d96cbaa09f02aef..feat/grandec-next-9-2-premium-redesign
 
@@ -46,7 +47,7 @@ git push --force-with-lease=feat/grandec-next-9-2-premium-redesign:"$OLD" \
 # 4. Re-run Security and CI on the new head.
 ```
 
-Dry run on `18e6585` (isolated clone, nothing pushed): rewritten head `1bac6f8`, final tree `87512ed9…` identical to the current tree, same nine commits on the same base, gitleaks full-history scan **no leaks found** once only the rewritten branch and `main` are present (as in CI). `git range-diff` shows the only content change in commits `ea015e2`, `e4cc61b` and `f1e13d8` is the fixture literal.
+Dry runs in an isolated clone (nothing pushed): on `18e6585` the rewritten final tree was identical, with nine commits on the same base and **no leaks found** in a full-history scan once only the rewritten branch and `main` are present (as in CI); `git range-diff` showed the fixture literal as the only change. The procedure is re-run on the head that is current when the owner approves; step 2 refuses to continue unless the final tree is byte-identical.
 
 ## Consequences the owner should accept
 
