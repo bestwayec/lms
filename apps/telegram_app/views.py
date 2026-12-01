@@ -17,6 +17,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, login
 from django.http import HttpRequest, HttpResponse
 from django.middleware.csrf import get_token
+from django.shortcuts import redirect
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from rest_framework import status
@@ -214,6 +215,11 @@ def tma_auth_view(request: Request) -> Response:
 def tma_index_view(request: HttpRequest) -> HttpResponse:
     """Serve the Mini App shell on both entry paths with its own frame policy."""
     response = serve_spa_shell(request, fallback=request.path)
+    if request.path == "/tma/" and response.status_code == 302:
+        # Preserve the unbaked route fallback. Bare /tma falls through to the
+        # normal missing-shell handling instead of redirecting back here.
+        query = request.META.get("QUERY_STRING", "")
+        response = redirect(f"/tma?{query}" if query else "/tma")
     response["Cache-Control"] = "no-store"
     policy = "frame-ancestors https://web.telegram.org"
     if not settings.DEBUG:

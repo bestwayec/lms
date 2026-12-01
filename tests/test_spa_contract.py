@@ -262,12 +262,23 @@ class TmaPageTests(TestCase):
         self.assertIn('id="root"', response.content.decode())
 
     def test_tma_page_falls_back_to_spa_route_without_baked_build(self):
-        # Dev bind-mount hides /app/spa — old redirect semantics preserved.
-        response = self.client.get(reverse("telegram_app:index"))
-        if response.status_code == 200:
-            self.skipTest("baked SPA shell present in this environment")
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/tma")
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as empty_root, self.settings(BASE_DIR=empty_root, DEBUG=False):
+            response = self.client.get("/tma/?tab=classroom")
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response["Location"], "/tma?tab=classroom")
+            bare = self.client.get(response["Location"])
+            self.assertEqual(bare["Location"], "/?tab=classroom")
+
+    def test_baked_tma_frame_exception_is_limited_to_the_entry_paths(self):
+        self._write_baked_shell()
+        for path in ("/tma", "/tma/"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("X-Frame-Options", response.headers)
+            self.assertIn("frame-ancestors https://web.telegram.org", response["Content-Security-Policy"])
+        self.assertEqual(self.client.get("/login").headers["X-Frame-Options"], "DENY")
 
 
 class LegacyPageShellTests(TestCase):
