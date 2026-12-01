@@ -61,7 +61,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 #   - libpq5: psycopg2 runtime
 #   - curl: healthcheck
 #   - tzdata: correct timestamps
-#   - poppler-utils: rasterize scanned exams for OCR
+#   - poppler-utils and tesseract: local recognition of scanned exams
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 \
         fonts-dejavu-core \
@@ -71,6 +71,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
         tzdata \
         poppler-utils \
+        tesseract-ocr \
+        tesseract-ocr-eng \
+        tesseract-ocr-rus \
+        tesseract-ocr-uzb \
+        tesseract-ocr-uzb-cyrl \
     && rm -rf /var/lib/apt/lists/*
 
 # Non-root user for security

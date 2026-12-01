@@ -33,7 +33,11 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import shutil
+import subprocess
+import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Protocol
 
 from django.conf import settings
@@ -338,11 +342,61 @@ def _split_pages(text: str) -> list[str]:
     return [c for c in chunks if c] or [text.strip()]
 
 
+@lru_cache(maxsize=1)
+def _tesseract_languages(binary: str) -> frozenset[str]:
+    try:
+        result = subprocess.run(  # nosec B603
+            [binary, "--list-langs"], capture_output=True, check=True, timeout=3,
+            env={"OMP_THREAD_LIMIT": "1"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(result.stdout.decode("utf-8", errors="ignore").splitlines()[1:])
+
+
+class TesseractProvider:
+    """On-device recognition for printed documents."""
+
+    name = "tesseract"
+    languages = {"uz-Latn": "uzb", "uz-Cyrl": "uzb_cyrl", "ru": "rus", "en": "eng"}
+
+    def is_available(self) -> bool:
+        binary = shutil.which("tesseract")
+        return bool(binary and set(self.languages.values()) & _tesseract_languages(binary))
+
+    def extract(self, pages: list[bytes], *, languages: tuple[str, ...]) -> OCRResult:
+        binary = shutil.which("tesseract")
+        supported = _tesseract_languages(binary) if binary else frozenset()
+        models = [self.languages[language] for language in languages if self.languages.get(language) in supported]
+        if not binary or not models:
+            raise OCRUnavailable("Printed-document recognition is unavailable.")
+        deadline = time.monotonic() + 45
+        transcripts = []
+        for index, image in enumerate(pages):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise OCRFailed("Printed-document recognition timed out.")
+            try:
+                result = subprocess.run(  # nosec B603
+                    [binary, "stdin", "stdout", "-l", "+".join(models), "--psm", "6"],
+                    input=image, capture_output=True, check=True, timeout=min(remaining, 12),
+                    env={"OMP_THREAD_LIMIT": "1"},
+                )
+            except (OSError, subprocess.SubprocessError):
+                raise OCRFailed("Could not recognize the printed document.") from None
+            text = result.stdout.decode("utf-8", errors="replace").strip()
+            if not text:
+                raise OCRFailed("No readable text on a scanned page.")
+            transcripts.append(OCRPage(index=index, text=text))
+        return OCRResult(text="\n".join(page.text for page in transcripts), pages=transcripts, provider=self.name)
+
+
 #: Factories, not instances: providers read configuration at construction, so
 #: caching a singleton here would freeze the settings value from import time
 #: (and make ``override_settings`` ineffective).
 _REGISTRY: dict[str, type[OCRProvider]] = {
     "openrouter_vision": OpenRouterVisionProvider,
+    "tesseract": TesseractProvider,
 }
 
 

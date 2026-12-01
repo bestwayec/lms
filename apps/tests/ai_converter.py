@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -33,7 +34,14 @@ class ConverterError(Exception):
 
 
 def converter_ocr_provider() -> str:
-    return getattr(settings, "CONVERTER_OCR_PROVIDER", "") or getattr(settings, "ESSAY_OCR_PROVIDER", "")
+    configured = settings.CONVERTER_OCR_PROVIDER
+    if configured == "disabled":
+        return ""
+    if configured:
+        return configured
+    if ocr.ocr_available():
+        return settings.ESSAY_OCR_PROVIDER
+    return "tesseract"
 
 
 def converter_capabilities() -> dict[str, Any]:
@@ -60,12 +68,16 @@ def _scan_pdf(data: bytes, indices: list[int]) -> list[str]:
         source = Path(folder, "exam.pdf")
         source.write_bytes(data)
         pages = []
+        deadline = time.monotonic() + 20
         try:
             for index in indices:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
                 number = str(index + 1)
                 result = subprocess.run(  # nosec B603 B607
                     ["pdftoppm", "-f", number, "-l", number, "-scale-to", "1800", "-singlefile", "-jpeg", str(source)],
-                    check=True, capture_output=True, timeout=8,
+                    check=True, capture_output=True, timeout=min(remaining, 8),
                 )
                 pages.append(result.stdout)
         except (OSError, subprocess.SubprocessError):

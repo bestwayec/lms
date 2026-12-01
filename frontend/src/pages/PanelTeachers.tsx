@@ -153,7 +153,7 @@ export default function PanelTeachers() {
     {(dialog?.kind === 'new' || dialog?.kind === 'edit') && <TeacherEditor teacher={current}
       branches={data?.branches ?? []} global={platformAdmin} busy={saving} onClose={close} save={save} />}
     {temporaryPassword && <Modal open title={t('next93_temporary_password')} onClose={() => setTemporaryPassword('')}
-      footer={<button className="btn primary" type="button" onClick={() => setTemporaryPassword('')}>{t('pt_close', 'Close')}</button>}>
+      footer={<button className="btn primary" type="button" onClick={() => setTemporaryPassword('')}>{t('close')}</button>}>
       <p>{t('next93_password_hint')}</p><code className="gx-teacher-password">{temporaryPassword}</code>
     </Modal>}
   </div>;

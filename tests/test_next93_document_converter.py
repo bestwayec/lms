@@ -7,7 +7,7 @@ from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from reportlab.pdfgen.canvas import Canvas
 
 from apps.essays.ocr import OCRResult
@@ -94,9 +94,32 @@ def test_scanned_pdf_is_rasterized_and_recognition_returns_builder_blocks():
 def test_scan_without_provider_has_explicit_unavailable_error(settings):
     from apps.essays.ocr import OCRUnavailable
 
-    settings.CONVERTER_OCR_PROVIDER = ""
+    settings.CONVERTER_OCR_PROVIDER = "disabled"
     settings.ESSAY_OCR_PROVIDER = ""
     image = io.BytesIO()
     Image.new("RGB", (200, 200), "white").save(image, format="PNG")
     with pytest.raises(OCRUnavailable):
         convert_document_to_test_data(image.getvalue(), "image.png", "image/png")
+
+
+@pytest.mark.parametrize(("filename", "format", "mime"), [
+    ("printed.png", "PNG", "image/png"),
+    ("printed.pdf", "PDF", "application/pdf"),
+])
+def test_recognizes_printed_image_and_scan_without_a_network_provider(filename, format, mime, settings):
+    from apps.essays.ocr import TesseractProvider
+
+    if not TesseractProvider().is_available() or (format == "PDF" and not shutil.which("pdftoppm")):
+        pytest.skip("Local OCR tools are installed in the production container")
+    settings.CONVERTER_OCR_PROVIDER = "tesseract"
+    image = Image.new("RGB", (1200, 860), "white")
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 39)
+    except OSError:
+        pytest.skip("DejaVu font is installed in the production container")
+    ImageDraw.Draw(image).multiline_text((60, 60), exam_text(count=2), fill="black", font=font, spacing=14)
+    output = io.BytesIO()
+    image.save(output, format)
+    result = convert_document_to_test_data(output.getvalue(), filename, mime, "english")
+    assert result["questions_count"] == result["detected_answers"] == 2
+    assert all(q["answer"] == "B" for b in result["blocks"] for q in b["questions"])

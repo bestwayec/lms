@@ -77,16 +77,19 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   await authenticate(studentPage, student.tokens);
   await studentPage.goto(`/take/${attempt}`);
   await expect(studentPage.getByText('Sample examination question number 1?', { exact: false })).toBeVisible();
-  const questions = studentPage.locator('fieldset.cd-question');
-  await expect(questions).toHaveCount(2);
-  for (const question of await questions.all()) await question.locator('label.cd-option').nth(1).click();
+  await studentPage.getByRole('button', { name: 'Second option' }).click();
+  await studentPage.getByRole('button', { name: 'Next question' }).click();
+  await expect(studentPage.getByText('Sample examination question number 2?', { exact: false })).toBeVisible();
+  await studentPage.getByRole('button', { name: 'Second option' }).click();
+  await expect(studentPage.getByText(/2\/2/).first()).toBeVisible();
   await studentPage.getByRole('button', { name: /^(Submit|Finish)$/ }).first().click();
   const confirm = studentPage.getByRole('dialog').getByRole('button', { name: /submit|finish|yes/i });
   if (await confirm.count()) await confirm.first().click();
   await expect.poll(async () => {
     const list = await (await request.get(`${api}/api/v1/school/student/homeworks/`, { headers: S })).json();
-    return list.results.find((entry: { id: number }) => entry.id === assignment)?.status;
-  }).toBe('graded');
+    const match = list.results.find((entry: { id: number }) => entry.id === assignment);
+    return match ? `${match.status} ${match.score_display}` : 'missing';
+  }).toBe('graded 2.00/2.00');
   await studentPage.close();
 });
 
