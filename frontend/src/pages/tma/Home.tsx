@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaProfile, TmaResultItem, TmaTestSummary } from './api';
@@ -222,20 +222,20 @@ export default function Home({
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {role === 'teacher' ? (
-              <Link to="/teacher/english" className="btn sm primary">
+              <TmaSiteLink to="/teacher/english" className="btn sm primary">
                 {t('ten_workspace_title')} →
-              </Link>
+              </TmaSiteLink>
             ) : (
               <>
-                <Link to="/english" className="btn sm primary">
+                <TmaSiteLink to="/english" className="btn sm primary">
                   {t('english_center_title')}
-                </Link>
-                <Link to="/vocabulary" className="btn sm ghost">
+                </TmaSiteLink>
+                <TmaSiteLink to="/vocabulary" className="btn sm ghost">
                   {t('voc_studio_title')}
-                </Link>
-                <Link to="/grammar" className="btn sm ghost">
+                </TmaSiteLink>
+                <TmaSiteLink to="/grammar" className="btn sm ghost">
                   {t('gram_studio_title')}
-                </Link>
+                </TmaSiteLink>
               </>
             )}
           </div>
@@ -265,33 +265,33 @@ export default function Home({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {role === 'admin' ? (
               <>
-                <Link className="tma-btn tma-btn-hl" to="/panel" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                <TmaSiteLink className="tma-btn tma-btn-hl" to="/panel" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   🛡️ Admin Panel
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/panel/tests" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/panel/tests" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   📝 Barcha Testlar
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/panel/users" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/panel/users" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   👥 Foydalanuvchilar
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/panel/tuition" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/panel/tuition" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   💳 To‘lov cheklari
-                </Link>
+                </TmaSiteLink>
               </>
             ) : (
               <>
-                <Link className="tma-btn tma-btn-hl" to="/groups" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                <TmaSiteLink className="tma-btn tma-btn-hl" to="/groups" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   👥 Guruhlarim
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/tests/create" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/tests/create" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   ✨ Smart Test
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/teacher/studio" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/teacher/studio" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   🎬 Test Studio
-                </Link>
-                <Link className="tma-btn tma-btn-card" to="/teacher/essays" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
+                </TmaSiteLink>
+                <TmaSiteLink className="tma-btn tma-btn-card" to="/teacher/essays" style={{ fontSize: 12, padding: '8px 10px', minHeight: 40, whiteSpace: 'nowrap', textDecoration: 'none' }}>
                   ✍️ Esse Tekshiruvi
-                </Link>
+                </TmaSiteLink>
               </>
             )}
           </div>

@@ -601,7 +601,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                 [
                     InlineKeyboardButton(
                         bt("join_button"),
-                        web_app=WebAppInfo(url=f"{site_url}/tma/#/tests"),
+                        web_app=WebAppInfo(url=f"{site_url}/tma/?tab=tests"),
                     )
                 ]
             ])
@@ -752,7 +752,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                     [
                         InlineKeyboardButton(
                             "📱 Guruh testlarini topshirish",
-                            web_app=WebAppInfo(url="https://grandec.uz/tests"),
+                            web_app=WebAppInfo(url=f"{_site_url()}/tma/?tab=tests"),
                         )
                     ]
                 ])
@@ -812,7 +812,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                     [
                         InlineKeyboardButton(
                             "⚡️ Testni Telegramda boshlash",
-                            web_app=WebAppInfo(url=f"{_site_url()}/tma?test={test_obj.id}"),
+                            web_app=WebAppInfo(url=f"{_site_url()}/tma/?test={test_obj.id}"),
                         )
                     ]
                 ]),
@@ -834,7 +834,7 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                 [
                     InlineKeyboardButton(
                         "🚀 Platformaga kirish",
-                        web_app=WebAppInfo(url="https://grandec.uz/dashboard"),
+                        web_app=WebAppInfo(url=f"{_site_url()}/tma/"),
                     )
                 ]
             ])
@@ -1713,7 +1713,7 @@ async def auth_conversation_handler(
             [
                 InlineKeyboardButton(
                     "📱 Sinfxona testlarini ochish (Mini App)",
-                    web_app=WebAppInfo(url=f"{site_url}/tma/#/classroom"),
+                    web_app=WebAppInfo(url=f"{site_url}/tma/?tab=classroom"),
                 )
             ]
         ])
@@ -4943,12 +4943,12 @@ async def arena_bot_start_callback(
 
     def _setup():
         room = services.create_bot_room(user)
-        q0 = ArenaQuestion.objects.filter(room=room, position=0).first()
-        return room, q0
+        question = ArenaQuestion.objects.filter(room=room, position=0).first() if room else None
+        return room, question
 
     room, q0 = await _run_db(_setup)
     if not room or not q0:
-        await send_reply(update, "❌ Duel yaratishda xatolik yuz berdi.")
+        await send_reply(update, "Bot bilan duel hozir mavjud emas.")
         return
 
     context.user_data["arena_duel"] = {
@@ -5498,7 +5498,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             text, _btns = await _run_db(render_homework_list, user)
             from django.conf import settings as _settings
             site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-            app_url = f"{site_url}/my-homework"
+            app_url = f"{site_url}/tma/?tab=homework"
             rows = [
                 [
                     InlineKeyboardButton("📱 Mini App orqali ochish", web_app=WebAppInfo(url=app_url)),
@@ -7345,7 +7345,7 @@ async def sinfxonalarim_handler(update: Update, context: ContextTypes.DEFAULT_TY
 
     classrooms = await _run_db(_get_student_classrooms)
     site_url = getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-    tma_url = f"{site_url}/tma/#/classroom"
+    tma_url = f"{site_url}/tma/?tab=classroom"
 
     if not classrooms:
         msg = (
@@ -7485,7 +7485,7 @@ async def new_test_smart_paste_prompt(
             [
                 InlineKeyboardButton(
                     "⚡️ Web-kabinetda test yaratish (Smart Paste)",
-                    web_app={"url": f"{_site_url}/panel/tests/new"},
+                    url=f"{_site_url}/panel/tests/new",
                 )
             ],
             [
@@ -8105,7 +8105,7 @@ async def teacher_test_bank_handler(
         [
             [
                 InlineKeyboardButton(
-                    "📱 Fast CBT Testlar", web_app={"url": f"{site_url}/tma/#/tests"}
+                    "📱 Fast CBT Testlar", web_app={"url": f"{site_url}/tma/?tab=tests"}
                 )
             ],
             [

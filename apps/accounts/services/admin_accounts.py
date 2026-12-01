@@ -13,27 +13,47 @@ from apps.accounts.models import AdministrativeAuditEvent, User
 
 def lock_account_mutation(actor_id, target_id, *, new_role=None):
     """Call inside a transaction. Serialize changes to platform-admin accounts."""
+    actor, targets = lock_account_mutations(actor_id, [target_id])
+    target = targets[0]
+    if new_role == User.Role.ADMIN and not actor.is_superuser:
+        raise PermissionDenied("Only a platform superuser can change platform administrator accounts.")
+    return actor, target
+
+
+def lock_account_mutations(actor_id, target_ids):
+    """Lock all requested and privileged accounts in one stable order."""
     platform_users = Q(role=User.Role.ADMIN) | Q(is_superuser=True)
     accounts = {
         user.pk: user for user in User.objects.select_for_update().filter(
-            platform_users | Q(pk__in=(actor_id, target_id)),
+            platform_users | Q(pk__in=[actor_id, *target_ids]),
         ).order_by("pk")
     }
     actor = accounts.get(actor_id)
     if not is_platform_admin(actor):
         raise PermissionDenied()
-    target = accounts.get(target_id)
-    if target is None:
-        raise Http404
+    try:
+        targets = [accounts[i] for i in target_ids]
+    except KeyError as exc:
+        raise Http404 from exc
+    for target in targets:
+        _check_account_mutation(actor, target)
+        if target.is_superuser and target.is_active:
+            remaining = [
+                user for user in accounts.values()
+                if user.is_superuser and user.is_active and user.pk not in target_ids
+            ]
+            if not remaining:
+                raise ValidationError({"detail": "The last active platform superuser must be kept."})
+    return actor, targets
+
+
+def _check_account_mutation(actor, target):
+    if is_system_account(target):
+        raise ValidationError({"code": "system_account", "detail": "This Arena service identity is managed by server configuration."})
     if actor.pk == target.pk:
         raise ValidationError({"detail": "You cannot change your own administrative role or account status."})
-    if (target.role == User.Role.ADMIN or target.is_superuser or new_role == User.Role.ADMIN) and not actor.is_superuser:
+    if (target.role == User.Role.ADMIN or target.is_superuser) and not actor.is_superuser:
         raise PermissionDenied("Only a platform superuser can change platform administrator accounts.")
-    if target.is_superuser and target.is_active:
-        remaining = [u for u in accounts.values() if u.is_superuser and u.is_active and u.pk != target.pk]
-        if not remaining:
-            raise ValidationError({"detail": "The last active platform superuser must be kept."})
-    return actor, target
 
 
 def revoke_account_sessions(user):
@@ -62,6 +82,114 @@ _REMOVABLE_ACCOUNT_DATA = {
 }
 
 
+
+def is_system_account(user):
+    from apps.arena.services import _get_bot_email
+
+    return user.is_bot or user.email.casefold() == _get_bot_email().casefold()
+
+
+_TRANSFERABLE_ACCOUNT_FIELDS = {
+    "courses.course": {"teacher"},
+    "courses.studentgroup": {"teacher"},
+    "tests.test": {"created_by"},
+}
+
+
+def account_dependency_report(target, *, code):
+    """Read direct dependency counts by model and identify authorized remedies."""
+    from django.conf import settings
+
+    from apps.arena.models import ArenaAnswerLog, ArenaRoom
+    from apps.panel.resource_center import AUDIT, FINANCIAL
+
+    system = is_system_account(target)
+    human = not system and not (target.is_staff or target.is_superuser) and target.role in (
+        User.Role.TEACHER, User.Role.STUDENT,
+    )
+    db = router.db_for_write(User, instance=target)
+    by_model = {}
+    for relation in User._meta.related_objects:
+        if not relation.many_to_many:
+            by_model.setdefault(relation.related_model, []).append(relation.field)
+    rows = []
+    for model, fields in sorted(by_model.items(), key=lambda item: item[0]._meta.label_lower):
+        label = model._meta.label_lower
+        query = model._base_manager.using(db)
+        matches = Q()
+        for field in fields:
+            matches |= Q(**{field.attname: field.target_field.value_from_object(target)})
+        count = query.filter(matches).count()
+        if not count:
+            continue
+        ownership = _TRANSFERABLE_ACCOUNT_FIELDS.get(label, set())
+        transferable = human and any(
+            field.name in ownership
+            and query.filter(**{field.attname: field.target_field.value_from_object(target)}).exists()
+            for field in fields
+        )
+        if label in FINANCIAL:
+            policy = "financial"
+        elif label in AUDIT or label == "token_blacklist.outstandingtoken":
+            policy = "audit"
+        elif label in _REMOVABLE_ACCOUNT_DATA:
+            policy = "disposable"
+        elif label.startswith("arena."):
+            policy = "arena_history"
+        else:
+            policy = "retained"
+        rows.append({
+            "type": label, "count": count, "policy": policy,
+            "can_remove": human and policy == "disposable",
+            "can_transfer": transferable,
+            "can_anonymize": human and policy != "disposable",
+        })
+
+    # M2M memberships and append-only audit IDs are deliberately not User FKs.
+    explicit_rows = [
+        ("courses.classroom_membership", target.student_groups.count(), "retained"),
+        ("accounts.administrativeauditevent", AdministrativeAuditEvent.objects.using(db).filter(
+            Q(subject_id=target.pk) | Q(actor_id=target.pk),
+        ).count(), "audit"),
+        ("accounts.telegram_identity", int(bool(target.telegram_chat_id)), "disposable"),
+    ]
+    rooms = ArenaRoom.objects.using(db).filter(Q(player1=target) | Q(player2=target))
+    explicit_rows.append(("arena.arenaanswerlog", ArenaAnswerLog.objects.using(db).filter(room__in=rooms).count(), "arena_history"))
+    profile = getattr(target, "teacher_profile", None)
+    if profile:
+        explicit_rows.extend(
+            (f"accounts.teacherprofile.{name}", getattr(profile, name), "financial")
+            for name in ("pro_quota_balance", "premium_quota_balance")
+        )
+    for label, count, policy in explicit_rows:
+        if count:
+            rows.append({
+                "type": label, "count": count, "policy": policy,
+                "can_remove": human and policy == "disposable",
+                "can_transfer": False, "can_anonymize": human,
+            })
+
+    actions = []
+    if human and not target.anonymized_at:
+        actions.append("revoke_sessions")
+        actions.append("archive" if target.is_active else "restore")
+        if any(row["can_transfer"] for row in rows):
+            actions.append("reassign")
+        elif code == "retained_history":
+            actions.append("anonymize")
+        if target.telegram_chat_id and (target.has_usable_password() or target.google_id):
+            actions.append("telegram")
+        if target.role == User.Role.STUDENT and target.is_active and target.student_groups.exists():
+            actions.append("transfer")
+    return {
+        "dependencies": rows,
+        "actions": actions,
+        "system": {
+            "kind": "arena",
+            "fallback_enabled": settings.ARENA_BOT_ENABLED,
+        } if system else None,
+    }
+
 def account_removal_review(target):
     """Allow removal of inactive, unused teacher/student accounts only."""
     from apps.courses.models import Homework, StudentGroup
@@ -74,6 +202,8 @@ def account_removal_review(target):
         "assignments": Homework.objects.filter(Q(created_by=target) | Q(student=target) | Q(group__in=groups)).distinct().count(),
         "students": User.objects.filter(student_groups__in=groups.filter(teacher=target)).distinct().count(),
     }
+    if is_system_account(target):
+        return None, impact, "system_account"
     if target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
         return None, impact, "protected_account"
     if target.is_active:
@@ -152,7 +282,7 @@ def reassign_teacher_resources(source, destination, actor, *, reason):
 
     if source.pk == destination.pk:
         raise ValidationError({"detail": "Choose a different teacher."})
-    if destination.role != User.Role.TEACHER or not destination.is_active or destination.anonymized_at:
+    if destination.role != User.Role.TEACHER or not destination.is_active or destination.anonymized_at or is_system_account(destination):
         raise ValidationError({"detail": "Resources can only be assigned to an active teacher."})
     source_center, destination_center = _center_of(source), _center_of(destination)
     if source_center and destination_center and source_center != destination_center:
@@ -185,7 +315,9 @@ def reassign_teacher_resources(source, destination, actor, *, reason):
 def anonymization_review(target):
     """Explain whether personal data can be removed while history is retained."""
     owned = owned_resources(target)
-    if target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
+    if is_system_account(target):
+        code = "system_account"
+    elif target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
         code = "protected_account"
     elif target.anonymized_at:
         code = "already_anonymized"

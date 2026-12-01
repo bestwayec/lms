@@ -265,6 +265,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
     subscription_active = serializers.SerializerMethodField()
     telegram_status = serializers.SerializerMethodField()
     teacher_quota = serializers.SerializerMethodField()
+    is_system_account = serializers.SerializerMethodField()
     center = serializers.CharField(source="learning_center.name", read_only=True, default="")
     branch = serializers.CharField(source="branch.name", read_only=True, default="")
 
@@ -289,6 +290,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "telegram_status",
             "teacher_quota",
             "anonymized_at",
+            "is_system_account",
         ]
         read_only_fields = ["email", "date_joined", "anonymized_at"]
 
@@ -314,6 +316,11 @@ class UserAdminSerializer(serializers.ModelSerializer):
         if not obj.telegram_chat_id:
             return "unlinked"
         return "verified" if obj.telegram_identity_verified_at else "unverified"
+
+    def get_is_system_account(self, obj):
+        from apps.accounts.services.admin_accounts import is_system_account
+
+        return is_system_account(obj)
 
     def get_teacher_quota(self, obj):
         if obj.role != User.Role.TEACHER:

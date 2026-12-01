@@ -201,3 +201,50 @@ def test_reassignment_rejects_teacher_from_another_center(owner, teacher):
     assert Course.objects.get(slug="center-a-course").teacher == teacher
     assert outsider.pk not in {c["id"] for c in _client(owner).get(
         f"/api/v1/panel/users/{teacher.pk}/reassign-resources/").json()["candidates"]}
+
+
+def test_arena_system_account_review_names_dependencies_and_preserves_matches(owner, student, settings):
+    from apps.arena.models import ArenaPlayer, ArenaRoom
+    from apps.arena.services import create_bot_room
+
+    room = create_bot_room(student)
+    bot = room.bot_user
+    client = _client(owner)
+    url = f"/api/v1/panel/users/{bot.pk}/permanent-delete/"
+    data = client.get(url).json()
+    assert data["impact"] == {"groups": 0, "tests": 0, "assignments": 0, "students": 0}
+    assert data["code"] == "system_account"
+    assert data["system"] == {"kind": "arena", "fallback_enabled": True}
+    assert data["actions"] == []
+    dependencies = {row["type"]: row for row in data["dependencies"]}
+    for label in ("arena.arenaroom", "arena.arenaplayer"):
+        assert dependencies[label]["count"] == 1
+        assert dependencies[label]["policy"] == "arena_history"
+        assert not dependencies[label]["can_remove"]
+
+    res = client.post(url, {
+        "reason": "Checking a synthetic account cannot be deleted.",
+        "password": PASSWORD, "confirmation": f"DELETE ACCOUNT {bot.pk}",
+    }, format="json")
+    assert res.status_code in (400, 409)
+    settings.ARENA_BOT_ENABLED = False
+    assert create_bot_room(student) is None
+    assert not client.get(url).json()["system"]["fallback_enabled"]
+    assert ArenaRoom.objects.filter(pk=room.pk).exists()
+    assert ArenaPlayer.objects.filter(room=room, player=student).exists()
+
+
+def test_bulk_archive_requires_current_password_and_preserves_unrelated_account(owner, teacher, successor, student):
+    ids = [teacher.pk, successor.pk]
+    client = _client(owner)
+    url = "/api/v1/panel/users/lifecycle/"
+    payload = {
+        "action": "archive", "ids": ids, "confirmation": f"ARCHIVE {','.join(map(str, ids))}",
+        "reason": "Archiving two synthetic eligible test accounts.", "password": "incorrect",
+    }
+    assert client.post(url, payload, format="json").status_code == 403
+    assert User.objects.filter(pk__in=ids, is_active=True).count() == 2
+    assert client.post(url, {**payload, "password": PASSWORD}, format="json").status_code == 200
+    assert User.objects.filter(pk__in=ids, is_active=False).count() == 2
+    assert User.objects.get(pk=student.pk).is_active
+    assert AdministrativeAuditEvent.objects.filter(action="account.archive", subject_id__in=ids).count() == 2

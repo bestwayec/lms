@@ -45,6 +45,8 @@ export interface TelegramWebApp {
   isExpanded: boolean;
   BackButton?: TelegramBackButton;
   HapticFeedback?: TelegramHaptics;
+  onEvent?: (event: 'themeChanged', callback: () => void) => void;
+  offEvent?: (event: 'themeChanged', callback: () => void) => void;
   ready: () => void;
   expand: () => void;
   close: () => void;

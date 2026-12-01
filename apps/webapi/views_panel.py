@@ -16,10 +16,12 @@ from rest_framework.throttling import UserRateThrottle
 from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent, Profile, User
 from apps.accounts.services.admin_accounts import (
+    account_dependency_report,
     account_removal_review,
     anonymization_review,
     anonymize_account,
     lock_account_mutation,
+    lock_account_mutations,
     owned_resources,
     reassign_teacher_resources,
     record_account_change,
@@ -515,7 +517,10 @@ def user_permanent_delete_view(request, user_id: int):
     if request.method == "GET":
         target = get_object_or_404(User, pk=user_id)
         collector, impact, code = account_removal_review(target)
-        return Response({"eligible": collector is not None, "impact": impact, "code": code})
+        return Response({
+            "eligible": collector is not None, "impact": impact, "code": code,
+            **account_dependency_report(target, code=code),
+        })
 
     reason, password = _deletion_credentials(request, f"DELETE ACCOUNT {user_id}")
     with transaction.atomic():
@@ -524,7 +529,10 @@ def user_permanent_delete_view(request, user_id: int):
             return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
         collector, impact, code = account_removal_review(target)
         if collector is None:
-            return Response({"detail": "This account must be retained.", "code": code, "impact": impact}, status=409)
+            return Response({
+                "detail": "Resolve the account dependencies before deleting it.", "code": code, "impact": impact,
+                **account_dependency_report(target, code=code),
+            }, status=409)
         revoke_account_sessions(target)
         AdministrativeAuditEvent.objects.create(
             actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
@@ -532,6 +540,43 @@ def user_permanent_delete_view(request, user_id: int):
         )
         collector.delete()
     return Response(status=204)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_lifecycle_view(request):
+    """Archive/restore or revoke sessions for a confirmed set of eligible accounts."""
+    ids = request.data.get("ids")
+    action = request.data.get("action")
+    if action not in ("archive", "restore", "revoke_sessions"):
+        raise ValidationError({"detail": "Choose an account action."})
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 25 or any(
+        type(account_id) is not int or not 0 < account_id < 2**63 for account_id in ids
+    ) or len(set(ids)) != len(ids):
+        raise ValidationError({"detail": "Select up to 25 distinct accounts."})
+    if len(ids) > 1 and not request.user.is_superuser:
+        return Response({"detail": "Bulk account actions require a platform superuser."}, status=403)
+    phrase = f"{action.replace('_', ' ').upper()} {','.join(map(str, sorted(ids)))}"
+    reason, password = _deletion_credentials(request, phrase)
+    with transaction.atomic():
+        actor, targets = lock_account_mutations(request.user.pk, sorted(ids))
+        if not actor.check_password(password):
+            return Response({"detail": "Confirm with your current password."}, status=403)
+        for target in targets:
+            if target.anonymized_at or target.is_staff or target.is_superuser or target.role not in (
+                User.Role.TEACHER, User.Role.STUDENT,
+            ):
+                raise ValidationError({"detail": f"Account {target.pk} is protected."})
+            if action != "revoke_sessions":
+                target.is_active = action == "restore"
+            if action != "restore":
+                revoke_account_sessions(target)
+            target.save(update_fields=["is_active", "session_version"])
+            AdministrativeAuditEvent.objects.create(
+                actor_id=actor.pk, subject_id=target.pk, action=f"account.{action}", reason=reason,
+            )
+    return Response({"updated": len(targets)})
 
 
 @api_view(["POST"])
@@ -1095,6 +1140,7 @@ def users_view(request):
     status = (request.GET.get("status") or "").strip()
     joined = (request.GET.get("joined") or "").strip()
     plan = (request.GET.get("plan") or "").strip().lower()
+    qs = qs.filter(anonymized_at__isnull=status != "anonymized")
     active_subscription = Q(subscription__status=UserSubscription.Status.ACTIVE) & (
         Q(subscription__expires_at__isnull=True) | Q(subscription__expires_at__gt=timezone.now())
     )
@@ -1274,6 +1320,8 @@ def user_block_view(request, user_id: int):
     active = request.data.get("active", not target.is_active)
     if not isinstance(active, bool):
         return Response({"detail": "Active must be true or false."}, status=400)
+    if active and target.anonymized_at:
+        return Response({"detail": "An anonymized account cannot be restored."}, status=409)
     if active == target.is_active:
         return Response(UserAdminSerializer(target).data)
     target.is_active = active

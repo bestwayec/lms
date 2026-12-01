@@ -394,6 +394,7 @@ urlpatterns = [
         views_panel.user_reassign_resources_view,
         name="panel-user-reassign-resources",
     ),
+    path("panel/users/lifecycle/", views_panel.user_lifecycle_view, name="panel-user-lifecycle"),
     path("panel/users/<int:user_id>/permanent-delete/", views_panel.user_permanent_delete_view, name="panel-user-permanent-delete"),
     path("panel/users/<int:user_id>/subscription/", views_panel.user_subscription_view, name="panel-user-subscription"),
     path(

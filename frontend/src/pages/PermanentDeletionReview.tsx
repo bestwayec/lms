@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
-import { Panel } from '../lib/api';
+import { Panel, type AccountDeletionPreview, type AccountResolution } from '../lib/api';
 
-export default function PermanentDeletionReview({ resource, target, onClose, onDeleted }: {
+export default function PermanentDeletionReview({ resource, target, onClose, onDeleted, onResolve }: {
   resource: 'test' | 'account';
   target: { id: number; title: string };
   onClose: () => void;
   onDeleted: () => void;
+  onResolve?: (action: AccountResolution) => void;
 }) {
   const { t } = useLang();
-  const [review, setReview] = useState<{ eligible: boolean; detail?: string; code?: string; impact: Record<string, number> }>();
+  const [review, setReview] = useState<{
+    eligible: boolean; detail?: string; code?: string; impact: Record<string, number>;
+    dependencies?: AccountDeletionPreview['dependencies']; actions?: AccountResolution[];
+    system?: AccountDeletionPreview['system'];
+  }>();
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
@@ -53,7 +58,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
   }
 
   return <Modal open title={reviewTitle} subtitle={target.title}
-    onClose={() => { if (!busy) onClose(); }} maxWidth={540}
+    onClose={() => { if (!busy) onClose(); }} maxWidth={resource === 'account' ? 680 : 540}
     footer={<>
       <button className="btn secondary" type="button" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
       {review?.eligible && <button className="btn danger" type="submit" form={formId} disabled={busy || !ready}>
@@ -80,6 +85,23 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
         ? (review.eligible ? t('pt_delete_retention', 'This removes the questions and test content permanently. Academic history, assignments, payment records, and audit records are retained.') : review.detail)
         : (review.eligible ? t('pu_delete_retention', 'This permanently removes the unused account and its profile. Audit records are retained.')
           : t(`pu_delete_${review.code}`, 'This account must be retained.'))}</Alert>
+      {review.system && <Alert tone="info">{t(review.system.fallback_enabled ? 'next93_arena_enabled' : 'next93_arena_disabled')}</Alert>}
+      {Boolean(review.dependencies?.length) && <section className="pu-dependencies" aria-label={t('next93_dependencies')}>
+        <h3>{t('next93_dependencies')}</h3>
+        <ul>{review.dependencies?.map((dependency) => <li key={dependency.type}>
+          <div><strong>{t(`next93_dep_${dependency.type}`, dependency.type)}</strong><span className="badge">{dependency.count}</span></div>
+          <small>{[
+            t(`next93_policy_${dependency.policy}`),
+            dependency.can_remove && t('next93_dependency_removable'),
+            dependency.can_transfer && t('next93_action_reassign'),
+            dependency.can_anonymize && t('next93_dependency_anonymizable'),
+          ].filter(Boolean).join(' · ')}</small>
+        </li>)}</ul>
+      </section>}
+      {onResolve && Boolean(review.actions?.length) && <div className="pu-resolutions" aria-label={t('next93_resolution_actions')}>
+        {review.actions?.map((action) => <button type="button" className="btn secondary" key={action}
+          onClick={() => onResolve(action)}>{t(`next93_action_${action}`)}</button>)}
+      </div>}
       {review.eligible && <form className="pt-deletion-form" id={formId} onSubmit={submit}>
         <label htmlFor={`${formId}-reason`}>{t('pt_delete_reason', 'Administrative reason')}</label>
         <textarea id={`${formId}-reason`} minLength={10} maxLength={500} required rows={3}

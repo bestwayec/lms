@@ -296,7 +296,7 @@ async def show_subjects(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     rows = [
         [InlineKeyboardButton(label, callback_data=f"ct:s:{code}")] for code, label in SUBJECTS
     ]
-    rows.append([InlineKeyboardButton("📱 Fast CBT (Mini App)", web_app=WebAppInfo(url=f"{_site()}/tma/#/tests"))])
+    rows.append([InlineKeyboardButton("📱 Fast CBT (Mini App)", web_app=WebAppInfo(url=f"{_site()}/tma/?tab=tests"))])
     rows.append([InlineKeyboardButton("📝 Mock Test (#kod orqali)", callback_data="menu_mock_join")])
     rows.append([InlineKeyboardButton("🏠 Bosh menyu", callback_data="menu_main")])
     await _edit_or_send(
@@ -321,7 +321,7 @@ async def _continue_full_exam(update: Update, test_id: int) -> None:
         update,
         "Bu test chatda ishlamaydi. Mavjud urinishni to'liq imtihon oynasida davom ettiring.",
         InlineKeyboardMarkup([
-            [InlineKeyboardButton("📱 Mini App’da ochish", web_app=WebAppInfo(url=f"{_site()}/tma?test={test_id}"))],
+            [InlineKeyboardButton("📱 Mini App’da ochish", web_app=WebAppInfo(url=f"{_site()}/tma/?test={test_id}"))],
             [InlineKeyboardButton("🌐 Imtihon oynasi", url=f"{_site()}/tests/{test_id}")],
             _back_row(),
         ]),
@@ -479,7 +479,7 @@ async def chat_test_callback(
                 )])
             else:
                 text += "\n\nℹ️ Bu test matn/audio/bo'limli formatda — Mini App yoki saytda ishlang."
-            rows.append([InlineKeyboardButton("📱 Mini App’da ochish", web_app=WebAppInfo(url=f"{_site()}/tma?test={card['id']}"))])
+            rows.append([InlineKeyboardButton("📱 Mini App’da ochish", web_app=WebAppInfo(url=f"{_site()}/tma/?test={card['id']}"))])
             rows.append(_back_row())
             await _edit_or_send(update, text, InlineKeyboardMarkup(rows))
         elif action == "go":

@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef, type FormEvent } from 'react';
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
-import { Panel, type PanelUser } from '../lib/api';
+import { Panel, type AccountLifecycleAction, type AccountResolution, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
 import AccountRetentionDialog from './AccountRetentionDialog';
 import PermanentDeletionReview from './PermanentDeletionReview';
@@ -12,7 +12,8 @@ import PermanentDeletionReview from './PermanentDeletionReview';
 const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
 type AccountOperation = 'transfer' | 'telegram' | 'quota';
-type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | AccountOperation; user: PanelUser };
+type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | AccountOperation; user: PanelUser };
+type Lifecycle = { action: AccountLifecycleAction; ids: number[] };
 
 function displayName(user: PanelUser) {
   return user.full_name || user.email;
@@ -31,6 +32,8 @@ export default function PanelUsers() {
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<Action>();
   const [statusBusy, setStatusBusy] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [lifecycle, setLifecycle] = useState<Lifecycle>();
   const [filtersExpanded, setFiltersExpanded] = useState(Boolean(searchParams.get('role')));
 
   useEffect(() => {
@@ -49,18 +52,20 @@ export default function PanelUsers() {
     setLoading(true);
     setFilters((previous) => ({ ...previous, [key]: value }));
     setPage(1);
+    setSelected([]);
   }
 
   function changed(msg: string) {
     setMessage(msg);
+    setSelected([]);
     setAction(undefined);
     setReload((count) => count + 1);
   }
 
-  const editable = (user: PanelUser) => actor?.id !== user.id && (actor?.is_superuser || (!user.is_superuser && user.role !== 'admin'));
+  const editable = (user: PanelUser) => !user.is_system_account && !user.anonymized_at && actor?.id !== user.id && (actor?.is_superuser || (!user.is_superuser && user.role !== 'admin'));
   const options = {
     role: data?.roles.map((r) => [r.value, r.label]) ?? [],
-    status: [['active', t('panel_active')], ['blocked', t('panel_blocked')]],
+    status: [['active', t('panel_active')], ['blocked', t('panel_blocked')], ['anonymized', t('ar_anonymized')]],
     plan: [['free', 'Free'], ['pro', 'PRO'], ['premium', 'Premium']],
     center: data?.centers?.map((center) => [String(center.id), center.name]) ?? [],
     subject: subjects.map((subject) => [subject, t(`subject_${subject}`, subject)]),
@@ -68,73 +73,115 @@ export default function PanelUsers() {
   };
   const filterLabels = { role: t('role'), status: t('status_header'), plan: t('pu_subscription', 'Subscription'), center: t('enterprise_title'), subject: t('subject'), joined: t('panel_joined') };
 
+  const eligible = (user: PanelUser) => editable(user) && ['student', 'teacher'].includes(user.role);
+  const accountItems = (user: PanelUser) => [
+    { id: 'details', label: t('pu_account', 'Account details'), onClick: () => setAction({ kind: 'details', user }) },
+    ...(user.is_system_account ? [] : [{ id: 'subscription', label: t('pu_subscription', 'Subscription'), onClick: () => setAction({ kind: 'subscription', user }) }]),
+    ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
+    ...((eligible(user) || user.is_system_account) ? [{
+      id: 'deletion', danger: !user.is_system_account, label: t('pu_delete_review', 'Review account deletion'), onClick: () => setAction({ kind: 'deletion', user }),
+    }] : []),
+    ...(editable(user) && user.role === 'teacher' && !user.anonymized_at ? [{
+      id: 'reassign', label: t('ar_reassign_title'), onClick: () => setAction({ kind: 'reassign', user }),
+    }] : []),
+    ...(editable(user) && ['student', 'teacher'].includes(user.role) && !user.anonymized_at ? [{
+      id: 'anonymize', danger: true, label: t('ar_anonymize_title'), onClick: () => setAction({ kind: 'anonymize', user }),
+    }] : []),
+    ...(editable(user) && user.is_active && user.role === 'student' ? [{
+      id: 'transfer', label: t('pu_transfer', 'Transfer classroom membership'), onClick: () => setAction({ kind: 'transfer', user }),
+    }] : []),
+    ...(editable(user) && user.telegram_status && user.telegram_status !== 'unlinked' ? [{
+      id: 'telegram', label: t('pu_telegram_unlink', 'Disconnect Telegram'), onClick: () => setAction({ kind: 'telegram', user }),
+    }] : []),
+    ...(user.is_active && user.role === 'teacher' ? [{
+      id: 'quota', label: t('pu_teacher_licenses', 'Teacher licenses'), onClick: () => setAction({ kind: 'quota', user }),
+    }] : []),
+  ];
+  const resolve = (user: PanelUser, kind: AccountResolution) => {
+    if (kind === 'archive' || kind === 'restore' || kind === 'revoke_sessions') {
+      setAction(undefined);
+      setLifecycle({ action: kind, ids: [user.id] });
+    } else {
+      setAction({ kind, user });
+    }
+  };
+
   return <div className="pu-page">
     <header className="gx-page-header"><h1>{t('users')}</h1></header>
     {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
     {message && <Alert tone="success" onClose={() => setMessage('')}>{message}</Alert>}
-    <div className={`gx-mobile-filters${filtersExpanded ? ' is-expanded' : ''}`}>
-      <button className="btn gx-filter-toggle" type="button" aria-expanded={filtersExpanded} aria-controls="user-filters"
+    <div className={`gx-management-filters pu-filters${filtersExpanded ? ' is-expanded' : ''}`}>
+      <label className="gx-management-filters__search">{t('panel_search_users')}
+        <span><Search size={16} aria-hidden /><input type="search" placeholder={t('next93_user_search_hint')}
+          value={filters.q} onChange={(event) => changeFilter('q', event.target.value)} /></span>
+      </label>
+      <button className="btn pu-filters__toggle" type="button" aria-expanded={filtersExpanded} aria-controls="user-filters"
         onClick={() => setFiltersExpanded(!filtersExpanded)}>{t('next92_filters')}</button>
-      <div className="pu-filters" id="user-filters">
-        <input type="search" aria-label={t('panel_search_users')} placeholder={t('panel_search_users')}
-          value={filters.q} onChange={(event) => changeFilter('q', event.target.value)} />
-        {(Object.keys(options) as (keyof typeof options)[]).map((key) => <select key={key} aria-label={filterLabels[key]}
-          value={filters[key]} onChange={(event) => changeFilter(key, event.target.value)}>
-          <option value="">{filterLabels[key]}</option>
-          {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>)}
+      <div className="pu-filters__choices" id="user-filters">
+        {(Object.keys(options) as (keyof typeof options)[]).map((key) => <label key={key}>{filterLabels[key]}
+          <select value={filters[key]} onChange={(event) => changeFilter(key, event.target.value)}>
+            <option value="">{t('next93_all')}</option>
+            {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>)}
       </div>
     </div>
+    {selected.length > 0 && <div className="pu-bulk" aria-label={t('next93_resolution_actions')}>
+      <strong>{t('next93_selected').replace('{n}', String(selected.length))}</strong>
+      {(['archive', 'restore', 'revoke_sessions'] as const).map((kind) =>
+        <button className="btn secondary sm" key={kind} type="button"
+          onClick={() => setLifecycle({ action: kind, ids: selected })}>{t(`next93_action_${kind}`)}</button>)}
+      <button className="btn secondary sm" type="button" onClick={() => setSelected([])}>{t('next93_clear_selection')}</button>
+    </div>}
     <section aria-busy={loading}>
       {loading && !data ? <p role="status" className="muted">{t('loading')}</p> : !data?.results.length ? (
         <p className="muted">{t('panel_no_users')}</p>
-      ) : <div className="pu-list">
-        <div className="pu-list__head" aria-hidden="true"><span>{t('users')}</span><span>{t('role')}</span>
-          <span>{t('status_header')}</span><span>{t('pu_subscription', 'Subscription')}</span><span>{t('panel_joined')}</span><span />
+      ) : <div className="pu-list" role="table" aria-label={t('users')}>
+        <div className="pu-list__head" role="row">
+          {['users', 'role', 'status_header', 'pu_subscription', 'panel_joined', 'pt_col_actions'].map((label) =>
+            <span role="columnheader" key={label}>{t(label)}</span>)}
         </div>
-        {data.results.map((user) => <article key={user.id} className="pu-row" aria-label={displayName(user)}>
-          <div className="pu-row__identity"><strong>{displayName(user)}</strong><small>{user.email}</small></div>
-          <span>{data.roles.find(({ value }) => value === user.role)?.label ?? user.role}</span>
-          <span className={`badge ${user.is_active ? 'green' : 'rose'}`}>{t(user.anonymized_at ? 'ar_anonymized' : user.is_active ? 'panel_active' : 'panel_blocked')}</span>
-          <span>{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
-          <small className="pu-row__joined">{formatDate(user.date_joined)}</small>
-          <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={18} aria-hidden /></span>} items={[
-            { id: 'details', label: t('pu_account', 'Account details'), onClick: () => setAction({ kind: 'details', user }) },
-            { id: 'subscription', label: t('pu_subscription', 'Subscription'), onClick: () => setAction({ kind: 'subscription', user }) },
-            ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
-            ...(editable(user) && ['student', 'teacher'].includes(user.role) ? [{
-              id: 'deletion', danger: true, label: t('pu_delete_review', 'Review account deletion'), onClick: () => setAction({ kind: 'deletion', user }),
-            }] : []),
-            ...(editable(user) && user.role === 'teacher' && !user.anonymized_at ? [{
-              id: 'reassign', label: t('ar_reassign_title'), onClick: () => setAction({ kind: 'reassign', user }),
-            }] : []),
-            ...(editable(user) && ['student', 'teacher'].includes(user.role) && !user.anonymized_at ? [{
-              id: 'anonymize', danger: true, label: t('ar_anonymize_title'), onClick: () => setAction({ kind: 'anonymize', user }),
-            }] : []),
-            ...(editable(user) && user.is_active && user.role === 'student' ? [{
-              id: 'transfer', label: t('pu_transfer', 'Transfer classroom membership'), onClick: () => setAction({ kind: 'transfer', user }),
-            }] : []),
-            ...(editable(user) && user.telegram_status && user.telegram_status !== 'unlinked' ? [{
-              id: 'telegram', label: t('pu_telegram_unlink', 'Disconnect Telegram'), onClick: () => setAction({ kind: 'telegram', user }),
-            }] : []),
-            ...(user.is_active && user.role === 'teacher' ? [{
-              id: 'quota', label: t('pu_teacher_licenses', 'Teacher licenses'), onClick: () => setAction({ kind: 'quota', user }),
-            }] : []),
-          ]} />
+        {data.results.map((user) => <article key={user.id} className="pu-row" role="row" aria-label={displayName(user)}>
+          <div className="pu-row__identity" role="cell">
+            {actor?.is_superuser && eligible(user) && <input type="checkbox" checked={selected.includes(user.id)}
+              aria-label={t('next93_select_user').replace('{name}', displayName(user))}
+              onChange={(event) => setSelected(event.target.checked ? [...selected, user.id] : selected.filter((id) => id !== user.id))} />}
+            <div><strong>{displayName(user)}</strong><small>{user.email}</small></div>
+          </div>
+          <span role="cell">{data.roles.find(({ value }) => value === user.role)?.label ?? user.role}</span>
+          <span role="cell"><span className={`badge ${user.is_active ? 'green' : 'rose'}`}>
+            {t(user.is_system_account ? 'next93_system' : user.anonymized_at ? 'ar_anonymized' : user.is_active ? 'panel_active' : 'panel_blocked')}
+          </span></span>
+          <span role="cell">{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
+          <span className="pu-row__joined" role="cell"><small>{formatDate(user.date_joined)}</small></span>
+          <div className="pu-row__actions" role="cell">
+            <div className="pu-row__desktop-actions">
+              <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={18} aria-hidden /></span>}
+                items={accountItems(user)} />
+            </div>
+            <button className="btn secondary sm pu-row__mobile-actions" type="button" aria-label={t('pt_col_actions')} aria-haspopup="dialog"
+              onClick={() => setAction({ kind: 'sheet', user })}><Ellipsis size={19} aria-hidden /></button>
+          </div>
         </article>)}
       </div>}
     </section>
     {data && data.total_pages > 1 && <nav className="pt-pager" aria-label={t('pu_user_pages', 'User pages')}>
-      <button type="button" className="btn" disabled={loading || data.page <= 1} onClick={() => { setLoading(true); setPage(data.page - 1); }}>{t('pt_prev')}</button>
+      <button type="button" className="btn" disabled={loading || data.page <= 1} onClick={() => { setLoading(true); setPage(data.page - 1); setSelected([]); }}>{t('pt_prev')}</button>
       <span>{data.page} / {data.total_pages} · {data.total}</span>
-      <button type="button" className="btn" disabled={loading || data.page >= data.total_pages} onClick={() => { setLoading(true); setPage(data.page + 1); }}>{t('pt_next')}</button>
+      <button type="button" className="btn" disabled={loading || data.page >= data.total_pages} onClick={() => { setLoading(true); setPage(data.page + 1); setSelected([]); }}>{t('pt_next')}</button>
     </nav>}
+    {action?.kind === 'sheet' && <Modal open sheet title={t('pt_col_actions')} subtitle={displayName(action.user)} onClose={() => setAction(undefined)}>
+      <div className="pu-action-sheet">{accountItems(action.user).map((item) => <button key={item.id} type="button"
+        className={`btn ${item.danger ? 'danger' : 'secondary'}`} onClick={item.onClick}>{item.label}</button>)}</div>
+    </Modal>}
+    {lifecycle && <LifecycleDialog key={`${lifecycle.action}-${lifecycle.ids.join(',')}`} lifecycle={lifecycle}
+      onClose={() => setLifecycle(undefined)} onDone={() => { setLifecycle(undefined); changed(t('pu_saved', 'Changes saved.')); }} />}
     {action?.kind === 'details' && <AccountDetails key={action.user.id} user={action.user} editable={Boolean(editable(action.user))}
       roles={data?.roles ?? []} allowAdminRole={Boolean(actor?.is_superuser)} close={() => setAction(undefined)} done={changed} />}
     {action?.kind === 'subscription' && <SubscriptionEditor key={action.user.id} user={action.user} close={() => setAction(undefined)} done={changed} />}
     {action?.kind === 'deletion' && <PermanentDeletionReview resource="account" key={action.user.id}
       target={{ id: action.user.id, title: displayName(action.user) }} onClose={() => setAction(undefined)}
-      onDeleted={() => changed(t('pu_deleted', 'Account permanently deleted.'))} />}
+      onResolve={(kind) => resolve(action.user, kind)} onDeleted={() => changed(t('pu_deleted', 'Account permanently deleted.'))} />}
     {(action?.kind === 'anonymize' || action?.kind === 'reassign') && <AccountRetentionDialog key={`${action.kind}-${action.user.id}`}
       kind={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     {(action?.kind === 'transfer' || action?.kind === 'telegram' || action?.kind === 'quota') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
@@ -150,6 +197,47 @@ export default function PanelUsers() {
         finally { setStatusBusy(false); }
       }} />
   </div>;
+}
+
+function LifecycleDialog({ lifecycle, onClose, onDone }: {
+  lifecycle: Lifecycle; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useLang();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const phrase = `${lifecycle.action.replaceAll('_', ' ').toUpperCase()} ${[...lifecycle.ids].sort((a, b) => a - b).join(',')}`;
+  const title = t(`next93_action_${lifecycle.action}`);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    setError('');
+    setBusy(true);
+    try {
+      await Panel.accountLifecycle({
+        ...lifecycle, reason: String(form.get('reason')), confirmation: String(form.get('confirmation')),
+        password: String(form.get('password')),
+      });
+      onDone();
+    } catch (failure: unknown) {
+      setError(failure instanceof Error ? failure.message : t('error'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Modal open title={title} onClose={() => { if (!busy) onClose(); }} footer={<>
+    <button className="btn secondary" type="button" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+    <button className="btn primary" form="account-lifecycle" type="submit" disabled={busy}>{busy ? t('loading') : title}</button>
+  </>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form className="pu-form" id="account-lifecycle" onSubmit={submit}>
+      <label>{t('pt_delete_reason', 'Administrative reason')}<textarea name="reason" minLength={10} maxLength={500} required /></label>
+      <label>{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', phrase)}
+        <input name="confirmation" autoComplete="off" required /></label>
+      <label>{t('pt_delete_password', 'Current password')}<input name="password" type="password" autoComplete="current-password" required /></label>
+    </form>
+  </Modal>;
 }
 
 function AccountDetails({ user, editable, allowAdminRole, roles, close, done }: {

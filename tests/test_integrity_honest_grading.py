@@ -309,18 +309,18 @@ def test_students_cannot_use_the_vocab_generator(api):
 
 
 def test_converter_never_guesses_an_answer_or_invents_choices():
-    from apps.tests.ai_converter import ConverterError, _parse_raw_text_regex, convert_document_to_test_data, save_converted_test
+    from apps.essays.ocr import OCRValidationError
+    from apps.tests.ai_converter import convert_document_to_test_data
+    from apps.tests.studio_service import StudioError, import_test_file
 
-    parsed = _parse_raw_text_regex("1. Poytaxt qaysi?\nA) Toshkent\nB) Samarqand\n", "uzbek")
-    q = parsed["questions"][0]
-    assert q["_has_explicit_answer"] is False  # the parser's placeholder is not an answer
+    parsed = import_test_file("1. Poytaxt qaysi?\nA) Toshkent\nB) Samarqand\n".encode(), "questions.txt")
+    assert parsed["blocks"][0]["questions"][0]["answer"] == ""
+    assert parsed["report"]["missing_answers"] == 1
 
-    with pytest.raises(ConverterError):
-        _parse_raw_text_regex("", "uzbek")
-    with patch("apps.tests.ai_converter._call_gemini_vision", return_value=""), \
-         patch("apps.tests.ai_converter._call_openrouter_vision", return_value=""):
-        with pytest.raises(ConverterError):
-            convert_document_to_test_data(b"x", "scan.png", "image/png", "english")
+    with pytest.raises(StudioError):
+        import_test_file(b"Only a paragraph without questions.", "paragraph.txt")
+    with pytest.raises(OCRValidationError):
+        convert_document_to_test_data(b"x", "scan.png", "image/png", "english")
 
 
 @pytest.mark.django_db

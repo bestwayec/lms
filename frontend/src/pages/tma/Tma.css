@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 .tma-main {
-  padding: 16px 16px calc(112px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(112px + max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px)));
   flex: 1;
 }
 .tma-grid2 {
@@ -320,7 +320,7 @@
   background: var(--tma-nav-bg);
   backdrop-filter: blur(16px);
   border-top: 1px solid var(--tma-border);
-  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 16px calc(8px + max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px)));
   z-index: 30;
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
 }
@@ -774,8 +774,8 @@
   --tma-shadow: none;
 }
 .tma-wrap { min-height: var(--vvh, 100dvh); }
-.tma-header { padding-top: max(.65rem, env(safe-area-inset-top, 0px)); backdrop-filter: none; }
-.tma-main { padding: .9rem .85rem calc(5.25rem + env(safe-area-inset-bottom, 0px)); }
+.tma-header { padding-top: max(.65rem, env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px)); backdrop-filter: none; }
+.tma-main { padding: .9rem .85rem calc(5.25rem + max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px))); }
 .tma-greet { font-size: clamp(1.45rem, 6vw, 1.95rem); letter-spacing: -.035em; line-height: 1.15; margin: .15rem 0 .8rem; }
 .tma-card, .tma-stat { border-radius: var(--r-md); }
 .tma-test-list { gap: .3rem; }

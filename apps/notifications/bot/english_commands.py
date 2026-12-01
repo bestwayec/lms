@@ -8,7 +8,7 @@ from typing import Any
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db.models import Q
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 logger = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ async def english_bot_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
             "Batafsil baholash, IELTS/Multi-level tahlili va eksport uchun veb ish joyini oching."
         )
         kb = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("🧑‍🏫 English Teacher Workspace", web_app=WebAppInfo(url=payload["workspace_url"]))]]
+            [[InlineKeyboardButton("🧑‍🏫 English Teacher Workspace", url=payload["workspace_url"])]]
         )
     else:
         urls = payload["web_fallback_urls"]
@@ -119,10 +119,10 @@ async def english_bot_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         )
         kb = InlineKeyboardMarkup(
             [
-                [InlineKeyboardButton("🎓 English Center", web_app=WebAppInfo(url=urls["center"]))],
+                [InlineKeyboardButton("🎓 English Center", url=urls["center"])],
                 [
-                    InlineKeyboardButton("🃏 Vocabulary", web_app=WebAppInfo(url=urls["vocabulary"])),
-                    InlineKeyboardButton("📘 Grammar", web_app=WebAppInfo(url=urls["grammar"])),
+                    InlineKeyboardButton("🃏 Vocabulary", url=urls["vocabulary"]),
+                    InlineKeyboardButton("📘 Grammar", url=urls["grammar"]),
                 ],
                 [InlineKeyboardButton("🌐 Speaking & Mocks (Web)", url=urls["speaking"])],
             ]

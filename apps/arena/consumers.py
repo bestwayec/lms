@@ -242,22 +242,26 @@ class QuizArenaConsumer(AsyncWebsocketConsumer):
             return
 
         position = await database_sync_to_async(services.queue_position)(self.user)
+        from django.conf import settings
+
+        bot_enabled = settings.ARENA_BOT_ENABLED
         wait = int(_countdown_seconds() + services._bot_fallback_seconds())
         await self.send(
             text_data=json.dumps(
                 {
                     "type": "queue_update",
                     "message": (
-                        f"Navbatdasiz. {position}-o'rinda. "
-                        f"Raqib topilmasa ~{wait}s dan keyin bot bilan o'ynaysiz 🤖"
+                        f"Navbatdasiz. {position}-o'rinda."
+                        + (f" Raqib topilmasa ~{wait}s dan keyin bot bilan o'ynaysiz 🤖" if bot_enabled else "")
                     ),
                     "position": position,
-                    "bot_fallback_seconds": int(services._bot_fallback_seconds()),
+                    "bot_fallback_seconds": int(services._bot_fallback_seconds()) if bot_enabled else None,
                 }
             )
         )
 
-        self._bot_fallback_task = asyncio.create_task(self._bot_fallback(entry.pk))
+        if bot_enabled:
+            self._bot_fallback_task = asyncio.create_task(self._bot_fallback(entry.pk))
 
     async def _bot_fallback(self, entry_id: int):
         """Wait the fallback window, then assign the AI opponent if still unmatched."""

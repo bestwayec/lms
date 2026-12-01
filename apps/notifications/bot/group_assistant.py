@@ -834,7 +834,7 @@ async def group_yangi_test_command(update: Update, context: ContextTypes.DEFAULT
         return
 
     site_url = getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-    test_url = f"{site_url}/tma/#/tests/{info['test_id']}"
+    test_url = f"{site_url}/tma/?test={info['test_id']}"
     web_url = f"{site_url}/take-test/{info['test_id']}"
     pin_text = f"🔑 <b>Kirish kodi:</b> <code>{escape(info['pin'])}</code>\n" if info["pin"] else ""
 
@@ -1042,7 +1042,7 @@ def _build_teacher_workspace_keyboard() -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton("⚙️ Sozlamalar", callback_data="tch_settings"),
-            InlineKeyboardButton("📱 Teacher Studio (Web)", web_app=WebAppInfo(url=f"{site_url}/teacher/studio")),
+            InlineKeyboardButton("📱 Teacher Studio (Web)", url=f"{site_url}/teacher/studio"),
         ],
     ])
 
@@ -1129,7 +1129,7 @@ def _build_admin_workspace_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("⚙️ Sozlamalar", callback_data="adm_settings"),
         ],
         [
-            InlineKeyboardButton("🌐 Admin Panel (Web)", web_app=WebAppInfo(url=f"{site_url}/panel")),
+            InlineKeyboardButton("🌐 Admin Panel (Web)", url=f"{site_url}/panel"),
         ],
     ])
 
@@ -1295,7 +1295,7 @@ async def group_assistant_callback_handler(update: Update, context: ContextTypes
                 lines.append("<i>Hozircha faol vazifalar yo'q.</i>")
             site_url = getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
             markup = InlineKeyboardMarkup([
-                [InlineKeyboardButton("📱 Mini Appda ishlash", web_app=WebAppInfo(url=f"{site_url}/tma/#/homework"))],
+                [InlineKeyboardButton("📱 Mini Appda ishlash", web_app=WebAppInfo(url=f"{site_url}/tma/?tab=homework"))],
                 [InlineKeyboardButton("🔙 Guruh boshqaruvi", callback_data=f"grp_m_main_{gid}")],
             ])
             await query.edit_message_text("\n".join(lines), parse_mode=ParseMode.HTML, reply_markup=markup)
@@ -1327,7 +1327,7 @@ async def group_assistant_callback_handler(update: Update, context: ContextTypes
                 lines.append("<i>Hozircha faol testlar yo'q.</i>")
             site_url = getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
             markup = InlineKeyboardMarkup([
-                [InlineKeyboardButton("📱 Mini Appda topshirish", web_app=WebAppInfo(url=f"{site_url}/tma/#/tests"))],
+                [InlineKeyboardButton("📱 Mini Appda topshirish", web_app=WebAppInfo(url=f"{site_url}/tma/?tab=tests"))],
                 [InlineKeyboardButton("🔙 Guruh boshqaruvi", callback_data=f"grp_m_main_{gid}")],
             ])
             await query.edit_message_text("\n".join(lines), parse_mode=ParseMode.HTML, reply_markup=markup)

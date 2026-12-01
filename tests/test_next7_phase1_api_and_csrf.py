@@ -178,7 +178,9 @@ class TelegramMiniAppCsrfSecurityTests(TestCase):
             self.assertIn("csrftoken", client.cookies)
 
             # Reopen WebView: persisted sessionid cookie is sent without X-CSRFToken or Bearer
-            init_data2 = _signed_init_data(tg_id=55667788, bot_token="bot-secret-xyz")
+            init_data2 = _signed_init_data(
+                tg_id=55667788, bot_token="bot-secret-xyz", auth_date=int(time.time()) + 10,
+            )
             r2 = client.post("/tma/api/auth/", {"init_data": init_data2}, content_type="application/json")
             self.assertEqual(r2.status_code, 200)
             self.assertIn("tokens", r2.json())

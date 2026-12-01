@@ -141,6 +141,7 @@ class TelegramIdentitySecurityTests(TestCase):
         )
         validate.return_value = {
             "id": 3333,
+            "_signature": "recycled-telegram-test-signature",
             "username": "recycled",
             "first_name": "New",
             "last_name": "Owner",
@@ -187,7 +188,7 @@ class TelegramIdentitySecurityTests(TestCase):
             telegram_identity_verified_at=timezone.now(),
             is_active=False,
         )
-        validate.return_value = {"id": 6000, "first_name": "Disabled"}
+        validate.return_value = {"id": 6000, "first_name": "Disabled", "_signature": "inactive-telegram-test-signature"}
         response = self.client.post(
             "/tma/api/auth/",
             {"init_data": "signed"},
@@ -241,7 +242,7 @@ class TelegramIdentitySecurityTests(TestCase):
             password=None,
             telegram_chat_id=7000,
         )
-        validate.return_value = {"id": 7000, "username": "legacy"}
+        validate.return_value = {"id": 7000, "username": "legacy", "_signature": "legacy-telegram-test-signature"}
         response = self.client.post(
             "/tma/api/auth/",
             {"init_data": "signed"},

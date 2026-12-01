@@ -104,12 +104,12 @@ def _zip_kind(data: bytes) -> str:
     raise ImportError_("unsupported_format")
 
 
-def sniff(data: bytes, filename: str = "") -> str:
+def sniff(data: bytes, filename: str = "", *, max_bytes: int = MAX_UPLOAD_BYTES) -> str:
     """Return the real kind of ``data``; the extension, when given, must agree."""
     if not data:
         raise ImportError_("file_empty")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise ImportError_("file_too_large", limit_mb=MAX_UPLOAD_BYTES // (1024 * 1024))
+    if len(data) > max_bytes:
+        raise ImportError_("file_too_large", limit_mb=max_bytes // (1024 * 1024))
     if data.startswith(b"%PDF-"):
         kind = "pdf"
     elif data.startswith(b"PK\x03\x04"):
@@ -372,7 +372,7 @@ def extract_xlsx(data: bytes) -> Extracted:
     return Extracted(kind="xlsx", rows=rows)
 
 
-def extract_pdf(data: bytes) -> Extracted:
+def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
     from pypdf import PdfReader
 
     try:
@@ -383,10 +383,19 @@ def extract_pdf(data: bytes) -> Extracted:
         if len(pages) > MAX_PDF_PAGES:
             raise ImportError_("pdf_too_many_pages", limit=MAX_PDF_PAGES)
         texts = [(p.extract_text() or "") for p in pages]
+        scanned = [
+            i for i, (page, content) in enumerate(zip(pages, texts))
+            if scan_pages and len(content.strip()) < MIN_TEXT_CHARS_PER_PAGE and page.get_contents() is not None
+        ]
     except ImportError_:
         raise
     except Exception:
         raise ImportError_("file_corrupt") from None
+    if scanned:
+        scanned_texts = scan_pages(data, scanned)
+        for index, transcript in zip(scanned, scanned_texts, strict=True):
+            texts[index] = transcript
+        return Extracted(kind="pdf", text="\n".join(texts), warnings=[{"code": "ocr_review"}])
     chars = sum(len(t.strip()) for t in texts)
     if not pages or chars < MIN_TEXT_CHARS_PER_PAGE * len(pages):
         raise ImportError_("scanned_pdf")
@@ -402,10 +411,11 @@ def _looks_tabular(rows: list[list[str]]) -> bool:
     )
 
 
-def extract(data: bytes, filename: str = "") -> Extracted:
-    kind = sniff(data, filename)
+def extract(data: bytes, filename: str = "", **options) -> Extracted:
+    scan_pages = options.pop("scan_pages", None)
+    kind = sniff(data, filename, **options)
     if kind == "pdf":
-        return extract_pdf(data)
+        return extract_pdf(data, scan_pages=scan_pages)
     if kind == "docx":
         return extract_docx(data)
     if kind == "xlsx":

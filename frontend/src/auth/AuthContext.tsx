@@ -24,7 +24,7 @@ import { storeLang } from '../i18n/LangContext';
 import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript } from '../pages/tma/telegram';
 
 /** Public SPA paths where an expired session must NOT force a /login bounce. */
-const PUBLIC_PREFIXES = ['/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
+const PUBLIC_PREFIXES = ['/tma', '/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
 
 function isProtectedPath(pathname: string): boolean {
   if (pathname === '/') return false;
@@ -78,11 +78,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 1. Initialize Telegram WebApp viewport and settings if opened inside Telegram
       const tma = initTelegramWebApp();
       const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
+      const isMiniApp = /^\/tma\/?$/.test(window.location.pathname);
       const params = new URLSearchParams(window.location.search);
       const startParam = tma?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
 
       const handleDeepLink = (sp: string) => {
-        if (!sp) return;
+        if (isMiniApp || !sp) return;
         if (sp.startsWith('test_')) {
           const testId = sp.replace('test_', '');
           if (testId && !window.location.pathname.includes(`/take-test/${testId}`)) {
@@ -98,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (tmaInitData && !getTokens().access) {
         const safetyTimer = setTimeout(() => {
           setLoading(false);
-        }, 5000);
+        }, 12_000);
 
         // Shared single-flight request: Login.tsx signs in with the same
         // initData on mount, and the backend accepts each initData only once.
@@ -119,7 +120,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               }
             }
           })
-          .catch(() => undefined)
+          .catch((err: unknown) => {
+            if (mounted && isMiniApp && err instanceof Error) setError(err.message);
+          })
           .finally(() => {
             clearTimeout(safetyTimer);
             setLoading(false);

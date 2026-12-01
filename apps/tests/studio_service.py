@@ -1307,26 +1307,33 @@ def export_test_questions_csv(test: Test) -> str:
     return output.getvalue()
 
 
-def import_test_file(data: bytes, filename: str = "", default_section: str = "GENERAL") -> dict[str, Any]:
+def import_test_file(
+    data: bytes, filename: str = "", default_section: str = "GENERAL", *, extracted=None, **extract_options,
+) -> dict[str, Any]:
     """Smart Import Pro: any supported file → editor blocks + review report.
 
     Never saves or publishes: the teacher reviews/edits the preview first.
     """
     from apps.tests.import_extract import ImportError_, build_report, extract
-    from apps.tests.studio_parser import parse_smart_paste
+    from apps.tests.studio_parser import MAX_TEXT_CHARS, parse_smart_paste
 
     try:
-        ex = extract(data, filename)
+        ex = extracted if extracted is not None else extract(data, filename, **extract_options)
     except ImportError_ as e:
         raise StudioError(e.code, **e.extra) from None
     if ex.rows:
         result = parse_table_rows(ex.rows, default_section)
     else:
+        if len(ex.text) > MAX_TEXT_CHARS:
+            raise StudioError("import_text_too_long", limit=MAX_TEXT_CHARS)
         result = parse_smart_paste(ex.text, default_section)
         if not any(b["questions"] for b in result["blocks"]):
             raise StudioError("no_questions_found")
     warnings = list(ex.warnings) + list(result.get("warnings", []))
     blocks = result["blocks"]
+    question_count = sum(len(b["questions"]) for b in blocks)
+    if len(blocks) > MAX_BLOCKS or question_count > MAX_QUESTIONS:
+        raise StudioError("import_too_many_questions", limit=MAX_QUESTIONS)
     source: dict[str, Any] = {"kind": ex.kind, "filename": (filename or "")[:200]}
     if ex.kind == "pptx" and ex.slide_lines is not None and not ex.rows:
         from apps.tests.import_extract import slide_map
@@ -1343,7 +1350,7 @@ def import_test_file(data: bytes, filename: str = "", default_section: str = "GE
         "warnings": warnings,
         "source": source,
         "report": build_report(blocks, warnings),
-        "questions_count": sum(len(b["questions"]) for b in blocks),
+        "questions_count": question_count,
         "detected_answers": sum(1 for b in blocks for q in b["questions"] if q.get("answer")),
     }
 

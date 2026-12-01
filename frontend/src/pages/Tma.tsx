@@ -1,12 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useTheme } from '../theme/themeState';
-import { canTeach, isPlatformAdmin, TelegramAuth } from '../lib/api';
+import { canTeach, isPlatformAdmin } from '../lib/api';
 import { TmaApi } from './tma/api';
 import type { TmaProfile } from './tma/api';
-import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript, tg } from './tma/telegram';
+import { hasTelegramLaunch, tg } from './tma/telegram';
 import { useKeyboardOpen, useVisualViewport } from '../lib/useVisualViewport';
 import Home from './tma/Home';
 
@@ -23,7 +23,6 @@ const ProfileTab = lazy(() => import('./tma/ProfileTab'));
 /** Bot username fallback for the "open in Telegram" link (mirrors settings.TELEGRAM_BOT_NAME default). */
 const BOT_USERNAME = 'uz_essaygrader_bot';
 
-type Boot = 'boot' | 'outside' | 'authing' | 'ready' | 'error';
 type Tab = 'home' | 'tests' | 'classroom' | 'results' | 'profile';
 
 /**
@@ -32,22 +31,45 @@ type Tab = 'home' | 'tests' | 'classroom' | 'results' | 'profile';
  * essay writer — all over /tma/api/* JSON. NOT the full website.
  */
 export default function Tma() {
-  const { user, loginWithTelegram } = useAuth();
+  const { user, loading, error } = useAuth();
   const { hash, search } = useLocation();
-  const { t, setLang } = useLang();
+  const { t } = useLang();
   const { resolvedTheme: appThemeResolved } = useTheme();
   const [tgColorScheme, setTgColorScheme] = useState<'light' | 'dark' | null>(() => tg()?.colorScheme ?? null);
-  const [boot, setBoot] = useState<Boot>('boot');
-  const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<TmaProfile | null>(null);
-  const [tab, setTab] = useState<Tab>(() => hash === '#/tests' ? 'tests' : 'home');
-  const [uzbekOpen, setUzbekOpen] = useState(() => hash === '#/uzbek');
+  const params = new URLSearchParams(search);
+  const legacyRoute = hash.match(/^#\/([a-z]+)(?:\/(\d+))?/);
+  const startParam = params.get('tgWebAppStartParam') || tg()?.initDataUnsafe?.start_param || '';
+  const destination = params.get('tab') || legacyRoute?.[1];
+  const [tab, setTab] = useState<Tab>(() => {
+    if (destination === 'classroom' || destination === 'homework') return 'classroom';
+    if (destination === 'tests' || destination === 'results' || destination === 'profile') return destination;
+    return 'home';
+  });
+  const [joinCode, setJoinCode] = useState('');
+  const [uzbekOpen, setUzbekOpen] = useState(() => destination === 'uzbek');
   const closeUzbek = useCallback(() => setUzbekOpen(false), []);
   const [activeTestId, setActiveTestId] = useState<number | null>(() => {
-    const id = Number(new URLSearchParams(search).get('test'));
+    const id = Number(params.get('test') || (legacyRoute?.[1] === 'tests' && legacyRoute[2]));
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   });
-  const backHandlerRef = useRef<(() => void) | null>(null);
+  const initialStartParam = useRef(startParam);
+  useEffect(() => {
+    const value = initialStartParam.current || startParam;
+    const group = value.match(/^group_([A-Za-z0-9_-]{1,80})$/);
+    if (group && !destination) {
+      setJoinCode(group[1]);
+      setTab('classroom');
+    }
+    const test = value.match(/^test_(\d+)$/);
+    if (test && !params.has('test') && !legacyRoute?.[2]) {
+      const id = Number(test[1]);
+      if (Number.isSafeInteger(id) && id > 0) setActiveTestId(id);
+    }
+  // The SDK may populate the initial launch destination after the first render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startParam]);
+  const [backHandler, registerBackHandler] = useState<(() => void) | null>(null);
   const keyboardOpen = useKeyboardOpen();
   useVisualViewport(true);
 
@@ -56,75 +78,18 @@ export default function Tma() {
   const isTeacher = !isAdmin && (canTeach(user) || profile?.user?.role === 'teacher');
   const roleKind: 'admin' | 'teacher' | 'student' = isAdmin ? 'admin' : isTeacher ? 'teacher' : 'student';
 
-  const setBackHandler = useCallback((fn: (() => void) | null) => {
-    backHandlerRef.current = fn;
+  const setBackHandler = useCallback((handler: (() => void) | null) => {
+    registerBackHandler(() => handler);
   }, []);
 
-  // Sync Telegram BackButton with the registered handler (every render).
   useEffect(() => {
-    const bb = tg()?.BackButton;
-    if (!bb) return;
-    const h = backHandlerRef.current;
-    if (!h) {
-      bb.hide();
-      return;
-    }
-    bb.show();
-    bb.onClick(h);
-    return () => {
-      bb.offClick(h);
-      bb.hide();
-    };
-  });
-
-  useEffect(() => {
-    let cancelled = false;
-    const timeoutId = setTimeout(() => {
-      if (!cancelled) {
-        setError("Telegram Mini App ma'lumotlari yuklanmadi yoki tarmoq javob bermadi.");
-        setBoot((current) => (current === 'boot' || current === 'authing' ? 'error' : current));
-      }
-    }, 5000);
-
-    (async () => {
-      if (hasTelegramLaunch()) await loadTelegramScript();
-      if (cancelled) return;
-      const wa = tg();
-      const rawLang = wa?.initDataUnsafe?.user?.language_code?.toLowerCase();
-      if (rawLang) {
-        const detected = rawLang.startsWith('ru') ? 'ru' : rawLang.startsWith('en') ? 'en' : 'uz';
-        setLang(detected);
-      }
-      const initData = wa?.initData ?? '';
-      if (!wa || !initData) {
-        clearTimeout(timeoutId);
-        setBoot(user ? 'ready' : 'outside');
-        return;
-      }
-      initTelegramWebApp();
-      setTgColorScheme(wa.colorScheme ?? null);
-      setBoot('authing');
-      try {
-        const data = await TelegramAuth.loginWithInitData(initData);
-        if (cancelled) return;
-        if (!data.tokens || !data.user) throw new Error('Telegram auth failed');
-        loginWithTelegram(data.tokens, data.user);
-        clearTimeout(timeoutId);
-
-        setBoot('ready');
-      } catch (e) {
-        if (cancelled) return;
-        clearTimeout(timeoutId);
-        setError(e instanceof Error ? e.message : 'Telegram auth failed');
-        setBoot('error');
-      }
-    })();
-    return () => {
-      cancelled = true;
-      clearTimeout(timeoutId);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (loading) return;
+    const app = tg();
+    const updateTheme = () => setTgColorScheme(app?.colorScheme ?? null);
+    updateTheme();
+    app?.onEvent?.('themeChanged', updateTheme);
+    return () => app?.offEvent?.('themeChanged', updateTheme);
+  }, [loading]);
 
   const lastProfileRefreshRef = useRef<number>(0);
 
@@ -136,27 +101,35 @@ export default function Tma() {
     TmaApi.profile().then(setProfile).catch(() => undefined);
   }, []);
 
-  const openTest = (id: number) => {
-    backHandlerRef.current = null;
-    setActiveTestId(id);
-  };
+  const openTest = useCallback((id: number) => setActiveTestId(id), []);
 
-  const exitFlow = () => {
-    backHandlerRef.current = null;
+  const exitFlow = useCallback(() => {
     setActiveTestId(null);
     refreshProfile(true);
-  };
+  }, [refreshProfile]);
 
-  const switchTab = (next: Tab) => {
-    backHandlerRef.current = null;
+  const switchTab = useCallback((next: Tab) => {
     setActiveTestId(null);
     setUzbekOpen(false);
     setTab(next);
     window.scrollTo({ top: 0 });
     refreshProfile(false);
-  };
+  }, [refreshProfile]);
 
-  if (boot === 'boot' || boot === 'authing') {
+  useEffect(() => {
+    const button = tg()?.BackButton;
+    if (!button || loading || !user) return;
+    const handler = backHandler ?? (activeTestId ? exitFlow : tab !== 'home' ? () => switchTab('home') : null);
+    if (!handler) return;
+    button.show();
+    button.onClick(handler);
+    return () => {
+      button.offClick(handler);
+      button.hide();
+    };
+  }, [activeTestId, backHandler, exitFlow, loading, switchTab, tab, user]);
+
+  if (loading) {
     return (
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
@@ -169,7 +142,7 @@ export default function Tma() {
     );
   }
 
-  if (boot === 'outside' && !user) {
+  if (!user && !hasTelegramLaunch()) {
     return (
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
@@ -211,7 +184,7 @@ export default function Tma() {
               </button>
             </div>
             <p className="tma-muted" style={{ marginTop: 16 }}>
-              <Link to="/login" style={{ color: 'var(--tma-hl)' }}>{t('login_with_telegram')}</Link>
+              <a href="/login" target={window.self !== window.top ? "_blank" : undefined} rel="noopener noreferrer" style={{ color: 'var(--tma-hl)' }}>{t('login_with_telegram')}</a>
             </p>
           </div>
         </div>
@@ -219,7 +192,7 @@ export default function Tma() {
     );
   }
 
-  if (boot === 'error') {
+  if (!user) {
     return (
       <div className={`tma-root ${isDark ? 'is-dark' : ''}`} data-theme={isDark ? 'dark' : 'light'}>
         <div className="tma-auth">
@@ -294,7 +267,7 @@ export default function Tma() {
             ) : tab === 'tests' ? (
               <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
             ) : tab === 'classroom' ? (
-              <ClassroomTab onOpenTest={openTest} />
+              <ClassroomTab onOpenTest={openTest} initialCode={joinCode} />
             ) : tab === 'results' ? (
               <ResultsTab />
             ) : (

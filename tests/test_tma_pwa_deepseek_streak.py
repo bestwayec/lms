@@ -85,8 +85,8 @@ class TestTelegramMiniAppAuth:
         assert u.first_name == "Sardor"
         assert u.role == User.Role.STUDENT
 
-    def test_tma_auth_multiple_requests_same_init_data_allowed(self):
-        """Telegram Mini App reuses the exact same initData across page reloads / concurrent mounts."""
+    def test_tma_auth_replay_rejected_across_aliases_without_revoking_session(self):
+        """A verified launch issues credentials once. Refresh uses the established session."""
         client = APIClient()
         tg_id = 8877665544
         init_data = _make_tma_init_data(
@@ -103,15 +103,15 @@ class TestTelegramMiniAppAuth:
             assert resp1.status_code == status.HTTP_200_OK
             assert resp1.json()["success"] is True
 
-            # Second request with same initData (e.g. user reloads page or Tma.tsx mounts)
-            resp2 = client.post(
-                "/api/v1/auth/telegram-webapp/",
-                {"init_data": init_data},
+            # An alias and equivalent field ordering must share the guard.
+            resp2 = APIClient().post(
+                "/tma/api/auth/",
+                {"init_data": "&".join(reversed(init_data.split("&")))},
                 format="json",
             )
-            assert resp2.status_code == status.HTTP_200_OK
-            assert resp2.json()["success"] is True
-            assert resp2.json()["user"]["id"] == resp1.json()["user"]["id"]
+            assert resp2.status_code == status.HTTP_401_UNAUTHORIZED
+            assert "tokens" not in resp2.json()
+            assert client.get("/api/auth/session/status/").json()["authenticated"]
 
     def test_tma_auth_clock_drift_allowed(self):
         """Phones with up to 4 minutes ahead time drift must authenticate successfully."""

@@ -210,7 +210,7 @@ export interface FileImportResult {
   detected_answers: number;
   warnings: { row?: number; code: string; question?: number; number?: number; slide?: number }[];
   source?: {
-    kind: 'text' | 'csv' | 'xlsx' | 'docx' | 'pdf' | 'pptx';
+    kind: 'text' | 'csv' | 'xlsx' | 'docx' | 'pdf' | 'pptx' | 'image';
     filename: string;
     /** PPTX: question number → slide it starts on. */
     question_slides?: Record<string, number>;
