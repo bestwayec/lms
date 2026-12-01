@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Download, Share2 } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
+import ExamReport from '../components/studio/ExamReport';
 import AssignDialog from '../components/studio/AssignDialog';
 import { StudioApi, type ItemAnalysis, type StudioDetail } from '../lib/studio';
 
@@ -259,6 +260,8 @@ export default function TeacherStudioResults() {
               </ul>
             </section>
           )}
+
+          <ExamReport testId={Number(id)} groupId={groupId ?? null} />
 
           <section className="card studio-matrix-card">
             <button type="button" className="btn sm" aria-expanded={showMatrix} onClick={() => setShowMatrix((v) => !v)}>

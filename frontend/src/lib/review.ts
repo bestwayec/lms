@@ -1,5 +1,5 @@
 /** Shape of one entry of `question_details` in GET /api/results/<id>/detail/ (answers released). */
-export type ReviewStatus = 'correct' | 'wrong' | 'blank' | 'hidden' | 'written';
+export type ReviewStatus = 'correct' | 'partial' | 'wrong' | 'blank' | 'hidden' | 'written';
 
 export interface ReviewChoice {
   id: number;
@@ -36,7 +36,7 @@ export interface ReviewQuestion {
   explanation_status?: string;
   can_ai_explain?: boolean;
   points?: number;
-  earned_points?: number;
+  earned_points?: number | null;
 }
 
 /** Choice questions where the option letter is part of the answer ("B: It starts at 9 a.m."). */

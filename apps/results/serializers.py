@@ -114,6 +114,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     trial_part = serializers.SerializerMethodField()
     show_estimate_notice = serializers.SerializerMethodField()
     exam_profile = serializers.SerializerMethodField()
+    teacher_feedback = serializers.SerializerMethodField()
     subject_analysis = serializers.SerializerMethodField()
     branch_info = serializers.SerializerMethodField()
     share_data = serializers.SerializerMethodField()
@@ -125,6 +126,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "attempt_id",
             "show_estimate_notice",
             "exam_profile",
+            "teacher_feedback",
             "test",
             "test_title",
             "test_subject",
@@ -192,6 +194,29 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         from django.conf import settings
 
         return bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
+
+    def get_teacher_feedback(self, obj: Result) -> list[dict[str, Any]]:
+        """Teacher comments attached to this attempt (homework feedback and written-task reviews)."""
+        if not obj.attempt_id:
+            return []
+        from apps.courses.models import HomeworkSubmission
+
+        items = [
+            {"kind": "homework", "text": sub.feedback[:2000]}
+            for sub in HomeworkSubmission.objects.filter(test_attempt_id=obj.attempt_id).exclude(feedback="")
+        ]
+        try:
+            from apps.tests.models import ExamWrittenBridge
+
+            for bridge in ExamWrittenBridge.objects.filter(attempt_id=obj.attempt_id).select_related(
+                "essay_submission__teacher_review"
+            ):
+                review = getattr(bridge.essay_submission, "teacher_review", None)
+                if review is not None and review.teacher_comments:
+                    items.append({"kind": "written", "text": review.teacher_comments[:2000]})
+        except Exception:  # noqa: BLE001 - feedback is optional context
+            pass
+        return items
 
     def get_exam_profile(self, obj: Result) -> dict[str, Any] | None:
         """Practice-estimate label for National Certificate and Attestation tests (never an official result)."""
@@ -413,7 +438,9 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             )
             earned_points = 0.0
             qmax = float(q.points or 1.0)
-            if is_correct:
+            if not reveal_answers:
+                pass  # partial credit would reveal correctness while answers are withheld
+            elif is_correct:
                 earned_points = qmax
             elif q.question_type == "dual_open_calc" and student_text_answer:
                 corr_parts = [p.strip() for p in (q.correct_text or "").split("|", 1)]
@@ -433,6 +460,11 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                     matched = sum(1 for k, v in corr_dict.items() if stud_dict.get(k) == v)
                     earned_points = (matched / len(corr_dict)) * qmax
 
+            if status == "wrong" and 0 < earned_points < qmax:
+                status = "partial"
+            tagged_topic = (q.config or {}).get("topic")
+            if isinstance(tagged_topic, str) and tagged_topic:
+                q_topic = tagged_topic
             result.append(
                 {
                     "question_id": q.id,
@@ -445,7 +477,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                     "question_text": q.text,
                     "question_type": q.question_type,
                     "points": q.points,
-                    "earned_points": round(earned_points, 2),
+                    "earned_points": round(earned_points, 2) if reveal_answers else None,
                     "section_id": q.section_id,
                     "current_rasch_weight": float(q.current_rasch_weight or 2.0),
                     "difficulty_logit": float(q.difficulty_logit or 0.0),

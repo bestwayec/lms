@@ -59,7 +59,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
     let blank = 0;
     for (const q of items) {
       const s = statusOf(q);
-      if (s === 'wrong') wrong += 1;
+      if (s === 'wrong' || s === 'partial') wrong += 1;
       if (s === 'blank') blank += 1;
     }
     return { all: items.length, wrong, blank };
@@ -69,7 +69,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
   const groups = useMemo<ReviewGroup[]>(() => {
     const visible = items.filter((q) => {
       const s = statusOf(q);
-      return filter === 'all' || (filter === 'wrong' ? s === 'wrong' : s === 'blank');
+      return filter === 'all' || (filter === 'wrong' ? s === 'wrong' || s === 'partial' : s === 'blank');
     });
     return groupQuestions(visible);
   }, [items, filter]);
@@ -134,7 +134,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
     const status = statusOf(q);
     const given = givenAnswer(q);
     const right = correctAnswer(q);
-    const missed = status === 'wrong' || status === 'blank';
+    const missed = status === 'wrong' || status === 'partial' || status === 'blank';
     const ex = explain[q.question_id];
     const soc = socratic[q.question_id];
     const hint = hintText(q);

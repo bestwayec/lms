@@ -150,6 +150,7 @@ def real_attempts(test: Test):
     return TestAttempt.objects.filter(
         test=test,
         is_preview=False,
+        voided_at__isnull=True,
         status__in=[TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT, TestAttempt.Status.PENDING_GRADING],
     )
 

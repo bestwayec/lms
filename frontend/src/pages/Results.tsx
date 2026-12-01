@@ -8,6 +8,7 @@ import CefrResultSummary, { type CefrSummary } from './tests/CefrResultSummary';
 import QuestionReview from '../components/QuestionReview';
 import QuestionIssueButton from '../components/QuestionIssueButton';
 import type { ReviewQuestion } from '../lib/review';
+import ResultBreakdown from '../components/ResultBreakdown';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import { Link, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
@@ -78,6 +79,7 @@ interface SectionScoreItem {
 interface ResultDetailData extends ResultListItem {
   exam_type?: string;
   show_estimate_notice?: boolean;
+  teacher_feedback?: { kind: string; text: string }[];
   exam_profile?: { profile: string; version: string; status: string; kind: string; official_levels: { level: string; min: number; max: number | null }[] | null } | null;
   test?: number;
   cefr_summary?: CefrSummary | null;
@@ -589,6 +591,10 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
             : t('res_practice_att', 'This score is a GRANDEC attestation practice estimate. Official results come only from the attestation authority.')}</p>
           <span className="muted small">{detail.exam_profile.version}</span>
         </aside>
+      )}
+
+      {(detail.question_details?.length ?? 0) > 0 && (
+        <ResultBreakdown details={detail.question_details ?? []} feedback={detail.teacher_feedback} />
       )}
 
       <FeedbackPrompt />

@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from apps.tests import studio_service as svc
-from apps.tests.models import Test
+from apps.tests.models import Test, TestAttempt
 from apps.tests.studio_parser import MAX_TEXT_CHARS, parse_smart_paste
 
 
@@ -354,3 +354,73 @@ def studio_profile_check_view(request, test_id: int):
     if profile is None:
         return Response({"profile": None, "matches": None, "issues": []})
     return Response(check_test(test, profile))
+
+
+def _analytics_scope(request, test_id: int):
+    test = _own_test(request, test_id)
+    group = None
+    group_id = request.query_params.get("group")
+    if group_id:
+        from apps.courses.models import StudentGroup
+
+        try:
+            group = svc.teacher_groups(request.user).get(id=int(group_id))
+        except (TypeError, ValueError, StudentGroup.DoesNotExist):
+            return test, None, Response({"code": "group_not_found"}, status=404)
+    return test, group, None
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_exam_report_view(request, test_id: int):
+    """Completion, distributions, option analysis and most-missed questions for the teacher's test."""
+    from apps.tests.exam_analytics import exam_report
+
+    test, group, error = _analytics_scope(request, test_id)
+    if error:
+        return error
+    return Response(exam_report(test, group))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_student_review_view(request, test_id: int, attempt_id: int):
+    """Every question of one student's attempt with the student's answer and the key."""
+    from apps.tests.exam_analytics import student_review
+
+    test = _own_test(request, test_id)
+    attempt = get_object_or_404(
+        TestAttempt.objects.select_related("student"), pk=attempt_id, test=test, is_preview=False,
+    )
+    return Response(student_review(test, attempt))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_exam_export_view(request, test_id: int):
+    """?type=csv|xlsx|pdf [&group=id] [&attempt=id] — group or individual report."""
+    from django.http import HttpResponse
+
+    from apps.tests.exam_analytics import exam_report, export, student_review
+
+    fmt = request.query_params.get("type", "csv")
+    if fmt not in ("csv", "xlsx", "pdf"):
+        return Response({"code": "bad_format"}, status=400)
+    test, group, error = _analytics_scope(request, test_id)
+    if error:
+        return error
+    attempt_id = request.query_params.get("attempt")
+    if attempt_id:
+        try:
+            attempt = TestAttempt.objects.select_related("student").get(pk=int(attempt_id), test=test, is_preview=False)
+        except (TypeError, ValueError, TestAttempt.DoesNotExist):
+            return Response({"code": "attempt_not_found"}, status=404)
+        review = student_review(test, attempt)
+        content, ctype, ext = export("student", fmt, f"{test.title} — {review['student']}", review)
+        name = f"test-{test.pk}-attempt-{attempt.pk}.{ext}"
+    else:
+        content, ctype, ext = export("group", fmt, test.title, exam_report(test, group))
+        name = f"test-{test.pk}-report.{ext}"
+    response = HttpResponse(content, content_type=ctype)
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
