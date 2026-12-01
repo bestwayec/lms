@@ -65,18 +65,23 @@ export interface SubjectTemplate {
 }
 
 /** Empty structures only: no questions or answers are invented. */
+/* Layouts follow the versioned exam profiles in apps/tests/exam_profiles.py
+   (official UZBMB specifications; attestation is a labelled practice approximation). */
+const ATTESTATION_50 = { id: 'att50', parts: [{ type: 'mcq' as BlockType, count: 35 }, { type: 'mcq' as BlockType, count: 5 }, { type: 'mcq' as BlockType, count: 10 }] };
+const SCIENCE_43 = { id: 'ms43', parts: [{ type: 'mcq' as BlockType, count: 32 }, { type: 'matching' as BlockType, count: 3 }, { type: 'short' as BlockType, count: 5 }, { type: 'short' as BlockType, count: 3 }] };
 export const SUBJECT_TEMPLATES: Record<string, SubjectTemplate[]> = {
-  uzbek: [{ id: 'ms45', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 10 }] },
+  uzbek: [{ id: 'ms_uzbek44', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 9 }] },
+    ATTESTATION_50,
     { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
-  chemistry: [{ id: 'ms45', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 10 }] },
-    { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
-  biology: [{ id: 'ms45', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 10 }] },
-    { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
-  law: [{ id: 'ms45', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 10 }] },
+  chemistry: [SCIENCE_43, ATTESTATION_50, { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
+  biology: [SCIENCE_43, ATTESTATION_50, { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
+  law: [{ id: 'ms_law45', parts: [{ type: 'mcq', count: 32 }, { type: 'mcq', count: 3 }, { type: 'short', count: 10 }] },
+    ATTESTATION_50,
     { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }, { type: 'tfng', count: 10 }] }],
   english: [
     { id: 'ielts_reading', parts: [{ type: 'tfng', count: 13, section: 'READING' }, { type: 'mcq', count: 13, section: 'READING' }, { type: 'short', count: 14, section: 'READING' }] },
     { id: 'ielts_listening', parts: [1, 2, 3, 4].map(() => ({ type: 'short' as BlockType, count: 10, section: 'LISTENING' as SectionCode })) },
+    ATTESTATION_50,
   ],
 };
 

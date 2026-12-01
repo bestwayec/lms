@@ -113,6 +113,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     cefr_summary = serializers.SerializerMethodField()
     trial_part = serializers.SerializerMethodField()
     show_estimate_notice = serializers.SerializerMethodField()
+    exam_profile = serializers.SerializerMethodField()
     subject_analysis = serializers.SerializerMethodField()
     branch_info = serializers.SerializerMethodField()
     share_data = serializers.SerializerMethodField()
@@ -123,6 +124,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "id",
             "attempt_id",
             "show_estimate_notice",
+            "exam_profile",
             "test",
             "test_title",
             "test_subject",
@@ -190,6 +192,12 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         from django.conf import settings
 
         return bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
+
+    def get_exam_profile(self, obj: Result) -> dict[str, Any] | None:
+        """Practice-estimate label for National Certificate and Attestation tests (never an official result)."""
+        from apps.tests.exam_profiles import practice_notice
+
+        return practice_notice(obj.test) if obj.test_id else None
 
     def get_trial_part(self, obj: Result) -> dict[str, Any] | None:
         part = obj.attempt.trial_part if obj.attempt_id and obj.attempt.trial_part_id else None

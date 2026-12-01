@@ -78,6 +78,7 @@ interface SectionScoreItem {
 interface ResultDetailData extends ResultListItem {
   exam_type?: string;
   show_estimate_notice?: boolean;
+  exam_profile?: { profile: string; version: string; status: string; kind: string; official_levels: { level: string; min: number; max: number | null }[] | null } | null;
   test?: number;
   cefr_summary?: CefrSummary | null;
   trial_part?: { section_code: string; section_name: string; part: string } | null;
@@ -578,6 +579,16 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FCA5A5', color: 'var(--danger-text)', fontSize: 13, fontWeight: 600 }}>
           {retestErr}
         </div>
+      )}
+
+      {detail.exam_profile && (
+        <aside className="result-practice-note card" role="note">
+          <strong>{t('res_practice_title', 'Practice estimate')}</strong>
+          <p className="small">{detail.exam_profile.official_levels
+            ? t('res_practice_ms', 'This score is a GRANDEC practice estimate. Official National Certificate levels are set by UZBMB on a Rasch-scaled score: A+ from 70, A 65–69.9, B+ 60–64.9, B 55–59.9, C+ 50–54.9, C 46–49.9.')
+            : t('res_practice_att', 'This score is a GRANDEC attestation practice estimate. Official results come only from the attestation authority.')}</p>
+          <span className="muted small">{detail.exam_profile.version}</span>
+        </aside>
       )}
 
       <FeedbackPrompt />

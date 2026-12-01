@@ -330,3 +330,27 @@ def studio_question_bank_view(request):
         block_type=(request.GET.get("type") or "")[:20],
         exclude_test=int(exclude) if exclude and exclude.isdecimal() and len(exclude) < 12 else None,
     )})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def exam_profiles_view(request):
+    """Versioned National Certificate and Attestation profiles with their sources."""
+    from apps.tests.exam_profiles import list_profiles
+
+    track = request.GET.get("track")
+    return Response({"profiles": list_profiles(track if track in ("national_certificate", "attestation") else None)})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_profile_check_view(request, test_id: int):
+    """Compare a teacher's test with the official (or practice) exam profile."""
+    from apps.tests.exam_profiles import check_test, get_profile, profile_for_test
+
+    test = _own_test(request, test_id)
+    key = request.GET.get("profile")
+    profile = get_profile(key) if key else profile_for_test(test)
+    if profile is None:
+        return Response({"profile": None, "matches": None, "issues": []})
+    return Response(check_test(test, profile))

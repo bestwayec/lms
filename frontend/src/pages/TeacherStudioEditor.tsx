@@ -26,6 +26,7 @@ import AnswerMatrix from '../components/studio/AnswerMatrix';
 import StudentPreview from '../components/studio/StudentPreview';
 import AssignDialog from '../components/studio/AssignDialog';
 import QuestionBank from '../components/studio/QuestionBank';
+import ProfileCheck from '../components/studio/ProfileCheck';
 import {
   ASSESSMENT_CATEGORIES,
   BLOCK_TYPES,
@@ -1365,6 +1366,10 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             </div>
             {meta.description && <p style={{ margin: '12px 0 0', fontSize: '0.9rem' }}>{meta.description}</p>}
           </div>
+
+          {detail?.test.id && !dirty && (
+            <ProfileCheck testId={detail.test.id} category={meta.assessment_category} revision={String(detail.test.updated_at ?? '')} />
+          )}
 
           {/* Validation Checklist */}
           <div style={{ marginBottom: 24 }}>

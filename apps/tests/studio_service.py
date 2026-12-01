@@ -78,9 +78,19 @@ TOPICS_BY_SUBJECT: dict[str, tuple[str, ...]] = {
         "uslubiyat",
         "matn_tahlili",
         "adabiyot",
+        "sheriy_tahlil",
+        "grammatika",
+        "yozma_nutq",
         "milliy_sertifikat",
         "aralash",
     ),
+}
+# Topic areas for analytics roll-up (Learning Path, Uzbek subject center).
+TOPIC_AREAS: dict[str, str] = {
+    "fonetika": "grammar", "leksikologiya": "grammar", "morfologiya": "grammar", "sintaksis": "grammar",
+    "grammatika": "grammar", "imlo": "spelling", "punktuatsiya": "spelling", "uslubiyat": "grammar",
+    "matn_tahlili": "reading", "adabiyot": "literature", "sheriy_tahlil": "literature",
+    "yozma_nutq": "writing", "milliy_sertifikat": "mixed", "aralash": "mixed",
 }
 ALL_TOPICS = frozenset(t for ts in TOPICS_BY_SUBJECT.values() for t in ts)
 SECTION_NAMES = {"GENERAL": "Test", "READING": "Reading", "LISTENING": "Listening"}

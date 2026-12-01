@@ -1,16 +1,22 @@
 """
-BMB (Bilim va malakalarni baholash agentligi) Milliy Sertifikat Gradatsiya Tizimi.
+GRANDEC practice levels for Milliy Sertifikat style tests.
 
-Rasmiy baholash standartlari:
-    86% - 100% -> A+ (Maksimal imtiyoz)
+Bu modul AMALIYOT (practice) bahosini hisoblaydi: o'quvchi to'plagan ballar
+foiziga qarab A+…C darajasini taxminiy ko'rsatadi. Bu rasmiy natija emas.
+
+Rasmiy UZBMB darajalari Rash modeli asosida hisoblangan ballga qarab beriladi
+(A+ ≥70, A 65–69.9, B+ 60–64.9, B 55–59.9, C+ 50–54.9, C 46–49.9) — manba va
+versiya: ``apps/tests/exam_profiles.py`` (``OFFICIAL_LEVELS``). GRANDEC Rash
+shkalasidagi rasmiy ballni hisoblay olmaydi, shuning uchun quyidagi foiz
+chegaralari amaliyot taxmini sifatida saqlanadi (tarixiy natijalar o'zgarmasligi
+uchun ular o'zgartirilmagan):
+    86% - 100% -> A+
     75% - 85%  -> A
     68% - 74%  -> B+
     60% - 67%  -> B
     53% - 59%  -> C+
     46% - 52%  -> C
-    < 46%      -> Fail (Sertifikat berilmaydi)
-
-Umumiy ball: Test (40 ta savol) + Yozma ish / Esse (20-25 ball) integratsiyasi.
+    < 46%      -> Fail
 """
 
 from __future__ import annotations

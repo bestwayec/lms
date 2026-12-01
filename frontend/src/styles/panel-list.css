@@ -238,3 +238,14 @@
   .rc-table td[data-label]:not(.pt-c-title) { grid-column: 2; }
   .rc-table td.pt-c-actions { grid-column: 3; grid-row: 1; }
 }
+
+/* Smart Builder exam-profile conformance */
+.studio-profile { display: grid; gap: 6px; padding: 12px 14px; margin-bottom: 16px; border-left: 4px solid var(--border-strong); }
+.studio-profile.is-ok { border-left-color: var(--success-text); }
+.studio-profile.is-warn { border-left-color: var(--warning-text); }
+.studio-profile header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.studio-profile p, .studio-profile ul { margin: 0; }
+.studio-profile ul { padding-left: 18px; }
+
+.result-practice-note { display: grid; gap: 4px; padding: 12px 14px; margin-bottom: 16px; border-left: 4px solid var(--info-text, var(--brand-primary)); }
+.result-practice-note p { margin: 0; }
