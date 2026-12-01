@@ -43,6 +43,27 @@ export function setTokens(access: string, refresh: string): void {
   sessionStorage.setItem(REFRESH_KEY, refresh);
 }
 
+// ── Early session restore ───────────────────────────────────────────────────
+// main.tsx starts GET /api/auth/me/ from the entry chunk so it runs in
+// parallel with route chunks instead of after them. The result is consumed at
+// most once, and only if it was requested with the same access token.
+let prefetchedMe: { token: string; promise: Promise<AuthUser> } | null = null;
+
+export function prefetchCurrentUser(): void {
+  const { access } = getTokens();
+  if (!access || prefetchedMe) return;
+  const promise = api<Record<string, unknown>>('/api/auth/me/').then((raw) => normalizeUser(raw));
+  promise.catch(() => undefined);
+  prefetchedMe = { token: access, promise };
+}
+
+async function takePrefetchedMe(): Promise<AuthUser | null> {
+  const hit = prefetchedMe;
+  prefetchedMe = null;
+  if (!hit || hit.token !== getTokens().access) return null;
+  return hit.promise;
+}
+
 export function clearTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
@@ -588,7 +609,7 @@ export interface Attempt {
 }
 
 export const Auth = {
-  me: async () => normalizeUser((await api<Record<string, unknown>>('/api/auth/me/'))),
+  me: async () => (await takePrefetchedMe()) ?? normalizeUser((await api<Record<string, unknown>>('/api/auth/me/'))),
   updateProfile: async (data: Record<string, unknown>) =>
     normalizeUser(await api.patch<Record<string, unknown>>('/api/auth/me/', data)),
   saveOnboarding: async (data: Record<string, unknown>) => {
