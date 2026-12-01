@@ -42,4 +42,17 @@ $SCP deploy/scripts/backup_db.sh "$VPS_USER@$VPS_HOST:/opt/lms/deploy/scripts/ba
 # shellcheck disable=SC2086
 $SCP deploy/nginx/nginx-main.conf deploy/nginx/nginx-http.conf deploy/nginx/nginx-ssl.conf "$VPS_USER@$VPS_HOST:/opt/lms/deploy/nginx/"
 # shellcheck disable=SC2086
-$SSH 'bash -s' < deploy/remote-deploy.sh
+set +o pipefail
+$SSH 'bash -s' < deploy/remote-deploy.sh 2>&1 | tee /tmp/lms_remote_deploy.log
+remote_rc=${PIPESTATUS[0]}
+set -o pipefail
+# Telegram integration status (separate from application health; no secrets).
+tg_line=$(grep -E '^>>> TELEGRAM_WEBHOOK_STATUS=' /tmp/lms_remote_deploy.log | tail -n 1 | sed 's/^>>> //' || true)
+tg_status=$(printf '%s' "$tg_line" | sed -E 's/^TELEGRAM_WEBHOOK_STATUS=([a-z_]+).*/\1/')
+[ -n "$tg_status" ] || tg_status="unknown"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "telegram_webhook=${tg_status}" >> "$GITHUB_OUTPUT"
+  echo "telegram_webhook_line=${tg_line:-not reported}" >> "$GITHUB_OUTPUT"
+fi
+rm -f /tmp/lms_remote_deploy.log
+exit "$remote_rc"

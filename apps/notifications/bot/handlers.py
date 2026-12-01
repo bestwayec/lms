@@ -9837,6 +9837,7 @@ def setup_handlers(app) -> None:
         filters,
     )
     from apps.notifications.bot.group_assistant import (
+        on_chat_member,
         on_my_chat_member,
         on_new_chat_members,
         link_group_command,
@@ -9858,6 +9859,8 @@ def setup_handlers(app) -> None:
 
     # Group Assistant (Bot added to group or member status changed)
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
+    # Classroom chat membership sync (join / leave / removal of other users).
+    app.add_handler(ChatMemberHandler(on_chat_member, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_chat_members))
 
     # Commands
