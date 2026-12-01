@@ -320,3 +320,9 @@
   .exr-students li { grid-template-columns: minmax(0, 1fr) auto 5ch auto; }
   .exr-students__actions { grid-column: auto; }
 }
+
+.studio-written { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; }
+.studio-written > span { flex-basis: 100%; }
+.studio-written label { display: grid; gap: 2px; font-size: 0.85rem; }
+.studio-written input { width: 96px; }
+.cd-written { width: 100%; min-height: 140px; }

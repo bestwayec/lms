@@ -104,6 +104,18 @@ export default function StudentPreview({ title, blocks }: { title: string; block
                     {b.type !== 'gap' &&
                       b.questions.map((q) => {
                         const k = `${bi}-${q.number}`;
+                        if (b.type === 'written') {
+                          return (
+                            <div key={q.number} className="cd-question">
+                              <span className="cd-num">{q.number}</span>
+                              <p>{q.text || '…'}</p>
+                              <textarea className="cd-written" rows={6} aria-label={`${t('cd_question')} ${q.number}`}
+                                value={picked[k] ?? ''} onChange={(e) => pick(k, e.target.value)} />
+                              {(q.min_words || q.max_words) ? <p className="muted small">
+                                {t('studio_words_range', '{min}–{max} words').replace('{min}', String(q.min_words || 0)).replace('{max}', String(q.max_words || '∞'))}</p> : null}
+                            </div>
+                          );
+                        }
                         if (b.type === 'short') {
                           return (
                             <div key={q.number} className="cd-question cd-inline">

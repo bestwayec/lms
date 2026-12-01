@@ -5,10 +5,10 @@
 import { api } from './api';
 import type { BankItem } from './studioBuilder';
 
-export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short';
+export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short' | 'written';
 export type SectionCode = 'GENERAL' | 'READING' | 'LISTENING';
 
-export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short'];
+export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short', 'written'];
 export const SECTION_CODES: SectionCode[] = ['GENERAL', 'READING', 'LISTENING'];
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const TF_LABELS = ['TRUE', 'FALSE', 'NOT GIVEN'];
@@ -30,6 +30,9 @@ export interface StudioQuestion {
   multiple_answers?: boolean;
   points?: number;
   explanation?: string;
+  /** Written block only: word-count guidance shown to the student (0 = none). */
+  min_words?: number;
+  max_words?: number;
   /** Import preview only (PPTX): the slide the question starts on. */
   slide?: number;
 }

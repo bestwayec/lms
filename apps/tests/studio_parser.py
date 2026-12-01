@@ -8,6 +8,7 @@ into editor *blocks*. One block = one question group of a single type:
     matching  numbered prompts sharing one ``A) B) C)`` option list
     gap       a text with inline gaps ``[1:answer]`` (``[1:bee|bees]`` = alternatives)
     short     numbered questions answered with a word or number
+    written   an extended written response (essay task), graded through Essay Studio
 
 The parser is pure (no database access) so the editor can call it on every
 paste and the tests can pin its behaviour. It never guesses an answer: a
@@ -31,7 +32,7 @@ CYR_LOOKALIKE = {"А": "A", "В": "B", "С": "C", "Е": "E"}
 APOS = "['’‘ʻʼ`´]"
 MAX_TEXT_CHARS = 60_000
 
-BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short")
+BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short", "written")
 SECTIONS = ("GENERAL", "READING", "LISTENING")
 
 TF_LABELS = ["TRUE", "FALSE", "NOT GIVEN"]

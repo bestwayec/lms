@@ -4243,7 +4243,14 @@
     "rb_open_revision": "Smart takrorlashni ochish",
     "rb_saved": "{n} ta saqlandi",
     "rb_feedback": "Ustoz izohi",
-    "rv_status_partial": "Qisman to'g'ri"
+    "rv_status_partial": "Qisman to'g'ri",
+    "studio_type_written": "Yozma javob",
+    "studio_written_hint": "Esse studiyasida ustoz yoki AI baholaydi. Baholanguncha natija kutilmoqda holatida turadi.",
+    "studio_min_words": "Eng kam so'z",
+    "studio_max_words": "Eng ko'p so'z",
+    "studio_issue_word_limits": "Eng kam so'z soni eng ko'pidan oshmasligi kerak.",
+    "studio_words_range": "{min}–{max} so'z",
+    "studio_tpl_ms_uzbek45": "Milliy sertifikat, ona tili: 32 variantli + 3 moslashtirish + 9 qisqa + 1 yozma (amaliyot mezoni)"
   },
   "ru": {
     "next92_audio_load_error": "Не удалось загрузить аудио.",
@@ -8489,7 +8496,14 @@
     "rb_open_revision": "Открыть умное повторение",
     "rb_saved": "Сохранено: {n}",
     "rb_feedback": "Комментарий учителя",
-    "rv_status_partial": "Частично верно"
+    "rv_status_partial": "Частично верно",
+    "studio_type_written": "Письменный ответ",
+    "studio_written_hint": "Оценивает учитель или ИИ в студии эссе. До оценки результат остаётся в ожидании.",
+    "studio_min_words": "Минимум слов",
+    "studio_max_words": "Максимум слов",
+    "studio_issue_word_limits": "Минимум слов не может превышать максимум.",
+    "studio_words_range": "{min}–{max} слов",
+    "studio_tpl_ms_uzbek45": "Нацсертификат, узбекский: 32 с выбором + 3 на соответствие + 9 кратких + 1 письменное (практическая шкала)"
   },
   "en": {
     "next92_audio_load_error": "Audio could not be loaded.",
@@ -12735,6 +12749,13 @@
     "rb_open_revision": "Open Smart Revision",
     "rb_saved": "{n} saved",
     "rb_feedback": "Teacher feedback",
-    "rv_status_partial": "Partly correct"
+    "rv_status_partial": "Partly correct",
+    "studio_type_written": "Written response",
+    "studio_written_hint": "Graded by the teacher or AI in Essay Studio. The result stays pending until it is assessed.",
+    "studio_min_words": "Minimum words",
+    "studio_max_words": "Maximum words",
+    "studio_issue_word_limits": "Minimum words cannot exceed the maximum.",
+    "studio_words_range": "{min}–{max} words",
+    "studio_tpl_ms_uzbek45": "National Certificate, Uzbek: 32 choice + 3 matching + 9 short + 1 written (practice rubric)"
   }
 }

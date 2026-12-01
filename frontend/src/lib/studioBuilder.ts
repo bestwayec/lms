@@ -70,7 +70,7 @@ export interface SubjectTemplate {
 const ATTESTATION_50 = { id: 'att50', parts: [{ type: 'mcq' as BlockType, count: 35 }, { type: 'mcq' as BlockType, count: 5 }, { type: 'mcq' as BlockType, count: 10 }] };
 const SCIENCE_43 = { id: 'ms43', parts: [{ type: 'mcq' as BlockType, count: 32 }, { type: 'matching' as BlockType, count: 3 }, { type: 'short' as BlockType, count: 5 }, { type: 'short' as BlockType, count: 3 }] };
 export const SUBJECT_TEMPLATES: Record<string, SubjectTemplate[]> = {
-  uzbek: [{ id: 'ms_uzbek44', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 9 }] },
+  uzbek: [{ id: 'ms_uzbek45', parts: [{ type: 'mcq', count: 32 }, { type: 'matching', count: 3 }, { type: 'short', count: 9 }, { type: 'written', count: 1 }] },
     ATTESTATION_50,
     { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],
   chemistry: [SCIENCE_43, ATTESTATION_50, { id: 'quiz20', parts: [{ type: 'mcq', count: 20 }] }],

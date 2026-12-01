@@ -572,6 +572,22 @@ export default function BlockCard({ block, index, count, issues, nextNumber, onC
                     />
                   </label>
                 )}
+                {block.type === 'written' && (
+                  <div className="studio-q__answer studio-written">
+                    <span className="muted small">{t('studio_written_hint', 'Graded by the teacher or AI in Essay Studio. The result stays pending until it is assessed.')}</span>
+                    <label>
+                      <span>{t('studio_min_words', 'Minimum words')}</span>
+                      <input type="number" min={0} max={2000} value={q.min_words || ''}
+                        onChange={(e) => setQ(qi, { min_words: Math.max(0, Math.min(2000, Number(e.target.value) || 0)) })} />
+                    </label>
+                    <label>
+                      <span>{t('studio_max_words', 'Maximum words')}</span>
+                      <input type="number" min={0} max={2000} value={q.max_words || ''}
+                        onChange={(e) => setQ(qi, { max_words: Math.max(0, Math.min(2000, Number(e.target.value) || 0)) })} />
+                    </label>
+                    {has(issues, 'word_limits', q.number) && <span className="studio-err-text">{t('studio_issue_word_limits', 'Minimum words cannot exceed the maximum.')}</span>}
+                  </div>
+                )}
                 {has(issues, 'duplicate_option', q.number) && (
                   <span className="studio-err-text">{t('studio_issue_duplicate_option', 'Bir xil variantlar mavjud!')}</span>
                 )}

@@ -25,7 +25,8 @@ test('every subject offers the attestation practice template with 50 tasks', () 
     assert.equal(tpl.parts.reduce((n, p) => n + p.count, 0), 50);
   }
   const uzbek = SUBJECT_TEMPLATES.uzbek[0];
-  assert.equal(uzbek.parts.reduce((n, p) => n + p.count, 0), 44); // task 45 is written in Essay Studio
+  assert.equal(uzbek.parts.reduce((n, p) => n + p.count, 0), 45);
+  assert.equal(uzbek.parts.at(-1)?.type, 'written'); // task 45: written literacy
 });
 
 test('bank insertion keeps answer keys and shared context, renumbering after existing questions', () => {

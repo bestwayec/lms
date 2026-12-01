@@ -138,7 +138,7 @@ PROFILES: dict[str, ExamProfile] = {p.key: p for p in (
             TaskBlock("Y-1", 1, 32, "single", "mcq"),
             TaskBlock("Y-2", 33, 35, "matching", "matching"),
             TaskBlock("O-1", 36, 44, "short", "short"),
-            TaskBlock("O-2", 45, 45, "written", "", "Written literacy task: assign it through Essay Studio."),
+            TaskBlock("O-2", 45, 45, "written", "written", "Written literacy task, graded through Essay Studio with the GRANDEC practice rubric."),
         ),
         content_areas=(
             ContentArea("imlo", 2), ContentArea("leksikologiya", 2), ContentArea("uslubiyat", 2),
