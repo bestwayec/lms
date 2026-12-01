@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useTheme } from '../theme/themeState';
 import { useLang } from '../i18n/LangContext';
 import { canReviewEssays, canTeach, isPlatformAdmin } from '../lib/api';
+import { useSubject } from '../lib/useSubject';
 import {
   BarChartIcon,
   CameraIcon,
@@ -47,6 +48,7 @@ export default function MobileNavDrawer({
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { t } = useLang();
+  const activeSubject = useSubject();
 
   const isDark = resolvedTheme === 'dark';
   const isTeacher = canTeach(user);
@@ -62,17 +64,8 @@ export default function MobileNavDrawer({
     textDecoration: 'none',
     fontSize: 14,
     fontWeight: isActive ? 800 : 700,
-    color: isActive
-      ? '#D97706'
-      : isDark
-      ? '#E2E8F0'
-      : '#1E293B',
-    background: isActive
-      ? isDark
-        ? 'rgba(245, 158, 11, 0.15)'
-        : 'rgba(245, 158, 11, 0.12)'
-      : 'transparent',
-    transition: 'all 0.15s ease',
+    color: isActive ? 'var(--brand-primary)' : 'var(--text-primary)',
+    background: isActive ? 'var(--brand-tint)' : 'transparent',
   });
 
   return (
@@ -115,9 +108,9 @@ export default function MobileNavDrawer({
               width: '100%',
               maxWidth: 'min(340px, 100vw)',
               boxSizing: 'border-box',
-              background: isDark ? '#0F172A' : '#FFFFFF',
-              color: isDark ? '#F8FAFC' : '#0F172A',
-              borderLeft: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid #E2E8F0',
+              background: 'var(--bg-surface)',
+              color: 'var(--text-primary)',
+              borderLeft: '1px solid var(--border-subtle)',
               boxShadow: '-12px 0 40px rgba(0, 0, 0, 0.45)',
               display: 'flex',
               flexDirection: 'column',
@@ -215,6 +208,12 @@ export default function MobileNavDrawer({
                     <CreditCardIcon size={18} />
                     <span>{t('tuition_title', "To'lovlar")}</span>
                   </NavLink>
+                  <NavLink to="/panel/billing" style={linkStyle} onClick={onClose}>
+                    <CreditCardIcon size={18} /> <span>{t('bl_title')}</span>
+                  </NavLink>
+                  <NavLink to="/panel/resources" style={linkStyle} onClick={onClose}>
+                    <PenLineIcon size={18} /> <span>{t('rc_title', 'Resource Center')}</span>
+                  </NavLink>
                   <NavLink to="/panel/feedback" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
                     <span>{t('fbi_title', 'Fikrlar')}</span>
@@ -300,6 +299,20 @@ export default function MobileNavDrawer({
                   <NavLink to="/results" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><TrophyIcon size={18} /></span>
                     <span>{t('nav_results')}</span>
+                  </NavLink>
+                  <NavLink to="/my-homework" style={linkStyle} onClick={onClose}>
+                    <FileTextIcon size={18} /> <span>{t('my_homework_title')}</span>
+                  </NavLink>
+                  <NavLink to="/learning" style={linkStyle} onClick={onClose}>
+                    <SparklesIcon size={18} /> <span>{t('lp_title')}</span>
+                  </NavLink>
+                  {activeSubject === 'uzbek' && (
+                    <NavLink to="/uzbek" style={linkStyle} onClick={onClose}>
+                      <SparklesIcon size={18} /> <span>{t('uzc_nav', 'Ona tili markazi')}</span>
+                    </NavLink>
+                  )}
+                  <NavLink to="/leaderboard" style={linkStyle} onClick={onClose}>
+                    <TrophyIcon size={18} /> <span>{t('bnav_leaderboard')}</span>
                   </NavLink>
                   <NavLink to="/subscribe" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><CrownIcon size={18} /></span>

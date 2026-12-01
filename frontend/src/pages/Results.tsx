@@ -8,6 +8,7 @@ import CefrResultSummary, { type CefrSummary } from './tests/CefrResultSummary';
 import QuestionReview from '../components/QuestionReview';
 import QuestionIssueButton from '../components/QuestionIssueButton';
 import type { ReviewQuestion } from '../lib/review';
+import ResultBreakdown from '../components/ResultBreakdown';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import { Link, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
@@ -78,6 +79,8 @@ interface SectionScoreItem {
 interface ResultDetailData extends ResultListItem {
   exam_type?: string;
   show_estimate_notice?: boolean;
+  teacher_feedback?: { kind: string; text: string }[];
+  exam_profile?: { profile: string; version: string; status: string; kind: string; official_levels: { level: string; min: number; max: number | null }[] | null } | null;
   test?: number;
   cefr_summary?: CefrSummary | null;
   trial_part?: { section_code: string; section_name: string; part: string } | null;
@@ -229,12 +232,13 @@ export default function Results() {
 
   return (
     <div>
-      <h1>{t('my_results')}</h1>
-      <p className="muted">
-        <Link to="/certificates">{t('my_certificates')} →</Link>
-        {' · '}
-        <Link to="/verify/">{t('take_verify_link')} →</Link>
-      </p>
+      <header className="gx-page-header">
+        <h1>{t('my_results')}</h1>
+        <div className="gx-page-actions">
+          <Link className="btn" to="/certificates">{t('my_certificates')}</Link>
+          <Link className="btn" to="/verify/">{t('take_verify_link')}</Link>
+        </div>
+      </header>
 
       {loading && <p className="muted">{t('loading')}</p>}
       {err && (
@@ -577,6 +581,20 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: '#FEF2F2', border: '1px solid #FCA5A5', color: 'var(--danger-text)', fontSize: 13, fontWeight: 600 }}>
           {retestErr}
         </div>
+      )}
+
+      {detail.exam_profile && (
+        <aside className="result-practice-note card" role="note">
+          <strong>{t('res_practice_title', 'Practice estimate')}</strong>
+          <p className="small">{detail.exam_profile.official_levels
+            ? t('res_practice_ms', 'This score is a GRANDEC practice estimate. Official National Certificate levels are set by UZBMB on a Rasch-scaled score: A+ from 70, A 65–69.9, B+ 60–64.9, B 55–59.9, C+ 50–54.9, C 46–49.9.')
+            : t('res_practice_att', 'This score is a GRANDEC attestation practice estimate. Official results come only from the attestation authority.')}</p>
+          <span className="muted small">{detail.exam_profile.version}</span>
+        </aside>
+      )}
+
+      {(detail.question_details?.length ?? 0) > 0 && (
+        <ResultBreakdown details={detail.question_details ?? []} feedback={detail.teacher_feedback} />
       )}
 
       <FeedbackPrompt />

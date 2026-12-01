@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
-import Layout from './components/Layout';
+import { useAuth } from './auth/authState';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import ParentRoute from './components/ParentRoute';
@@ -31,6 +31,7 @@ const Groups = lazyPage(() => import('./pages/Groups'));
 const GroupsRouter = lazyPage(() => import('./pages/GroupsRouter'));
 const Imports = lazyPage(() => import('./pages/Imports'));
 const Landing = lazyPage(() => import('./pages/Landing'));
+const Layout = lazyPage(() => import('./components/Layout'));
 const Login = lazyPage(() => import('./pages/Login'));
 const MySubscription = lazyPage(() => import('./pages/MySubscription'));
 const MyHomework = lazyPage(() => import('./pages/MyHomework'));
@@ -68,19 +69,12 @@ const Tma = lazyPage(() => import('./pages/Tma'));
 // instead of after it (the lazy route otherwise waits for auth to resolve).
 // Dynamic imports share one module record, so React.lazy reuses this fetch.
 const ROUTE_PRELOADS: [RegExp, () => Promise<unknown>][] = [
-  [/^\/dashboard(\/|$)/, () => import('./pages/DashboardRouter')],
+  [/^\/$/, () => import('./pages/Landing')],
+  [/^\/dashboard(\/|$)/, () => Promise.all([import('./components/Layout'), import('./pages/DashboardRouter')])],
   [/^\/tma(\/|$)/, () => import('./pages/Tma')],
 ];
 if (typeof window !== 'undefined') {
-  const path = window.location.pathname;
-  let signedIn = false;
-  try {
-    signedIn = Boolean(window.sessionStorage.getItem('lms_access') || window.localStorage.getItem('lms_access'));
-  } catch {
-    signedIn = false;
-  }
-  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(path))
-    ?? (path === '/' && signedIn ? ROUTE_PRELOADS[0] : undefined);
+  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(window.location.pathname));
   if (match) void match[1]().catch(() => undefined);
 }
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
@@ -93,6 +87,7 @@ const SpeakingTopics = lazyPage(() => import('./pages/SpeakingTopics'));
 const SpeakingPractice = lazyPage(() => import('./pages/SpeakingPractice'));
 const SpeakingResult = lazyPage(() => import('./pages/SpeakingResult'));
 const EnglishCenter = lazyPage(() => import('./pages/EnglishCenter'));
+const UzbekCenter = lazyPage(() => import('./pages/UzbekCenter'));
 const TeacherEnglishWorkspace = lazyPage(() => import('./pages/TeacherEnglishWorkspace'));
 const VocabularyStudio = lazyPage(() => import('./pages/VocabularyStudio'));
 const GrammarStudio = lazyPage(() => import('./pages/GrammarStudio'));
@@ -106,6 +101,7 @@ const TeacherStudio = lazyPage(() => import('./pages/TeacherStudio'));
 const TeacherStudioEditor = lazyPage(() => import('./pages/TeacherStudioEditor'));
 const TeacherStudioResults = lazyPage(() => import('./pages/TeacherStudioResults'));
 const PanelBranches = lazyPage(() => import('./pages/PanelBranches'));
+const PanelResources = lazyPage(() => import('./pages/PanelResources'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
 const StudentGroupDetail = lazyPage(() => import('./pages/StudentGroupDetail'));
 
@@ -122,32 +118,24 @@ export default function App() {
         <BrowserRouter>
           <ScrollTop />
           <AnimatedRoutes />
-          <Suspense fallback={null}>
-            <AuthModal />
-          </Suspense>
+          <DeferredAuthModal />
         </BrowserRouter>
       </ToastProvider>
     </AuthProvider>
   );
 }
 
+function DeferredAuthModal() {
+  const { isAuthModalOpen } = useAuth();
+  const [hasOpened, setHasOpened] = useState(isAuthModalOpen);
+  if (isAuthModalOpen && !hasOpened) setHasOpened(true);
+  return hasOpened && <Suspense fallback={null}><AuthModal /></Suspense>;
+}
+
 function RouteLoadingFallback() {
   const { t } = useLang();
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex flex-col items-center justify-center min-h-[55vh] py-16 px-4 animate-in fade-in duration-300"
-    >
-      <div className="relative flex items-center justify-center w-14 h-14 mb-4">
-        <div className="absolute inset-0 rounded-full bg-amber-500/20 blur-xl animate-pulse" />
-        <div className="w-12 h-12 rounded-full border-2 border-amber-500/20 border-t-amber-500 animate-spin" />
-        <div className="absolute w-5 h-5 rounded-full bg-gradient-to-tr from-amber-500 to-amber-300 opacity-80" />
-      </div>
-      <span className="text-xs font-semibold text-slate-400 tracking-wide">
-        {t('route_loading', 'Yuklanmoqda...')}
-      </span>
-    </div>
+    <div className="gx-route-loading" role="status">{t('route_loading', 'Yuklanmoqda...')}</div>
   );
 }
 
@@ -251,6 +239,7 @@ function AnimatedRoutes() {
             <Route path="/certificates" element={<MyCertificates />} />
             {/* AI Speaking Simulator & English Learning Center */}
             <Route path="/english" element={<EnglishCenter />} />
+            <Route path="/uzbek" element={<UzbekCenter />} />
             <Route path="/vocabulary" element={<VocabularyStudio />} />
             <Route path="/grammar" element={<GrammarStudio />} />
             <Route path="/speaking" element={<SpeakingTopics />} />
@@ -397,6 +386,7 @@ function AnimatedRoutes() {
               <Route path="/panel/topics" element={<PanelTopics />} />
               <Route path="/panel/feedback" element={<PanelFeedback />} />
               <Route path="/panel/branches" element={<PanelBranches />} />
+              <Route path="/panel/resources" element={<PanelResources />} />
               <Route path="/panel/teachers" element={<PanelTeachers />} />
               <Route path="/control-panel/branches" element={<Navigate to="/panel/branches" replace />} />
               <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />

@@ -97,6 +97,7 @@ jobs:
           fi
 
       - name: Deploy to staging
+        id: deploy
         if: ${{ steps.cfg.outputs.ready == 'true' }}
         env:
           IMS_IMAGE_TAG: ${{ steps.tag.outputs.value }}
@@ -118,6 +119,17 @@ jobs:
           EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
         run: deploy/scripts/smoke_test.sh "https://${DOMAIN}"
 
+      - name: Telegram integration (staging)
+        if: ${{ always() && steps.deploy.outcome == 'success' }}
+        env:
+          TG: ${{ steps.deploy.outputs.telegram_webhook }}
+        run: |
+          if [ -f deploy/scripts/telegram_webhook_gate.sh ]; then
+            bash deploy/scripts/telegram_webhook_gate.sh "$TG"
+          else
+            echo "This release predates automatic Telegram webhook configuration (rollback image); status not reported."
+          fi
+
       - name: Release report
         if: always()
         run: |
@@ -128,6 +140,7 @@ jobs:
             echo "- Release version: \`v${{ steps.tag.outputs.version }}\`"
             if [ "${{ steps.cfg.outputs.ready }}" = "true" ]; then
               echo "- Staging: deployed and smoke-tested (job status: ${{ job.status }})"
+              echo "- Telegram webhook: \`${{ steps.deploy.outputs.telegram_webhook || 'not reported' }}\`"
             else
               echo "- Staging: **NOT deployed** — staging is not configured, so no deploy and no smoke tests ran (the green job only means the check finished)."
             fi
@@ -194,6 +207,7 @@ jobs:
           fi
 
       - name: Deploy to production
+        id: deploy
         env:
           IMS_IMAGE_TAG: ${{ inputs.tag }}
           IMAGE_NAME: ${{ env.IMAGE_NAME }}
@@ -212,6 +226,19 @@ jobs:
           EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
         run: deploy/scripts/smoke_test.sh https://grandec.uz
 
+      # Separate from application health: a Telegram API problem never rolls
+      # back the release, but the job is marked failed so it is not missed.
+      - name: Telegram integration (production)
+        if: ${{ always() && steps.deploy.outcome == 'success' }}
+        env:
+          TG: ${{ steps.deploy.outputs.telegram_webhook }}
+        run: |
+          if [ -f deploy/scripts/telegram_webhook_gate.sh ]; then
+            bash deploy/scripts/telegram_webhook_gate.sh "$TG"
+          else
+            echo "This release predates automatic Telegram webhook configuration (rollback image); status not reported."
+          fi
+
       - name: Release report
         if: always()
         run: |
@@ -223,6 +250,8 @@ jobs:
             if [ "${{ inputs.tag }}" != "${{ steps.ver.outputs.latest_tag }}" ]; then
               echo "- **This is NOT the newest release** (rollback or wrong tag)."
             fi
+            echo "- Application deploy step: ${{ steps.deploy.outcome }}"
+            echo "- Telegram webhook: \`${{ steps.deploy.outputs.telegram_webhook || 'not reported' }}\` (${{ steps.deploy.outputs.telegram_webhook_line || 'no detail' }})"
             echo "- Requested by: ${{ github.actor }}"
             echo "- Job status: ${{ job.status }}"
             echo "- Pre-deploy DB backup: /opt/backups/lms/pre-deploy (see deploy log)"

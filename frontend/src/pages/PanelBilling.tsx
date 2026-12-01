@@ -21,12 +21,16 @@ export default function PanelBilling() {
   const { t } = useLang();
   const [tab, setTab] = useState<'plans' | 'payments'>('plans');
   return <div className="pu-page">
-    <h1>{t('bl_title')}</h1>
-    <div className="g-tabs" role="tablist">
+    <header className="gx-page-header">
+      <h1>{t('bl_title')}</h1>
+      <div className="gx-page-actions">
+        <Link className="btn" to="/panel/users?role=teacher">{t('pu_teacher_licenses')}</Link>
+        <Link className="btn" to="/panel/tuition">{t('tuition_title')}</Link>
+      </div>
+    </header>
+    <div className="g-tabs" role="tablist" aria-label={t('bl_title')}>
       {(['plans', 'payments'] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={tab === key}
         className={`g-tab${tab === key ? ' is-active' : ''}`} onClick={() => setTab(key)}>{t(`bl_tab_${key}`)}</button>)}
-      <Link className="g-tab" to="/panel/users?role=teacher">{t('pu_teacher_licenses')}</Link>
-      <Link className="g-tab" to="/panel/tuition">{t('tuition_title')}</Link>
     </div>
     {tab === 'plans' ? <Plans /> : <Payments />}
   </div>;

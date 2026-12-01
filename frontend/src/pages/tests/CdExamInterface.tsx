@@ -205,9 +205,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
   });
   const bodyRef = useRef<HTMLElement | null>(null);
   const draggingRef = useRef(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [audioPlayInfo, setAudioPlayInfo] = useState<Record<number, { remaining: number | null; canPlay: boolean }>>({});
   // Floating selection highlighter toolbar (fixed-position, near selection).
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null);
   const [flagged, setFlagged] = useState<Set<number>>(
@@ -349,6 +347,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
 
   const section = sections[pos.s];
   const part = section.parts[pos.p];
+  const listeningPartId = section.code === 'LISTENING' && (part.private_audio_url || part.audio_url) ? part.id : null;
+
 
   const questionsByGroup = useMemo(() => {
     const map: Record<number, CdQuestion[]> = {};
@@ -379,6 +379,9 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
   const [examEndsAt] = useState(() =>
     attempt.remaining_seconds != null ? Date.now() + attempt.remaining_seconds * 1000 : null,
   );
+  const examLeft = examEndsAt === null ? null : Math.max(0, (examEndsAt - now) / 1000);
+  const visibleSeconds = sectionLeft === null ? examLeft
+    : examLeft === null ? Math.max(0, sectionLeft) : Math.max(0, Math.min(sectionLeft, examLeft));
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -404,7 +407,10 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
     setPos({ s, p });
     setPane('questions');
     scrollTo.current = questionId ?? null;
-    if (questionId == null) window.scrollTo({ top: 0 });
+    if (questionId == null) {
+      window.scrollTo({ top: 0 });
+      bodyRef.current?.querySelectorAll('.cd-passage, .cd-part').forEach((panel) => panel.scrollTo({ top: 0 }));
+    }
   }, []);
 
   // Jump to a question after the part around it has rendered.
@@ -833,42 +839,10 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
   return (
     <div className={`cd-exam${keyboardOpen ? ' kb-open' : ''}`} style={{ ['--cd-font' as string]: `${FONT_SIZES[fontStep]}px` }}>
       {/* Zen Imtihon Yuqori Paneli */}
-      <header
-        className="cd-header"
-        style={{
-          minHeight: 56,
-          padding: '0 16px',
-          background: 'var(--bg-surface, #fff)',
-          borderBottom: '1px solid var(--border-subtle, #e2e8f0)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 10,
-        }}
-      >
-        {/* Chapda: Chiqish + Fan va Passage */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            type="button"
-            className="bento-btn"
-            onClick={() => setLeaveOpen(true)}
-            style={{
-              height: 36,
-              padding: '0 12px',
-              fontSize: 13,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-primary)',
-              borderRadius: 10,
-              cursor: 'pointer',
-              fontWeight: 700,
-            }}
-          >
-            <ChevronLeft size={16} /> Chiqish
+      <header className="cd-header">
+        <div className="cd-session-label">
+          <button type="button" className="btn ghost cd-exam-exit" onClick={() => setLeaveOpen(true)}>
+            <ChevronLeft size={16} aria-hidden="true" /> {t('cd_leave_exit')}
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span
@@ -880,16 +854,17 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
                 fontSize: 12,
               }}
             >
-              {section.name || 'Reading'}
+              {section.name || section.code}
             </span>
             <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-primary)' }}>
-              Passage {part.number || pos.p + 1}
+              {t('next92_exam_part').replace('{n}', String(part.number || pos.p + 1))}
             </span>
           </div>
         </div>
 
-        {/* Markazda: Highlight va Izoh tugmalari */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <details className="cd-tool-disclosure">
+          <summary className="btn ghost">{t('next92_reading_tools')}</summary>
+          <div className="cd-tool-disclosure__panel">
           <div
             style={{
               display: 'inline-flex',
@@ -1010,46 +985,20 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
           >
             <FileText size={14} /> Izoh
           </button>
-        </div>
+          </div>
+        </details>
 
         {/* O'ngda: Sync holati, Taymer va Oltin Topshirish tugmasi */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="cd-session-status">
           <ExamSyncPill state={queue.state} labelOverride={saveLabel} onTakeover={handleTakeover} />
-          {sectionLeft != null && (
-            <span
-              style={{
-                fontFamily: 'JetBrains Mono, monospace',
-                fontWeight: 800,
-                fontSize: 16,
-                padding: '4px 12px',
-                borderRadius: 999,
-                background: sectionLeft < 300 ? 'rgba(239, 68, 68, 0.15)' : 'var(--bg-elevated)',
-                border: sectionLeft < 300 ? '1px solid #EF4444' : '1px solid var(--border-subtle)',
-                color: sectionLeft < 300 ? '#EF4444' : 'var(--text-primary)',
-                letterSpacing: '0.04em',
-              }}
-            >
-              ⏱ {fmt(sectionLeft)}
+          {visibleSeconds !== null && (
+            <span className={`cd-session-clock${visibleSeconds < 300 ? ' is-warning' : ''}`}
+              aria-label={t('next92_time_remaining')}>
+              <span aria-hidden="true">◷</span> {fmt(visibleSeconds)}
             </span>
           )}
-
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setConfirming(true)}
-            className="bento-btn bento-btn-gold"
-            style={{
-              height: 38,
-              padding: '0 16px',
-              fontSize: 13,
-              fontWeight: 800,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              boxShadow: '0 2px 10px rgba(245, 158, 11, 0.35)',
-            }}
-          >
-            <CheckCircle2 size={16} /> Topshirish
+          <button type="button" className="btn primary" disabled={submitting} onClick={() => setConfirming(true)}>
+            <CheckCircle2 size={16} aria-hidden="true" /> {t('take_finish')}
           </button>
         </div>
       </header>
@@ -1116,7 +1065,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             onClick={() => setPane('text')}
             style={{ flex: 1, borderRadius: 10, height: 42, fontWeight: 800 }}
           >
-            📖 Matn
+            {t('cd_text')}
           </button>
           <button
             type="button"
@@ -1126,52 +1075,15 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             onClick={() => setPane('questions')}
             style={{ flex: 1, borderRadius: 10, height: 42, fontWeight: 800 }}
           >
-            ❓ Savollar ({firstQNum}-{lastQNum})
+            {t('cd_questions_tab')} ({firstQNum}–{lastQNum})
           </button>
         </div>
       )}
 
-      {section.code === 'LISTENING' && (part.private_audio_url || part.audio_url) && (
+      {listeningPartId !== null && (
         <div className="cd-audio-bar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <audio
-              ref={audioRef}
-              className="cd-audio"
-              controls
-              preload="metadata"
-              src={part.private_audio_url || part.audio_url}
-              onPlay={() => {
-                const info = audioPlayInfo[part.id];
-                if (info && !info.canPlay) {
-                  audioRef.current?.pause();
-                  return;
-                }
-                const dur = audioRef.current?.duration && Number.isFinite(audioRef.current.duration)
-                  ? audioRef.current.duration
-                  : undefined;
-                TestsApi.listeningPlay(attemptId, part.id, dur)
-                  .then((res) => {
-                    setAudioPlayInfo((prev) => ({
-                      ...prev,
-                      [part.id]: { remaining: res.remaining_plays, canPlay: res.can_play },
-                    }));
-                  })
-                  .catch(() => {
-                    audioRef.current?.pause();
-                    setAudioPlayInfo((prev) => ({
-                      ...prev,
-                      [part.id]: { remaining: 0, canPlay: false },
-                    }));
-                  });
-              }}
-            />
-            {part.audio_play_limit != null && part.audio_play_limit > 0 && (
-              <span className="pill-badge" style={{ fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}>
-                {audioPlayInfo[part.id]
-                  ? `${t('eng_plays_left', 'Qolgan urinish')}: ${audioPlayInfo[part.id].remaining ?? 0}`
-                  : `${t('eng_play_limit', 'Limit')}: ${part.audio_play_limit}x`}
-              </span>
-            )}
+            <ListeningAudio key={listeningPartId} attemptId={attemptId} part={part} />
             {part.transcript && (
               <button
                 type="button"
@@ -1203,6 +1115,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
 
       <main
         ref={bodyRef}
+        id="main-content"
+        tabIndex={-1}
         className={hasText && !narrow ? 'cd-body with-passage is-resizable' : 'cd-body'}
         style={
           hasText && !narrow
@@ -1213,6 +1127,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
         {showText && (
           <article
             className="cd-passage"
+            tabIndex={0}
+            aria-label={t('cd_text')}
             onMouseUp={() => captureSelection(partPassages[0]?.id)}
             onTouchEnd={() => window.setTimeout(() => captureSelection(partPassages[0]?.id), 30)}
           >
@@ -1297,7 +1213,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             className="cd-split-handle"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Matn va savollar kengligini o'zgartirish"
+            aria-label={t('next92_resize_exam')}
             aria-valuemin={30}
             aria-valuemax={70}
             aria-valuenow={splitPct}
@@ -1308,21 +1224,24 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             onPointerCancel={onSplitPointerUp}
             onDoubleClick={() => setSplitPct(50)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') setSplitPct((v) => Math.max(30, v - 5));
-              if (e.key === 'ArrowRight') setSplitPct((v) => Math.min(70, v + 5));
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              e.preventDefault();
+              if (e.key === 'Home') setSplitPct(30);
+              else if (e.key === 'End') setSplitPct(70);
+              else setSplitPct((value) => Math.min(70, Math.max(30, value + (e.key === 'ArrowLeft' ? -5 : 5))));
             }}
           >
             <span aria-hidden="true" />
           </div>
         )}
         {showQuestions && (
-          <div className="cd-part">
+          <section className="cd-part" tabIndex={0} aria-label={t('cd_questions_tab')}>
             {part.title && <h2>{part.title}</h2>}
             {part.instructions && <p className="cd-instructions">{part.instructions}</p>}
             {section.code === 'LISTENING' && !part.audio_url && <p className="cd-notice">{t('cd_audio_missing')}</p>}
             {section.code === 'SPEAKING' && <p className="cd-notice">{t('cd_speaking_note')}</p>}
             {part.groups.map(renderGroup)}
-          </div>
+          </section>
         )}
       </main>
 
@@ -1560,6 +1479,77 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
       )}
     </div>
   );
+}
+
+/** Fetch private sound through the authenticated client and read the server schedule before playback. */
+function ListeningAudio({ attemptId, part }: { attemptId: string; part: CdPart }) {
+  const { t } = useLang();
+  const [source, setSource] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [schedule, setSchedule] = useState<{ remaining_plays: number | null; can_play: boolean }>();
+  const pending = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | undefined;
+    const controller = new AbortController();
+    const media = part.private_audio_url
+      ? TestsApi.listeningAudio(attemptId, part.id, controller.signal).then((blob) => {
+        if (!active) return '';
+        objectUrl = URL.createObjectURL(blob);
+        return objectUrl;
+      })
+      : Promise.resolve(part.audio_url);
+
+    Promise.all([media, TestsApi.listeningSchedule(attemptId, part.id)])
+      .then(([url, state]) => {
+        if (!active) return;
+        setSchedule(state);
+        setSource(url);
+      })
+      .catch(() => { if (active) setFailed(true); });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attemptId, part.id, part.audio_url, part.private_audio_url, retry]);
+
+  function handlePlay(audio: HTMLAudioElement) {
+    if (pending.current || !schedule?.can_play) {
+      audio.pause();
+      return;
+    }
+    pending.current = true;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : undefined;
+    TestsApi.listeningPlay(attemptId, part.id, duration)
+      .then((state) => setSchedule(state))
+      .catch(() => {
+        audio.pause();
+        if (audio.isConnected) setFailed(true);
+      })
+      .finally(() => { pending.current = false; });
+  }
+
+  if (failed) return <div role="alert" className="cd-notice">
+    {t('next92_audio_load_error')}{' '}
+    <button type="button" className="btn" onClick={() => {
+      setFailed(false);
+      setSource('');
+      setRetry((value) => value + 1);
+    }}>{t('error_retry')}</button>
+  </div>;
+  if (!source) return <p className="muted small" role="status">{t('loading')}</p>;
+
+  return <>
+    <audio className="cd-audio" controls controlsList="nodownload" preload="metadata" src={source}
+      onPlay={(event) => handlePlay(event.currentTarget)} onError={() => setFailed(true)} />
+    {schedule?.remaining_plays != null && <span className="pill-badge">
+      {t('eng_plays_left', 'Qolgan urinish')}: {schedule.remaining_plays}
+    </span>}
+  </>;
 }
 
 /** Speaking task: prompt, optional For/Against table, prep/answer timers, audio capture & exam upload. */

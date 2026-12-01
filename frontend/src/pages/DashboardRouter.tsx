@@ -2,7 +2,10 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { isPlatformAdmin } from '../lib/api';
 import Dashboard from './Dashboard';
-import TeacherDashboard from './TeacherDashboard';
+import { lazy, Suspense } from 'react';
+
+// Students never download the teacher workspace (and its charts vendor).
+const TeacherDashboard = lazy(() => import('./TeacherDashboard'));
 
 export default function DashboardRouter({ studentView = false }: { studentView?: boolean }) {
   const { user, loading } = useAuth();
@@ -33,7 +36,7 @@ export default function DashboardRouter({ studentView = false }: { studentView?:
 
   // 2. Teachers get the dedicated Teacher Dashboard (O'qituvchi Kabineti)
   if (user?.role === 'teacher') {
-    return <TeacherDashboard />;
+    return <Suspense fallback={null}><TeacherDashboard /></Suspense>;
   }
 
   // 3. Students get the standard Student Dashboard

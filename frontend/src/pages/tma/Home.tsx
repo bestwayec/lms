@@ -19,12 +19,14 @@ export default function Home({
   onProfileLoaded,
   onOpenTest,
   onNavigateClassroom,
+  onNavigateUzbek,
 }: {
   profile: TmaProfile | null;
   role?: 'admin' | 'teacher' | 'student';
   onProfileLoaded: (p: TmaProfile) => void;
   onOpenTest: (testId: number) => void;
   onNavigateClassroom?: () => void;
+  onNavigateUzbek?: () => void;
 }) {
   const { t } = useLang();
   const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
@@ -80,6 +82,133 @@ export default function Home({
 
   return (
     <div className="tma-slide">
+      {/* Classroom Quick Access Banner */}
+      {onNavigateClassroom && (
+        <button
+          type="button"
+          onClick={onNavigateClassroom}
+          className="tma-card tma-press tma-classroom-entry"
+          style={{
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 24 }}>🏫</span>
+              <div>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: 'var(--tma-info-title)' }}>
+                  {t('my_classrooms') || 'Mening sinfxonalarim'}
+                </p>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--tma-info-sub)' }}>
+                  {t('tma_classroom_subtitle')}
+                </p>
+              </div>
+            </div>
+            <span style={{ color: 'var(--tma-info-sub)', fontWeight: 700, fontSize: 14 }}>→</span>
+          </div>
+        </button>
+      )}
+
+      {onNavigateUzbek && (
+        <button type="button" onClick={onNavigateUzbek} className="tma-card tma-press tma-uzbek-entry">
+          <span className="tma-uzbek-entry__icon" aria-hidden="true">📘</span>
+          <span className="tma-uzbek-entry__text">
+            <b>{t('studio_subject_uzbek', 'Ona tili va adabiyot')}</b>
+            <span>{t('tma_uz_entry_sub', 'National Certificate, attestation, topic tests, essays, revision')}</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+      )}
+
+      {/* Test Catalog with 5 Category Chips */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <h2 className="tma-h3" style={{ margin: 0 }}>{t('available_tests')}</h2>
+        <span style={{ fontSize: 12, color: 'var(--tma-muted)' }}>
+          {filteredTests.length} {t('tma_available_count')}
+        </span>
+      </div>
+
+      <div className="tma-chips-row">
+        <button
+          className={`tma-chip ${categoryFilter === 'all' ? 'on' : ''}`}
+          aria-pressed={categoryFilter === 'all'}
+          onClick={() => setCategoryFilter('all')}
+        >
+          {t('all_categories') || 'Barchasi'}
+        </button>
+        <button
+          className={`tma-chip ${categoryFilter === 'topic_test' ? 'on' : ''}`}
+          aria-pressed={categoryFilter === 'topic_test'}
+          onClick={() => setCategoryFilter('topic_test')}
+        >
+          {t('cat_topic_test')}
+        </button>
+        <button
+          className={`tma-chip ${categoryFilter === 'attestation' ? 'on' : ''}`}
+          aria-pressed={categoryFilter === 'attestation'}
+          onClick={() => setCategoryFilter('attestation')}
+        >
+          {t('cat_attestation')}
+        </button>
+        <button
+          className={`tma-chip ${categoryFilter === 'full_mock' ? 'on' : ''}`}
+          aria-pressed={categoryFilter === 'full_mock'}
+          onClick={() => setCategoryFilter('full_mock')}
+        >
+          {t('cat_full_mock')}
+        </button>
+        <button
+          className={`tma-chip ${categoryFilter === 'national_cert' ? 'on' : ''}`}
+          aria-pressed={categoryFilter === 'national_cert'}
+          onClick={() => setCategoryFilter('national_cert')}
+        >
+          {t('cat_national_cert')}
+        </button>
+      </div>
+
+      <div className="tma-list tma-test-list">
+        {filteredTests.length === 0 && (
+          <div className="tma-empty">
+            {categoryFilter === 'all' ? t('tma_no_tests') : t('cat_empty')}
+          </div>
+        )}
+        {filteredTests.slice(0, 15).map((item) => (
+          <button key={item.id} onClick={() => onOpenTest(item.id)} className="tma-card tma-press">
+            <div className="tma-row">
+              <div className="tma-ico" style={{ background: 'rgba(59,130,246,0.2)' }}>📝</div>
+              <div className="tma-grow">
+                <p className="tma-title">{item.title}</p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  <span className={`tma-badge ${DIFF_CLASS[item.difficulty] ?? ''}`}>
+                    {DIFF_LABEL[item.difficulty] ?? item.difficulty}
+                  </span>
+                  {item.assessment_category && (
+                    <span
+                      className="tma-badge"
+                      style={{ background: 'rgba(200, 146, 42, 0.18)', color: 'var(--tma-gold, #d97706)' }}
+                    >
+                      {item.assessment_category === 'topic_test'
+                        ? t('cat_topic_test')
+                        : item.assessment_category === 'full_mock'
+                        ? t('cat_full_mock')
+                        : item.assessment_category === 'attestation'
+                        ? t('cat_attestation')
+                        : item.assessment_category === 'national_cert'
+                        ? t('cat_national_cert')
+                        : t('cat_quiz')}
+                    </span>
+                  )}
+                  <span className="tma-sub">
+                    {item.total_questions} {t('tma_questions_count')} · {item.time_limit_minutes ? `${item.time_limit_minutes} ${t('tma_minutes_short')}` : t('tma_unlimited')}
+                  </span>
+                </div>
+              </div>
+              <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
       {/* English Learning Center Quick Access Card (Student & Teacher) */}
       <div className="tma-card" style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -206,40 +335,6 @@ export default function Home({
         </div>
       )}
 
-      {/* Classroom Quick Access Banner */}
-      {onNavigateClassroom && (
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={onNavigateClassroom}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onNavigateClassroom();
-          }}
-          className="tma-card tma-press"
-          style={{
-            marginBottom: 20,
-            background: 'var(--tma-info-bg)',
-            borderColor: 'var(--tma-info-border)',
-            cursor: 'pointer',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 24 }}>🏫</span>
-              <div>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: 'var(--tma-info-title)' }}>
-                  {t('my_classrooms') || 'Mening sinfxonalarim'}
-                </p>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--tma-info-sub)' }}>
-                  {t('tma_classroom_subtitle')}
-                </p>
-              </div>
-            </div>
-            <span style={{ color: 'var(--tma-info-sub)', fontWeight: 700, fontSize: 14 }}>→</span>
-          </div>
-        </div>
-      )}
-
       {/* Top Stats */}
       <div className="tma-grid2">
         <div className="tma-stat">
@@ -258,90 +353,6 @@ export default function Home({
           <p>{t('tma_stats_certs')}</p>
           <b style={{ color: 'var(--tma-gold)' }}>{profile.stats.certificates ?? 0}</b>
         </div>
-      </div>
-
-      {/* Test Catalog with 5 Category Chips */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <h3 className="tma-h3" style={{ margin: 0 }}>{t('available_tests')}</h3>
-        <span style={{ fontSize: 12, color: 'var(--tma-muted)' }}>
-          {filteredTests.length} {t('tma_available_count')}
-        </span>
-      </div>
-
-      <div className="tma-chips-row">
-        <button
-          className={`tma-chip ${categoryFilter === 'all' ? 'on' : ''}`}
-          onClick={() => setCategoryFilter('all')}
-        >
-          {t('all_categories') || 'Barchasi'}
-        </button>
-        <button
-          className={`tma-chip ${categoryFilter === 'topic_test' ? 'on' : ''}`}
-          onClick={() => setCategoryFilter('topic_test')}
-        >
-          📚 {t('cat_topic_test')}
-        </button>
-        <button
-          className={`tma-chip ${categoryFilter === 'attestation' ? 'on' : ''}`}
-          onClick={() => setCategoryFilter('attestation')}
-        >
-          🎓 {t('cat_attestation')}
-        </button>
-        <button
-          className={`tma-chip ${categoryFilter === 'full_mock' ? 'on' : ''}`}
-          onClick={() => setCategoryFilter('full_mock')}
-        >
-          ⏱ {t('cat_full_mock')}
-        </button>
-        <button
-          className={`tma-chip ${categoryFilter === 'national_cert' ? 'on' : ''}`}
-          onClick={() => setCategoryFilter('national_cert')}
-        >
-          🏅 {t('cat_national_cert')}
-        </button>
-      </div>
-
-      <div className="tma-list">
-        {filteredTests.length === 0 && (
-          <div className="tma-empty">
-            {categoryFilter === 'all' ? t('tma_no_tests') : t('cat_empty')}
-          </div>
-        )}
-        {filteredTests.slice(0, 15).map((item) => (
-          <button key={item.id} onClick={() => onOpenTest(item.id)} className="tma-card tma-press">
-            <div className="tma-row">
-              <div className="tma-ico" style={{ background: 'rgba(59,130,246,0.2)' }}>📝</div>
-              <div className="tma-grow">
-                <p className="tma-title">{item.title}</p>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                  <span className={`tma-badge ${DIFF_CLASS[item.difficulty] ?? ''}`}>
-                    {DIFF_LABEL[item.difficulty] ?? item.difficulty}
-                  </span>
-                  {item.assessment_category && (
-                    <span
-                      className="tma-badge"
-                      style={{ background: 'rgba(200, 146, 42, 0.18)', color: 'var(--tma-gold, #d97706)' }}
-                    >
-                      {item.assessment_category === 'topic_test'
-                        ? t('cat_topic_test')
-                        : item.assessment_category === 'full_mock'
-                        ? t('cat_full_mock')
-                        : item.assessment_category === 'attestation'
-                        ? t('cat_attestation')
-                        : item.assessment_category === 'national_cert'
-                        ? t('cat_national_cert')
-                        : t('cat_quiz')}
-                    </span>
-                  )}
-                  <span className="tma-sub">
-                    {item.total_questions} {t('tma_questions_count')} · {item.time_limit_minutes ? `${item.time_limit_minutes} ${t('tma_minutes_short')}` : t('tma_unlimited')}
-                  </span>
-                </div>
-              </div>
-              <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
-            </div>
-          </button>
-        ))}
       </div>
 
       {/* Recent Results */}

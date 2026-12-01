@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
  *   F  a PRO outsider gets only explicitly published paid-catalog tests
  */
 
-const API = 'http://127.0.0.1:8000';
+const API = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000';
 const PASSWORD = 'E2e-Journey-2026!';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const FX = process.env.E2E_FIXTURES || '/tmp/e2e-fixtures';
@@ -191,7 +191,7 @@ test('Scenario C: PowerPoint import — slides, table questions, notes key, imag
   }
   await page.getByRole('button', { name: /Keyingisi: Tekshirish/ }).click();
   await page.getByRole('button', { name: /^E'lon qilish$/ }).first().click();
-  await expect(page.getByRole('button', { name: 'Biriktirish' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Biriktirish' })).toBeVisible();
   await page.context().close();
 });
 

@@ -53,10 +53,10 @@ const testsLinkClass = (pathname: string) => ({ isActive }: { isActive: boolean 
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <>
+    <div className="side-group">
       <p className="side-section">{title}</p>
       {children}
-    </>
+    </div>
   );
 }
 
@@ -65,6 +65,8 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/users', 'users'],
   ['/panel/teachers', 'manage_teachers'],
   ['/panel/branches', 'branches'],
+  ['/panel/resources', 'rc_title'],
+  ['/uzbek', 'uzc_nav'],
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
   ['/panel/billing', 'bl_title'],
@@ -192,7 +194,7 @@ export default function Layout() {
   if (examFocus) {
     return (
       <div className="app exam-focus">
-        <main id="main-content" className="content exam-focus-content">
+        <main id="main-content" className="content exam-focus-content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>
@@ -200,7 +202,7 @@ export default function Layout() {
   }
 
   return (
-    <div className={`app${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
+    <div className={`app gx-workspace${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} data-workspace={workspace}>
       <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Yon boshqaruv menyusi">
         <Link
           to={user ? workspaceLanding(workspace, user) : '/'}
@@ -231,10 +233,13 @@ export default function Layout() {
 
         <nav className="side-nav" aria-label="Ilova bo'limlari">
           {workspace === 'admin' && (
+            <>
             <Section title={t('panel', 'Tizim Boshqaruvi')}>
               <NavLink to="/panel" end className={linkClass} onClick={close} title={t('panel_dashboard', 'Boshqaruv Paneli')}>
                 <ShieldCheckIcon size={16} className="ico" /> <span className="side-label">{t('panel_dashboard', 'Boshqaruv Paneli')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('users')}>
               <NavLink to="/panel/users" className={linkClass} onClick={close} title={t('users', 'Foydalanuvchilar')}>
                 <UsersIcon size={16} className="ico" /> <span className="side-label">{t('users', 'Foydalanuvchilar')}</span>
               </NavLink>
@@ -244,12 +249,17 @@ export default function Layout() {
               <NavLink to="/enterprise" className={linkClass} onClick={close} title={t('enterprise_title', "O'quv Markazlari")}>
                 <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('enterprise_title', "O'quv Markazlari")}</span>
               </NavLink>
+              <NavLink to="/panel/resources" className={linkClass} onClick={close} title={t('rc_title', 'Resource Center')}>
+                <ShieldCheckIcon size={16} className="ico" /> <span className="side-label">{t('rc_title', 'Resource Center')}</span>
+              </NavLink>
               <NavLink to="/panel/branches" className={linkClass} onClick={close} title={t('branches', 'Filiallar')}>
                 <HomeIcon size={16} className="ico" /> <span className="side-label">{t('branches', 'Filiallar')}</span>
               </NavLink>
               <NavLink to="/panel/groups" className={linkClass} onClick={close} title={t('groups', 'Guruhlar')}>
                 <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('groups', 'Guruhlar')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('tests')}>
               <NavLink to="/panel/tests" className={linkClass} onClick={close} title={t('all_tests_control', 'Barcha Testlar')}>
                 <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('all_tests_control', 'Barcha Testlar')}</span>
               </NavLink>
@@ -259,6 +269,8 @@ export default function Layout() {
               <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('teacher_queue', 'Esse Tekshiruvi')}>
                 <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('teacher_queue', 'Esse Tekshiruvi')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('analytics')}>
               <NavLink to="/panel/tuition" className={linkClass} onClick={close} title={t('tuition_title', "To'lovlar va Cheklar")}>
                 <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lovlar va Cheklar")}</span>
               </NavLink>
@@ -272,9 +284,11 @@ export default function Layout() {
                 <MailIcon size={16} className="ico" /> <span className="side-label">{t('fbi_title', 'Fikrlar va Murojaatlar')}</span>
               </NavLink>
             </Section>
+            </>
           )}
 
           {workspace === 'teacher' && (
+            <>
             <Section title={t('role_teacher', "O'qituvchi Kabineti")}>
               <NavLink to={workspaceLanding(workspace, user)} end className={linkClass} onClick={close} title={t('teacher_cabinet', "O'qituvchi Kabineti")}>
                 <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('teacher_cabinet', "O'qituvchi Kabineti")}</span>
@@ -282,6 +296,8 @@ export default function Layout() {
               <NavLink to="/groups" className={linkClass} onClick={close} title={t('my_groups', 'Mening Guruhlarim')}>
                 <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('my_groups', 'Mening Guruhlarim')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('tests')}>
               <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Test Studio')}>
                 <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Test Studio')}</span>
               </NavLink>
@@ -291,6 +307,8 @@ export default function Layout() {
               <NavLink to="/tests" className={testsLinkClass(pathname)} onClick={close} title={t('my_tests', 'Mening Testlarim')}>
                 <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('my_tests', 'Mening Testlarim')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('analytics')}>
               <NavLink to="/teacher/finance" className={linkClass} onClick={close} title={t('tuition_title', "To'lov va Davomat")}>
                 <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lov va Davomat")}</span>
               </NavLink>
@@ -310,6 +328,7 @@ export default function Layout() {
                 <UploadIcon size={16} className="ico" /> <span className="side-label">CSV Import</span>
               </NavLink>
             </Section>
+            </>
           )}
 
           {workspace === 'student' && (
@@ -341,6 +360,11 @@ export default function Layout() {
               <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
                 <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
               </NavLink>
+              {activeSubject === 'uzbek' && (
+                <NavLink to="/uzbek" className={linkClass} onClick={close} title={t('uzc_nav', 'Ona tili markazi')}>
+                  <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('uzc_nav', 'Ona tili markazi')}</span>
+                </NavLink>
+              )}
               {activeSubject === 'english' && (
                 <>
                   <NavLink to="/english" className={linkClass} onClick={close} title={t('english_center_nav', 'English Center')}>
@@ -390,11 +414,11 @@ export default function Layout() {
           onToggleSidebar={toggleSidebar}
         />
         {showSubjectSwitcher && (
-          <div className="tb-subject md:hidden flex items-center w-full bg-white/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800/60 backdrop-blur-md">
+          <div className="tb-subject gx-subject-rail md:hidden">
             <SubjectSwitcher variant="seg" />
           </div>
         )}
-        <main id="main-content" className="content">
+        <main id="main-content" className="content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>

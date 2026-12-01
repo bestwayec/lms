@@ -1,0 +1,285 @@
+"""Teacher exam analytics 3.0 for a test the teacher owns.
+
+Builds on ``studio_service.item_analysis`` (per-question accuracy, distribution,
+topics, correctness matrix) and adds: assignment status per student, answer
+option distributions, the most frequently missed questions, a per-student
+drill-down with the student's answer and the key, and CSV / XLSX / PDF exports.
+
+Only real, non-voided attempts count. Each student's latest attempt is used.
+Callers must resolve ``test`` through the teacher's own tests and ``group``
+through the teacher's groups, which keeps ownership and center isolation.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from collections import Counter, defaultdict
+from typing import Any
+
+from apps.tests.models import Question, StudentAnswer, Test, TestAttempt
+from apps.tests.question_review import LETTERS
+
+STATUS_ORDER = ("completed", "pending_grading", "expired", "in_progress", "not_started")
+
+
+def _assigned_students(test: Test, group=None):
+    from apps.accounts.models import User
+    from apps.courses.models import Homework
+
+    if group is not None:
+        return list(group.students.order_by("first_name", "last_name", "email"))
+    ids: set[int] = set()
+    for hw in Homework.objects.filter(test=test).exclude(status="cancelled").select_related("group"):
+        if hw.group_id:
+            ids.update(hw.group.students.values_list("id", flat=True))
+        if hw.student_id:
+            ids.add(hw.student_id)
+    ids.update(TestAttempt.objects.filter(test=test, is_preview=False).values_list("student_id", flat=True))
+    return list(User.objects.filter(pk__in=ids).order_by("first_name", "last_name", "email"))
+
+
+def _latest_attempts(test: Test, student_ids) -> dict[int, TestAttempt]:
+    latest: dict[int, TestAttempt] = {}
+    attempts = TestAttempt.objects.filter(
+        test=test, is_preview=False, voided_at__isnull=True, student_id__in=student_ids,
+    ).exclude(status=TestAttempt.Status.CANCELLED).order_by("student_id", "-started_at", "-pk")
+    for attempt in attempts:
+        latest.setdefault(attempt.student_id, attempt)
+    return latest
+
+
+def _state(attempt: TestAttempt | None) -> str:
+    if attempt is None:
+        return "not_started"
+    return {
+        TestAttempt.Status.COMPLETED: "completed",
+        TestAttempt.Status.TIMEOUT: "expired",
+        TestAttempt.Status.PENDING_GRADING: "pending_grading",
+        TestAttempt.Status.IN_PROGRESS: "in_progress",
+    }.get(attempt.status, "not_started")
+
+
+def completion(test: Test, group=None) -> dict[str, Any]:
+    students = _assigned_students(test, group)
+    latest = _latest_attempts(test, [s.pk for s in students])
+    rows = []
+    for student in students:
+        attempt = latest.get(student.pk)
+        state = _state(attempt)
+        rows.append({
+            "student_id": student.pk,
+            "student": student.get_full_name() or student.email,
+            "state": state,
+            "attempt_id": attempt.pk if attempt else None,
+            "percentage": float(attempt.percentage) if attempt and state in ("completed", "expired") else None,
+            "started_at": attempt.started_at if attempt else None,
+            "completed_at": attempt.completed_at if attempt else None,
+        })
+    counts = Counter(r["state"] for r in rows)
+    return {"students": rows, "counts": {k: counts.get(k, 0) for k in STATUS_ORDER}, "total": len(rows)}
+
+
+def _finished(latest: dict[int, TestAttempt]) -> list[TestAttempt]:
+    return [a for a in latest.values() if a.status in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT,
+                                                         TestAttempt.Status.PENDING_GRADING)]
+
+
+def option_distribution(test: Test, attempts: list[TestAttempt]) -> list[dict[str, Any]]:
+    questions = list(test.questions.prefetch_related("choices").order_by("position"))
+    picks: dict[int, Counter] = defaultdict(Counter)
+    blanks: Counter = Counter()
+    answered: set[tuple[int, int]] = set()
+    for answer in StudentAnswer.objects.filter(attempt__in=attempts).prefetch_related("selected_choices"):
+        chosen = list(answer.selected_choices.all())
+        if chosen:
+            answered.add((answer.attempt_id, answer.question_id))
+            for choice in chosen:
+                picks[answer.question_id][choice.pk] += 1
+        elif (answer.text_answer or "").strip():
+            answered.add((answer.attempt_id, answer.question_id))
+    out = []
+    for index, q in enumerate(questions, start=1):
+        choices = sorted(q.choices.all(), key=lambda c: (c.position, c.pk))
+        if not choices:
+            continue
+        blanks[q.pk] = sum(1 for a in attempts if (a.pk, q.pk) not in answered)
+        out.append({
+            "question_id": q.pk,
+            "number": (q.config or {}).get("number") or index,
+            "text": q.text[:160],
+            "options": [
+                {"letter": LETTERS[i] if i < len(LETTERS) else str(i + 1), "text": c.text.strip()[:120],
+                 "is_correct": c.is_correct, "count": picks[q.pk].get(c.pk, 0)}
+                for i, c in enumerate(choices)
+            ],
+            "blank": blanks[q.pk],
+            "total": len(attempts),
+        })
+    return out
+
+
+def most_missed(items: list[dict[str, Any]], limit: int = 10) -> list[dict[str, Any]]:
+    rows = [
+        {**item, "missed": item["total"] - item["correct"]}
+        for item in items if item.get("total")
+    ]
+    return sorted(rows, key=lambda r: (-r["missed"], r["number"]))[:limit]
+
+
+def _answer_text(question: Question, answer: StudentAnswer | None) -> str:
+    if answer is None:
+        return ""
+    chosen = sorted(answer.selected_choices.all(), key=lambda c: (c.position, c.pk))
+    if chosen:
+        ordered = sorted(question.choices.all(), key=lambda c: (c.position, c.pk))
+        letters = {c.pk: LETTERS[i] for i, c in enumerate(ordered) if i < len(LETTERS)}
+        return ", ".join(f"{letters.get(c.pk, '?')}) {c.text.strip()}" for c in chosen)
+    gaps = [g.response_text for g in answer.gap_responses.all() if g.response_text]
+    if gaps:
+        return " | ".join(gaps)
+    return (answer.text_answer or answer.written_text or "").strip()
+
+
+def _key_text(question: Question) -> str:
+    ordered = sorted(question.choices.all(), key=lambda c: (c.position, c.pk))
+    correct = [f"{LETTERS[i]}) {c.text.strip()}" for i, c in enumerate(ordered) if c.is_correct and i < len(LETTERS)]
+    if correct:
+        return ", ".join(correct)
+    if question.correct_text:
+        return question.correct_text.replace("|", " / ")
+    return " / ".join(b.answer_text for b in question.gap_blanks.all() if b.answer_text)
+
+
+def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
+    """Every question with the student's answer and the key (teacher view)."""
+    answers = {
+        a.question_id: a
+        for a in StudentAnswer.objects.filter(attempt=attempt).prefetch_related("selected_choices", "gap_responses")
+    }
+    rows = []
+    questions = test.questions.prefetch_related("choices", "gap_blanks").select_related("section").order_by("position")
+    for index, q in enumerate(questions, start=1):
+        answer = answers.get(q.pk)
+        given = _answer_text(q, answer)
+        if q.question_type in ("written", "SPEAKING_PROMPT"):
+            state = "written" if given else "unanswered"
+        elif not given:
+            state = "unanswered"
+        else:
+            state = "correct" if answer and answer.is_correct else "incorrect"
+        rows.append({
+            "question_id": q.pk,
+            "number": (q.config or {}).get("number") or index,
+            "text": q.text[:500],
+            "section": q.section.name if q.section_id else "",
+            "topic": (q.config or {}).get("topic", ""),
+            "points": q.points,
+            "state": state,
+            "answer": given[:500],
+            "key": _key_text(q)[:500],
+            "explanation": (q.explanation or "")[:1000],
+        })
+    counts = Counter(r["state"] for r in rows)
+    return {
+        "attempt_id": attempt.pk,
+        "student": attempt.student.get_full_name() or attempt.student.email,
+        "status": attempt.status,
+        "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
+        "counts": {k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
+        "questions": rows,
+        "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered")],
+    }
+
+
+def exam_report(test: Test, group=None) -> dict[str, Any]:
+    from apps.tests.studio_service import item_analysis
+
+    base = item_analysis(test, group=group)
+    status = completion(test, group)
+    latest = _latest_attempts(test, [r["student_id"] for r in status["students"]])
+    base["completion"] = status
+    base["options"] = option_distribution(test, _finished(latest))
+    base["most_missed"] = most_missed(base["items"])
+    return base
+
+
+# ---------------------------------------------------------------------------
+# Exports
+# ---------------------------------------------------------------------------
+def _group_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    header = ["Student", "Status", "Percentage", "Started", "Completed"]
+    rows = [
+        [s["student"], s["state"], s["percentage"] if s["percentage"] is not None else "",
+         s["started_at"].strftime("%Y-%m-%d %H:%M") if s["started_at"] else "",
+         s["completed_at"].strftime("%Y-%m-%d %H:%M") if s["completed_at"] else ""]
+        for s in report["completion"]["students"]
+    ]
+    return header, rows
+
+
+def _student_rows(review: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    header = ["No", "Section", "Topic", "Status", "Student answer", "Correct answer", "Points"]
+    rows = [[q["number"], q["section"], q["topic"], q["state"], q["answer"], q["key"], q["points"]]
+            for q in review["questions"]]
+    return header, rows
+
+
+def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes, str, str]:
+    """Return (content, content type, file extension)."""
+    from apps.core.spreadsheet import safe_row
+
+    header, rows = _group_rows(data) if kind == "group" else _student_rows(data)
+    if fmt == "csv":
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(header)
+        for row in rows:
+            writer.writerow(safe_row(row))
+        return ("﻿" + buffer.getvalue()).encode("utf-8"), "text/csv; charset=utf-8", "csv"
+    if fmt == "xlsx":
+        from openpyxl import Workbook
+
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Report"
+        sheet.append([title[:200]])
+        sheet.append(header)
+        for row in rows:
+            sheet.append(safe_row(row))
+        if kind == "group":
+            items = book.create_sheet("Questions")
+            items.append(["No", "Question", "Topic", "Correct", "Answered", "Students", "Accuracy %"])
+            for item in data.get("items", []):
+                items.append(safe_row([item["number"], item["text"], item["topic"], item["correct"], item["answered"],
+                                       item["total"], item["accuracy"] if item["accuracy"] is not None else ""]))
+        out = io.BytesIO()
+        book.save(out)
+        return out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+    if fmt == "pdf":
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        out = io.BytesIO()
+        doc = SimpleDocTemplate(out, pagesize=landscape(A4), title=title[:200])
+        styles = getSampleStyleSheet()
+        cell = styles["BodyText"]
+        cell.fontSize = 8
+        story = [Paragraph(title[:200].replace("&", "&amp;").replace("<", "&lt;"), styles["Heading2"]), Spacer(1, 8)]
+        table_rows = [header] + [
+            [Paragraph(str(v).replace("&", "&amp;").replace("<", "&lt;"), cell) for v in row] for row in rows
+        ]
+        table = Table(table_rows, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f3b2d")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(table)
+        doc.build(story)
+        return out.getvalue(), "application/pdf", "pdf"
+    raise ValueError("Unsupported format.")

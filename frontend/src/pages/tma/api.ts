@@ -3,7 +3,7 @@
  * Auth: JWT Bearer via the shared api() (auto refresh). All responses are
  * raw shapes (JsonResponse / DRF Response without envelope).
  */
-import { api } from '../../lib/api';
+import { api, apiErrorBody } from '../../lib/api';
 import type { StudentInsightsResponse } from '../../lib/api';
 
 export interface TmaTestSummary {
@@ -162,7 +162,15 @@ export interface TmaEssayResult {
 
 /** Extract a human message from api() failures ({error} or {detail} bodies). */
 export function tmaErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) {
+  // Prefer the server's human-readable message over machine codes such as LIMIT_EXCEEDED.
+  const body = apiErrorBody(err);
+  if (body) {
+    for (const key of ['message', 'error'] as const) {
+      const value = body[key];
+      if (typeof value === 'string' && value && !/^[A-Z_]+$/.test(value)) return value;
+    }
+  }
+  if (err instanceof Error && err.message && !/^[A-Z_]+$/.test(err.message)) {
     const msg = err.message;
     if (msg.startsWith('{')) {
       try {

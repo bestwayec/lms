@@ -1699,24 +1699,10 @@ export default function TakeTest() {
   return (
     <div className="take-test-page-container">
       {/* Sticky Top Bar for Exam Runner */}
-      <div
-        className="take-test-sticky-top"
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 40,
-          background: 'var(--topbar-bg)',
-          backdropFilter: 'blur(16px)',
-          border: '1px solid var(--border-subtle)',
-          padding: '8px 12px 6px',
-          boxShadow: 'var(--card-shadow)',
-          borderRadius: 14,
-          marginBottom: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'nowrap' }}>
+      <header className="take-test-sticky-top">
+        <div className="gx-exam-toolbar">
           {/* Back button with safe exit confirmation + Zen Question Info */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <div className="gx-exam-toolbar__back">
             <button
               type="button"
               aria-label={t('exit', 'Chiqish')}
@@ -1771,7 +1757,7 @@ export default function TakeTest() {
           </div>
 
           {/* Center: Timer & Network Badges */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+          <div className="gx-exam-toolbar__time">
             {remaining !== null && (
               <span
                 className={`timer${timerClass ? ` ${timerClass}` : ''}`}
@@ -1792,8 +1778,6 @@ export default function TakeTest() {
                     ? '1.5px solid #ef4444'
                     : '1px solid rgba(255, 255, 255, 0.15)',
                   color: isTimeCritical ? 'var(--danger-text)' : 'var(--warning-text)',
-                  animation: isTimeCritical ? 'cd-pulse 1s ease-in-out infinite' : 'none',
-                  boxShadow: isTimeCritical ? '0 0 12px rgba(239, 68, 68, 0.5)' : 'none',
                 }}
               >
                 <ClockIcon size={14} className="ico" />
@@ -1865,7 +1849,7 @@ export default function TakeTest() {
           </div>
 
           {/* Right: subject-permitted tools (examToolPolicy) & question counter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div className="gx-exam-toolbar__tools">
             {tools.periodicTable && (
             <button
               type="button"
@@ -1959,28 +1943,9 @@ export default function TakeTest() {
           </div>
         </div>
 
-        {/* Linear Progress Bar */}
-        <div
-          style={{
-            height: 4,
-            width: '100%',
-            background: 'rgba(255, 255, 255, 0.08)',
-            borderRadius: 999,
-            marginTop: 6,
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              height: '100%',
-              width: `${(answeredCount / Math.max(attempt.questions.length, 1)) * 100}%`,
-              background: 'linear-gradient(90deg, #f59e0b, #10b981)',
-              borderRadius: 999,
-              transition: 'width 0.3s ease',
-            }}
-          />
-        </div>
-      </div>
+        <progress className="gx-exam-progress" aria-label={t('take_answered_stat')}
+          max={Math.max(attempt.questions.length, 1)} value={answeredCount} />
+      </header>
 
       <h1 className="take-test-title" style={{ fontSize: isMobile ? '1.1rem' : '1.35rem', marginBottom: 12 }}>
         {attempt.test_title}

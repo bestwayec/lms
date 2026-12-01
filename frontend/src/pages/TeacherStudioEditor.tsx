@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -26,6 +26,7 @@ import AnswerMatrix from '../components/studio/AnswerMatrix';
 import StudentPreview from '../components/studio/StudentPreview';
 import AssignDialog from '../components/studio/AssignDialog';
 import QuestionBank from '../components/studio/QuestionBank';
+import ProfileCheck from '../components/studio/ProfileCheck';
 import {
   ASSESSMENT_CATEGORIES,
   BLOCK_TYPES,
@@ -101,9 +102,11 @@ export default function TeacherStudioEditor() {
 
 function TeacherStudioEditorBody({ id }: { id?: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useLang();
+  const justPublished = Boolean(id && location.state?.studioPublished);
 
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(id ? 2 : 1);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(justPublished ? 3 : id ? 2 : 1);
   const [meta, setMeta] = useState<Meta>({
     title: '',
     subject: 'uzbek',
@@ -126,10 +129,12 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
   const [loading, setLoading] = useState(Boolean(id));
   const [busy, setBusy] = useState<'save' | 'publish' | 'parse' | 'import' | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(justPublished ? t('studio_published') : null);
   const [dirty, setDirty] = useState(false);
-  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignOpen, setAssignOpen] = useState(justPublished);
   const [pane, setPane] = useState<'edit' | 'preview'>('edit');
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const blockTarget = useRef<number | undefined>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const validateTimer = useRef<number | null>(null);
@@ -343,7 +348,8 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     [meta.subject],
   );
 
-  const save = useCallback(async (): Promise<StudioDetail | null> => {
+  const recordId = id ?? detail?.test.id;
+  const save = useCallback(async (navigateOnCreate = true): Promise<StudioDetail | null> => {
     if (!meta.title.trim()) {
       setErr(t('studio_err_title_required', 'Test nomini kiritish majburiy!'));
       setWizardStep(1);
@@ -353,7 +359,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     setErr(null);
     try {
       const payload = { ...meta, title: meta.title.trim(), blocks };
-      const d = id ? await StudioApi.update(id, payload) : await StudioApi.create(payload);
+      const d = recordId ? await StudioApi.update(recordId, payload) : await StudioApi.create(payload);
       try {
         localStorage.removeItem(draftKey);
         setRecoverableDraft(null);
@@ -362,7 +368,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
       }
       applyDetail(d);
       setNotice(t('studio_saved', 'O‘zgarishlar saqlandi!'));
-      if (!id) navigate(`/teacher/studio/${d.test.id}/edit`, { replace: true });
+      if (!id && navigateOnCreate) navigate(`/teacher/studio/${d.test.id}/edit`, { replace: true });
       return d;
     } catch (e) {
       setErr(errText(e, t));
@@ -370,15 +376,19 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     } finally {
       setBusy(null);
     }
-  }, [id, meta, blocks, applyDetail, navigate, t, draftKey]);
+  }, [id, recordId, meta, blocks, applyDetail, navigate, t, draftKey]);
 
   const publish = async () => {
-    const saved = dirty || !detail ? await save() : detail;
+    const saved = dirty || !detail ? await save(false) : detail;
     if (!saved) return;
     setBusy('publish');
     setErr(null);
     try {
       const d = await StudioApi.publish(saved.test.id);
+      if (!id) {
+        navigate(`/teacher/studio/${d.test.id}/edit`, { replace: true, state: { studioPublished: true } });
+        return;
+      }
       applyDetail(d);
       setNotice(t('studio_published', 'Test muvaffaqiyatli nashr qilindi!'));
       setAssignOpen(true);
@@ -474,6 +484,20 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
   );
   const published = detail?.test.status === 'published';
   const locked = detail ? !detail.test.editable : false;
+
+  useEffect(() => {
+    if (blockTarget.current === undefined || wizardStep !== 2 || tab !== 'blocks' || pane !== 'edit') return;
+    document.getElementById(`studio-block-${blockTarget.current}`)?.focus();
+    blockTarget.current = undefined;
+  }, [wizardStep, tab, pane]);
+
+  function jumpToBlock(index: number) {
+    setPane('edit');
+    setTab('blocks');
+    setOutlineOpen(false);
+    if (tab === 'blocks' && pane === 'edit') document.getElementById(`studio-block-${index}`)?.focus();
+    else blockTarget.current = index;
+  }
 
   if (loading) {
     return (
@@ -903,7 +927,28 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             </button>
           </div>
 
-          <div className={`studio-split is-${pane}`}>
+          <div className={`studio-split studio-split--outline is-${pane}`}>
+            {blocks.length > 0 && (
+              <nav className={`studio-outline${outlineOpen ? ' is-open' : ''}`} aria-label={t('next92_question_nav')}>
+                <button className="btn studio-outline__toggle" type="button" aria-expanded={outlineOpen}
+                  aria-controls="studio-outline-list" onClick={() => setOutlineOpen(!outlineOpen)}>
+                  {t('next92_question_nav')}
+                </button>
+                <div id="studio-outline-list" className="studio-outline__list">
+                  <h2>{t('next92_question_nav')}</h2>
+                  <ol>
+                    {blocks.map((block, index) => (
+                      <li key={block.key}>
+                        <button className="btn ghost" type="button" onClick={() => jumpToBlock(index)}>
+                          <span>{index + 1}</span> {block.title || t(`studio_type_${block.type}`, block.type)}
+                          {issuesByBlock.has(index) && <AlertTriangle size={14} aria-label={t('studio_checklist')} />}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </nav>
+            )}
             <div className="studio-split__edit">
               <div className="studio-tabs" role="tablist" style={{ flexWrap: 'wrap' }}>
                 <button
@@ -1322,6 +1367,10 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             {meta.description && <p style={{ margin: '12px 0 0', fontSize: '0.9rem' }}>{meta.description}</p>}
           </div>
 
+          {detail?.test.id && !dirty && (
+            <ProfileCheck testId={detail.test.id} category={meta.assessment_category} revision={String(detail.test.updated_at ?? '')} />
+          )}
+
           {/* Validation Checklist */}
           <div style={{ marginBottom: 24 }}>
             <h4 style={{ fontSize: '1rem', marginBottom: 10 }}>{t('studio_checklist', 'Tekshiruv xulosasi')}:</h4>
@@ -1452,7 +1501,10 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
           testTitle={detail.test.title}
           links={detail.links}
           assignments={detail.assignments}
-          onClose={() => setAssignOpen(false)}
+          onClose={() => {
+            setAssignOpen(false);
+            if (justPublished) void navigate(location.pathname, { replace: true, state: null });
+          }}
           onAssigned={(a) =>
             setDetail((d) => (d ? { ...d, assignments: [...d.assignments.filter((x) => x.group_id !== a.group_id), a] } : d))
           }

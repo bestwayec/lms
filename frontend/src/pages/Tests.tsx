@@ -309,7 +309,7 @@ export default function Tests() {
 
   return (
     <div className="tl" data-state={view}>
-      <div className="tl-head">
+      <header className="tl-head gx-page-header">
         <h1>
           {t('tests')}
           {!loading && !err && count != null && <span className="tl-count"> ({count})</span>}
@@ -319,7 +319,7 @@ export default function Tests() {
             <Plus size={16} aria-hidden="true" /> {t('tl_create')}
           </Link>
         )}
-      </div>
+      </header>
 
       {isPracticeActive && (
         <div
@@ -376,7 +376,10 @@ export default function Tests() {
         </Link>
       )}
 
-      <MockCodeCard subject={subject} busy={mockBusy} error={mockErr} onJoin={(c) => void join(c)} onEdit={() => mockErr && setMockErr(null)} />
+      <details className="tl-code-entry" open={Boolean(mockErr) || undefined}>
+        <summary>{t('mockcode_title')}</summary>
+        <MockCodeCard subject={subject} busy={mockBusy} error={mockErr} onJoin={(c) => void join(c)} onEdit={() => mockErr && setMockErr(null)} />
+      </details>
 
       <div className="ui-chip-row" role="group" aria-label={t('catalog_title')}>
         {(CATEGORIES[subject] || ['all']).map((c) => (

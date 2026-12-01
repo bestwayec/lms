@@ -233,6 +233,11 @@ def test_safe_group_unlinking_by_teacher(group, teacher):
 # ===========================================================================
 @pytest.mark.django_db(transaction=True)
 def test_tma_test_start_timed_vs_untimed(course, student_1):
+    # A FREE student has one lifetime trial test; this test starts two public
+    # tests, so give one referral bonus test instead of relying on plan rows
+    # created by earlier tests in the same process (order-dependent before).
+    student_1.bonus_tests = 1
+    student_1.save(update_fields=["bonus_tests"])
     # Untimed test: time_limit_minutes = 0
     test_untimed = Test.objects.create(
         title="Untimed Topic Quiz",

@@ -78,9 +78,19 @@ TOPICS_BY_SUBJECT: dict[str, tuple[str, ...]] = {
         "uslubiyat",
         "matn_tahlili",
         "adabiyot",
+        "sheriy_tahlil",
+        "grammatika",
+        "yozma_nutq",
         "milliy_sertifikat",
         "aralash",
     ),
+}
+# Topic areas for analytics roll-up (Learning Path, Uzbek subject center).
+TOPIC_AREAS: dict[str, str] = {
+    "fonetika": "grammar", "leksikologiya": "grammar", "morfologiya": "grammar", "sintaksis": "grammar",
+    "grammatika": "grammar", "imlo": "spelling", "punktuatsiya": "spelling", "uslubiyat": "grammar",
+    "matn_tahlili": "reading", "adabiyot": "literature", "sheriy_tahlil": "literature",
+    "yozma_nutq": "writing", "milliy_sertifikat": "mixed", "aralash": "mixed",
 }
 ALL_TOPICS = frozenset(t for ts in TOPICS_BY_SUBJECT.values() for t in ts)
 SECTION_NAMES = {"GENERAL": "Test", "READING": "Reading", "LISTENING": "Listening"}
@@ -91,7 +101,9 @@ TYPE_TO_QTYPE = {
     "matching": Question.QuestionType.MATCHING,
     "gap": Question.QuestionType.INLINE_GAP_FILL,
     "short": Question.QuestionType.INLINE_GAP_FILL,
+    "written": Question.QuestionType.WRITTEN,
 }
+WRITTEN_WORDS_MAX = 2000
 
 
 class StudioError(ValueError):
@@ -140,6 +152,7 @@ def real_attempts(test: Test):
     return TestAttempt.objects.filter(
         test=test,
         is_preview=False,
+        voided_at__isnull=True,
         status__in=[TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT, TestAttempt.Status.PENDING_GRADING],
     )
 
@@ -231,21 +244,31 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                         points = 1
                 except (TypeError, ValueError):
                     points = 1
-                block["questions"].append(
-                    {
-                        "number": number,
-                        "text": _s(q.get("text"), 3000),
-                        "options": [_s(o, 500) for o in opts][:MAX_OPTIONS],
-                        "answer": _s(q.get("answer"), 500),
-                        "points": points,
-                        "explanation": _s(q.get("explanation"), 3000),
-                    }
-                )
+                item = {
+                    "number": number,
+                    "text": _s(q.get("text"), 3000),
+                    "options": [_s(o, 500) for o in opts][:MAX_OPTIONS],
+                    "answer": "" if btype == "written" else _s(q.get("answer"), 500),
+                    "points": points,
+                    "explanation": _s(q.get("explanation"), 3000),
+                }
+                if btype == "written":
+                    item["min_words"] = _word_bound(q.get("min_words"))
+                    item["max_words"] = _word_bound(q.get("max_words"))
+                block["questions"].append(item)
         total_questions += len(block["questions"])
         blocks.append(block)
     if total_questions > MAX_QUESTIONS:
         raise StudioError("too_many_questions")
     return blocks
+
+
+def _word_bound(value: Any) -> int:
+    try:
+        number = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return number if 0 < number <= WRITTEN_WORDS_MAX else 0
 
 
 def _answers(value: str) -> list[str]:
@@ -283,6 +306,10 @@ def validate_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             seen[n] = bi
             if b["type"] not in ("gap",) and not q["text"]:
                 add(bi, "empty_question", n)
+            if b["type"] == "written":
+                if q.get("min_words") and q.get("max_words") and q["min_words"] > q["max_words"]:
+                    add(bi, "word_limits", n)
+                continue  # graded by the teacher / Essay Studio: no answer key
             if b["type"] == "mcq":
                 if len(q["options"]) < 2:
                     add(bi, "too_few_options", n)
@@ -483,6 +510,10 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
             config: dict[str, Any] = {"number": q["number"], "studio_type": b["type"]}
             if b.get("topic"):
                 config["topic"] = b["topic"]
+            if b["type"] == "written":
+                for bound in ("min_words", "max_words"):
+                    if q.get(bound):
+                        config[bound] = q[bound]
             if b["type"] == "gap" and qi == 0:
                 # Answers stripped: Question.config is sent to students as-is.
                 config["studio_gap_text"] = GAP_RE.sub(lambda m: f"[{m.group(1)}]", b["gap_text"])
@@ -693,16 +724,18 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     answer = "|".join(g.answer_text for g in q.gap_blanks.all())
                 if btype in ("matching", "tfng") and not block["options"]:
                     block["options"] = [c.text.strip() for c in choices]
-                block["questions"].append(
-                    {
-                        "number": num,
-                        "text": q.text,
-                        "options": [c.text.strip() for c in choices] if btype == "mcq" else [],
-                        "answer": answer,
-                        "points": q.points,
-                        "explanation": q.explanation or "",
-                    }
-                )
+                item = {
+                    "number": num,
+                    "text": q.text,
+                    "options": [c.text.strip() for c in choices] if btype == "mcq" else [],
+                    "answer": "" if btype == "written" else answer,
+                    "points": q.points,
+                    "explanation": q.explanation or "",
+                }
+                if btype == "written":
+                    item["min_words"] = int((q.config or {}).get("min_words") or 0)
+                    item["max_words"] = int((q.config or {}).get("max_words") or 0)
+                block["questions"].append(item)
             if btype == "gap":
                 block["questions"] = normalize_blocks([{**block, "audio_path": "", "image_path": ""}])[0][
                     "questions"
@@ -713,6 +746,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
 
 def _infer_type(qs: list[Question]) -> str:
     qtypes = {q.question_type for q in qs}
+    if Question.QuestionType.WRITTEN in qtypes:
+        return "written"
     if Question.QuestionType.TRUE_FALSE_NOT_GIVEN in qtypes:
         return "tfng"
     if qtypes & {Question.QuestionType.MATCHING, Question.QuestionType.MAP_LABELING, Question.QuestionType.HEADING_MATCHING}:

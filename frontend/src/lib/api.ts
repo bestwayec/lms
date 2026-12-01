@@ -43,6 +43,27 @@ export function setTokens(access: string, refresh: string): void {
   sessionStorage.setItem(REFRESH_KEY, refresh);
 }
 
+// ── Early session restore ───────────────────────────────────────────────────
+// main.tsx starts GET /api/auth/me/ from the entry chunk so it runs in
+// parallel with route chunks instead of after them. The result is consumed at
+// most once, and only if it was requested with the same access token.
+let prefetchedMe: { token: string; promise: Promise<AuthUser> } | null = null;
+
+export function prefetchCurrentUser(): void {
+  const { access } = getTokens();
+  if (!access || prefetchedMe) return;
+  const promise = api<Record<string, unknown>>('/api/auth/me/').then((raw) => normalizeUser(raw));
+  promise.catch(() => undefined);
+  prefetchedMe = { token: access, promise };
+}
+
+async function takePrefetchedMe(): Promise<AuthUser | null> {
+  const hit = prefetchedMe;
+  prefetchedMe = null;
+  if (!hit || hit.token !== getTokens().access) return null;
+  return hit.promise;
+}
+
 export function clearTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
@@ -588,7 +609,7 @@ export interface Attempt {
 }
 
 export const Auth = {
-  me: async () => normalizeUser((await api<Record<string, unknown>>('/api/auth/me/'))),
+  me: async () => (await takePrefetchedMe()) ?? normalizeUser((await api<Record<string, unknown>>('/api/auth/me/'))),
   updateProfile: async (data: Record<string, unknown>) =>
     normalizeUser(await api.patch<Record<string, unknown>>('/api/auth/me/', data)),
   saveOnboarding: async (data: Record<string, unknown>) => {
@@ -780,6 +801,8 @@ export const Tests = {
       can_play: boolean;
       reading_ends_at?: string | null;
     }>(`/api/tests/attempts/${attemptId}/listening/${partId}/play/`),
+  listeningAudio: (attemptId: string, partId: number, signal: AbortSignal) =>
+    apiBlob(`/api/tests/attempts/${attemptId}/listening/${partId}/audio/`, { signal }),
   listeningPlay: (attemptId: string, partId: number, durationSeconds?: number) =>
     api<{
       attempt_id: number;
@@ -1807,6 +1830,81 @@ export interface TestManagementPlan {
   delete_detail: string;
   candidate_owners: ManagedPerson[];
 }
+
+/* ── Superadmin Resource Center ─────────────────────────────────────────── */
+export interface ResourceCatalogueItem {
+  key: string;
+  count: number;
+  archivable: boolean;
+  transferable: boolean;
+  creatable: boolean;
+  editable: string[];
+  list_fields: string[];
+}
+export interface ResourceRow {
+  id: number;
+  title: string;
+  state: 'active' | 'archived' | 'draft';
+  fields: Record<string, string | number | boolean | null | { id: number; label: string }>;
+  editable: Record<string, string | number | boolean>;
+  owner?: { id: number; label: string } | null;
+  editor?: string;
+  actions?: string[];
+}
+export interface ResourceDependency {
+  category: 'removed' | 'detached' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
+  model: string;
+  name: string;
+  links?: boolean;
+  count: number;
+  samples: { id: number; label: string }[];
+  detail?: string;
+}
+export interface ResourceDeletionPlan {
+  resource: string;
+  id: number;
+  title: string;
+  state: string;
+  eligible: boolean;
+  confirmation: string;
+  dependencies: ResourceDependency[];
+  blockers: ResourceDependency[];
+  remedies: string[];
+  retention: string[];
+}
+type DestructivePayload = { reason: string; confirmation: string; password: string };
+const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(key)}`;
+const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+
+export const Resources = {
+  catalogue: () => api<{ resources: ResourceCatalogueItem[] }>('/api/v1/panel/resources/'),
+  list: (key: string, params: { q?: string; state?: string; page?: number; page_size?: number }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+    return api<{ count: number; page: number; page_size: number; results: ResourceRow[] }>(`${rcBase(key)}/?${sp}`);
+  },
+  create: (key: string, fields: Record<string, unknown>, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/`, postJson({ fields, reason })),
+  update: (key: string, id: number, fields: Record<string, unknown>, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/`, { method: 'PATCH', body: JSON.stringify({ fields, reason }) }),
+  setState: (key: string, id: number, action: 'archive' | 'restore', reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/${action}/`, postJson({ reason })),
+  owners: (key: string, id: number, q = '') =>
+    api<{ owners: { id: number; label: string; role: string }[] }>(`${rcBase(key)}/${id}/transfer/?q=${encodeURIComponent(q)}`),
+  transfer: (key: string, id: number, ownerId: number, reason: string) =>
+    api<ResourceRow>(`${rcBase(key)}/${id}/transfer/`, postJson({ owner_id: ownerId, reason })),
+  action: (key: string, id: number, name: string, reason: string) =>
+    api<{ outcome: Record<string, unknown> }>(`${rcBase(key)}/${id}/actions/${encodeURIComponent(name)}/`, postJson({ reason })),
+  deletionPlan: (key: string, id: number) => api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/`),
+  remove: (key: string, id: number, payload: DestructivePayload) =>
+    api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
+  bulkReview: (key: string, ids: number[]) => api<{
+    selected: number; eligible: number[]; confirmation: string;
+    retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
+  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids })),
+  bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
+    api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
+};
 
 export const Panel = {
   dashboard: () => api<PanelDashboardResponse>('/api/v1/panel/dashboard/'),

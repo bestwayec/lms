@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
  * Fixtures come from tests/import_fixtures.py (Q20's key is deliberately wrong).
  */
 
-const API = 'http://127.0.0.1:8000';
+const API = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000';
 const PASSWORD = 'E2e-Journey-2026!';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const FX = process.env.E2E_FIXTURES || '/tmp/e2e-fixtures';
@@ -94,9 +94,8 @@ async function teacherImportsPublishesAssigns(page: Page, title: string, groupId
   await expect(q20.getByRole('radio', { name: 'A' })).toBeChecked();
   await page.getByRole('button', { name: /Keyingisi: Tekshirish/ }).click();
   await page.getByRole('button', { name: /^E'lon qilish$/ }).first().click();
-  await expect(page.getByRole('button', { name: 'Biriktirish' })).toBeVisible();
-  await page.getByRole('button', { name: 'Biriktirish' }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
   await dialog.locator('select').selectOption(String(groupId));
   const due = new Date(Date.now() + 2 * 86_400_000);
   const local = new Date(due.getTime() - due.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);

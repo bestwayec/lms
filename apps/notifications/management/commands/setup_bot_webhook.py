@@ -52,62 +52,13 @@ class Command(BaseCommand):
             self._set_webhook(api_base, domain)
 
     def _set_webhook(self, api_base: str, domain: str) -> None:
-        # Must match the actual Django route (apps/notifications/urls.py),
-        # which is mounted under api/notifications/ in the root urlconf.
-        webhook_path = reverse("notifications:telegram-webhook")
-        webhook_url = f"https://{domain}{webhook_path}"
+        """Delegates to the idempotent deployment service (keeps pending updates)."""
+        from apps.notifications.telegram_webhook import ensure_webhook
 
-        # When TELEGRAM_WEBHOOK_SECRET is configured, register it so Telegram
-        # signs every update with X-Telegram-Bot-Api-Secret-Token.
-        secret_token = getattr(settings, "TELEGRAM_WEBHOOK_SECRET", "")
-        if not secret_token:
-            raise CommandError(
-                "Webhook o'rnatish uchun TELEGRAM_WEBHOOK_SECRET sozlanishi shart."
-            )
-
-        self.stdout.write(f"Webhook o'rnatilmoqda: {webhook_url}")
-
-        try:
-            with httpx.Client(timeout=10.0) as client:
-                payload = {
-                    "url": webhook_url,
-                    "allowed_updates": ["message", "callback_query"],
-                    "drop_pending_updates": True,
-                }
-                payload["secret_token"] = secret_token
-
-                resp = client.post(f"{api_base}/setWebhook", json=payload)
-                data = resp.json()
-
-                if data.get("ok"):
-                    self.stdout.write(
-                        self.style.SUCCESS(
-                            f"Webhook muvaffaqiyatli o'rnatildi: {webhook_url}"
-                        )
-                    )
-
-                    # Verify (inside the same client session)
-                    resp2 = client.get(f"{api_base}/getWebhookInfo")
-                    info = resp2.json()
-                    if info.get("ok"):
-                        wh = info["result"]
-                        self.stdout.write(f"  URL: {wh.get('url', 'N/A')}")
-                        self.stdout.write(
-                            f"  Pending: {wh.get('pending_update_count', 0)}"
-                        )
-                        if wh.get("last_error_date"):
-                            self.stdout.write(
-                                f"  Last error: {wh.get('last_error_message', 'N/A')}"
-                            )
-                else:
-                    self.stdout.write(
-                        self.style.ERROR(
-                            f"Xatolik: {data.get('description', 'Unknown')}"
-                        )
-                    )
-
-        except Exception as e:
-            raise CommandError(f"Webhook o'rnatishda xatolik: {e}")
+        outcome = ensure_webhook(domain=domain)
+        self.stdout.write(outcome.line())
+        if not outcome.ok:
+            raise CommandError("Telegram webhook configuration failed.")
 
     def _remove_webhook(self, api_base: str) -> None:
         self.stdout.write("Webhook o'chirilmoqda...")
@@ -127,4 +78,4 @@ class Command(BaseCommand):
                 )
 
         except Exception as e:
-            raise CommandError(f"Webhook o'chirishda xatolik: {e}")
+            raise CommandError(f"Webhook o'chirishda xatolik: {type(e).__name__}") from None

@@ -157,6 +157,16 @@ for i in $(seq 1 30); do
 done
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web python manage.py migrate --check < /dev/null
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web python manage.py check --deploy < /dev/null
+# Telegram webhook (NEXT 9.2): only after the app is healthy and migrations are
+# applied. Idempotent, keeps pending updates, skips polling mode / disabled bot.
+# A Telegram API failure never rolls the deployment back; it is reported as a
+# separate integration status (deploy.yml fails the job after the app is live).
+tg_status="TELEGRAM_WEBHOOK_STATUS=failed detail=command did not run"
+if tg_out=$(docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web timeout 120 python manage.py ensure_telegram_webhook --domain "$DEPLOY_DOMAIN" < /dev/null 2>&1); then :; fi
+tg_line=$(printf '%s\n' "$tg_out" | grep -E '^TELEGRAM_WEBHOOK_STATUS=' | tail -n 1 || true)
+[ -n "$tg_line" ] && tg_status="$tg_line"
+printf '%s\n' "$tg_status" > .telegram_webhook_status
+echo ">>> $tg_status"
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web python manage.py cleanup_mock_tests < /dev/null || true
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web python manage.py shell -c "from apps.essays.models import EssayTopic; EssayTopic.objects.filter(title__icontains='Remote Work').delete(); EssayTopic.objects.filter(title__icontains='Renewable Energy').delete(); EssayTopic.objects.filter(title__icontains='Artificial Intelligence').delete(); print('Cleaned up mock essays.')" < /dev/null || true
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T web python manage.py promote_superadmin --telegram-id 5582178765 < /dev/null || true

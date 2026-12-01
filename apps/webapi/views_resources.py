@@ -1,0 +1,197 @@
+"""Platform-wide resource management API (superadmin Resource Center).
+
+Read endpoints require a platform admin. Every mutation also requires an
+administrative reason. Permanent deletion additionally requires the exact
+typed confirmation and the current password, is throttled, recomputes the
+dependency plan with the row locked, and is audited.
+"""
+
+from __future__ import annotations
+
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.response import Response
+
+from apps.accounts.access import is_platform_admin
+from apps.accounts.models import User
+from apps.panel import resource_center as rc
+
+from .permissions import IsPanelAdmin
+from .views_panel import PermanentDeletionThrottle, _admin_reason, _deletion_credentials
+
+
+def _error(exc: rc.ResourceError) -> Response:
+    return Response({"detail": str(exc), "code": exc.code}, status=exc.status)
+
+
+def _reauthenticate(request):
+    """Lock the acting admin and verify the current password inside the transaction."""
+    actor = User.objects.select_for_update().filter(pk=request.user.pk).first()
+    password = request.data.get("password")
+    if actor is None or not is_platform_admin(actor) or not actor.check_password(password):
+        raise rc.ResourceError("Confirm with your current password.", code="reauth_failed", status=403)
+    return actor
+
+
+def _int(value, default):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def resource_catalogue_view(request):
+    return Response({"resources": rc.catalogue()})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+def resource_list_view(request, resource: str):
+    try:
+        spec = rc.get_spec(resource)
+        if request.method == "GET":
+            return Response(rc.list_resources(
+                spec, search=request.query_params.get("q", ""), state=request.query_params.get("state", ""),
+                page=_int(request.query_params.get("page"), 1), size=_int(request.query_params.get("page_size"), 25),
+            ))
+        reason = _admin_reason(request)
+        with transaction.atomic():
+            obj = rc.create(spec, request.user, request.data.get("fields") or {}, reason=reason)
+        return Response(rc.serialize(spec, obj), status=201)
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsPanelAdmin])
+def resource_detail_view(request, resource: str, pk: int):
+    try:
+        spec = rc.get_spec(resource)
+        if request.method == "GET":
+            obj = get_object_or_404(spec.model._default_manager.select_related(*spec.select_related), pk=pk)
+            return Response(rc.serialize(spec, obj))
+        reason = _admin_reason(request)
+        with transaction.atomic():
+            obj = rc.lock(spec, pk)
+            rc.update_fields(spec, obj, request.user, request.data.get("fields") or {}, reason=reason)
+        return Response(rc.serialize(spec, obj))
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def resource_archive_view(request, resource: str, pk: int, action: str):
+    if action not in ("archive", "restore"):
+        return Response({"detail": "Not found."}, status=404)
+    try:
+        spec = rc.get_spec(resource)
+        reason = _admin_reason(request)
+        with transaction.atomic():
+            obj = rc.lock(spec, pk)
+            rc.set_archived(spec, obj, request.user, archived=(action == "archive"), reason=reason)
+        return Response(rc.serialize(spec, obj))
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+def resource_transfer_view(request, resource: str, pk: int):
+    try:
+        spec = rc.get_spec(resource)
+        if request.method == "GET":
+            obj = get_object_or_404(spec.model, pk=pk)
+            if not spec.owner_field:
+                raise rc.ResourceError("This resource has no owner.", code="not_transferable")
+            owners = rc.eligible_owners(spec, obj, (request.query_params.get("q") or "")[:100])[:25]
+            return Response({"owners": [
+                {"id": u.pk, "label": u.email or u.get_full_name(), "role": u.role} for u in owners
+            ]})
+        reason = _admin_reason(request)
+        owner_id = request.data.get("owner_id")
+        if type(owner_id) is not int or not 0 < owner_id < 2**63:
+            raise rc.ResourceError("Choose the new owner.")
+        with transaction.atomic():
+            obj = rc.lock(spec, pk)
+            rc.transfer(spec, obj, request.user, owner_id, reason=reason)
+        return Response(rc.serialize(spec, obj))
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def resource_delete_view(request, resource: str, pk: int):
+    """GET: dependency review. POST {reason, confirmation, password}: permanent deletion."""
+    try:
+        spec = rc.get_spec(resource)
+        if request.method == "GET":
+            obj = get_object_or_404(spec.model, pk=pk)
+            _collector, plan = rc.build_deletion_plan(spec, obj)
+            return Response(plan)
+        reason, _password = _deletion_credentials(request, f"DELETE {spec.key} {pk}")
+        with transaction.atomic():
+            actor = _reauthenticate(request)
+            obj = rc.lock(spec, pk)
+            plan = rc.delete(spec, obj, actor, reason=reason)
+        return Response({"deleted": True, "plan": plan})
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def resource_bulk_review_view(request, resource: str):
+    """POST {ids}: per-item dependency review (read only)."""
+    try:
+        spec = rc.get_spec(resource)
+        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids"))))
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def resource_bulk_delete_view(request, resource: str):
+    """POST {ids, archived_only, reason, confirmation, password}."""
+    try:
+        spec = rc.get_spec(resource)
+        ids = rc.validate_ids(request.data.get("ids"))
+        reason, _password = _deletion_credentials(request, rc.bulk_phrase(spec, ids))
+        archived_only = request.data.get("archived_only", True) is not False
+        with transaction.atomic():
+            actor = _reauthenticate(request)
+            outcome = rc.bulk_delete(spec, ids, actor, reason=reason, archived_only=archived_only)
+        return Response(outcome)
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def resource_action_view(request, resource: str, pk: int, name: str):
+    """POST {reason}: a resource-specific, audited administrative action (e.g. unlink_telegram)."""
+    try:
+        spec = rc.get_spec(resource)
+        reason = _admin_reason(request)
+        with transaction.atomic():
+            obj = rc.lock(spec, pk)
+            outcome = rc.run_action(spec, obj, request.user, name, reason=reason)
+        return Response({"outcome": outcome, "row": rc.serialize(spec, obj)})
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def media_cleanup_report_view(request):
+    """Read-only orphan media report (dry run). Deletion is only possible from the management command."""
+    from apps.core.media_cleanup import scan
+
+    return Response(scan(dry_run=True, limit=200).summary())

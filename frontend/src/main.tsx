@@ -13,7 +13,9 @@ import './styles/arena.css'
 import './styles/studio.css'
 import './styles/panel-list.css'
 import './styles/grandec-tokens.css'
+import './styles/workspace.css'
 import App from './App.tsx'
+import { prefetchCurrentUser } from './lib/api'
 import { LangProvider } from './i18n/LangProvider.tsx'
 
 /**
@@ -38,6 +40,8 @@ initPushNotifications()
 import { ThemeProvider } from './theme/ThemeContext.tsx'
 
 installErrorCapture()
+
+prefetchCurrentUser()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -77,7 +77,7 @@ function JoinGroupContent({ token }: { token?: string }) {
   const next = encodeURIComponent(reference ? `/join/${encodeURIComponent(reference)}` : '/join');
 
   return (
-    <main className="join-page">
+    <main id="main-content" tabIndex={-1} className="join-page">
       <header className="join-page__header">
         <Link to="/" aria-label="GRANDEC"><Brand /></Link>
         <h1>{t('jg_page_title', 'Join a classroom')}</h1>

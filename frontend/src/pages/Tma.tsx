@@ -6,12 +6,15 @@ import { useTheme } from '../theme/themeState';
 import { canTeach, isPlatformAdmin, TelegramAuth } from '../lib/api';
 import { TmaApi } from './tma/api';
 import type { TmaProfile } from './tma/api';
-import { loadTelegramScript, tg } from './tma/telegram';
+import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript, tg } from './tma/telegram';
+import { useKeyboardOpen, useVisualViewport } from '../lib/useVisualViewport';
 import Home from './tma/Home';
+
 import './tma/Tma.css';
 import Brand from '../components/Brand';
 
 const TestFlow = lazy(() => import('./tma/TestFlow'));
+const UzbekPanel = lazy(() => import('./tma/UzbekPanel'));
 const TestsTab = lazy(() => import('./tma/TestsTab'));
 const ClassroomTab = lazy(() => import('./tma/ClassroomTab'));
 const ResultsTab = lazy(() => import('./tma/ResultsTab'));
@@ -38,11 +41,15 @@ export default function Tma() {
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<TmaProfile | null>(null);
   const [tab, setTab] = useState<Tab>(() => hash === '#/tests' ? 'tests' : 'home');
+  const [uzbekOpen, setUzbekOpen] = useState(() => hash === '#/uzbek');
+  const closeUzbek = useCallback(() => setUzbekOpen(false), []);
   const [activeTestId, setActiveTestId] = useState<number | null>(() => {
     const id = Number(new URLSearchParams(search).get('test'));
     return Number.isSafeInteger(id) && id > 0 ? id : null;
   });
   const backHandlerRef = useRef<(() => void) | null>(null);
+  const keyboardOpen = useKeyboardOpen();
+  useVisualViewport(true);
 
   const isDark = (tgColorScheme ?? appThemeResolved) === 'dark';
   const isAdmin = isPlatformAdmin(user) || profile?.user?.role === 'admin' || profile?.user?.role === 'superadmin';
@@ -80,7 +87,7 @@ export default function Tma() {
     }, 5000);
 
     (async () => {
-      await loadTelegramScript();
+      if (hasTelegramLaunch()) await loadTelegramScript();
       if (cancelled) return;
       const wa = tg();
       const rawLang = wa?.initDataUnsafe?.user?.language_code?.toLowerCase();
@@ -94,22 +101,8 @@ export default function Tma() {
         setBoot(user ? 'ready' : 'outside');
         return;
       }
-      try {
-        wa.ready();
-        wa.expand();
-        const waScheme = wa.colorScheme;
-        setTgColorScheme(waScheme ?? null);
-        const darkNow = (waScheme ?? appThemeResolved) === 'dark';
-        const tp = wa.themeParams;
-        try {
-          wa.setHeaderColor(tp?.header_bg_color || (darkNow ? '#0B1220' : '#FFFFFF'));
-          wa.setBackgroundColor(tp?.bg_color || (darkNow ? '#0F172A' : '#F8FAFC'));
-        } catch {
-          /* older clients — ignore */
-        }
-      } catch {
-        /* non-critical */
-      }
+      initTelegramWebApp();
+      setTgColorScheme(wa.colorScheme ?? null);
       setBoot('authing');
       try {
         const data = await TelegramAuth.loginWithInitData(initData);
@@ -118,28 +111,7 @@ export default function Tma() {
         loginWithTelegram(data.tokens, data.user);
         clearTimeout(timeoutId);
 
-        // Immediate responsive transition: construct baseline profile so UI renders with 0 delay
-        const u = data.user as { id?: number | string; email?: string; full_name?: string; role?: string };
-        setProfile((prev) => prev ?? {
-          user: {
-            id: Number(u.id) || 0,
-            email: String(u.email || ''),
-            full_name: String(u.full_name || ''),
-            role: String(u.role || 'student'),
-          },
-          stats: {
-            tests_taken: 0,
-            tests_passed: 0,
-            certificates: 0,
-            total_xp: 0,
-            essays_written: 0,
-          },
-        });
         setBoot('ready');
-
-        TmaApi.profile().then((prof) => {
-          if (!cancelled) setProfile(prof);
-        }).catch(() => undefined);
       } catch (e) {
         if (cancelled) return;
         clearTimeout(timeoutId);
@@ -178,7 +150,9 @@ export default function Tma() {
   const switchTab = (next: Tab) => {
     backHandlerRef.current = null;
     setActiveTestId(null);
+    setUzbekOpen(false);
     setTab(next);
+    window.scrollTo({ top: 0 });
     refreshProfile(false);
   };
 
@@ -289,19 +263,22 @@ export default function Tma() {
           <div className="tma-header__brand">
             <Brand size="sm" />
           </div>
-          <span className="tma-xp">
+          {(roleKind !== 'student' || profile) && <span className="tma-xp">
             {roleKind === 'admin'
               ? '👑 Admin'
               : roleKind === 'teacher'
               ? '👨‍🏫 Ustoz'
-              : `⚡ ${profile?.stats.total_xp ?? 0} XP`}
-          </span>
+              : `${profile?.stats.total_xp ?? 0} XP`}
+          </span>}
         </header>
 
-        <main className="tma-main">
+        <main className="tma-main" id="main-content" tabIndex={-1}>
           <Suspense fallback={<div className="tma-spin" style={{ margin: '48px auto' }} />}>
             {inFlow ? (
               <TestFlow testId={activeTestId} onExit={exitFlow} setBackHandler={setBackHandler} />
+            ) : tab === 'home' && uzbekOpen ? (
+              <UzbekPanel onOpenTest={openTest} onOpenClassroom={() => switchTab('classroom')}
+                onOpenResults={() => switchTab('results')} setBackHandler={setBackHandler} onBack={closeUzbek} />
             ) : tab === 'home' ? (
               <>
               <h1 className="tma-greet">{firstName ? `${t('tma_greeting')}, ${firstName}!` : t('dashboard')}</h1>
@@ -311,6 +288,7 @@ export default function Tma() {
                 onProfileLoaded={setProfile}
                 onOpenTest={openTest}
                 onNavigateClassroom={() => switchTab('classroom')}
+                onNavigateUzbek={roleKind === 'student' ? () => setUzbekOpen(true) : undefined}
               />
               </>
             ) : tab === 'tests' ? (
@@ -325,26 +303,26 @@ export default function Tma() {
           </Suspense>
         </main>
 
-        {!inFlow && (
+        {!inFlow && !keyboardOpen && (
           <nav className="tma-nav" aria-label="GRANDEC">
             <div className="tma-nav-inner">
-              <button className={tab === 'home' ? 'on' : ''} onClick={() => switchTab('home')}>
+              <button className={tab === 'home' ? 'on' : ''} aria-current={tab === 'home' ? 'page' : undefined} onClick={() => switchTab('home')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
                 <span>{t('tma_nav_home')}</span>
               </button>
-              <button className={tab === 'tests' ? 'on' : ''} onClick={() => switchTab('tests')}>
+              <button className={tab === 'tests' ? 'on' : ''} aria-current={tab === 'tests' ? 'page' : undefined} onClick={() => switchTab('tests')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                 <span>{t('tma_nav_tests')}</span>
               </button>
-              <button className={tab === 'classroom' ? 'on' : ''} onClick={() => switchTab('classroom')}>
+              <button className={tab === 'classroom' ? 'on' : ''} aria-current={tab === 'classroom' ? 'page' : undefined} onClick={() => switchTab('classroom')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
                 <span>{t('tma_nav_classroom')}</span>
               </button>
-              <button className={tab === 'results' ? 'on' : ''} onClick={() => switchTab('results')}>
+              <button className={tab === 'results' ? 'on' : ''} aria-current={tab === 'results' ? 'page' : undefined} onClick={() => switchTab('results')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
                 <span>{t('tma_nav_results')}</span>
               </button>
-              <button className={tab === 'profile' ? 'on' : ''} onClick={() => switchTab('profile')}>
+              <button className={tab === 'profile' ? 'on' : ''} aria-current={tab === 'profile' ? 'page' : undefined} onClick={() => switchTab('profile')}>
                 <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
                 <span>{t('tma_nav_profile')}</span>
               </button>

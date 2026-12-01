@@ -1,6 +1,6 @@
 /* ============================================================================
-   GRANDEC unified design tokens (owner-approved prototype, 2026-11)
-   Deep green + gold on alabaster (light) / forest night (dark).
+   GRANDEC Design System 3.0
+   Neutral surfaces with moss actions and restrained gold accents.
 
    Imported LAST in main.tsx so it re-points the semantic tokens that
    index.css, ui.css and the page styles already consume. Components keep
@@ -12,18 +12,22 @@
 :root,
 [data-theme="light"],
 html.light {
+  --gx-content: 86rem;
+  --gx-sidebar: 14.75rem;
+  --gx-control: 2.75rem;
+  --gx-motion: 140ms ease-out;
   --gx-serif: Georgia, 'Times New Roman', 'Noto Serif', serif;
 
-  --bg-main: #F5F6F1;
+  --bg-main: #F7F7F4;
   --bg-surface: #FFFFFF;
-  --bg-elevated: #EDF2EB;
+  --bg-elevated: #EEEFEB;
   --modal-bg: #FFFFFF;
   --modal-backdrop: rgba(11, 21, 16, 0.62);
-  --border-subtle: #DCE4DB;
-  --border-strong: #C3CFC2;
-  --text-primary: #16251C;      /* 15.4:1 on surface */
-  --text-secondary: #2F4236;    /* 10.6:1 */
-  --text-muted: #536459;        /*  6.3:1 */
+  --border-subtle: #DFE1DB;
+  --border-strong: #C7CBC2;
+  --text-primary: #1D241F;
+  --text-secondary: #343C35;
+  --text-muted: #535D55;
   --brand-primary: #174936;     /* 10.4:1 with white */
   --brand-primary-hover: #0F3527;
   --brand-primary-text: #FFFFFF;
@@ -38,7 +42,7 @@ html.light {
   --focus-ring: rgba(23, 73, 54, 0.38);
   --disabled-bg: #E4E9E2;
   --disabled-text: #5F6E64;
-  --row-hover: #F3F6F1;
+  --row-hover: #F1F3EF;
   --row-selected: #E1EEE2;
 
   --status-success: #1F6B45;
@@ -71,7 +75,7 @@ html.light {
   --sidebar-link-active: var(--brand-primary);
   --sidebar-link-bg-active: var(--brand-tint);
   --topbar-bg: rgba(255, 255, 255, 0.94);
-  --header-bg: rgba(245, 246, 241, 0.94);
+  --header-bg: #F7F7F4;
   --dropdown-hover: var(--bg-elevated);
   --card-shadow: 0 10px 30px -16px rgba(18, 43, 32, 0.22);
   --hero-bg: #142D22;
@@ -83,16 +87,16 @@ html.light {
 
 [data-theme="dark"],
 html.dark {
-  --bg-main: #101713;
-  --bg-surface: #18221C;
-  --bg-elevated: #202E25;
-  --modal-bg: #18221C;
+  --bg-main: #171917;
+  --bg-surface: #202320;
+  --bg-elevated: #292D28;
+  --modal-bg: #202320;
   --modal-backdrop: rgba(4, 9, 6, 0.74);
-  --border-subtle: #34453B;
-  --border-strong: #4A5E51;
-  --text-primary: #F5F6F0;      /* 15.0:1 on surface */
-  --text-secondary: #D3DDD5;
-  --text-muted: #ABBAAE;        /*  7.9:1 */
+  --border-subtle: #3A4139;
+  --border-strong: #535E53;
+  --text-primary: #F1F2ED;
+  --text-secondary: #D7DCD4;
+  --text-muted: #AFB9AF;
   --brand-primary: #BFE0C7;     /* 10.6:1 with #15251A */
   --brand-primary-hover: #D4EBD9;
   --brand-primary-text: #15251A;
@@ -134,19 +138,19 @@ html.dark {
   --accent-dark: #D4EBD9;
   --accent-deep: #E6F3E9;
   --on-accent: var(--brand-primary-text);
-  --sidebar-bg: #141D18;
+  --sidebar-bg: #1C1F1C;
   --sidebar-link: var(--text-secondary);
   --sidebar-link-hover: var(--brand-primary);
   --sidebar-link-active: var(--brand-primary);
   --sidebar-link-bg-active: var(--brand-tint);
-  --topbar-bg: rgba(16, 23, 19, 0.94);
-  --header-bg: rgba(16, 23, 19, 0.94);
+  --topbar-bg: #202320;
+  --header-bg: #202320;
   --dropdown-hover: var(--bg-elevated);
   --card-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
   --hero-bg: #132C21;
   --hero-text: #F4F5ED;
   --hero-muted: #BED1C2;
-  --bnav-bg: rgba(20, 29, 24, 0.96);
+  --bnav-bg: #202320;
   --bnav-border: var(--border-subtle);
 }
 
@@ -186,7 +190,7 @@ body {
 .g-btn--gold {
   background: var(--brand-gold-strong);
   border: 1px solid var(--brand-gold-strong);
-  color: #16251C;
+  color: #1D241F;
 }
 .btn:focus-visible,
 .g-btn:focus-visible,

@@ -563,66 +563,13 @@ export default function SmartTestCreate() {
   return (
     <div style={{ minHeight: '100%', padding: '20px 16px 80px' }}>
       <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-      {/* Breadcrumb & Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 20,
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
+      <header className="gx-page-header">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--text-muted)', marginBottom: 6 }}>
-            <Link to="/tests" style={{ color: 'var(--text-muted)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <ArrowLeft size={14} /> Testlar
-            </Link>
-            <span>/</span>
-            <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{t('x_smart_create')}</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 12,
-                background: 'var(--warning-bg)',
-                border: '1px solid var(--warning-border)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Zap size={22} color="#D97706" />
-            </div>
-            <div>
-              <h1 style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.6rem)', fontWeight: 900, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>
-                {t('x_smart_title')}
-              </h1>
-              <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-                Word yoki Telegram'dan tayyor test matnini nusxalab tashlang. Tizim avtomatik savol va javoblarga ajratadi.
-              </p>
-            </div>
-          </div>
+          <Link to="/tests" className="muted small"><ArrowLeft size={14} aria-hidden="true" /> {t('tests')}</Link>
+          <h1>{t('x_smart_title')}</h1>
         </div>
-
-        {/* Back Link */}
-        <Link
-          to="/tests"
-          className="btn secondary sm"
-          style={{
-            borderRadius: 12,
-            padding: '10px 18px',
-            textDecoration: 'none',
-            fontSize: 13,
-          }}
-        >
-          Testlar ro‘yxatiga qaytish
-        </Link>
-      </div>
+        <div className="gx-page-actions"><Link to="/teacher/studio" className="btn">{t('studio_title')}</Link></div>
+      </header>
 
       {draftNotice && !createdResult && (
         <div

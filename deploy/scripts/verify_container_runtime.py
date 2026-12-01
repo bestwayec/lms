@@ -54,6 +54,11 @@ def main() -> int:
     js_assets = glob.glob("/app/spa/assets/*.js")
     assert js_assets, "Missing built JS bundles under /app/spa/assets/"
 
+    # 1b. Unicode font for printable exams (Uzbek Latin/Cyrillic, ʻ ʼ)
+    from apps.tests.print_service import FONT_NAME, font_available
+
+    assert font_available(), "DejaVu Sans is missing: printable exam PDFs would not render Cyrillic"
+
     # 2. PyAV codecs & container formats
     assert getattr(av, "__version__", ""), "PyAV __version__ empty"
     codecs = getattr(av, "codecs_available", set())
@@ -211,6 +216,7 @@ def main() -> int:
         f"blob={browser_blob_info['decoded_duration_ms']}ms "
         f"spa_js={len(js_assets)} "
         "private_media=ok "
+        f"pdf_font={FONT_NAME} "
         f"tasks={len(task_names)}"
     )
     return 0

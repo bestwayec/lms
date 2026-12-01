@@ -586,18 +586,27 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                     return {"status": "error", "message": _clean_err(err)}
 
             res = await _run_db(_handle_bot_join)
-            msg = res.get("message", "Guruhga qo'shilish amalga oshirildi.")
+            from html import escape as _esc
+
+            from .bot_i18n import bt
+
+            grp = _esc(str(res.get("group_name") or ""))
+            msg = {
+                "joined": bt("join_joined", group=grp),
+                "already_member": bt("join_already", group=grp),
+                "pending_approval": bt("join_pending", group=grp),
+            }.get(res.get("status"), bt("join_failed", reason=_esc(str(res.get("message") or ""))))
             site_url = getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
             keyboard = InlineKeyboardMarkup([
                 [
                     InlineKeyboardButton(
-                        "📱 Guruh testlarini topshirish (Mini App)",
+                        bt("join_button"),
                         web_app=WebAppInfo(url=f"{site_url}/tma/#/tests"),
                     )
                 ]
             ])
             await update.message.reply_text(
-                f"🎓 <b>GRANDEC Klassrum</b>\n\n{msg}",
+                f"{bt('join_header')}\n\n{msg}",
                 parse_mode="HTML",
                 reply_markup=keyboard if res.get("status") in ("joined", "already_member") else None,
             )
@@ -625,17 +634,17 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
                 student_name = await _run_db(_do_link)
                 if student_name:
-                    await update.message.reply_text(
-                        "👨‍👩‍👧 Muvaffaqiyatli bog'landi!"
-                    )
+                    from .bot_i18n import bt
+
+                    await update.message.reply_text(bt("parent_linked"))
                     return
-                await update.message.reply_text(
-                    "❌ O'quvchi topilmadi yoki havola eskirgan, bekor qilingan yoki ishlatilgan."
-                )
+                from .bot_i18n import bt
+
+                await update.message.reply_text(bt("parent_link_invalid"))
                 return
-            await update.message.reply_text(
-                "❌ Ota-ona ulanishi uchun o'quvchidan xavfsiz havola oling."
-            )
+            from .bot_i18n import bt
+
+            await update.message.reply_text(bt("parent_link_needed"))
             return
 
     if args and args[0].startswith("link_"):
@@ -2060,45 +2069,14 @@ async def help_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     except Exception:
         role = "student"
 
-    text = (
-        "📋 <b>Bot buyruqlari:</b>\n\n"
-        "/start — Botni qayta ishga tushirish\n"
-        "/help — Yordam\n"
-        "/quiz — 🧠 <b>Telegram Quiz</b> — test topshirish\n"
-        "/arena — ⚔️ <b>1v1 Arena</b> — ELO reyting, duellar\n"
-        "/arena_join KOD — 🔗 invite kod bilan xonaga qo'shilish\n"
-        "/results — <b>Barcha natijalar</b> (test + esse + tahlil)\n"
-        "/profile — Shaxsiy profilingiz\n"
-        "/tests — Mavjud testlar\n"
-        "/essays — Esse mavzulari\n"
-        "/leaderboard — <b>Reyting</b> (eng yaxshilar)\n"
-        "/streak — <b>Kunlik streak</b> (kirishlar)\n"
-        "/daily — <b>Kunlik vazifalar</b>\n"
-        "/mytuition — Kurs to'lovlari (o'quvchi / tasdiqlangan ota-ona)\n"
-    )
+    from .bot_i18n import bt
 
+    text = f"{bt('help_title')}\n\n{bt('help_student')}\n"
     if role in ("teacher", "admin"):
-        text += (
-            "\n👨‍🏫 <b>O'qituvchi buyruqlari:</b>\n"
-            "/ustoz — O'qituvchi menyusi\n"
-            "/my_groups — Guruhlaringiz ro'yxati\n"
-            "/newmock KOD — Yangi tezkor mock yaratish\n"
-            "/davomat — Dars davomatini olish\n"
-            "/attendance_report — Davomat hisoboti\n"
-            "/students — Guruh o'quvchilari ro'yxati\n"
-            "/essay_results — Esse tekshirish navbati\n"
-            "/group_report — Guruh hisoboti\n"
-        )
+        text += f"\n{bt('help_teacher')}\n"
     if role == "admin":
-        text += (
-            "\n👑 <b>Administrator:</b>\n"
-            "/admin — Admin panel\n"
-        )
-
-    text += (
-        "\n🌐 <b>Web platforma:</b>\n"
-        "Barcha funksiyalar to'liq ishlashi uchun veb-saytda tizimga kiring."
-    )
+        text += f"\n{bt('help_admin')}\n"
+    text += f"\n{bt('help_web')}"
 
     try:
         await send_reply(update, text, parse_mode="HTML")
@@ -9837,6 +9815,7 @@ def setup_handlers(app) -> None:
         filters,
     )
     from apps.notifications.bot.group_assistant import (
+        on_chat_member,
         on_my_chat_member,
         on_new_chat_members,
         link_group_command,
@@ -9858,6 +9837,8 @@ def setup_handlers(app) -> None:
 
     # Group Assistant (Bot added to group or member status changed)
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
+    # Classroom chat membership sync (join / leave / removal of other users).
+    app.add_handler(ChatMemberHandler(on_chat_member, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_chat_members))
 
     # Commands

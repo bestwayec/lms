@@ -33,7 +33,8 @@ function splitI18nLocales() {
 
 // Use an explicit IPv4 loopback address so the proxy works when Node resolves
 // `localhost` to ::1 but Django is listening on 127.0.0.1 only.
-const DJANGO = 'http://127.0.0.1:8000'
+const DJANGO = process.env.LMS_DJANGO_URL || 'http://127.0.0.1:8000'
+const DJANGO_WS = DJANGO.replace(/^http/, 'ws')
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -96,7 +97,7 @@ export default defineConfig({
       // proxied — the SPA owns those pages and talks to Django only via the
       // /api/auth/* JSON endpoints (proxied above). The retired Django HTML
       // auth views are unreachable from the UI.
-      '/ws': { target: 'ws://localhost:8000', ws: true, changeOrigin: true },
+      '/ws': { target: DJANGO_WS, ws: true, changeOrigin: true },
     },
   },
 })

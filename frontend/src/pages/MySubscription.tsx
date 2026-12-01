@@ -52,8 +52,10 @@ export default function MySubscription() {
 
   return (
     <div>
-      <h1>{t('sub_my_title')}</h1>
-      <p className="muted">{t('sub_my_subtitle')}</p>
+      <header className="gx-page-header">
+        <div><h1>{t('sub_my_title')}</h1><p>{t('sub_my_subtitle')}</p></div>
+        <div className="gx-page-actions"><Link className="btn" to="/subscribe">{t('sub_plans_cta')}</Link></div>
+      </header>
       {err && <p className="error">{err}</p>}
 
       {/* Live plan + remaining usage (server-calculated, quietly hidden on error). */}

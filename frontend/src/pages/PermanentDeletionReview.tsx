@@ -85,7 +85,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
         <textarea id={`${formId}-reason`} minLength={10} maxLength={500} required rows={3}
           value={reason} onChange={(event) => setReason(event.target.value)} />
         <label htmlFor={`${formId}-confirm`}>{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', phrase)}</label>
-        <input id={`${formId}-confirm`} autoComplete="off" required value={confirmation}
+        <input id={`${formId}-confirm`} type="text" autoComplete="off" required value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)} />
         <label htmlFor={`${formId}-password`}>{t('pt_delete_password', 'Current password')}</label>
         <input id={`${formId}-password`} autoComplete="current-password" type="password" required

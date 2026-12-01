@@ -218,7 +218,7 @@ class Command(BaseCommand):
             # thread da ishlaydi, shuning uchun drop_pending_updates=False
             app.run_polling(
                 drop_pending_updates=False,
-                allowed_updates=["message", "callback_query", "inline_query"],
+                allowed_updates=["message", "callback_query", "inline_query", "my_chat_member", "chat_member"],
             )
         except SystemExit:
             pass

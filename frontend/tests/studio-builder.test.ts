@@ -9,12 +9,24 @@ const item = (id: string, type: BankItem['type'], text: string, answer: string, 
 
 test('subject templates build empty numbered structures without answers', () => {
   const blocks = blocksFromTemplate(SUBJECT_TEMPLATES.chemistry[0], 5);
-  assert.deepEqual(blocks.map((b) => [b.type, b.questions.length]), [['mcq', 32], ['matching', 3], ['short', 10]]);
+  // Official UZBMB chemistry layout (apps/tests/exam_profiles.py): Y-1 32, Y-2 3, O-1 5, O-2 3.
+  assert.deepEqual(blocks.map((b) => [b.type, b.questions.length]), [['mcq', 32], ['matching', 3], ['short', 5], ['short', 3]]);
   const numbers = blocks.flatMap((b) => b.questions.map((q) => q.number));
   assert.equal(numbers[0], 5);
-  assert.equal(numbers.at(-1), 49);
-  assert.equal(new Set(numbers).size, 45);
+  assert.equal(numbers.at(-1), 47);
+  assert.equal(new Set(numbers).size, 43);
   assert.ok(blocks.every((b) => b.questions.every((q) => q.answer === '')));
+});
+
+test('every subject offers the attestation practice template with 50 tasks', () => {
+  for (const subject of ['uzbek', 'chemistry', 'biology', 'law', 'english']) {
+    const tpl = SUBJECT_TEMPLATES[subject].find((t) => t.id === 'att50');
+    assert.ok(tpl, subject);
+    assert.equal(tpl.parts.reduce((n, p) => n + p.count, 0), 50);
+  }
+  const uzbek = SUBJECT_TEMPLATES.uzbek[0];
+  assert.equal(uzbek.parts.reduce((n, p) => n + p.count, 0), 45);
+  assert.equal(uzbek.parts.at(-1)?.type, 'written'); // task 45: written literacy
 });
 
 test('bank insertion keeps answer keys and shared context, renumbering after existing questions', () => {

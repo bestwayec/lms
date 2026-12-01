@@ -60,55 +60,13 @@ export default function Profile() {
   const initials = initialsOf(user.full_name, user.email);
 
   return (
-    <div style={{ maxWidth: 860, margin: '0 auto', paddingBottom: 60 }}>
-      {/* Header Card with User Avatar & Info */}
-      <div
-        className="card"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 20,
-          padding: 24,
-          marginBottom: 24,
-          background: 'linear-gradient(135deg, var(--card), var(--card-2))',
-          flexWrap: 'wrap',
-        }}
-      >
+    <div className="gx-profile">
+      <header className="gx-profile-header">
         {user.avatar ? (
-          <img
-            src={user.avatar}
-            alt={user.full_name || 'Profil'}
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: '50%',
-              objectFit: 'cover',
-              border: '3px solid var(--accent)',
-              boxShadow: '0 4px 20px rgba(245, 158, 11, 0.3)',
-            }}
-          />
-        ) : (
-          <span
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 26,
-              fontWeight: 800,
-              boxShadow: '0 4px 20px rgba(245, 158, 11, 0.3)',
-              flexShrink: 0,
-            }}
-          >
-            {initials}
-          </span>
-        )}
+          <img src={user.avatar} alt="" className="avatar" />
+        ) : <span className="avatar" aria-hidden="true">{initials}</span>}
 
-        <div style={{ flex: 1, minWidth: 200 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>
               {formatDisplayName(user.full_name, user.email) || t('user_default')}
@@ -186,7 +144,7 @@ export default function Profile() {
             )}
           </div>
         </div>
-      </div>
+      </header>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 20 }}>
         {/* Personal Details Card */}

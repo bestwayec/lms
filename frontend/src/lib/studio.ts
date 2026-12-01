@@ -5,10 +5,10 @@
 import { api } from './api';
 import type { BankItem } from './studioBuilder';
 
-export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short';
+export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short' | 'written';
 export type SectionCode = 'GENERAL' | 'READING' | 'LISTENING';
 
-export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short'];
+export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short', 'written'];
 export const SECTION_CODES: SectionCode[] = ['GENERAL', 'READING', 'LISTENING'];
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const TF_LABELS = ['TRUE', 'FALSE', 'NOT GIVEN'];
@@ -30,6 +30,9 @@ export interface StudioQuestion {
   multiple_answers?: boolean;
   points?: number;
   explanation?: string;
+  /** Written block only: word-count guidance shown to the student (0 = none). */
+  min_words?: number;
+  max_words?: number;
   /** Import preview only (PPTX): the slide the question starts on. */
   slide?: number;
 }
@@ -47,6 +50,9 @@ export const TOPICS_BY_SUBJECT: Record<string, readonly string[]> = {
     'matn_tahlili',
     'adabiyot',
     'milliy_sertifikat',
+    'sheriy_tahlil',
+    'grammatika',
+    'yozma_nutq',
     'aralash',
   ],
 };
@@ -77,6 +83,15 @@ export interface StudioIssue {
   code: string;
 }
 
+export interface ProfileCheckResult {
+  profile: string | null;
+  version?: string;
+  status?: 'official' | 'practice_approximation';
+  matches: boolean | null;
+  total_tasks?: number;
+  present_tasks?: number;
+  issues: { code: string; block?: string; expected?: number; present?: number; count?: number }[];
+}
 export type AssessmentCategory = 'topic_test' | 'attestation' | 'full_mock' | 'national_cert' | 'classroom_quiz';
 export const ASSESSMENT_CATEGORIES: AssessmentCategory[] = [
   'classroom_quiz',
@@ -266,6 +281,7 @@ export const StudioApi = {
     api.post<StudioDetail>(`${BASE}/package/import/${template ? '?template=1' : ''}`, payload),
   exportPackage: (id: number | string, template = false) =>
     api.get<Record<string, unknown>>(`${BASE}/tests/${id}/package/${template ? '?template=1' : ''}`),
+  profileCheck: (id: number | string) => api.get<ProfileCheckResult>(`${BASE}/tests/${id}/profile-check/`),
   checkReadiness: (id: number | string) =>
     api.get<{ ready: boolean; issues: StudioIssue[] }>(`${BASE}/tests/${id}/readiness/`),
   validate: (blocks: StudioBlock[]) =>

@@ -39,7 +39,7 @@
 
 /* GRANDEC: the -600 accent shades are used as small text on white; Tailwind's
    defaults (amber-600 3.2:1, sky-600 4.1:1, emerald-600 3.8:1) miss AA.
-   Darken them in-hue so text-*/bg-* uses read at >= 4.5:1. */
+   Darken them in-hue so text and background utilities meet contrast targets. */
 @theme {
   --color-amber-600: #9a5a0a;
   --color-amber-700: #7c4a0c;

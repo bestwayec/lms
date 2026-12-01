@@ -372,9 +372,6 @@ export default function Dashboard() {
   const targetGoalText = trackBadgeLabel || currentSubjectConfig.goalText;
   const remainingQuestions = Math.max(0, goalQuestions - completedQuestions);
 
-  const ringRadius = 38;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference - (Math.min(100, Math.max(0, questionsProgressPct)) / 100) * ringCircumference;
 
   const weekdayLabels = t('dsh_weekdays_short').split(',');
   const weekDays = (streakData?.week_days || []).map((day, i) => ({
@@ -410,35 +407,10 @@ export default function Dashboard() {
       {/* ======================================================================
           GRANDEC 2.0 BENTO GRID (2x2 Layout)
           ====================================================================== */}
-      {isStudent && subject === 'english' && (
-        <section className="bento-card p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/30">
-          <div className="min-w-0">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
-              {t('english_center_title', 'English Learning Center')}
-            </span>
-            <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-              {user?.english_track === 'cefr_multilevel'
-                ? 'CEFR Multi-level (BMB)'
-                : user?.english_track === 'ielts_general'
-                ? 'IELTS General Training'
-                : user?.english_track === 'general_english'
-                ? 'General English'
-                : 'IELTS Academic'}
-              {user?.target_band ? ` · Band ${user.target_band}` : user?.target_cefr_level ? ` · ${user.target_cefr_level}` : ''}
-            </p>
-          </div>
-          <Link
-            to="/english"
-            className="bento-btn bento-btn-indigo text-xs font-bold px-4 h-9 inline-flex items-center justify-center shrink-0 no-underline"
-          >
-            {t('eng_open_center', 'English Center ga kirish')} →
-          </Link>
-        </section>
-      )}
       {isStudent && data && !failed && (
-        <section className="bento-grid grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8" aria-label={todayBadgeText}>
+        <section className="bento-grid dsh-work-grid" aria-label={todayBadgeText}>
           {/* BENTO BOX 1: Yuqori Chap — Katta Salomlashuv va Kunlik Reja Kartasi */}
-          <div className="bento-card p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden">
+          <div className="bento-card dsh-today">
             {/* Header row: badge and settings icon */}
             <div className="flex items-center justify-between mb-4">
               <span className="pill-badge font-mono text-[11px] uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/30">
@@ -450,7 +422,7 @@ export default function Dashboard() {
                   hapticImpact('light');
                   setGoalModalOpen(true);
                 }}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 transition-colors"
+                className="btn ghost dsh-today__settings"
                 title={t('dsh_goal_title')}
                 aria-label={t('dsh_goal_title')}
               >
@@ -473,92 +445,41 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Center Section: Progress Ring + Streak & CTA */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center pt-3 border-t border-slate-200 dark:border-slate-800">
-              {/* Circular SVG Progress Ring */}
-              <div className="sm:col-span-5 flex items-center justify-center">
-                <div className="relative flex items-center justify-center" style={{ width: 112, height: 112, minWidth: 112, minHeight: 112 }}>
-                  <svg className="transform -rotate-90" style={{ width: 112, height: 112 }} viewBox="0 0 100 100">
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="8"
-                      className="text-slate-200 dark:text-slate-800"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r={ringRadius}
-                      fill="none"
-                      stroke="url(#ringGold)"
-                      strokeWidth="8"
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringOffset}
-                      strokeLinecap="round"
-                      className="transition-all duration-700 ease-out"
-                    />
-                    <defs>
-                      <linearGradient id="ringGold" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#F59E0B" />
-                        <stop offset="100%" stopColor="#D97706" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white leading-none">
-                      {completedQuestions}/{goalQuestions}
-                    </span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                      {t('dsh_questions_today')}
-                    </span>
-                  </div>
-                </div>
+            <div className="dsh-today__progress">
+              <div className="dsh-today__count">
+                <span>{t('dsh_questions_today')}</span>
+                <strong>{completedQuestions}/{goalQuestions}</strong>
               </div>
-
-              {/* Text, Week Flames, and Golden CTA */}
-              <div className="sm:col-span-7 flex flex-col justify-between">
-                <p className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-2.5">
-                  <span className="font-bold text-amber-600 dark:text-amber-400">
-                    {t('dsh_questions_left_prefix').replace('{n}', String(remainingQuestions))}
-                  </span>{' '}
-                  — {t('dsh_questions_left_suffix')}
-                </p>
-
-                {/* Hafta kunlari olovchalari */}
-                <div className="flex items-center gap-1.5 mb-3.5" role="list" aria-label="Weekly streak">
-                  {weekDays.map((d, idx) => (
-                    <div
-                      key={`${d.label}-${idx}`}
-                      role="listitem"
-                      aria-label={d.label}
-                      className={`dsh-week-chip flex flex-col items-center justify-center w-8 h-10 rounded-lg border text-[10px] font-bold transition-all ${
-                        d.active
-                          ? 'is-active border-amber-400 bg-gradient-to-b from-amber-400 to-amber-600 text-slate-950 shadow-md shadow-amber-500/30'
-                          : 'bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-800/90 dark:border-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <span>{d.label}</span>
-                      <span className="text-[11px] leading-none mt-0.5">{d.active ? '🔥' : '·'}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <Link
-                  to={data?.resume?.route || '/tests'}
-                  style={{ textDecoration: 'none' }}
-                  className="bento-btn bento-btn-gold text-xs h-10 w-full sm:w-auto font-bold tracking-tight inline-flex items-center justify-center gap-2 no-underline"
-                >
-                  <span>{t('dsh_continue_plan_cta')}</span>
+              <div
+                className="dsh-today__meter"
+                role="progressbar"
+                aria-label={t('dsh_questions_today')}
+                aria-valuenow={Math.min(100, Math.max(0, questionsProgressPct))}
+              >
+                <span style={{ width: `${Math.min(100, Math.max(0, questionsProgressPct))}%` }} />
+              </div>
+              <p className="muted small">
+                <strong>{t('dsh_questions_left_prefix').replace('{n}', String(remainingQuestions))}</strong>
+                {' — '}{t('dsh_questions_left_suffix')}
+              </p>
+              <div className="dsh-today__actions">
+                <Link to={data.resume?.route || '/tests'} className="btn primary">
+                  {data.resume?.title || t('dsh_continue_plan_cta')} <span aria-hidden="true">→</span>
                 </Link>
+                <Link to="/my-homework" className="btn">{t('my_homework_title')}</Link>
+              </div>
+              <div className="dsh-today__week" role="list" aria-label={t('next92_weekly_activity')}>
+                {weekDays.map((day, index) => (
+                  <span key={`${day.label}-${index}`} role="listitem" className={day.active ? 'is-active' : undefined}>
+                    {day.label} <span aria-hidden="true">{day.active ? '✓' : '·'}</span>
+                  </span>
+                ))}
               </div>
             </div>
           </div>
 
           {/* BENTO BOX 2: Yuqori O'ng — 2 ta Ixcham Karta Ustma-ust */}
-          <div className="flex flex-col gap-5">
+          <div className="dsh-next-tools">
             {/* Yuqori qism — "TEZKOR KIRISH • Test kodini kiriting" */}
             <div className="bento-card p-5 flex flex-col justify-between flex-1">
               <div>
@@ -575,7 +496,7 @@ export default function Dashboard() {
 
               <form onSubmit={handleJoinByPin} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 {/* 6 ta alohida katakchali PIN-kod Inputi */}
-                <div className="flex items-center justify-between gap-1.5 flex-1">
+                <div className="dsh-pin">
                   {[0, 1, 2, 3, 4, 5].map((idx) => {
                     const char = pinBoxes[idx] || '';
                     return (
@@ -595,9 +516,9 @@ export default function Dashboard() {
                         placeholder="•"
                         disabled={pinBusy}
                         style={{
-                          width: 42,
+                          width: '100%',
                           height: 44,
-                          minWidth: 38,
+                          minWidth: 0,
                           padding: 0,
                           textAlign: 'center',
                           fontFamily: '"JetBrains Mono", monospace',
@@ -614,7 +535,7 @@ export default function Dashboard() {
                   disabled={pinBusy || !(pinCode || pinBoxes.join('')).trim()}
                   className="bento-btn bento-btn-indigo shrink-0 text-xs font-bold h-11 px-5"
                 >
-                  <span>{pinBusy ? '…' : `🚀 ${t('dsh_start_btn')}`}</span>
+                  <span>{pinBusy ? '…' : t('dsh_start_btn')}</span>
                 </button>
               </form>
               {pinErr && (
@@ -935,6 +856,31 @@ export default function Dashboard() {
         </section>
       )}
 
+      {isStudent && subject === 'english' && (
+        <section className="bento-card p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/30">
+          <div className="min-w-0">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+              {t('english_center_title', 'English Learning Center')}
+            </span>
+            <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+              {user?.english_track === 'cefr_multilevel'
+                ? 'CEFR Multi-level (BMB)'
+                : user?.english_track === 'ielts_general'
+                ? 'IELTS General Training'
+                : user?.english_track === 'general_english'
+                ? 'General English'
+                : 'IELTS Academic'}
+              {user?.target_band ? ` · Band ${user.target_band}` : user?.target_cefr_level ? ` · ${user.target_cefr_level}` : ''}
+            </p>
+          </div>
+          <Link
+            to="/english"
+            className="bento-btn bento-btn-indigo text-xs font-bold px-4 h-9 inline-flex items-center justify-center shrink-0 no-underline"
+          >
+            {t('eng_open_center', 'English Center ga kirish')} →
+          </Link>
+        </section>
+      )}
       {pendingReceipt && (
         <div className="dsh-banner" role="status">
           <span>

@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import logging
 from html import escape
+
+from .bot_i18n import bt
 import os
 from typing import Any
 
@@ -110,6 +112,24 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await send_group_welcome_message(chat.id, context)
 
 
+async def on_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Join / leave / removal of a user in a linked classroom chat (bot must be an administrator)."""
+    result: ChatMemberUpdated | None = update.chat_member
+    chat = update.effective_chat
+    if not result or not chat or chat.type not in (ChatType.GROUP, ChatType.SUPERGROUP, "group", "supergroup"):
+        return
+    member = result.new_chat_member
+    tg_user = getattr(member, "user", None)
+    if tg_user is None:
+        return
+    from apps.courses.telegram_classroom import sync_chat_member
+
+    try:
+        await _run_db(sync_chat_member, chat.id, tg_user.id, str(member.status), is_bot=bool(tg_user.is_bot))
+    except Exception:  # noqa: BLE001 - a sync failure must not break the update loop
+        logger.exception("chat_member sync failed chat=%s", chat.id)
+
+
 async def on_new_chat_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Fallback handler for service message when bot is added to group."""
     message = update.message
@@ -164,9 +184,7 @@ async def bind_telegram_group_by_code(
         await _send_group_reply(
             update,
             context,
-            "Ushbu buyruqni o'quvchilaringizning Telegram guruhida yozishingiz kerak.\n"
-            "Guruhga botni admin qilib qo'shing va u yerda yozing:\n"
-            "👉 <code>/ulash Guruh_Kodi</code> yoki <code>/link_group Guruh_Kodi</code>",
+            bt("link_in_group_only"),
             parse_mode=ParseMode.HTML,
         )
         return False
@@ -180,8 +198,7 @@ async def bind_telegram_group_by_code(
         await _send_group_reply(
             update,
             context,
-            "⚠️ Iltimos, guruh kodini ko'rsating!\n"
-            "Masalan: <code>/ulash GR-8492</code> yoki <code>/link_group GR-11A</code>",
+            bt("link_code_missing"),
             parse_mode=ParseMode.HTML,
         )
         return False
@@ -192,7 +209,7 @@ async def bind_telegram_group_by_code(
     chat_title = getattr(chat, "title", "") or ""
     user_id = getattr(user, "id", None) if user else None
     if not user_id:
-        await _send_group_reply(update, context, "⛔️ Tasdiqlangan hisob talab qilinadi.")
+        await _send_group_reply(update, context, bt("link_verified_required"))
         return False
     try:
         member = await context.bot.get_chat_member(chat.id, user_id)
@@ -200,7 +217,7 @@ async def bind_telegram_group_by_code(
             raise PermissionError("actor is not a Telegram group administrator")
     except Exception:
         logger.warning("Group binding denied: Telegram administrator verification failed for actor=%s chat=%s", user_id, chat.id)
-        await _send_group_reply(update, context, "⛔️ Telegram guruhi administratori huquqi talab qilinadi.")
+        await _send_group_reply(update, context, bt("link_admin_required"))
         return False
 
     def _link_db():
@@ -215,7 +232,7 @@ async def bind_telegram_group_by_code(
                 telegram_chat_id=user_id, telegram_identity_verified_at__isnull=False, is_active=True
             ).first()
             if not actor:
-                return None, "Tasdiqlangan LMS hisobi talab qilinadi."
+                return None, bt("link_lms_account_required")
             group = (
                 StudentGroup.objects.select_for_update()
                 .filter(invite_code__iexact=code_input)
@@ -223,13 +240,13 @@ async def bind_telegram_group_by_code(
                 .first()
             )
             if not group:
-                return None, "Guruh topilmadi"
+                return None, "NOT_FOUND"
             if not (group.teacher_id == actor.id and actor.role == "teacher") and not is_platform_admin(actor):
-                return None, "Faqat guruhning o'z ustozi yoki platforma administratori ulay oladi."
+                return None, bt("link_owner_only")
             if group.telegram_chat_id not in (None, chat.id):
-                return None, "Guruh boshqa Telegram chatga ulangan. Avval xavfsiz uzing."
+                return None, bt("link_group_taken")
             if StudentGroup.objects.select_for_update().filter(telegram_chat_id=chat.id).exclude(pk=group.pk).exists():
-                return None, "Bu Telegram chat boshqa guruhga ulangan."
+                return None, bt("link_chat_taken")
             group.telegram_chat_id = chat.id
             group.telegram_chat_title = str(chat_title)[:255]
             group.save(update_fields=["telegram_chat_id", "telegram_chat_title"])
@@ -244,27 +261,20 @@ async def bind_telegram_group_by_code(
             }, None
 
     res, err = await _run_db(_link_db)
-    if err and err != "Guruh topilmadi":
+    if err and err != "NOT_FOUND":
         await _send_group_reply(update, context, f"⛔️ {err}")
         return False
     if err or not res:
         await _send_group_reply(
             update,
             context,
-            f"❌ <b>{code_input}</b> kodi bo'yicha guruh topilmadi!\n"
-            "Iltimos, kod to'g'ri kiritilganini tekshiring (masalan: <code>/ulash GR-8492</code>).",
+            bt("link_not_found", code=escape(code_input)),
             parse_mode=ParseMode.HTML,
         )
         return False
 
-    text = (
-        "✅ <b>Guruh muvaffaqiyatli bog'landi!</b>\n\n"
-        f"👥 <b>Guruh:</b> {res['name']}\n"
-        f"👨‍🏫 <b>Ustoz:</b> {res['teacher']}\n"
-        f"🔑 <b>Guruh kodi:</b> <code>{res['code']}</code>\n"
-        f"🎓 <b>O'quvchilar:</b> {res['students_count']} ta\n\n"
-        "Boshqaruv menyusini ochish uchun: <code>/menu</code> yoki <code>/guruh</code>"
-    )
+    text = bt("link_success", group=res["name"], teacher=res["teacher"], code=res["code"],
+              students=res["students_count"])
     keyboard = _build_group_menu_keyboard(res["id"])
     await _send_group_reply(update, context, text, parse_mode=ParseMode.HTML, reply_markup=keyboard)
     return True
@@ -280,9 +290,7 @@ async def cmd_link_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await _send_group_reply(
             update,
             context,
-            "Ushbu buyruqni o'quvchilaringizning Telegram guruhida yozishingiz kerak.\n"
-            "Guruhga botni admin qilib qo'shing va u yerda yozing:\n"
-            "👉 <code>/link_group Guruh_Kodi</code> yoki <code>/ulash Guruh_Kodi</code>",
+            bt("link_in_group_only"),
             parse_mode=ParseMode.HTML,
         )
         return
@@ -297,8 +305,7 @@ async def cmd_link_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await _send_group_reply(
             update,
             context,
-            "⚠️ Iltimos, guruh kodini ko'rsating!\n"
-            "Masalan: <code>/ulash GR-8492</code> yoki <code>/link_group GR-11A</code>",
+            bt("link_code_missing"),
             parse_mode=ParseMode.HTML,
         )
         return
@@ -314,18 +321,18 @@ async def cmd_unlink_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     """Ustoz yoki admin Telegram guruhni LMS sinfidan xavfsiz uzadi (/uzish, /unlink_group)."""
     chat = update.effective_chat
     if not chat or chat.type in (ChatType.PRIVATE, "private"):
-        await _send_group_reply(update, context, "Ushbu buyruq Telegram guruhida ishlatiladi.")
+        await _send_group_reply(update, context, bt("unlink_in_group_only"))
         return
 
     if not await _authorized_group_teacher(update):
-        await _send_group_reply(update, context, "⛔️ Faqat shu guruhning tasdiqlangan ustozi yoki platforma admini guruhni uza oladi.")
+        await _send_group_reply(update, context, bt("unlink_forbidden"))
         return
 
     def _unlink():
         from apps.courses.models import StudentGroup
         group = StudentGroup.objects.filter(telegram_chat_id=chat.id).first()
         if not group:
-            return None, "Ushbu chat biron bir LMS guruhiga ulanmagan."
+            return None, bt("unlink_not_linked")
         g_name = group.name
         group.telegram_chat_id = None
         group.telegram_chat_title = ""
@@ -340,8 +347,7 @@ async def cmd_unlink_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await _send_group_reply(
         update,
         context,
-        f"✅ «{escape(g_name)}» guruhi Telegram chatidan muvaffaqiyatli uzildi.\n"
-        "Qayta ulash uchun: <code>/ulash Guruh_Kodi</code>",
+        bt("unlink_done", group=escape(g_name)),
         parse_mode=ParseMode.HTML,
     )
 
@@ -389,7 +395,7 @@ async def group_menu_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     """Classroom group pinned-style management menu (/menu, /guruh, /boshqaruv)."""
     chat = update.effective_chat
     if not chat or chat.type in (ChatType.PRIVATE, "private"):
-        await _send_group_reply(update, context, "Ushbu buyruq Telegram guruhida ishlatiladi.")
+        await _send_group_reply(update, context, bt("unlink_in_group_only"))
         return
 
     def _get_group_info():
@@ -691,13 +697,13 @@ async def group_davomat_command(update: Update, context: ContextTypes.DEFAULT_TY
     chat = update.effective_chat
     actor = update.effective_user
     if not chat or chat.type in (ChatType.PRIVATE, "private"):
-        await _send_group_reply(update, context, "Ushbu buyruq Telegram guruhida ishlatiladi.")
+        await _send_group_reply(update, context, bt("unlink_in_group_only"))
         return
     if not actor:
         return
 
     if not await _authorized_group_teacher(update):
-        await _send_group_reply(update, context, "⛔️ Faqat shu guruhning tasdiqlangan ustozi davomat ochishi mumkin.")
+        await _send_group_reply(update, context, bt("attendance_open_forbidden"))
         return
 
     data, err = await _run_db(_db_get_or_create_open_attendance, chat.id, actor.id)
@@ -748,13 +754,13 @@ async def group_davomat_yakun_command(update: Update, context: ContextTypes.DEFA
     chat = update.effective_chat
     actor = update.effective_user
     if not chat or chat.type in (ChatType.PRIVATE, "private"):
-        await _send_group_reply(update, context, "Ushbu buyruq Telegram guruhida ishlatiladi.")
+        await _send_group_reply(update, context, bt("unlink_in_group_only"))
         return
     if not actor:
         return
 
     if not await _authorized_group_teacher(update):
-        await _send_group_reply(update, context, "⛔️ Faqat shu guruhning tasdiqlangan ustozi davomatni yakunlay oladi.")
+        await _send_group_reply(update, context, bt("attendance_close_forbidden"))
         return
 
     # Fetch active session
@@ -790,7 +796,7 @@ async def group_yangi_test_command(update: Update, context: ContextTypes.DEFAULT
         return
 
     if not await _authorized_group_teacher(update):
-        await _send_group_reply(update, context, "⛔️ Faqat shu guruhning tasdiqlangan ustozi bu amalni bajara oladi.")
+        await _send_group_reply(update, context, bt("group_action_forbidden"))
         return
 
     from apps.courses.models import StudentGroup
@@ -1543,7 +1549,7 @@ async def group_assistant_callback_handler(update: Update, context: ContextTypes
                 return StudentGroup.objects.filter(id=g_id, teacher=teacher).first()
             group = await _run_db(_get_grp_inv, tg_user.id if tg_user else 0, group_id)
             if not group:
-                await query.answer("Guruh topilmadi", show_alert=True)
+                await query.answer(bt("group_not_found"), show_alert=True)
                 return
             bot_username = getattr(context.bot, "username", "") or "grandec_bot"
             deep_link = f"https://t.me/{bot_username}?start=join_{group.invite_code}"
@@ -1997,6 +2003,7 @@ def setup_group_handlers(app) -> None:
     )
 
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
+    app.add_handler(ChatMemberHandler(on_chat_member, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_new_chat_members))
     app.add_handler(CommandHandler(["menu", "guruh", "boshqaruv"], group_menu_command))
     app.add_handler(CommandHandler(["ulash", "link", "link_group"], cmd_link_group))

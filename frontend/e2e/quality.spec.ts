@@ -57,6 +57,93 @@ for (const path of ['/tests', '/essays', '/pricing']) {
   });
 }
 
+test('landing navigation opens and closes by keyboard at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  await page.goto('/');
+  const menu = page.locator('.lp2-menu');
+  const trigger = menu.locator('summary');
+  await expect(trigger).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  const language = menu.getByRole('button', { name: 'Language' });
+  await language.click();
+  const english = menu.getByRole('option', { name: 'English' });
+  await expect(english).toBeVisible();
+  const option = await english.evaluate((element) => {
+    const { left, right, height } = element.getBoundingClientRect();
+    return { left, right, height };
+  });
+  expect(option.left).toBeGreaterThanOrEqual(0);
+  expect(option.right).toBeLessThanOrEqual(320);
+  expect(option.height).toBeGreaterThanOrEqual(44);
+  await english.click();
+  await menu.locator('a[href="#pricing"]').click();
+  await expect(page).toHaveURL(/#pricing$/);
+  await expect(menu).not.toHaveAttribute('open', '');
+  expect(await page.locator('.lp2-nav').evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBe(0);
+  await expect(page.locator('.lp2-subject')).toHaveCount(5);
+});
+
+test('landing product previews show localized headings', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  await page.goto('/');
+  for (const [locale, heading] of [
+    ['EN', 'Inside GRANDEC'],
+    ['UZ', 'GRANDEC qanday ishlaydi'],
+    ['RU', 'Как работает GRANDEC'],
+  ]) {
+    const language = page.getByRole('group', { name: 'Language' }).getByRole('button', { name: locale, exact: true });
+    await language.click();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  }
+});
+
+test('the public hero renders both real product images without loading the Telegram SDK', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  const sdkRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/telegram-web-app.js')) sdkRequests.push(request.url());
+  });
+  await page.goto('/');
+  const preview = page.locator('.lp2-hero__product');
+  await expect(preview.getByRole('img', { name: 'GRANDEC exam screen with a sample practice question' })).toBeVisible();
+  await expect(preview.getByRole('img', { name: 'Home screen of the GRANDEC Telegram Mini App' })).toBeVisible();
+  expect(await preview.locator('img').evaluateAll((images) => images.every((image) => (
+    image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
+  )))).toBe(true);
+  expect(sdkRequests).toEqual([]);
+});
+
+test('a Telegram launch loads the bridge once across app and Mini App boot', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  let requests = 0;
+  await page.route('https://telegram.org/js/telegram-web-app.js', (route) => {
+    requests += 1;
+    return route.fulfill({
+      contentType: 'application/javascript',
+      body: 'window.Telegram = { WebApp: { initData: "", colorScheme: "light", ready() {}, expand() {} } };',
+    });
+  });
+  await page.goto('/tma#tgWebAppVersion=8.0&tgWebAppPlatform=android');
+  await expect(page.locator('.tma-auth-card')).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test('onboarding rejection preserves selections, retry saves once and survives refresh', async ({ page }) => {
   const errors = await mockApp(page, { onboarded: false });
   await page.goto('/onboarding');
@@ -275,6 +362,52 @@ for (const width of [375, 1440]) {
   });
 }
 
+
+test('private CBT listening audio uses session auth and the server playback count', async ({ page }) => {
+  const errors = await mockApp(page);
+  const audioPath = '/api/tests/attempts/85/listening/7/audio/';
+  const wav = Buffer.alloc(44 + 8000);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(8000, 40);
+  wav.fill(128, 44);
+  let auth = '';
+  let plays = 0;
+  await page.route('**/api/tests/attempts/85/', (route) => route.fulfill({ json: {
+    id: 85, test_title: 'Listening', remaining_seconds: null,
+    structure: [{ section_id: 2, code: 'LISTENING', name: 'Listening', duration_minutes: 0, parts: [{
+      id: 7, number: '1', title: 'Listening', audio_url: audioPath, private_audio_url: audioPath,
+      groups: [{ id: 9, title: '', instructions: '', answer_rule: '', passage_id: null, image_url: '', options_label: '' }],
+    }] }],
+    questions: [{ id: 1, group_id: 9, section_id: 2, question_type: 'MULTIPLE_CHOICE', text: 'Question', config: { number: 1 }, choices: [{ id: 1, text: 'A' }] }],
+  } }));
+  await page.route(`**${audioPath}`, (route) => {
+    auth = route.request().headers().authorization;
+    return route.fulfill({ contentType: 'audio/wav', body: wav });
+  });
+  await page.route('**/api/tests/attempts/85/listening/7/play/', (route) => {
+    if (route.request().method() === 'POST') plays += 1;
+    return route.fulfill({ json: { remaining_plays: 1 - plays, can_play: plays === 0 } });
+  });
+  await page.goto('/english-exam/85');
+  const audio = page.locator('audio.cd-audio');
+  await expect(audio).toHaveAttribute('src', /^blob:/);
+  expect(auth).toBe('Bearer local-test');
+  expect(plays).toBe(0);
+  await audio.evaluate((element: HTMLAudioElement) => { element.muted = true; return element.play(); });
+  await expect.poll(() => plays).toBe(1);
+  await expect(page.locator('.cd-audio-bar .pill-badge')).toContainText('0');
+  expect(errors).toEqual([]);
+});
 
 test('private speaking audio is fetched with the Bearer header and played from a blob URL, never a /media/ URL', async ({ page }) => {
   const errors = await mockApp(page);

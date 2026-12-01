@@ -6,7 +6,6 @@ import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, TelegramAuth, landingFor } from '../lib/api';
 import { ArrowLeftIcon } from '../components/icons';
-import Particles from '../components/Particles';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
 import Brand from '../components/Brand';
@@ -293,33 +292,13 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-wrap" style={{ position: 'relative', overflow: 'hidden' }}>
+    <main className="auth-wrap" id="main-content" tabIndex={-1}>
       <SEO
         title={t('login_title')}
         description={t('login_subtitle')}
         canonical="/login"
       />
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          pointerEvents: 'none',
-          opacity: 0.55,
-        }}
-      >
-        <Particles
-          particleCount={260}
-          particleSpread={10}
-          speed={0.1}
-          particleColors={['#FACC15', '#EAB308', '#FEF08A']}
-          alphaParticles
-          particleBaseSize={100}
-          sizeRandomness={1}
-          cameraDistance={20}
-        />
-      </div>
-      <div className="auth-card" style={{ position: 'relative', zIndex: 1 }}>
+      <div className="auth-card">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
           <Link to="/" className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, textDecoration: 'none' }}>
             <ArrowLeftIcon size={14} className="ico" /> {t('back_home')}
@@ -714,6 +693,6 @@ export default function Login() {
         </p>
 
       </div>
-    </div>
+    </main>
   );
 }

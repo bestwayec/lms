@@ -32,6 +32,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from apps.attendance.models import NotificationPreference
+from apps.notifications.card_i18n import lang_of, tr
 from apps.notifications.models import OutboxMessage
 
 logger = logging.getLogger(__name__)
@@ -246,11 +247,11 @@ def _site() -> str:
     return getattr(settings, "SITE_URL", "").rstrip("/")
 
 
-def _open_buttons(path: str) -> list[list[dict[str, str]]]:
+def _open_buttons_for(path: str, lang: str = "uz") -> list[list[dict[str, str]]]:
     url = f"{_site()}{path}"
     if not url.startswith("https://"):
         return []  # Telegram rejects non-HTTPS buttons; text still contains the action
-    rows = [[{"text": "🌐 Saytda ochish", "url": url}]]
+    rows = [[{"text": tr("open_site", lang), "url": url}]]
     return rows
 
 
@@ -258,6 +259,24 @@ def render(msg: OutboxMessage) -> Card | None:
     """Build the card from current DB state. None → nothing true to say any more."""
     from apps.courses.homework_service import derive_submission_status, official_exam_summary
     from apps.courses.models import Homework, HomeworkSubmission
+
+    lang = lang_of(msg.recipient)
+
+    def _open_buttons(path: str) -> list[list[dict[str, str]]]:
+        return _open_buttons_for(path, lang)
+
+    if msg.event == Event.TEACHER_SUMMARY:
+        from apps.courses.telegram_classroom import homework_summary
+
+        hw = Homework.objects.filter(id=msg.payload.get("homework_id")).select_related("group").first()
+        if hw is None or not hw.group_id or msg.recipient_id not in (hw.created_by_id, hw.group.teacher_id):
+            return None
+        data = homework_summary(hw)
+        lines = [tr("summary_head", lang), "", html.escape(hw.title), html.escape(hw.group.name), "",
+                 tr("summary_body", lang, **data)]
+        if data["average"] is not None:
+            lines.append(f"{tr('average', lang)}: {data['average']}")
+        return Card("\n".join(lines), _open_buttons("/teacher"))
 
     if msg.event == Event.ESSAY_APPEAL:
         from apps.essays.models import EssaySubmission
@@ -273,10 +292,10 @@ def render(msg: OutboxMessage) -> Card | None:
             EssaySubmission.AppealStatus.UNDER_REVIEW,
         ):
             return None
-        who = html.escape(esub.student.get_full_name() or "O'quvchi")
+        who = html.escape(esub.student.get_full_name() or tr("student_label", lang))
         topic_name = html.escape(esub.topic.title if esub.topic_id else f"#{esub.id}")
         return Card(
-            f"⚖️ <b>Yangi esse apellatsiyasi</b>\n\n{topic_name}\nO'quvchi: {who}",
+            f"{tr('appeal_head', lang)}\n\n{topic_name}\n{tr('student_label', lang)}: {who}",
             _open_buttons("/teacher/essays"),
         )
 
@@ -292,15 +311,14 @@ def render(msg: OutboxMessage) -> Card | None:
         title = html.escape(attempt.test.title)
         if attempt.voided_at:
             return Card(
-                f"⚠️ <b>Urinish bekor qilindi</b>\n\n{title}\nAdministrator bu urinishni bekor qildi. "
-                "Natija reytinglarda hisobga olinmaydi.",
+                f"{tr('voided_head', lang)}\n\n{title}\n{tr('voided_body', lang)}",
                 _open_buttons("/results"),
             )
         result = Result.objects.filter(attempt=attempt).first()
         if result is None:
             return None
         return Card(
-            f"🔁 <b>Natija qayta baholandi</b>\n\n{title}\nYangi natija: {result.score}/{result.max_score} "
+            f"{tr('regraded_head', lang)}\n\n{title}\n{tr('new_result', lang)}: {result.score}/{result.max_score} "
             f"({result.percentage}%)",
             _open_buttons("/results"),
         )
@@ -318,13 +336,13 @@ def render(msg: OutboxMessage) -> Card | None:
         rev = esub.teacher_review
         topic_name = html.escape(esub.topic.title if esub.topic_id else f"#{esub.id}")
         lines = [
-            "✍️ <b>Ustoz essengizni tekshirdi</b>",
+            tr("essay_reviewed_head", lang),
             "",
             topic_name,
-            f"Yakuniy ball: {rev.final_score}/24",
+            f"{tr('final_score', lang)}: {rev.final_score}/24",
         ]
         if rev.teacher_comments:
-            lines.append(f"Izoh: {html.escape(rev.teacher_comments[:400])}")
+            lines.append(f"{tr('comment', lang)}: {html.escape(rev.teacher_comments[:400])}")
         return Card("\n".join(lines), _open_buttons(f"/essay-result/{esub.id}"))
 
     if msg.event == Event.JOIN_REQUEST_SUBMITTED:
@@ -336,10 +354,10 @@ def render(msg: OutboxMessage) -> Card | None:
         st_name = html.escape(req.student.get_full_name() or req.student.email)
         grp_name = html.escape(req.group.name)
         text = (
-            f"🔔 <b>Guruhga qo'shilish so'rovi</b>\n\n"
-            f"O'quvchi: <b>{st_name}</b>\n"
-            f"Guruh: <b>{grp_name}</b>\n\n"
-            "Iltimos, ustoz kabinetida a'zolikni tasdiqlang yoki rad eting."
+            f"{tr('join_req_head', lang)}\n\n"
+            f"{tr('student_label', lang)}: <b>{st_name}</b>\n"
+            f"{tr('group_label', lang)}: <b>{grp_name}</b>\n\n"
+            f"{tr('join_req_body', lang)}"
         )
         return Card(text, _open_buttons("/teacher"))
 
@@ -350,11 +368,7 @@ def render(msg: OutboxMessage) -> Card | None:
         if not req or req.status != GroupJoinRequest.Status.APPROVED:
             return None
         grp_name = html.escape(req.group.name)
-        text = (
-            f"🎉 <b>Guruhga qabul qilindingiz!</b>\n\n"
-            f"Siz <b>{grp_name}</b> guruhiga muvaffaqiyatli qabul qilindingiz. "
-            "Ustozingiz bergan darslar va sinf testlari endi siz uchun ochiq."
-        )
+        text = f"{tr('join_ok_head', lang)}\n\n{tr('join_ok_body', lang, group=grp_name)}"
         return Card(text, _open_buttons("/my-homework"))
 
     if msg.event == Event.JOIN_REQUEST_REJECTED:
@@ -364,11 +378,11 @@ def render(msg: OutboxMessage) -> Card | None:
         if not req or req.status != GroupJoinRequest.Status.REJECTED:
             return None
         grp_name = html.escape(req.group.name)
-        reason = html.escape(req.rejection_reason or "Ustoz tomonidan rad etildi.")
+        reason = html.escape(req.rejection_reason or tr("rejected_default", lang))
         text = (
-            f"❌ <b>Guruh so'rovingiz rad etildi</b>\n\n"
-            f"Guruh: <b>{grp_name}</b>\n"
-            f"Sabab: {reason}"
+            f"{tr('join_no_head', lang)}\n\n"
+            f"{tr('group_label', lang)}: <b>{grp_name}</b>\n"
+            f"{tr('reason', lang)}: {reason}"
         )
         return Card(text, _open_buttons("/my-homework"))
 
@@ -379,11 +393,7 @@ def render(msg: OutboxMessage) -> Card | None:
         if not grp:
             return None
         grp_name = html.escape(grp.name)
-        text = (
-            f"👋 <b>Guruhga xush kelibsiz!</b>\n\n"
-            f"Siz <b>{grp_name}</b> guruhiga a'zo bo'ldingiz. "
-            "Ustozingiz bergan barcha dars testlarini bepul topshirishingiz mumkin."
-        )
+        text = f"{tr('welcome_head', lang)}\n\n{tr('welcome_body', lang, group=grp_name)}"
         return Card(text, _open_buttons("/my-homework"))
 
     hw = Homework.objects.filter(id=msg.payload.get("homework_id")).select_related("test", "group").first()
@@ -404,10 +414,10 @@ def render(msg: OutboxMessage) -> Card | None:
             status, _, _ = derive_submission_status(hw, sub)
             if status not in (HomeworkSubmission.Status.NOT_STARTED, HomeworkSubmission.Status.IN_PROGRESS):
                 return None
-            head = "⏰ <b>Vazifa muddati yaqinlashmoqda</b>"
+            head = tr("reminder_head", lang)
         else:
-            head = "📚 <b>Yangi vazifa</b>"
-        return Card(f"{head}\n\n{title}\nMuddat: {due}", _open_buttons("/my-homework"))
+            head = tr("new_homework_head", lang)
+        return Card(f"{head}\n\n{title}\n{tr('deadline', lang)}: {due}", _open_buttons("/my-homework"))
 
     sub = HomeworkSubmission.objects.filter(id=msg.payload.get("submission_id"), homework=hw).select_related(
         "student", "test_attempt", "result", "essay_submission"
@@ -419,25 +429,25 @@ def render(msg: OutboxMessage) -> Card | None:
     if msg.event == Event.HOMEWORK_RESULT:
         if msg.recipient_id != sub.student_id or status != HomeworkSubmission.Status.GRADED:
             return None  # private, and only a finished official grade
-        lines = [f"✅ <b>Natija tayyor</b>\n\n{title}"]
+        lines = [f"{tr('result_ready_head', lang)}\n\n{title}"]
         official = official_exam_summary(hw, sub)
         if official:
-            lines.append(f"To'g'ri javoblar: {official['correct']}/{official['total']}")
+            lines.append(f"{tr('correct_answers', lang)}: {official['correct']}/{official['total']}")
             if "band" in official:
                 lines.append(f"IELTS band: {official['band']}")
             if official.get("cefr_level"):
-                lines.append(f"CEFR daraja: {html.escape(official['cefr_level'])}")
+                lines.append(f"{tr('cefr_level', lang)}: {html.escape(official['cefr_level'])}")
         elif sub.score_display:
-            lines.append(f"Ball: {html.escape(sub.score_display)}")
+            lines.append(f"{tr('score', lang)}: {html.escape(sub.score_display)}")
         if sub.feedback:
-            lines.append(f"Ustoz izohi: {html.escape(sub.feedback[:500])}")
+            lines.append(f"{tr('teacher_comment', lang)}: {html.escape(sub.feedback[:500])}")
         return Card("\n".join(lines), _open_buttons("/my-homework"))
 
     if msg.event == Event.HOMEWORK_REVIEW:
         if status not in (HomeworkSubmission.Status.AWAITING_REVIEW, HomeworkSubmission.Status.GRADING_FAILED):
             return None
-        who = html.escape(sub.student.get_full_name() or "O'quvchi")
-        head = "📝 <b>Tekshiruv kutilmoqda</b>" if status == HomeworkSubmission.Status.AWAITING_REVIEW else "⚠️ <b>Natija hisoblanmadi</b>"
+        who = html.escape(sub.student.get_full_name() or tr("student_label", lang))
+        head = tr("awaiting_review_head", lang) if status == HomeworkSubmission.Status.AWAITING_REVIEW else tr("grading_failed_head", lang)
         return Card(f"{head}\n\n{title}\n{who}", _open_buttons("/teacher"))
 
     return None

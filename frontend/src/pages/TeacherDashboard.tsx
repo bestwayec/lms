@@ -262,94 +262,27 @@ export default function TeacherDashboard() {
   if (loading && !err) return <p className="muted" role="status" aria-live="polite">{t('loading')}</p>;
 
   return (
-    <div>
-      <h1>
-        <UsersIcon size={24} className="ico" /> {t('teacher_dashboard')}
-      </h1>
+    <div className="gx-teacher-page">
+      <header className="gx-page-header">
+        <h1>{t('teacher_dashboard')}</h1>
+        <div className="gx-page-actions">
+          <Link className="btn" to="/groups"><UsersIcon size={16} /> {t('my_classrooms')}</Link>
+          <Link className="btn primary" to="/teacher/studio/new"><PlusCircle size={16} /> {t('create_smart_test')}</Link>
+        </div>
+      </header>
       {err && <p className="error" role="alert">{err}</p>}
 
-      {/* 3 Asosiy Rejim Tablari (Stage 5) */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 8,
-          background: 'var(--bg-surface)',
-          padding: 6,
-          borderRadius: 16,
-          border: '1px solid var(--border-subtle)',
-          margin: '16px 0 24px',
-          maxWidth: 620,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setTab('converter')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'converter' ? '1px solid rgba(99, 102, 241, 0.5)' : '1px solid transparent',
-            background: activeMode === 'converter' ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(99, 102, 241, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'converter' ? '#818cf8' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <Sparkles size={16} /> AI Konvertor
+      <nav className="gx-mode-nav" aria-label={t('teacher_dashboard')}>
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'converter'} onClick={() => setTab('converter')}>
+          <Sparkles size={16} /> {t('next92_teacher_tools')}
         </button>
-
-        <button
-          type="button"
-          onClick={() => setTab('live')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'live' ? '1px solid rgba(245, 158, 11, 0.5)' : '1px solid transparent',
-            background: activeMode === 'live' ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(245, 158, 11, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'live' ? '#F59E0B' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <Radio size={16} /> Jonli tablo
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'live'} onClick={() => setTab('live')}>
+          <Radio size={16} /> {t('next92_live_board')}
         </button>
-
-        <button
-          type="button"
-          onClick={() => setTab('vedomost')}
-          style={{
-            flex: 1,
-            padding: '10px 16px',
-            borderRadius: 12,
-            border: activeMode === 'vedomost' ? '1px solid rgba(14, 165, 233, 0.5)' : '1px solid transparent',
-            background: activeMode === 'vedomost' ? 'linear-gradient(135deg, rgba(14, 165, 233, 0.15) 0%, rgba(14, 165, 233, 0.08) 100%)' : 'transparent',
-            color: activeMode === 'vedomost' ? '#0ea5e9' : 'var(--text-secondary)',
-            fontWeight: 800,
-            fontSize: '0.92rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            transition: 'all 0.2s ease',
-          }}
-        >
-          <span>📊</span> Vedomost
+        <button type="button" className="btn ghost" aria-pressed={activeMode === 'vedomost'} onClick={() => setTab('vedomost')}>
+          <BookOpen size={16} /> {t('next92_gradebook')}
         </button>
-      </div>
+      </nav>
 
       {/* 🔔 Kutilayotgan O'quvchilar So'rovlari (Pending Join Requests) */}
       {pendingRequests.length > 0 && (
@@ -456,288 +389,53 @@ export default function TeacherDashboard() {
         </div>
       )}
 
-      {/* 🌟 ASOSIY AMALLAR (Teacher Workspace 3.0 Action Hub) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: 16,
-          margin: '20px 0 24px',
-        }}
-      >
-        {/* AMAL 1: DAVOMAT OLISH */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            const attElem = document.getElementById('attendance-workspace');
-            if (attElem) attElem.scrollIntoView({ behavior: 'smooth' });
-          }}
-          className="card"
-          style={{
-            margin: 0,
-            cursor: 'pointer',
-            background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.22) 100%)',
-            border: '1.5px solid rgba(16, 185, 129, 0.45)',
-            borderRadius: 18,
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(16, 185, 129, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 24, background: 'rgba(16, 185, 129, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
-                  📋
-                </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--success-text)' }}>
-                  1. {t('td_action_attendance')}
-                </h3>
-              </div>
-              <ChevronRight size={18} color="#10B981" />
-            </div>
-            <p className="muted small" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-              Bugungi darslar davomati va o&apos;quvchilar ro&apos;yxati (4-darajali tezkor qayd).
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                padding: '4px 10px',
-                borderRadius: 8,
-                background: 'rgba(16, 185, 129, 0.2)',
-                color: 'var(--success-text)',
-              }}
-            >
-              {data?.attendance_today_summary
-                ? `${data.attendance_today_summary.finalized_count}/${data.attendance_today_summary.total_groups} guruh yakunlangan`
-                : 'Davomat tizimi'}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--success-text)' }}>Boshlash →</span>
-          </div>
-        </div>
-
-        {/* AMAL 2: UY VAZIFASI BERISH */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            if (groups.length > 0 && !hwGroupId) setHwGroupId(groups[0].id);
-            setHwModalOpen(true);
-          }}
-          className="card"
-          style={{
-            margin: 0,
-            cursor: 'pointer',
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.22) 100%)',
-            border: '1.5px solid rgba(245, 158, 11, 0.45)',
-            borderRadius: 18,
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(245, 158, 11, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 24, background: 'rgba(245, 158, 11, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
-                  📝
-                </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--warning-text)' }}>
-                  2. {t('td_action_homework')}
-                </h3>
-              </div>
-              <ChevronRight size={18} color="#F59E0B" />
-            </div>
-            <p className="muted small" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-              Guruhlarga test, esse yoki topshiriq biriktirish va muddat belgilash.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                padding: '4px 10px',
-                borderRadius: 8,
-                background: 'rgba(245, 158, 11, 0.2)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              {data?.assignments ? `${data.assignments.length} ta faol vazifa` : '+ Yangi vazifa'}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--warning-text)' }}>Vazifa berish →</span>
-          </div>
-        </div>
-
-        {/* AMAL 3: GURUHLARIM */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            const grpElem = document.getElementById('groups-workspace');
-            if (grpElem) grpElem.scrollIntoView({ behavior: 'smooth' });
-          }}
-          className="card"
-          style={{
-            margin: 0,
-            cursor: 'pointer',
-            background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(79, 70, 229, 0.22) 100%)',
-            border: '1.5px solid rgba(99, 102, 241, 0.45)',
-            borderRadius: 18,
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(99, 102, 241, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 24, background: 'rgba(99, 102, 241, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
-                  👥
-                </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--info-text)' }}>
-                  3. {t('td_action_groups')}
-                </h3>
-              </div>
-              <ChevronRight size={18} color="#818cf8" />
-            </div>
-            <p className="muted small" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-              Sinfxona guruhlari, a&apos;zolar ro&apos;yxati, taklif kodlari va QR proyektor.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                padding: '4px 10px',
-                borderRadius: 8,
-                background: 'rgba(99, 102, 241, 0.2)',
-                color: 'var(--info-text)',
-              }}
-            >
-              {groups.length} ta guruh · {data?.student_count ?? 0} o&apos;quvchi
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--info-text)' }}>Boshqarish →</span>
-          </div>
-        </div>
-
-        {/* AMAL 4: NATIJALAR */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            const resElem = document.getElementById('results-workspace');
-            if (resElem) resElem.scrollIntoView({ behavior: 'smooth' });
-          }}
-          className="card"
-          style={{
-            margin: 0,
-            cursor: 'pointer',
-            background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, rgba(2, 132, 199, 0.22) 100%)',
-            border: '1.5px solid rgba(14, 165, 233, 0.45)',
-            borderRadius: 18,
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(14, 165, 233, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 24, background: 'rgba(14, 165, 233, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
-                  📊
-                </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: 'var(--info-text)' }}>
-                  4. {t('td_action_results')}
-                </h3>
-              </div>
-              <ChevronRight size={18} color="#0ea5e9" />
-            </div>
-            <p className="muted small" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-              O&apos;quvchilar natijalari, ballar jurnali (Vedomost) va CSV eksport.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                padding: '4px 10px',
-                borderRadius: 8,
-                background: 'rgba(14, 165, 233, 0.2)',
-                color: 'var(--info-text)',
-              }}
-            >
-              {t('td_today_result_count').replace('{n}', String(todayCount ?? '…'))}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--info-text)' }}>Ko&apos;rish →</span>
-          </div>
-        </div>
-
-        {/* AMAL 5: TEST STUDIYASI VA BANKI */}
-        <Link
-          to="/teacher/studio"
-          className="card"
-          style={{
-            margin: 0,
-            textDecoration: 'none',
-            cursor: 'pointer',
-            background: 'linear-gradient(135deg, rgba(168, 85, 247, 0.12) 0%, rgba(147, 51, 234, 0.22) 100%)',
-            border: '1.5px solid rgba(168, 85, 247, 0.45)',
-            borderRadius: 18,
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(168, 85, 247, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 24, background: 'rgba(168, 85, 247, 0.2)', padding: '6px 10px', borderRadius: 12 }}>
-                  ✨
-                </span>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, color: '#C084FC' }}>
-                  5. {t('studio_title', 'Test Studiyasi')}
-                </h3>
-              </div>
-              <ChevronRight size={18} color="#C084FC" />
-            </div>
-            <p className="muted small" style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-              Smart Builder (Word, PPTX, PDF, Excel), toifali testlar, vaqt va guruhga biriktirish.
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                padding: '4px 10px',
-                borderRadius: 8,
-                background: 'rgba(168, 85, 247, 0.2)',
-                color: '#C084FC',
-              }}
-            >
-              {data?.published_tests != null ? `${data.published_tests} ta test` : 'Smart Test Builder'}
-            </span>
-            <span style={{ fontSize: 13, fontWeight: 800, color: '#C084FC' }}>Studiyani ochish →</span>
-          </div>
+      <section className="gx-teacher-actions" aria-label={t('panel_quick_actions')}>
+        <a href="#attendance-workspace" className="gx-teacher-action">
+          <CheckSquare size={19} aria-hidden="true" />
+          <span>
+            <strong>{t('td_action_attendance')}</strong>
+            {data?.attendance_today_summary && <small>
+              {data.attendance_today_summary.finalized_count}/{data.attendance_today_summary.total_groups} {t('groups')}
+            </small>}
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </a>
+        <button type="button" className="gx-teacher-action" onClick={() => {
+          if (groups.length > 0 && !hwGroupId) setHwGroupId(groups[0].id);
+          setHwModalOpen(true);
+        }}>
+          <Calendar size={19} aria-hidden="true" />
+          <span>
+            <strong>{t('td_action_homework')}</strong>
+            {data?.assignments && <small>{data.assignments.length} {t('my_homework_title')}</small>}
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+        <a href="#groups-workspace" className="gx-teacher-action">
+          <UsersIcon size={19} className="ico" />
+          <span>
+            <strong>{t('td_action_groups')}</strong>
+            <small>{groups.length} {t('groups')}</small>
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </a>
+        <a href="#results-workspace" className="gx-teacher-action">
+          <BookOpen size={19} aria-hidden="true" />
+          <span>
+            <strong>{t('td_action_results')}</strong>
+            {todayCount != null && <small>{t('td_today_result_count').replace('{n}', String(todayCount))}</small>}
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </a>
+        <Link to="/teacher/studio" className="gx-teacher-action">
+          <Sparkles size={19} aria-hidden="true" />
+          <span>
+            <strong>{t('studio_title')}</strong>
+            {data?.published_tests != null && <small>{data.published_tests} {t('tests')}</small>}
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
         </Link>
-      </div>
+      </section>
 
       {/* 📅 BUGUNGI DARSLAR (Today's Lessons Schedule) */}
       {data?.today_lessons && data.today_lessons.length > 0 && (

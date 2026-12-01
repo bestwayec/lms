@@ -6,7 +6,7 @@ import { useLang } from '../i18n/LangContext';
 import { Billing, PaymentsApi, type PaymentReceiptItem } from '../lib/api';
 import { useCardInfo } from '../lib/useCardInfo';
 import CardGate from '../components/CardGate';
-import { CopyIcon, CreditCardIcon, CheckIcon } from '../components/icons';
+import { CopyIcon, CheckIcon } from '../components/icons';
 
 const plans: {
   id: 'starter' | 'pro' | 'premium';
@@ -272,29 +272,12 @@ export default function Subscribe() {
         </Link>
       </p>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-        <div
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 12,
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.1))',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--warning-text)',
-          }}
-        >
-          <CreditCardIcon size={22} className="ico" />
-        </div>
+      <header className="gx-page-header">
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 800 }}>{t('sub_page_title')}</h1>
-          <p className="muted small" style={{ margin: 0 }}>
-            {t('sub_page_subtitle')}
-          </p>
+          <h1>{t('sub_page_title')}</h1>
+          <p>{t('sub_page_subtitle')}</p>
         </div>
-      </div>
+      </header>
 
       {/* Step 1: Select Plan */}
       <div className="card" style={{ marginBottom: 20, padding: 24 }}>

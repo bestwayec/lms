@@ -293,3 +293,88 @@ html.dark .cd-cell.answered { color: #04130d; }
 @media (prefers-reduced-motion: reduce) {
   .exam-offline-badge, .cd-sel-toolbar { animation: none; }
 }
+
+/* Shared assessment chrome. Timers, saves and controls stay visible at phone widths. */
+.cd-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .7rem; padding: max(.4rem, env(safe-area-inset-top, 0px)) .75rem .4rem; }
+.cd-session-label, .cd-session-status { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: .4rem; }
+.cd-session-status { grid-column: 1 / -1; justify-content: space-between; }
+.cd-session-status .btn, .cd-header .cd-exam-exit, .cd-tool-disclosure summary { min-height: 44px; font-size: .82rem; }
+.cd-session-clock { white-space: nowrap; padding: .2rem .45rem; border-radius: var(--r-sm); background: var(--bg-elevated); color: var(--text-primary); font-weight: 750; font-variant-numeric: tabular-nums; }
+.cd-session-clock.is-warning { background: var(--danger-bg); color: var(--danger-text); }
+.cd-tool-disclosure { position: relative; }
+.cd-tool-disclosure summary { cursor: pointer; list-style: none; }
+.cd-tool-disclosure summary::after { content: '▾'; }
+.cd-tool-disclosure[open] summary::after { content: '▴'; }
+.cd-tool-disclosure__panel {
+  position: absolute;
+  inset-inline-end: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
+  margin-top: .35rem;
+  padding: .55rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+}
+.cd-tool-disclosure__panel > button { min-height: 44px; }
+.cd-picker, .cd-audio-bar, .cd-tabs { position: static; }
+.cd-picker__row button, .cd-tabs button, .cd-passage, .cd-part, .cd-bar__nav, .cd-bar__center {
+  border-radius: var(--r-sm);
+}
+.cd-passage:focus-visible, .cd-part:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+.cd-part, .cd-passage { padding: clamp(.8rem, 2.2vw, 1.5rem); }
+.cd-timer.warn { animation: none; }
+.cd-written textarea { min-height: 14rem; resize: vertical; overflow: auto; background: var(--bg-surface); }
+.cd-speaking { background: var(--bg-surface); }
+.cd-bar__save { overflow-wrap: anywhere; text-align: center; }
+.cd-bar__center { min-width: 0; }
+
+@media (min-width: 768px) {
+  .cd-header { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .cd-session-status { grid-column: auto; justify-content: end; }
+}
+@media (min-width: 768px) and (min-height: 580px) {
+  .cd-exam:has(.cd-body.with-passage) { height: var(--vvh, 100dvh); overflow: hidden; }
+  .cd-body.with-passage { align-items: stretch; min-height: 0; }
+  .cd-body.with-passage .cd-passage, .cd-body.with-passage .cd-part {
+    position: static;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+  .cd-body.with-passage .cd-question { scroll-margin-top: 1rem; }
+  .cd-body.with-passage .cd-word-count { bottom: 0; }
+}
+
+.take-test-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: max(.5rem, env(safe-area-inset-top, 0px)) .65rem .55rem;
+  margin-bottom: .8rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+}
+.gx-exam-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; }
+.gx-exam-toolbar > div { min-width: 0; display: flex; align-items: center; gap: .35rem; }
+.gx-exam-toolbar button { min-height: 2.75rem; }
+.gx-exam-toolbar__time { flex-wrap: wrap; }
+.gx-exam-toolbar__tools { margin-inline-start: auto; }
+.gx-exam-progress { display: block; height: .3rem; width: 100%; border: 0; margin-top: .45rem; border-radius: 99px; overflow: hidden; accent-color: var(--brand-primary); }
+.gx-exam-progress::-webkit-progress-bar { background: var(--bg-elevated); }
+.gx-exam-progress::-webkit-progress-value { background: var(--brand-primary); }
+.take-test-page-container .take-test-card { border-radius: var(--r-md); box-shadow: none; }
+.take-test-page-container .exam-opt { min-height: 44px; box-shadow: none; }
+.exam-focus-content .take-test-page-container { max-width: 76rem; margin-inline: auto; }
+@media (max-width: 420px) {
+  .gx-exam-toolbar__tools button { min-width: 2.4rem; padding-inline: .45rem !important; }
+}

@@ -20,7 +20,6 @@ import {
   FolderOpenIcon,
   PenLineIcon,
   ScrollTextIcon,
-  ShieldCheckIcon,
   TargetIcon,
   UsersIcon,
 } from '../components/icons';
@@ -167,45 +166,42 @@ export default function PanelDashboard() {
   const recentTopics = (d.recent_topics ?? []).slice(0, 5);
 
   return (
-    <div>
-      <div className="card admin-hero">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span className="admin-hero-badge">
-            <ShieldCheckIcon size={28} className="ico" />
-          </span>
-          <div>
-            <h1 style={{ margin: 0 }}>{t('panel_dashboard')}</h1>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
-              {t('panel_admin_hero_sub')}
-            </p>
-          </div>
+    <div className="gx-admin-page">
+      <header className="gx-page-header">
+        <div>
+          <h1>{t('panel_dashboard')}</h1>
+          <p>{t('panel_admin_hero_sub')}</p>
         </div>
-        <div className="admin-hero-stats">
-          <div>
-            <span className="stat-value">{num(attempts.today)}</span>
-            <span className="stat-label">{t('panel_attempts_today')}</span>
-          </div>
-          <div>
-            <span className="stat-value">{num(d.new_users_today)}</span>
-            <span className="stat-label">{t('panel_new_users')}</span>
-          </div>
-          <div>
-            <span className="stat-value">{num(essays.pending_ai)}</span>
-            <span className="stat-label">{t('panel_essays_pending_ai')}</span>
-          </div>
-          <div>
-            <span className="stat-value">{num(essays.awaiting_review)}</span>
-            <span className="stat-label">{t('panel_essays_awaiting_review')}</span>
-          </div>
-          <div>
-            <span className="stat-value">{num(d.pending_payments)}</span>
-            <span className="stat-label">{t('panel_payments_pending')}</span>
-          </div>
+        <div className="gx-page-actions">
+          <Link className="btn" to="/panel/users"><UsersIcon size={16} /> {t('users')}</Link>
+          <Link className="btn primary" to="/panel/tests/new"><FileTextIcon size={16} /> {t('panel_action_new_test')}</Link>
+        </div>
+      </header>
+      <div className="gx-admin-metrics" aria-label={t('panel_platform')}>
+        <Link to="/panel/tuition">
+          <span className="stat-value">{num(d.pending_payments)}</span>
+          <span className="stat-label">{t('panel_payments_pending')}</span>
+        </Link>
+        <Link to="/teacher/essays">
+          <span className="stat-value">{num(essays.awaiting_review)}</span>
+          <span className="stat-label">{t('panel_essays_awaiting_review')}</span>
+        </Link>
+        <div>
+          <span className="stat-value">{num(essays.pending_ai)}</span>
+          <span className="stat-label">{t('panel_essays_pending_ai')}</span>
+        </div>
+        <Link to="/panel/users">
+          <span className="stat-value">{num(d.new_users_today)}</span>
+          <span className="stat-label">{t('panel_new_users')}</span>
+        </Link>
+        <div>
+          <span className="stat-value">{num(attempts.today)}</span>
+          <span className="stat-label">{t('panel_attempts_today')}</span>
         </div>
       </div>
 
       <h2>{t('panel_quick_actions')}</h2>
-      <div className="grid">
+      <div className="gx-operation-links">
         <Link className="card stat admin-action" to="/panel/tests/new">
           <span className="stat-label"><FileTextIcon size={15} className="ico" /> {t('panel_action_new_test')}</span>
           <span className="muted small">{t('panel_action_new_test_hint')}</span>

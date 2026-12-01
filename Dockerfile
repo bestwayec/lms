@@ -63,6 +63,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 #   - tzdata: correct timestamps
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 \
+        fonts-dejavu-core \
         libgdk-pixbuf-2.0-0 \
         libffi8 \
         shared-mime-info \

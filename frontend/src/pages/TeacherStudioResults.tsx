@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Download, Share2 } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
+import { downloadPrivateFile } from '../lib/api';
+import ExamReport from '../components/studio/ExamReport';
 import AssignDialog from '../components/studio/AssignDialog';
 import { StudioApi, type ItemAnalysis, type StudioDetail } from '../lib/studio';
 
@@ -86,6 +88,14 @@ export default function TeacherStudioResults() {
               <Share2 size={14} aria-hidden="true" /> {t('studio_assign')}
             </button>
           )}
+          <span className="studio-print" role="group" aria-label={t('print_group', 'Print')}>
+            {(['paper', 'sheet', 'key'] as const).map((kind) => (
+              <button key={kind} type="button" className="btn sm ghost"
+                onClick={() => void downloadPrivateFile(`/api/v1/teacher/studio/tests/${id}/print/?kind=${kind}`, `test-${id}-${kind}.pdf`)}>
+                <Download size={14} aria-hidden="true" /> {t(`print_${kind}`, kind)}
+              </button>
+            ))}
+          </span>
           <a
             href={StudioApi.exportUrl(id)}
             download={`test_${id}_questions.csv`}
@@ -114,6 +124,8 @@ export default function TeacherStudioResults() {
           <p>{t('studio_results_empty')}</p>
         </div>
       )}
+
+      {data && <ExamReport testId={Number(id)} groupId={groupId ?? null} />}
 
       {data && data.students > 0 && (
         <>
