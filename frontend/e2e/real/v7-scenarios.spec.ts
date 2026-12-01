@@ -191,7 +191,7 @@ test('Scenario C: PowerPoint import — slides, table questions, notes key, imag
   }
   await page.getByRole('button', { name: /Keyingisi: Tekshirish/ }).click();
   await page.getByRole('button', { name: /^E'lon qilish$/ }).first().click();
-  await expect(page.getByRole('button', { name: 'Biriktirish' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Biriktirish' })).toBeVisible();
   await page.context().close();
 });
 

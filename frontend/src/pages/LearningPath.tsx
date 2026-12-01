@@ -96,7 +96,7 @@ export default function LearningPath() {
           </ul>}
         </section>
       </>}
-      <GoalForm subject={subject} goal={data.goal} onSaved={setData} />
+      <GoalForm key={subject} subject={subject} goal={data.goal} onSaved={setData} />
     </>}
   </div>;
 }

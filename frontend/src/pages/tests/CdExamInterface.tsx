@@ -1065,7 +1065,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             onClick={() => setPane('text')}
             style={{ flex: 1, borderRadius: 10, height: 42, fontWeight: 800 }}
           >
-            📖 Matn
+            {t('cd_text')}
           </button>
           <button
             type="button"
@@ -1075,7 +1075,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             onClick={() => setPane('questions')}
             style={{ flex: 1, borderRadius: 10, height: 42, fontWeight: 800 }}
           >
-            ❓ Savollar ({firstQNum}-{lastQNum})
+            {t('cd_questions_tab')} ({firstQNum}–{lastQNum})
           </button>
         </div>
       )}

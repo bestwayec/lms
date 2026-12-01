@@ -326,7 +326,7 @@ export default function PanelTests() {
   return (
     <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '16px' }}>
       {/* Title & Top Action */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+      <header className="gx-page-header">
         <div>
           <h1 style={{ margin: '0 0 4px', fontSize: '24px', fontWeight: 800 }}>
             {t('panel_test_control_center')}
@@ -335,7 +335,7 @@ export default function PanelTests() {
             Testlarni xavfsiz boshqarish, tahlil qilish va guruhli boshqaruv
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="gx-page-actions">
           <button type="button" className="btn secondary sm" onClick={() => void openVisibilityAudit()}>
             🛡️ {t('panel_visibility_audit', 'Auditoriya Auditi')}
           </button>
@@ -346,7 +346,7 @@ export default function PanelTests() {
             + {t('panel_new_test')}
           </Link>
         </div>
-      </div>
+      </header>
 
       {/* Metrics Summary Header */}
       {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="card pt-kpi" />)}</div>}

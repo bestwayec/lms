@@ -20,6 +20,10 @@ import '../styles/landing.css';
 
 const BOT_URL = 'https://t.me/uz_essaygrader_bot';
 const YEAR = new Date().getFullYear();
+const EXAM_PREVIEW = '/brand/landing/preview-exam.webp';
+const EXAM_PREVIEW_SET = '/brand/landing/preview-exam-560.webp 560w, /brand/landing/preview-exam.webp 1050w';
+const MINI_APP_PREVIEW = '/brand/landing/preview-mini-app.webp';
+const MINI_APP_PREVIEW_SET = '/brand/landing/preview-mini-app-188.webp 188w, /brand/landing/preview-mini-app.webp 349w';
 
 /* Inline 24px stroke icons (no icon-font / extra chunk on the public page). */
 const ICONS: Record<string, string> = {
@@ -195,11 +199,11 @@ export default function Landing() {
             <figure className="lp2-hero__product">
               <div className="lp2-hero__exam">
                 <span className="lp2-hero__preview-label" aria-hidden="true"><Icon name="file" />{t('cbt_tests')}</span>
-                <img src="/brand/landing/preview-exam.webp" width={1050} height={592}
+                <img src={EXAM_PREVIEW} srcSet={EXAM_PREVIEW_SET} sizes="(max-width: 767px) 67vw, 398px" width={1050} height={592}
                   fetchPriority="high" alt={t('lp92_exam_alt')} />
               </div>
               <div className="lp2-hero__phone">
-                <img src="/brand/landing/preview-mini-app.webp" width={349} height={760}
+                <img src={MINI_APP_PREVIEW} srcSet={MINI_APP_PREVIEW_SET} sizes="(max-width: 767px) 24vw, 145px" width={349} height={760}
                   alt={t('lp92_telegram_alt')} />
               </div>
             </figure>
@@ -229,7 +233,8 @@ export default function Landing() {
                 <p>{t('lp92_exam_body')}</p>
                 <Link className="lp2-text-link" to="/tests">{t('lp2_cta_tests')} <Icon name="arrow" /></Link>
               </div>
-              <img className="lp2-product__shot" src="/brand/landing/preview-exam.webp" width={1050} height={592}
+              <img className="lp2-product__shot" src={EXAM_PREVIEW} srcSet={EXAM_PREVIEW_SET}
+                sizes="(max-width: 767px) calc(100vw - 68px), 650px" width={1050} height={592}
                 loading="lazy" decoding="async" alt={t('lp92_exam_alt')} />
             </article>
             <article className="lp2-product lp2-product--telegram">
@@ -238,7 +243,8 @@ export default function Landing() {
                 <p>{t('lp92_telegram_body')}</p>
                 <Link className="lp2-text-link" to="/tma">{t('lp92_open_mini_app')} <Icon name="arrow" /></Link>
               </div>
-              <img className="lp2-product__shot" src="/brand/landing/preview-mini-app.webp" width={349} height={760}
+              <img className="lp2-product__shot" src={MINI_APP_PREVIEW} srcSet={MINI_APP_PREVIEW_SET}
+                sizes="132px" width={349} height={760}
                 loading="lazy" decoding="async" alt={t('lp92_telegram_alt')} />
             </article>
             <article className="lp2-product lp2-product--classroom">

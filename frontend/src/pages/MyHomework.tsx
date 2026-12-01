@@ -12,7 +12,6 @@ import {
   Calendar,
   CheckCircle,
   Clock,
-  FileText,
   Play,
   RotateCcw,
   Sparkles,
@@ -385,110 +384,26 @@ export default function MyHomework() {
   };
 
   return (
-    <div className="container" style={{ maxWidth: 1040, margin: '0 auto', padding: '24px 16px' }}>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
+    <div className="gx-homework">
+      <header className="gx-page-header">
         <div>
-          <h1
-            style={{
-              fontSize: '1.85rem',
-              fontWeight: 900,
-              margin: '0 0 6px 0',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-            }}
-          >
-            <FileText size={28} color="#4F46E5" />
-            <span>{t('my_homework_title') || 'Mening vazifalarim'}</span>
-          </h1>
-          <p style={{ margin: 0, color: 'var(--text-secondary, #6B7280)', fontSize: 14 }}>
-            {t('my_homework_subtitle') || "O'qituvchingiz biriktirgan barcha uy vazifalari va topshiriqlar"}
-          </p>
+          <h1>{t('my_homework_title')}</h1>
+          <p>{t('my_homework_subtitle')}</p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => fetchHomeworks()}
-          disabled={loading}
-          className="btn sm"
-          style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-        >
-          <RotateCcw size={14} className={loading ? 'spin' : ''} />
-          <span>{t('refresh', 'Yangilash')}</span>
+        <button type="button" onClick={() => fetchHomeworks()} disabled={loading} className="btn">
+          <RotateCcw size={14} aria-hidden="true" /> {t('refresh', 'Yangilash')}
         </button>
-      </div>
-
-      {/* Metrics Row */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: 12,
-          marginBottom: 24,
-        }}
-      >
-        <div
-          style={{
-            background: 'var(--card-bg, #fff)',
-            border: '1px solid var(--border-color, #E5E7EB)',
-            borderRadius: 12,
-            padding: 14,
-            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-          }}
-        >
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>{t('hw_stat_all') || 'Jami topshiriqlar'}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>{totalCount}</div>
-        </div>
-
-        <div
-          style={{
-            background: 'var(--card-bg, #fff)',
-            border: '1px solid var(--border-color, #E5E7EB)',
-            borderRadius: 12,
-            padding: 14,
-            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-          }}
-        >
-          <div style={{ fontSize: 12, color: 'var(--info-text)', fontWeight: 600 }}>{t('hw_stat_pending') || 'Bajarilmagan'}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--info-text)', marginTop: 4 }}>{pendingCount}</div>
-        </div>
-
-        <div
-          style={{
-            background: 'var(--card-bg, #fff)',
-            border: '1px solid var(--border-color, #E5E7EB)',
-            borderRadius: 12,
-            padding: 14,
-            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-          }}
-        >
-          <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>{t('hw_stat_completed') || 'Yakunlangan'}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--success-text)', marginTop: 4 }}>{completedCount}</div>
-        </div>
-
-        <div
-          style={{
-            background: 'var(--card-bg, #fff)',
-            border: '1px solid var(--border-color, #E5E7EB)',
-            borderRadius: 12,
-            padding: 14,
-            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-          }}
-        >
-          <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>{t('hw_stat_overdue') || "Muddati o'tgan"}</div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: 'var(--danger-text)', marginTop: 4 }}>{overdueCount}</div>
-        </div>
-      </div>
+      </header>
+      <dl className="gx-admin-metrics gx-homework-metrics">
+        {[
+          [t('hw_stat_all'), totalCount],
+          [t('hw_stat_pending'), pendingCount],
+          [t('hw_stat_completed'), completedCount],
+          [t('hw_stat_overdue'), overdueCount],
+        ].map(([label, count]) => (
+          <div key={label}><dt className="stat-label">{label}</dt><dd className="stat-value">{count}</dd></div>
+        ))}
+      </dl>
 
       {/* Filter Tabs */}
       <div

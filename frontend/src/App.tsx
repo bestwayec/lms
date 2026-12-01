@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
+import { useAuth } from './auth/authState';
 import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
@@ -68,19 +69,12 @@ const Tma = lazyPage(() => import('./pages/Tma'));
 // instead of after it (the lazy route otherwise waits for auth to resolve).
 // Dynamic imports share one module record, so React.lazy reuses this fetch.
 const ROUTE_PRELOADS: [RegExp, () => Promise<unknown>][] = [
+  [/^\/$/, () => import('./pages/Landing')],
   [/^\/dashboard(\/|$)/, () => import('./pages/DashboardRouter')],
   [/^\/tma(\/|$)/, () => import('./pages/Tma')],
 ];
 if (typeof window !== 'undefined') {
-  const path = window.location.pathname;
-  let signedIn = false;
-  try {
-    signedIn = Boolean(window.sessionStorage.getItem('lms_access') || window.localStorage.getItem('lms_access'));
-  } catch {
-    signedIn = false;
-  }
-  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(path))
-    ?? (path === '/' && signedIn ? ROUTE_PRELOADS[0] : undefined);
+  const match = ROUTE_PRELOADS.find(([pattern]) => pattern.test(window.location.pathname));
   if (match) void match[1]().catch(() => undefined);
 }
 const Tournaments = lazyPage(() => import('./pages/Tournaments'));
@@ -122,13 +116,18 @@ export default function App() {
         <BrowserRouter>
           <ScrollTop />
           <AnimatedRoutes />
-          <Suspense fallback={null}>
-            <AuthModal />
-          </Suspense>
+          <DeferredAuthModal />
         </BrowserRouter>
       </ToastProvider>
     </AuthProvider>
   );
+}
+
+function DeferredAuthModal() {
+  const { isAuthModalOpen } = useAuth();
+  const [hasOpened, setHasOpened] = useState(isAuthModalOpen);
+  if (isAuthModalOpen && !hasOpened) setHasOpened(true);
+  return hasOpened && <Suspense fallback={null}><AuthModal /></Suspense>;
 }
 
 function RouteLoadingFallback() {

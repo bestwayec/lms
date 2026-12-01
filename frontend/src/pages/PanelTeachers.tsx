@@ -297,30 +297,12 @@ export default function PanelTeachers() {
           </button>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))',
-            gap: 18,
-          }}
-        >
+        <div className="gx-teacher-roster">
           {filtered.map((t) => (
-            <div
-              key={t.id}
-              style={{
-                background: 'var(--card-bg)',
-                borderRadius: 18,
-                padding: '20px',
-                border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: 14,
-              }}
-            >
+            <article key={t.id} className="gx-teacher-record">
               <div>
                 {/* Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div className="gx-teacher-record__header">
                   <div>
                     <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: 'var(--text-primary)' }}>
                       {t.name}
@@ -381,7 +363,7 @@ export default function PanelTeachers() {
                         padding: '4px 10px',
                         borderRadius: 8,
                         background: 'rgba(59,130,246,0.15)',
-                        color: '#60A5FA',
+                        color: 'var(--info-text)',
                         fontSize: 12,
                         fontWeight: 600,
                         border: '1px solid rgba(59,130,246,0.3)',
@@ -463,7 +445,7 @@ export default function PanelTeachers() {
                   )}
                 </div>
               </div>
-            </div>
+            </article>
           ))}
         </div>
       )}

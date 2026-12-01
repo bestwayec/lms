@@ -229,12 +229,13 @@ export default function Results() {
 
   return (
     <div>
-      <h1>{t('my_results')}</h1>
-      <p className="muted">
-        <Link to="/certificates">{t('my_certificates')} →</Link>
-        {' · '}
-        <Link to="/verify/">{t('take_verify_link')} →</Link>
-      </p>
+      <header className="gx-page-header">
+        <h1>{t('my_results')}</h1>
+        <div className="gx-page-actions">
+          <Link className="btn" to="/certificates">{t('my_certificates')}</Link>
+          <Link className="btn" to="/verify/">{t('take_verify_link')}</Link>
+        </div>
+      </header>
 
       {loading && <p className="muted">{t('loading')}</p>}
       {err && (
