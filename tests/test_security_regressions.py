@@ -141,6 +141,7 @@ class TelegramIdentitySecurityTests(TestCase):
         )
         validate.return_value = {
             "id": 3333,
+            "_signature": "recycled-telegram-test-signature",
             "username": "recycled",
             "first_name": "New",
             "last_name": "Owner",

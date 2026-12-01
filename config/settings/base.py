@@ -534,6 +534,7 @@ SUPERADMIN_TELEGRAM_IDS = set()
 # Arena Bot
 # ---------------------------------------------------------------------------
 # Email for the Arena AI opponent bot account. Created automatically if missing.
+ARENA_BOT_ENABLED = env.bool("ARENA_BOT_ENABLED", default=True)
 ARENA_BOT_EMAIL = env("ARENA_BOT_EMAIL", default="arena.bot@lms.local")
 
 # ---------------------------------------------------------------------------

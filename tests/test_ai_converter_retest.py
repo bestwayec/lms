@@ -6,14 +6,15 @@ Tests for:
 
 from __future__ import annotations
 
-import json
-
 import io
 from django.contrib.auth import get_user_model
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from PIL import Image, ImageDraw
+
+from apps.essays.ocr import OCRResult
 
 from apps.courses.models import Course
 from apps.tests.models import Choice, Question, StudentAnswer, Test, TestAttempt
@@ -93,29 +94,16 @@ class AiConverterAndRetestTests(TestCase):
 
     def test_teacher_ai_convert_document_success(self) -> None:
         self.client.login(email="converter_teacher@test.com", password="testpass123")
-        dummy_file = SimpleUploadedFile(
-            "sample_test.png", b"fake_png_data", content_type="image/png"
-        )
-        vision = json.dumps(
-            {
-                "test_title": "Namuna",
-                "questions": [
-                    {
-                        "text": "Birinchi savol?",
-                        "choices": [{"code": "A", "text": "bir"}, {"code": "B", "text": "ikki"}],
-                        "correct_answer": "B",
-                    },
-                    {
-                        "text": "Ikkinchi savol?",
-                        "choices": [{"code": "A", "text": "uch"}, {"code": "B", "text": "to'rt"}],
-                    },
-                ],
-            }
-        )
-        with patch("apps.tests.ai_converter._call_gemini_vision", return_value=vision):
+        text = "1. Birinchi savol?\nA) bir\nB) ikki\nANSWER: B\n2. Ikkinchi savol?\nA) uch\nB) to'rt"
+        image = Image.new("RGB", (480, 180), "white")
+        ImageDraw.Draw(image).multiline_text((10, 10), text, fill="black")
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        upload = SimpleUploadedFile("sample_test.png", buffer.getvalue(), content_type="image/png")
+        with patch("apps.tests.ai_converter._transcribe_pages", return_value=OCRResult(text=text)):
             res = self.client.post(
                 "/api/v1/tests/ai-convert-document/",
-                {"file": dummy_file, "subject": "uzbek"},
+                {"file": upload, "subject": "uzbek"},
             )
         self.assertEqual(res.status_code, 200)
         data = res.json()
@@ -131,15 +119,12 @@ class AiConverterAndRetestTests(TestCase):
     def test_unreadable_document_gives_no_made_up_questions(self) -> None:
         self.client.login(email="converter_teacher@test.com", password="testpass123")
         dummy_file = SimpleUploadedFile("blur.png", b"fake_png_data", content_type="image/png")
-        with patch("apps.tests.ai_converter._call_gemini_vision", return_value=""), patch(
-            "apps.tests.ai_converter._call_openrouter_vision", return_value=""
-        ):
-            res = self.client.post(
-                "/api/v1/tests/ai-convert-document/",
-                {"file": dummy_file, "subject": "english"},
-            )
+        res = self.client.post(
+            "/api/v1/tests/ai-convert-document/",
+            {"file": dummy_file, "subject": "english"},
+        )
         self.assertEqual(res.status_code, 422)
-        self.assertEqual(res.json()["code"], "nothing_recognised")
+        self.assertEqual(res.json()["code"], "invalid_image")
         self.assertNotIn("questions", res.json())
 
     def test_teacher_ai_save_converted_test(self) -> None:

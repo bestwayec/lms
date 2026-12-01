@@ -78,11 +78,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 1. Initialize Telegram WebApp viewport and settings if opened inside Telegram
       const tma = initTelegramWebApp();
       const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
+      const isMiniApp = /^\/tma\/?$/.test(window.location.pathname);
       const params = new URLSearchParams(window.location.search);
       const startParam = tma?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
 
       const handleDeepLink = (sp: string) => {
-        if (!sp) return;
+        if (isMiniApp || !sp) return;
         if (sp.startsWith('test_')) {
           const testId = sp.replace('test_', '');
           if (testId && !window.location.pathname.includes(`/take-test/${testId}`)) {
@@ -119,7 +120,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               }
             }
           })
-          .catch(() => undefined)
+          .catch((err: unknown) => {
+            if (mounted && isMiniApp && err instanceof Error) setError(err.message);
+          })
           .finally(() => {
             clearTimeout(safetyTimer);
             setLoading(false);

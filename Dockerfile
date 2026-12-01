@@ -61,6 +61,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 #   - libpq5: psycopg2 runtime
 #   - curl: healthcheck
 #   - tzdata: correct timestamps
+#   - poppler-utils: rasterize scanned exams for OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 \
         fonts-dejavu-core \
@@ -69,6 +70,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         shared-mime-info \
         curl \
         tzdata \
+        poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Non-root user for security

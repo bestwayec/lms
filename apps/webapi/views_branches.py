@@ -429,7 +429,7 @@ def panel_teachers_view(request):
     if is_global:
         # Platform admins can also lead groups, so they stay assignable (legacy contract).
         teacher_filter |= Q(role="admin") | Q(is_superuser=True)
-    teachers = User.objects.filter(teacher_filter)
+    teachers = User.objects.filter(teacher_filter, anonymized_at__isnull=True)
     if scope_ids is not None:
         teachers = teachers.filter(branch_id__in=scope_ids)
     teachers = (
@@ -451,7 +451,7 @@ def panel_teachers_view(request):
 
 
 def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> Response:
-    from apps.accounts.services.admin_accounts import record_account_change, revoke_account_sessions
+    from apps.accounts.services.admin_accounts import is_system_account, record_account_change, revoke_account_sessions
 
     data = request.data
     teacher_id = data.get("teacher_id")
@@ -509,7 +509,7 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
                 Profile.objects.get_or_create(user=teacher)
 
         # Privileged accounts must never be demoted / re-homed through this endpoint.
-        if _is_privileged_account(teacher):
+        if _is_privileged_account(teacher) or is_system_account(teacher) or teacher.anonymized_at:
             return Response({"detail": "Administrator hisobini ustoz sifatida o'zgartirib bo'lmaydi."}, status=403)
 
         if not is_global:
@@ -585,6 +585,8 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
 
 
 def _serialize_teacher(teacher: User) -> dict[str, Any]:
+    from apps.accounts.services.admin_accounts import is_system_account
+
     prof = getattr(teacher, "profile", None)
     # Uses the prefetched managed_groups / students when available (list view).
     groups = list(teacher.managed_groups.all())
@@ -612,6 +614,7 @@ def _serialize_teacher(teacher: User) -> dict[str, Any]:
         "can_create_test": teacher.can_create_test,
         "can_create_essay_topic": teacher.can_create_essay_topic,
         "is_active": teacher.is_active,
+        "is_system_account": is_system_account(teacher),
         "groups_count": len(groups),
         "students_count": len(all_students_ids),
         "groups": [

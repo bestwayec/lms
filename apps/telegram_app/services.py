@@ -21,7 +21,6 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from django.conf import settings
-from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +124,7 @@ class TelegramMiniAppService:
             logger.warning("Missing user id in init_data")
             return None
         logger.info("TMA validated: user_id=%s", user_data.get("id"))
+        user_data["_signature"] = received_hash
         return user_data
 
     @classmethod

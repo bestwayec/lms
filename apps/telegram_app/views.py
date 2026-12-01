@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model, login
 from django.http import HttpRequest, HttpResponse
 from django.middleware.csrf import get_token
-from django.shortcuts import redirect
+from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import (
@@ -30,8 +31,9 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from apps.accounts.services.session_tokens import SessionRefreshToken
+from apps.core.spa import serve_spa_shell
 
-from .services import TelegramMiniAppService
+from .services import TMA_DATA_MAX_AGE, TelegramMiniAppService
 from apps.accounts.services.telegram_identity import (
     TelegramIdentityUnverified,
     get_or_create_telegram_user,
@@ -106,7 +108,7 @@ def tma_auth_view(request: Request) -> Response:
         cache.set(tkey, 1, timeout=60)
 
     init_data = request.data.get("init_data") or request.data.get("initData") or ""
-    if len(init_data) > 8192:
+    if not isinstance(init_data, str) or len(init_data) > 8192:
         return Response(
             {"success": False, "error": "initData juda uzun."},
             status=status.HTTP_400_BAD_REQUEST,
@@ -154,6 +156,14 @@ def tma_auth_view(request: Request) -> Response:
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    # The signature is canonical even if the same signed fields are reordered.
+    # Atomic cache.add protects concurrent requests across production workers.
+    if not cache.add(f"tma-auth-used:{telegram_user['_signature']}", True, TMA_DATA_MAX_AGE + 300):
+        return Response(
+            {"success": False, "error": "Telegram launch already used. Reopen GRANDEC from Telegram."},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
     # Generate JWT tokens
     refresh = SessionRefreshToken.for_user(user)
     access_token = str(refresh.access_token)
@@ -199,33 +209,21 @@ def tma_auth_view(request: Request) -> Response:
 # ---------------------------------------------------------------------------
 
 
+@xframe_options_exempt
 @ensure_csrf_cookie
 def tma_index_view(request: HttpRequest) -> HttpResponse:
-    """
-    GET /tma/
-
-    Serve the React SPA shell directly (HTTP 200, no redirect).
-
-    Why not redirect to /tma: nginx answers bare /tma with a trailing-slash
-    301 (same as /arena), so redirecting /tma/ -> /tma loops forever inside
-    the Telegram webview (ERR_TOO_MANY_REDIRECTS). The shell's asset URLs
-    are absolute (/assets/..., served by nginx site-wide), so it boots fine
-    from any path; the SPA Router owns /tma and /tma/.
-    All data flows through /tma/api/* JSON (JWT).
-    """
-    from django.conf import settings
-    from pathlib import Path
-
-    spa_index = Path(settings.BASE_DIR) / "spa" / "index.html"
-    try:
-        html = spa_index.read_text(encoding="utf-8")
-    except OSError:
-        # No baked SPA (e.g. dev bind-mount hides /app/spa — dev UI runs on
-        # vite :5173 instead). Fall back to the SPA route.
-        query = request.META.get("QUERY_STRING", "")
-        return redirect(f"/tma?{query}" if query else "/tma")
-    response = HttpResponse(html, content_type="text/html; charset=utf-8")
-    response["Cache-Control"] = "no-cache"
+    """Serve the Mini App shell on both entry paths with its own frame policy."""
+    response = serve_spa_shell(request, fallback=request.path)
+    response["Cache-Control"] = "no-store"
+    policy = "frame-ancestors https://web.telegram.org"
+    if not settings.DEBUG:
+        policy += (
+            "; default-src 'self'; script-src 'self' https://accounts.google.com https://telegram.org"
+            "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:"
+            "; media-src 'self' blob:; connect-src 'self' wss: https://accounts.google.com https://api.telegram.org"
+            "; frame-src 'self' https://accounts.google.com; font-src 'self' data:; object-src 'none'; base-uri 'self'"
+        )
+    response["Content-Security-Policy"] = policy
     return response
 
 

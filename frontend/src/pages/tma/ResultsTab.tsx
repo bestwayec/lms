@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, type TmaResultItem } from './api';
 
@@ -51,7 +51,7 @@ export default function ResultsTab() {
       ) : (
         <div className="tma-list">
           {results.map((result) => result.id && (
-            <Link className="tma-card tma-press tma-row" key={result.id} to={`/results/${result.id}`}>
+            <TmaSiteLink className="tma-card tma-press tma-row" key={result.id} to={`/results/${result.id}`}>
               <div className="tma-grow">
                 <p className="tma-title">{result.test_title}</p>
                 {result.calculated_at && <time className="tma-sub" dateTime={result.calculated_at}>
@@ -59,7 +59,7 @@ export default function ResultsTab() {
                 </time>}
               </div>
               <strong>{Math.round(Number(result.percentage))}%</strong>
-            </Link>
+            </TmaSiteLink>
           ))}
         </div>
       )}

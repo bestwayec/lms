@@ -12,9 +12,15 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.core.ai_health import AIUnavailable, record_ai_failure, record_ai_success
+from apps.core.ai_health import record_ai_failure, record_ai_success
+from apps.essays import ocr
 from apps.payments.ai_quota import consume_feature_cap, refund_feature_cap
-from apps.tests.ai_converter import ConverterError, convert_document_to_test_data, save_converted_test
+from apps.tests.ai_converter import (
+    MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES, ConverterError, convert_document_to_test_data,
+    converter_capabilities, save_converted_test,
+)
+from apps.tests.import_extract import ImportError_, MAX_PDF_PAGES
+from apps.tests.studio_service import StudioError
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +47,15 @@ class AiConvertDocumentView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "ai-tools"
-    MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+    def get(self, request: Request) -> Response:
+        if not _is_teacher_or_admin(request.user):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        return Response({
+            **converter_capabilities(),
+            "max_bytes": MAX_UPLOAD_BYTES,
+            "max_pdf_pages": MAX_PDF_PAGES,
+            "max_scanned_pages": MAX_SCANNED_PAGES,
+        })
 
     def post(self, request: Request) -> Response:
         if not _is_teacher_or_admin(request.user):
@@ -56,17 +70,10 @@ class AiConvertDocumentView(APIView):
                 {"error": "Iltimos, test rasmi yoki PDF faylni yuklang."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if upload_file.size > self.MAX_UPLOAD_BYTES:
+        if upload_file.size > MAX_UPLOAD_BYTES:
             return Response(
                 {"error": "Fayl juda katta (15 MB gacha).", "code": "file_too_large"},
                 status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            )
-        ctype = str(getattr(upload_file, "content_type", "") or "").lower()
-        allowed_mimes = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
-        if ctype not in allowed_mimes:
-            return Response(
-                {"error": "Faqat PDF yoki JPEG/PNG/WEBP rasm yuklang.", "code": "bad_file_type"},
-                status=status.HTTP_400_BAD_REQUEST,
             )
         allowed, limit = consume_feature_cap(request.user, "converter")
         if not allowed:
@@ -95,24 +102,27 @@ class AiConvertDocumentView(APIView):
             return Response(
                 {"success": True, "data": parsed_data}, status=status.HTTP_200_OK
             )
-        except ConverterError:
-            # Nothing readable: no template questions are made up.
+        except (ImportError_, StudioError) as exc:
             refund_feature_cap(request.user, "converter")
-            record_ai_failure("converter", "nothing recognised")
             return Response(
-                {"error": ConverterError.user_message, "code": "nothing_recognised"},
+                {"error": ConverterError.user_message, "code": exc.code, **exc.extra},
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
-        except AIUnavailable as exc:
+        except ocr.OCRValidationError:
             refund_feature_cap(request.user, "converter")
-            record_ai_failure("converter", exc)
+            return Response({"code": "invalid_image", "error": "Image is unreadable or too large."}, status=422)
+        except (ocr.OCRFailed, ocr.OCRUnavailable) as exc:
+            refund_feature_cap(request.user, "converter")
+            record_ai_failure("converter", type(exc).__name__)
+            unavailable = isinstance(exc, ocr.OCRUnavailable)
             return Response(
-                {"error": AIUnavailable.user_message, "code": "not_converted"},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                {"error": "Document recognition is unavailable. Try a text PDF or DOCX.",
+                 "code": "ocr_unavailable" if unavailable else "ocr_failed"},
+                status=503 if unavailable else 502,
             )
         except Exception as e:
             refund_feature_cap(request.user, "converter")
-            logger.exception("AI convert failed: %s", e)
+            logger.exception("AI convert failed (%s)", type(e).__name__)
             return Response(
                 {"error": "Faylni konvertatsiya qilishda xatolik yuz berdi.", "code": "not_converted"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -143,8 +153,8 @@ class AiSaveConvertedTestView(APIView):
         except ValueError as ve:
             return Response({"error": str(ve)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
-            logger.exception("Save converted test failed: %s", e)
+            logger.exception("Save converted test failed (%s)", type(e).__name__)
             return Response(
-                {"error": f"Testni saqlashda xatolik yuz berdi: {str(e)}"},
+                {"error": "Testni saqlashda xatolik yuz berdi."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )

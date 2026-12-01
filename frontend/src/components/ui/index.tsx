@@ -253,6 +253,7 @@ export function Modal({
   title,
   subtitle,
   maxWidth = 580,
+  sheet = false,
   footer,
   children,
 }: {
@@ -261,6 +262,7 @@ export function Modal({
   title?: ReactNode;
   subtitle?: ReactNode;
   maxWidth?: number;
+  sheet?: boolean;
   footer?: ReactNode;
   children: ReactNode;
 }) {
@@ -303,7 +305,7 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className="g-modal-backdrop" onClick={onClose}>
+    <div className={`g-modal-backdrop${sheet ? ' g-modal-backdrop--sheet' : ''}`} onClick={onClose}>
       <div
         ref={dialogRef}
         tabIndex={-1}

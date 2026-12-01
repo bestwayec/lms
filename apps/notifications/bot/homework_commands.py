@@ -67,10 +67,13 @@ def render_homework_list(user, limit: int = 10) -> tuple[str, list[list[dict[str
 
 
 def _buttons() -> list[list[dict[str, Any]]]:
-    url = f"{getattr(settings, 'SITE_URL', '').rstrip('/')}/my-homework"
-    if not url.startswith("https://"):
+    site = getattr(settings, "SITE_URL", "").rstrip("/")
+    if not site.startswith("https://"):
         return []
-    return [[{"text": "🌐 Saytda ochish", "url": url}, {"text": "📱 Mini App", "web_app": {"url": url}}]]
+    return [[
+        {"text": "🌐 Saytda ochish", "url": f"{site}/my-homework"},
+        {"text": "📱 Mini App", "web_app": {"url": f"{site}/tma/?tab=homework"}},
+    ]]
 
 
 async def my_homework_handler(update, context) -> None:

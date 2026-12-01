@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaAnswerValue, TmaQuestion, TmaSubmitResult, TmaTestStart } from './api';
@@ -281,7 +281,7 @@ export default function TestFlow({
         <div className="tma-err">{loadError}</div>
         <div className="tma-btn-row">
           {needsWebExam && (
-            <Link className="tma-btn tma-btn-hl" to={`/tests/${testId}`}>{t('tma_open_web_exam')}</Link>
+            <TmaSiteLink className="tma-btn tma-btn-hl" to={`/tests/${testId}`}>{t('tma_open_web_exam')}</TmaSiteLink>
           )}
           <button className="tma-btn tma-btn-card" onClick={onExit}>
             {t('tma_back_home')}

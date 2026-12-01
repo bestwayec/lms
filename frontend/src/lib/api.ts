@@ -1754,11 +1754,27 @@ export interface PanelUser {
   telegram_status?: 'unlinked' | 'unverified' | 'verified';
   teacher_quota?: { pro: number; premium: number } | null;
   anonymized_at?: string | null;
+  is_system_account?: boolean;
+}
+
+export type AccountLifecycleAction = 'archive' | 'restore' | 'revoke_sessions';
+export type AccountResolution = AccountLifecycleAction | 'anonymize' | 'reassign' | 'telegram' | 'transfer';
+
+export interface AccountDeletionPreview {
+  eligible: boolean;
+  code: string;
+  impact: { groups: number; tests: number; assignments: number; students: number };
+  dependencies: {
+    type: string; count: number; policy: string;
+    can_remove: boolean; can_transfer: boolean; can_anonymize: boolean;
+  }[];
+  actions: AccountResolution[];
+  system: { kind: 'arena'; fallback_enabled: boolean } | null;
 }
 
 export interface AccountAnonymizationReview {
   eligible: boolean;
-  code: 'eligible' | 'protected_account' | 'already_anonymized' | 'owns_resources';
+  code: 'eligible' | 'protected_account' | 'already_anonymized' | 'owns_resources' | 'system_account';
   owned: { groups: number; tests: number; courses: number };
   retained: { attempts: number; results: number; submissions: number; payments: number };
 }
@@ -2029,9 +2045,9 @@ export const Panel = {
     api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
   reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
     api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
-  accountDeletionPreview: (id: number) => api<{
-    eligible: boolean; code: string; impact: { groups: number; tests: number; assignments: number; students: number };
-  }>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  accountDeletionPreview: (id: number) => api<AccountDeletionPreview>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  accountLifecycle: (payload: { ids: number[]; action: AccountLifecycleAction; reason: string; confirmation: string; password: string }) =>
+    api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
   permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   setStatus: (id: number | string, status: string) =>
@@ -3983,6 +3999,7 @@ export interface BranchItem {
 }
 
 export interface TeacherManagementItem {
+  is_system_account?: boolean;
   id: number;
   name: string;
   email: string;
@@ -4179,7 +4196,7 @@ export const TeacherManagementApi = {
     can_create_essay_topic?: boolean;
     is_active?: boolean;
   }) =>
-    api<{ success: boolean; message: string; teacher: TeacherManagementItem }>('/api/v1/panel/teachers/assign/', {
+    api<{ success: boolean; message: string; teacher: TeacherManagementItem; temporary_password?: string }>('/api/v1/panel/teachers/assign/', {
       method: 'POST',
       body: JSON.stringify(data),
     }),

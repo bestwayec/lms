@@ -1,363 +1,125 @@
-"""
-AI Document Converter — PDF va rasmli testlardan interaktiv test yaratuvchi Vision AI xizmati.
-
-Ustoz kitob sahifasi rasmini yoki test PDF faylini yuklaydi:
-1. Matnli PDF bo'lsa: pypdf orqali matn ajratib olinadi va LLM'ga uzatiladi.
-2. Rasmli PDF yoki foto (PNG, JPEG) bo'lsa: Gemini Vision yoki OpenRouter Vision orqali tahlil qilinadi.
-3. Structured JSON formatida savollar, variantlar va to'g'ri javoblar qaytariladi.
-"""
+"""Convert source documents to Smart Builder blocks for teacher review."""
 
 from __future__ import annotations
 
-import base64
-import io
-import json
-import logging
-import re
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from django.conf import settings
 from django.db import transaction
 
-from apps.tests.mock_service import (
-    _get_or_create_mock_course,
-    generate_unique_mock_code,
-)
+from apps.essays import ocr
+from apps.tests.import_extract import Extracted, ImportError_
+from apps.tests.mock_service import _get_or_create_mock_course, generate_unique_mock_code
 from apps.tests.models import Choice, Question, ReadingPassage, Test
+from apps.tests.studio_service import import_test_file
 
-logger = logging.getLogger(__name__)
-
-
-PROMPT_SYSTEM = (
-    "Sen O'zbekistondagi eng tajribali test ekspertisan (Ona tili va adabiyot, Biologiya, Kimyo, "
-    "Huquqshunoslik, Ingliz tili — Milliy sertifikat, BMB va IELTS/CEFR). "
-    "Sening vazifang berilgan test hujjati, rasmi yoki matnidan barcha savollar, variantlar va to'g'ri javoblarni "
-    "aniq ajratib olib, qat'iy JSON formatida qaytarishdir."
-)
-
-PROMPT_JSON_INSTRUCTIONS = """
-Qoidalar:
-1. Agar hujjatda bir nechta savolga tegishli umumiy matn (Reading passage) bo'lsa, uni "reading_passage"ga kirit.
-2. Har bir savol matnini "text" maydoniga yoz.
-3. KIMYO: Kimyoviy formulalar (masalan, H₂SO₄, KMnO₄, reaksiya tenglamalari, indekslar, zaryadlar, konsentratsiya va molyar hisoblashlar) aynan saqlansin, hecham qisqartirilmasin.
-4. BIOLOGIYA: Biologik sxemalar, genetik krossingover masalalari, xromosoma to'plamlari, lotincha taksonomik nomlar va biologik qonuniyatlar to'liq saqlansin.
-5. HUQUQSHUNOSLIK: Huquqiy moddalar, qonunchilik normalari (Konstitutsiya, JK, FK, MK, Mehnat kodeksi), vaziyatli kazuslar va yuridik tahlil savollari to'liq ajratib olinsin.
-6. ONA TILI VA ADABIYOT: Grammatik tahlil, orfografiya, morfologik va sintaktik qoidalar, matnli tahlillar aynan o'z holida saqlansin.
-7. INGLIZ TILI: Reading passage, grammar context, sentence completion va vocabulary savollari buzilmasdan saqlansin.
-8. Variantlarni A, B, C, D harflari bilan "choices" massivida qaytar. Format: [{"code": "A", "text": "..."}, {"code": "B", "text": "..."}]. Variant matnida A), B) kabi takroriy harflarni qoldirma, faqat toza variant matnini yoz.
-9. To'g'ri javob kaliti ko'rsatilgan bo'lsa (masalan: 1-B yoki belgilangan bo'lsa), "correct_answer": "B" qilib belgilang.
-   Agar hujjatda to'g'ri javob belgilanmagan bo'lsa, o'zing to'g'ri javobni aniqlab "correct_answer"ga yoz va "explanation"ga qisqa qoidani kirit.
-10. Savol turini ("single_choice", "multiple_choice", "text") belgilang.
-
-Faqat va faqat quyidagi toza JSON formatni qaytar (hech qanday markdown prefikslarsiz):
-{
-  "test_title": "Olingan sarlavha",
-  "reading_passage": "Agar umumiy matn bo'lsa matn, aks holda bo'sh satr",
-  "questions": [
-    {
-      "order": 1,
-      "text": "Savol matni",
-      "choices": [
-        {"code": "A", "text": "Variant A"},
-        {"code": "B", "text": "Variant B"},
-        {"code": "C", "text": "Variant C"},
-        {"code": "D", "text": "Variant D"}
-      ],
-      "correct_answer": "A",
-      "explanation": "To'g'ri javob qoidasi yoki izohi",
-      "question_type": "single_choice"
-    }
-  ]
-}
-"""
-
-
-def _extract_text_from_pdf(file_bytes: bytes) -> str:
-    """PDF fayldan raqamli matnni pypdf orqali ajratib olish."""
-    try:
-        import pypdf
-
-        reader = pypdf.PdfReader(io.BytesIO(file_bytes))
-        extracted = []
-        for page in reader.pages[:10]:  # Bir urinishda 10 sahifagacha
-            t = page.extract_text() or ""
-            if t.strip():
-                extracted.append(t.strip())
-        return "\n\n".join(extracted).strip()
-    except Exception as e:
-        logger.warning("PDF matnini ajratishda xatolik: %s", e)
-        return ""
-
-
-def _call_gemini_vision(image_bytes: bytes, mime_type: str, prompt: str) -> str:
-    """Gemini API orqali rasmni tahlil qilish."""
-    api_key = getattr(settings, "GEMINI_API_KEY", "") or getattr(
-        settings, "GOOGLE_API_KEY", ""
-    )
-    if not api_key:
-        return ""
-
-    try:
-        import google.generativeai as genai
-
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
-
-        image_part = {
-            "mime_type": mime_type,
-            "data": image_bytes,
-        }
-
-        response = model.generate_content(
-            [PROMPT_SYSTEM, image_part, prompt],
-            generation_config={"temperature": 0.1, "max_output_tokens": 4096},
-        )
-        return response.text or ""
-    except Exception as e:
-        logger.warning("Gemini Vision API xatoligi: %s", e)
-        return ""
-
-
-def _call_openrouter_vision(image_bytes: bytes, mime_type: str, prompt: str) -> str:
-    """OpenRouter multimodal (vision) API orqali rasmni tahlil qilish."""
-    api_key = getattr(settings, "OPENROUTER_API_KEY", "") or getattr(
-        settings, "GROQ_API_KEY", ""
-    )
-    if not api_key:
-        return ""
-
-    import urllib.request
-
-    base_url = (
-        getattr(settings, "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
-        if getattr(settings, "OPENROUTER_API_KEY", "")
-        else getattr(settings, "GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-    )
-
-    model_name = (
-        getattr(
-            settings,
-            "ESSAY_OCR_VISION_MODEL",
-            "google/gemini-flash-1.5"
-            if "openrouter" in base_url
-            else "llama-3.2-11b-vision-preview",
-        )
-        or "google/gemini-flash-1.5"
-    )
-
-    b64 = base64.b64encode(image_bytes).decode("ascii")
-    data_uri = f"data:{mime_type};base64,{b64}"
-
-    payload = {
-        "model": model_name,
-        "temperature": 0.1,
-        "messages": [
-            {"role": "system", "content": PROMPT_SYSTEM},
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                ],
-            },
-        ],
-    }
-
-    req = urllib.request.Request(
-        f"{base_url.rstrip('/')}/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:  # nosec B310
-            data = json.loads(resp.read().decode("utf-8"))
-            return data["choices"][0]["message"]["content"] or ""
-    except Exception as e:
-        logger.warning("OpenRouter Vision xatoligi: %s", e)
-        return ""
-
-
-def _call_text_llm(text_content: str, subject: str) -> str:
-    """Matnli kontentni mavjud LLM client orqali structured testga aylantirish."""
-    from apps.essays.services import (
-        _chat_with_fallback,
-        _get_llm_client,
-        _is_mock_mode,
-        _model_candidates,
-    )
-
-    if _is_mock_mode():
-        return ""
-
-    prompt = (
-        f"Fan: {subject}\n"
-        f"Quyidagi hujjat matnidan test savollari va variantlarini ajratib ol:\n\n"
-        f"--- MATN BOSHI ---\n{text_content[:6000]}\n--- MATN YAKUNI ---\n\n"
-        f"{PROMPT_JSON_INSTRUCTIONS}"
-    )
-
-    try:
-        client = _get_llm_client(timeout=30.0)
-        candidates = _model_candidates()
-        resp, _ = _chat_with_fallback(
-            client,
-            candidates[0],
-            candidates[1:],
-            messages=[
-                {"role": "system", "content": PROMPT_SYSTEM},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.1,
-            max_tokens=3500,
-        )
-        return resp.choices[0].message.content or ""
-    except Exception as e:
-        logger.warning("Text LLM conversion xatoligi: %s", e)
-        return ""
-
-
-def _parse_raw_text_regex(raw_text: str, subject: str = "uzbek") -> dict[str, Any]:
-    """
-    Matndan test savollari, variantlari va to'g'ri kalitlarini
-    avtomatik aniqlovchi yuqori aniqlikdagi Smart Paste parser.
-    Formatlar:
-      - Savollar: 1., 1), 1 -, 1-savol:, Savol 1:, №1, yoki raqam
-      - Variantlar: A), B), C), D) yoki A., B., C., D. yoki A - yoki (A) yoki [A]
-      - Kalitlar: *A), +B), A) *matn, A) matn*, Javob: B, Ans: C, Kalitlar: 1.A 2.B, 1-A 2-B
-    """
-    raw_clean = (raw_text or "").strip()
-    if not raw_clean:
-        raise ConverterError(ConverterError.user_message)
-
-    raw_lines = raw_clean.splitlines()
-
-    global_keys: dict[int, str] = {}
-    body_lines: list[str] = []
-    pair_pattern = re.compile(r"(\d+)\s*[:.\-)?\s]\s*([a-eA-E])\b")
-
-    for raw_l in raw_lines:
-        line_s = raw_l.strip()
-        if (
-            re.search(r"(?:javoblar|kalitlar|keys|answers)\s*:", line_s, re.I)
-            or re.match(r"^(\s*\d+\s*[:.\-)?\s]\s*[a-eA-E]\s*[,;]?\s*){2,}$", line_s)
-        ):
-            for m in pair_pattern.finditer(line_s):
-                global_keys[int(m.group(1))] = m.group(2).upper()
-        else:
-            body_lines.append(raw_l)
-
-    q_start_re = re.compile(
-        r"^(?:(?:savol\s*|№\s*)?(\d+)[\.\)\-:\s]+|(\d+)\s*[-–—]?\s*savol[\.\):]?\s*)(.*)$",
-        re.I,
-    )
-    inline_choice_re = re.compile(
-        r"(?:^|\s+)([\*\+]?)\s*(?:\(|\[)?\s*([A-Ea-e])\s*(?:\)|\.|\-|\])\s*(.*?)(?=(?:\s+[\*\+]?\s*(?:\(|\[)?\s*[A-Ea-e]\s*(?:\)|\.|\-|\]))|$)",
-        re.I,
-    )
-    inline_ans_re = re.compile(
-        r"^(?:(?:to['ʼ`]?g['ʼ`]?ri\s+)?(?:javob|kalit|key)|ans(?:wer)?)\s*[:=\-]\s*([A-Ea-e])\b",
-        re.I,
-    )
-
-    questions: list[dict[str, Any]] = []
-    current_q: dict[str, Any] | None = None
-    reading_passage = ""
-
-    for line in body_lines:
-        line_clean = line.strip()
-        if not line_clean:
-            continue
-
-        ans_m = inline_ans_re.match(line_clean)
-        if ans_m and current_q:
-            current_q["correct_answer"] = ans_m.group(1).upper()
-            current_q["_has_explicit_answer"] = True
-            continue
-
-        is_choice_start = re.match(r"^[\*\+]?\s*(?:\(|\[)?\s*[A-Ea-e]\s*(?:\)|\.|\-|\])", line_clean)
-        q_m = q_start_re.match(line_clean)
-        if q_m and not is_choice_start:
-            q_num = int(q_m.group(1) or q_m.group(2))
-            rest = (q_m.group(3) or "").strip()
-            rest = re.sub(r"^(?:savol|question)[\.\):\-]?\s*", "", rest, flags=re.I).strip()
-            current_q = {
-                "order": len(questions) + 1,
-                "q_num": q_num,
-                "text": rest if rest else f"{q_num}-savol",
-                "choices": [],
-                "correct_answer": "A",
-                "_has_explicit_answer": False,
-                "explanation": "",
-                "question_type": "single_choice",
-            }
-            questions.append(current_q)
-            continue
-
-        inline_matches = list(inline_choice_re.finditer(line_clean))
-        if inline_matches and current_q:
-            for im in inline_matches:
-                star = im.group(1)
-                code = im.group(2).upper()
-                c_text = im.group(3).strip()
-                if c_text.endswith("*") or c_text.endswith("(+)") or c_text.endswith("+"):
-                    c_text = re.sub(r"[\*\+\(\)]+$", "", c_text).strip()
-                    current_q["correct_answer"] = code
-                    current_q["_has_explicit_answer"] = True
-                elif c_text.startswith("*") or c_text.startswith("+"):
-                    c_text = re.sub(r"^[\*\+]+", "", c_text).strip()
-                    current_q["correct_answer"] = code
-                    current_q["_has_explicit_answer"] = True
-                elif star in ("*", "+"):
-                    current_q["correct_answer"] = code
-                    current_q["_has_explicit_answer"] = True
-
-                current_q["choices"].append({"code": code, "text": c_text})
-            continue
-
-        if current_q and not current_q["choices"]:
-            current_q["text"] += " " + line_clean
-        elif not current_q and len(line_clean) > 40:
-            reading_passage += (" " if reading_passage else "") + line_clean
-
-    for q in questions:
-        if not q.get("_has_explicit_answer") and q["q_num"] in global_keys:
-            q["correct_answer"] = global_keys[q["q_num"]]
-            q["_has_explicit_answer"] = True
-
-        q["choices"].sort(key=lambda c: c.get("code", ""))
-
-    if not questions:
-        raise ConverterError(ConverterError.user_message)
-
-    subject_labels = {
-        "biology": "Biologiya (Milliy sertifikat)",
-        "chemistry": "Kimyo (Milliy sertifikat)",
-        "law": "Huquqshunoslik (Yurisprudensiya)",
-        "uzbek": "Ona tili va adabiyot",
-        "english": "Ingliz tili (CBT)",
-    }
-    raw_s = str(subject or "uzbek").strip().lower()
-    subject_label = subject_labels.get(raw_s, "Ona tili va adabiyot")
-
-    return {
-        "test_title": f"{subject_label} — Smart Paste testi ({len(questions)} ta savol)",
-        "reading_passage": reading_passage.strip(),
-        "questions": questions,
-    }
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_SCANNED_PAGES = 8
+IMAGE_FORMATS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+DOCUMENT_FORMATS = {".pdf", ".docx"}
 
 
 class ConverterError(Exception):
-    """The document could not be turned into real questions. Nothing was invented."""
+    """The document could not be turned into real questions."""
 
     user_message = (
         "Hujjatdan savollarni aniqlab bo'lmadi. Aniqroq rasm yoki matnli PDF yuklang "
         "yoki savollarni matn sifatida joylashtiring."
     )
+
+
+def converter_ocr_provider() -> str:
+    return getattr(settings, "CONVERTER_OCR_PROVIDER", "") or getattr(settings, "ESSAY_OCR_PROVIDER", "")
+
+
+def converter_capabilities() -> dict[str, Any]:
+    ready = ocr.get_provider(converter_ocr_provider()).is_available()
+    return {"image_ocr": ready, "scanned_pdf_ocr": ready and bool(shutil.which("pdftoppm"))}
+
+
+def _transcribe_pages(pages: list[bytes]) -> ocr.OCRResult:
+    return ocr.extract_text(
+        pages,
+        languages=(*ocr.DEFAULT_LANGUAGES, "en"),
+        provider=converter_ocr_provider(),
+        max_pages=MAX_SCANNED_PAGES,
+    )
+
+
+def _scan_pdf(data: bytes, indices: list[int]) -> list[str]:
+    if len(indices) > MAX_SCANNED_PAGES:
+        raise ImportError_("too_many_scan_pages", limit=MAX_SCANNED_PAGES)
+    if not converter_capabilities()["scanned_pdf_ocr"]:
+        raise ocr.OCRUnavailable("Scanned PDF recognition is unavailable.")
+    # Poppler receives a private, fixed-name file and never a user-supplied path.
+    with TemporaryDirectory(prefix="grandec-exam-pdf-") as folder:
+        source = Path(folder, "exam.pdf")
+        source.write_bytes(data)
+        pages = []
+        try:
+            for index in indices:
+                number = str(index + 1)
+                result = subprocess.run(  # nosec B603 B607
+                    ["pdftoppm", "-f", number, "-l", number, "-scale-to", "1800", "-singlefile", "-jpeg", str(source)],
+                    check=True, capture_output=True, timeout=8,
+                )
+                pages.append(result.stdout)
+        except (OSError, subprocess.SubprocessError):
+            raise ImportError_("scan_render_failed") from None
+    result = _transcribe_pages(pages)
+    if len(indices) == 1:
+        return [result.text]
+    if len(result.pages) != len(indices) or any(not page.text.strip() for page in result.pages):
+        raise ocr.OCRFailed("OCR did not return all scanned pages.")
+    return [page.text for page in result.pages]
+
+
+def _legacy_questions(blocks: list[dict]) -> list[dict]:
+    """Keep the original preview fields available to existing API consumers."""
+    questions = []
+    for block in blocks:
+        for source in block["questions"]:
+            choices = source.get("options") or block.get("options") or []
+            question = {
+                "order": source["number"],
+                "text": source["text"],
+                "choices": [{"code": chr(65 + index), "text": item} for index, item in enumerate(choices)],
+                "correct_answer": source.get("answer", ""),
+                "explanation": source.get("explanation", ""),
+                "question_type": "single_choice" if choices else "text",
+            }
+            question["needs_review"] = not _question_is_complete(question)
+            questions.append(question)
+    return questions
+
+
+def convert_document_to_test_data(
+    file_bytes: bytes, filename: str, content_type: str, subject: str = "uzbek",
+) -> dict[str, Any]:
+    suffix = Path(filename).suffix.lower()
+    extracted = None
+    if suffix in IMAGE_FORMATS:
+        detected_type = ocr.validate_image_bytes(file_bytes)
+        if detected_type != IMAGE_FORMATS[suffix]:
+            raise ImportError_("extension_mismatch")
+        result = _transcribe_pages([file_bytes])
+        extracted = Extracted(kind="image", text=result.text, warnings=[{"code": "ocr_review"}])
+    elif suffix not in DOCUMENT_FORMATS:
+        raise ImportError_("unsupported_format")
+    result = import_test_file(
+        file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES, scan_pages=_scan_pdf,
+    )
+    return {
+        **result,
+        "test_title": Path(filename).stem[:200],
+        "reading_passage": next((block["passage"] for block in result["blocks"] if block.get("passage")), ""),
+        "subject": subject,
+        "questions": _legacy_questions(result["blocks"]),
+    }
 
 
 def _question_is_complete(q: dict[str, Any]) -> bool:
@@ -371,113 +133,6 @@ def _question_is_complete(q: dict[str, Any]) -> bool:
     answer = str(q.get("correct_answer") or "").strip().upper()
     return bool(text) and len(codes) >= 2 and answer in codes
 
-
-def _clean_json_response(raw_resp: str) -> dict[str, Any] | None:
-    """LLM javobidan JSON blokini xavfsiz ajratib olish va tozalash."""
-    if not raw_resp:
-        return None
-
-    cleaned = raw_resp.strip()
-    # Markdown ```json ``` o'rab turgan bo'lsa tozalash
-    if "```" in cleaned:
-        match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", cleaned)
-        if match:
-            cleaned = match.group(1).strip()
-
-    try:
-        data = json.loads(cleaned)
-        if (
-            isinstance(data, dict)
-            and "questions" in data
-            and isinstance(data["questions"], list)
-        ):
-            return data
-    except Exception as e:
-        logger.warning("JSON parsing xatoligi: %s (Raw: %s)", e, raw_resp[:200])
-
-    return None
-
-
-def convert_document_to_test_data(
-    file_bytes: bytes,
-    filename: str,
-    content_type: str,
-    subject: str = "uzbek",
-) -> dict[str, Any]:
-    """
-    Asosiy kirish funksiyasi:
-    Yuklangan fayl (PDF yoki rasm)ni tahlil qilib, interaktiv test JSON ma'lumotlarini qaytaradi.
-    """
-    is_pdf = content_type == "application/pdf" or filename.lower().endswith(".pdf")
-    is_image = content_type.startswith("image/") or filename.lower().endswith(
-        (".png", ".jpg", ".jpeg", ".webp", ".heic")
-    )
-
-    subject_labels = {
-        "biology": "Biologiya (Milliy sertifikat va DTM)",
-        "chemistry": "Kimyo (Milliy sertifikat va DTM)",
-        "law": "Huquqshunoslik (Yurisprudensiya va Konstitutsiya)",
-        "uzbek": "Ona tili va adabiyot (Milliy sertifikat)",
-        "english": "Ingliz tili (IELTS / CEFR)",
-    }
-    raw_s = str(subject or "uzbek").strip().lower()
-    norm_subject = raw_s if raw_s in subject_labels else "uzbek"
-    subject_label = subject_labels[norm_subject]
-
-    parsed_result: dict[str, Any] | None = None
-
-    # 1. Agar PDF bo'lsa, avval matnli qatlamni tekshiramiz
-    if is_pdf:
-        pdf_text = _extract_text_from_pdf(file_bytes)
-        if len(pdf_text) >= 60:
-            # Matnli PDF: LLM ga to'g'ridan-to'g'ri yuboramiz
-            llm_output = _call_text_llm(pdf_text, subject_label)
-            parsed_result = _clean_json_response(llm_output)
-            if not parsed_result:
-                # LLM ishlamasa, regex parser bilan ajratib olamiz
-                parsed_result = _parse_raw_text_regex(pdf_text, norm_subject)
-
-    # 2. Agar rasm bo'lsa yoki PDF da matn topilmagan bo'lsa (skanerlangan)
-    if not parsed_result and is_image:
-        mime = content_type if content_type.startswith("image/") else "image/jpeg"
-        prompt = (
-            f"Fan yo'nalishi: {subject_label}.\n"
-            f"Ushbu test fotosuratidagi barcha savollarni to'liq ajratib ol.\n"
-            f"{PROMPT_JSON_INSTRUCTIONS}"
-        )
-
-        # Gemini Vision
-        gemini_out = _call_gemini_vision(file_bytes, mime, prompt)
-        parsed_result = _clean_json_response(gemini_out)
-
-        # OpenRouter Vision fallback
-        if not parsed_result:
-            or_out = _call_openrouter_vision(file_bytes, mime, prompt)
-            parsed_result = _clean_json_response(or_out)
-
-    # 3. Nothing could be read: say so. No template questions are made up.
-    if not parsed_result or not (parsed_result.get("questions") or []):
-        raise ConverterError(ConverterError.user_message)
-
-    # Natijani standartlashtirish
-    questions = parsed_result.get("questions") or []
-    for idx, q in enumerate(questions, start=1):
-        q["order"] = idx
-        # Never guess: an unknown answer stays empty and the teacher must pick it.
-        if q.pop("_has_explicit_answer", True) is False:
-            q["correct_answer"] = ""  # the regex parser's "A" was only a placeholder
-        q["correct_answer"] = str(q.get("correct_answer") or "").strip().upper()
-        q["explanation"] = str(q.get("explanation") or "").strip()
-        q.setdefault("choices", [])
-        q["needs_review"] = not _question_is_complete(q)
-
-    return {
-        "test_title": parsed_result.get("test_title") or f"{subject_label} — AI Test",
-        "reading_passage": parsed_result.get("reading_passage", "").strip(),
-        "subject": norm_subject,
-        "questions_count": len(questions),
-        "questions": questions,
-    }
 
 
 @transaction.atomic

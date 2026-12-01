@@ -6,6 +6,7 @@
  * 1v1-duel surface and is NOT used by the solo test-taking flow.
  */
 import { api, type Paginated } from './api';
+import type { FileImportResult } from './studio';
 import type { CefrScaleRule } from './paywall';
 
 export interface TestListItem {
@@ -124,7 +125,7 @@ export interface ConvertedQuestion {
   question_type?: string;
 }
 
-export interface ConvertedTestResult {
+export interface ConvertedTestResult extends FileImportResult {
   test_title: string;
   reading_passage?: string;
   subject: string;
@@ -193,6 +194,9 @@ export const TestsApi = {
   certificates(): Promise<CertListItem[]> {
     return api<CertListItem[]>('/api/certificates/my/');
   },
+
+  converterCapabilities: () => api<{ image_ocr: boolean; scanned_pdf_ocr: boolean; max_bytes: number;
+    max_pdf_pages: number; max_scanned_pages: number }>('/api/v1/tests/ai-convert-document/'),
 
   aiConvertDocument(formData: FormData): Promise<{ success: boolean; data: ConvertedTestResult }> {
     return api<{ success: boolean; data: ConvertedTestResult }>('/api/v1/tests/ai-convert-document/', {

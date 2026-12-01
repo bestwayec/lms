@@ -198,7 +198,7 @@ async def _start_quiz(
         from django.conf import settings as _settings
 
         site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
-        web_app_url = f"{site_url}/tma/#/tests/{test.id}"
+        web_app_url = f"{site_url}/tma/?test={test.id}"
         web_url = f"{site_url}/take-test/{test.id}"
 
         text = (

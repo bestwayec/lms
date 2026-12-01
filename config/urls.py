@@ -12,6 +12,7 @@ from drf_spectacular.views import (
 )
 
 from apps.core.spa import serve_spa_shell
+from apps.telegram_app.views import tma_index_view
 from apps.core.views_seo import robots_txt_view, sitemap_xml_view
 from apps.web.views import set_language_view
 
@@ -53,6 +54,7 @@ urlpatterns = [
     # These apps have been updated to use serve_spa_shell()
     path("essays/", include("apps.essays.urls")),
     path("arena/", include("apps.arena.urls")),
+    path("tma", tma_index_view),
     path("tma/", include("apps.telegram_app.urls")),
     path("subscribe/", include("apps.payments.urls")),
     # Games included in apps.web.urls with namespace="games"

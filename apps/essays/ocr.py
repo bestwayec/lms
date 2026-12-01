@@ -216,10 +216,10 @@ class NullOCRProvider:
 
 
 _PROMPT = (
-    "Transcribe the handwritten or printed text in these essay page images "
+    "Transcribe the handwritten or printed text in these page images "
     "exactly as written. Do not translate, correct, summarize or add anything. "
-    "Preserve paragraph breaks and the original spelling. The text may be "
-    "Uzbek Latin, Uzbek Cyrillic or Russian. Return ONLY the transcribed text, "
+    "Preserve line breaks, original numbering, option labels, and spelling. The text may be "
+    "Uzbek Latin, Uzbek Cyrillic, Russian or English. Return ONLY the transcribed text, "
     "without commentary or markdown fences."
 )
 
@@ -293,12 +293,7 @@ class OpenRouterVisionProvider:
             with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
                 payload = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode("utf-8")[:400]
-            except Exception:  # pragma: no cover
-                pass
-            logger.warning("OCR vision HTTP %s: %s", exc.code, detail)
+            logger.warning("OCR vision HTTP %s", exc.code)
             raise OCRFailed("Rasmdan matn ajratib bo'lmadi (xizmat xatosi).") from exc
         except Exception as exc:
             logger.warning("OCR vision request failed: %s", exc)

@@ -681,10 +681,12 @@ def join_custom_room(room_code: str, user) -> tuple["ArenaRoom | None", str | No
     return room, None
 
 
-def create_bot_room(user) -> "ArenaRoom":
+def create_bot_room(user) -> "ArenaRoom | None":
     """Create a duel against the simulated AI opponent (mode=BOT)."""
     from .models import ArenaRoom
 
+    if not getattr(settings, "ARENA_BOT_ENABLED", True):
+        return None
     bot = get_bot_user()
     room = _create_room_and_players(
         user, player2=bot, mode=ArenaRoom.Mode.BOT, status=ArenaRoom.Status.STARTED
@@ -741,6 +743,8 @@ def assign_bot_opponent(entry_or_id) -> "ArenaRoom | None":
 
         user = get_user_model().objects.get(pk=entry.user_id)
         room = create_bot_room(user)
+        if room is None:
+            return None
         entry.status = ArenaQueueEntry.Status.MATCHED
         entry.matched_at = timezone.now()
         entry.room = room
