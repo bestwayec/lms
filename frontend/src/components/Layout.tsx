@@ -66,6 +66,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/teachers', 'manage_teachers'],
   ['/panel/branches', 'branches'],
   ['/panel/resources', 'rc_title'],
+  ['/uzbek', 'uzc_nav'],
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
   ['/panel/billing', 'bl_title'],
@@ -359,6 +360,11 @@ export default function Layout() {
               <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
                 <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
               </NavLink>
+              {activeSubject === 'uzbek' && (
+                <NavLink to="/uzbek" className={linkClass} onClick={close} title={t('uzc_nav', 'Ona tili markazi')}>
+                  <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('uzc_nav', 'Ona tili markazi')}</span>
+                </NavLink>
+              )}
               {activeSubject === 'english' && (
                 <>
                   <NavLink to="/english" className={linkClass} onClick={close} title={t('english_center_nav', 'English Center')}>

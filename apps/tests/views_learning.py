@@ -58,3 +58,29 @@ def review_answer_view(request, card_id: int):
         return Response(status=404)
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=409)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def uzbek_center_view(request):
+    """Ona tili va adabiyot subject center from the student's own released records."""
+    from apps.tests.subject_center import uzbek_center
+
+    svc.sync_review_cards(request.user, "uzbek")
+    return Response(uzbek_center(request.user))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def bookmark_view(request):
+    """Save an answered question from a released result to the revision deck."""
+    from apps.tests.subject_center import bookmark_question
+
+    question_id = request.data.get("question_id")
+    if type(question_id) is not int or not 0 < question_id < 2**63:
+        return Response({"detail": "question_id is required."}, status=400)
+    try:
+        card, created = bookmark_question(request.user, question_id)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=404)
+    return Response({"card_id": card.pk, "created": created}, status=201 if created else 200)

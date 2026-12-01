@@ -249,3 +249,27 @@
 
 .result-practice-note { display: grid; gap: 4px; padding: 12px 14px; margin-bottom: 16px; border-left: 4px solid var(--info-text, var(--brand-primary)); }
 .result-practice-note p { margin: 0; }
+
+/* Ona tili va adabiyot subject center */
+.uzc-page { display: grid; gap: 18px; }
+.uzc-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end; }
+.uzc-head h1 { margin: 2px 0 4px; }
+.uzc-head p { margin: 0; max-width: 62ch; }
+.uzc-eyebrow { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-primary); }
+.uzc-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.uzc-tools .btn { min-height: 40px; }
+.uzc-tracks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.uzc-track { display: grid; gap: 8px; align-content: start; padding: 16px; }
+.uzc-track header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.uzc-track h2 { margin: 0; font-size: 1.05rem; }
+.uzc-track p { margin: 0; }
+.uzc-track > .btn { justify-self: start; min-height: 40px; }
+.uzc-tests { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uzc-tests li { display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+.uzc-tests li:last-child { border-bottom: 0; }
+.uzc-tests a { font-weight: 650; overflow-wrap: anywhere; }
+.uzc-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.uzc-section { padding: 16px; display: grid; gap: 10px; align-content: start; }
+.uzc-section h2 { margin: 0; font-size: 1.05rem; }
+.uzc-section p { margin: 0; }
+.uzc-section .pt-status { margin-left: 6px; }

@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useTheme } from '../theme/themeState';
 import { useLang } from '../i18n/LangContext';
 import { canReviewEssays, canTeach, isPlatformAdmin } from '../lib/api';
+import { useSubject } from '../lib/useSubject';
 import {
   BarChartIcon,
   CameraIcon,
@@ -47,6 +48,7 @@ export default function MobileNavDrawer({
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { t } = useLang();
+  const activeSubject = useSubject();
 
   const isDark = resolvedTheme === 'dark';
   const isTeacher = canTeach(user);
@@ -304,6 +306,11 @@ export default function MobileNavDrawer({
                   <NavLink to="/learning" style={linkStyle} onClick={onClose}>
                     <SparklesIcon size={18} /> <span>{t('lp_title')}</span>
                   </NavLink>
+                  {activeSubject === 'uzbek' && (
+                    <NavLink to="/uzbek" style={linkStyle} onClick={onClose}>
+                      <SparklesIcon size={18} /> <span>{t('uzc_nav', 'Ona tili markazi')}</span>
+                    </NavLink>
+                  )}
                   <NavLink to="/leaderboard" style={linkStyle} onClick={onClose}>
                     <TrophyIcon size={18} /> <span>{t('bnav_leaderboard')}</span>
                   </NavLink>
