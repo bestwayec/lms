@@ -205,9 +205,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
   });
   const bodyRef = useRef<HTMLElement | null>(null);
   const draggingRef = useRef(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [audioPlayInfo, setAudioPlayInfo] = useState<Record<number, { remaining: number | null; canPlay: boolean }>>({});
   // Floating selection highlighter toolbar (fixed-position, near selection).
   const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null);
   const [flagged, setFlagged] = useState<Set<number>>(
@@ -349,6 +347,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
 
   const section = sections[pos.s];
   const part = section.parts[pos.p];
+  const listeningPartId = section.code === 'LISTENING' && (part.private_audio_url || part.audio_url) ? part.id : null;
+
 
   const questionsByGroup = useMemo(() => {
     const map: Record<number, CdQuestion[]> = {};
@@ -1080,47 +1080,10 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
         </div>
       )}
 
-      {section.code === 'LISTENING' && (part.private_audio_url || part.audio_url) && (
+      {listeningPartId !== null && (
         <div className="cd-audio-bar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <audio
-              ref={audioRef}
-              className="cd-audio"
-              controls
-              preload="metadata"
-              src={part.private_audio_url || part.audio_url}
-              onPlay={() => {
-                const info = audioPlayInfo[part.id];
-                if (info && !info.canPlay) {
-                  audioRef.current?.pause();
-                  return;
-                }
-                const dur = audioRef.current?.duration && Number.isFinite(audioRef.current.duration)
-                  ? audioRef.current.duration
-                  : undefined;
-                TestsApi.listeningPlay(attemptId, part.id, dur)
-                  .then((res) => {
-                    setAudioPlayInfo((prev) => ({
-                      ...prev,
-                      [part.id]: { remaining: res.remaining_plays, canPlay: res.can_play },
-                    }));
-                  })
-                  .catch(() => {
-                    audioRef.current?.pause();
-                    setAudioPlayInfo((prev) => ({
-                      ...prev,
-                      [part.id]: { remaining: 0, canPlay: false },
-                    }));
-                  });
-              }}
-            />
-            {part.audio_play_limit != null && part.audio_play_limit > 0 && (
-              <span className="pill-badge" style={{ fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}>
-                {audioPlayInfo[part.id]
-                  ? `${t('eng_plays_left', 'Qolgan urinish')}: ${audioPlayInfo[part.id].remaining ?? 0}`
-                  : `${t('eng_play_limit', 'Limit')}: ${part.audio_play_limit}x`}
-              </span>
-            )}
+            <ListeningAudio key={listeningPartId} attemptId={attemptId} part={part} />
             {part.transcript && (
               <button
                 type="button"
@@ -1516,6 +1479,77 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
       )}
     </div>
   );
+}
+
+/** Fetch private sound through the authenticated client and read the server schedule before playback. */
+function ListeningAudio({ attemptId, part }: { attemptId: string; part: CdPart }) {
+  const { t } = useLang();
+  const [source, setSource] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [schedule, setSchedule] = useState<{ remaining_plays: number | null; can_play: boolean }>();
+  const pending = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | undefined;
+    const controller = new AbortController();
+    const media = part.private_audio_url
+      ? TestsApi.listeningAudio(attemptId, part.id, controller.signal).then((blob) => {
+        if (!active) return '';
+        objectUrl = URL.createObjectURL(blob);
+        return objectUrl;
+      })
+      : Promise.resolve(part.audio_url);
+
+    Promise.all([media, TestsApi.listeningSchedule(attemptId, part.id)])
+      .then(([url, state]) => {
+        if (!active) return;
+        setSchedule(state);
+        setSource(url);
+      })
+      .catch(() => { if (active) setFailed(true); });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attemptId, part.id, part.audio_url, part.private_audio_url, retry]);
+
+  function handlePlay(audio: HTMLAudioElement) {
+    if (pending.current || !schedule?.can_play) {
+      audio.pause();
+      return;
+    }
+    pending.current = true;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : undefined;
+    TestsApi.listeningPlay(attemptId, part.id, duration)
+      .then((state) => setSchedule(state))
+      .catch(() => {
+        audio.pause();
+        if (audio.isConnected) setFailed(true);
+      })
+      .finally(() => { pending.current = false; });
+  }
+
+  if (failed) return <div role="alert" className="cd-notice">
+    {t('next92_audio_load_error')}{' '}
+    <button type="button" className="btn" onClick={() => {
+      setFailed(false);
+      setSource('');
+      setRetry((value) => value + 1);
+    }}>{t('error_retry')}</button>
+  </div>;
+  if (!source) return <p className="muted small" role="status">{t('loading')}</p>;
+
+  return <>
+    <audio className="cd-audio" controls controlsList="nodownload" preload="metadata" src={source}
+      onPlay={(event) => handlePlay(event.currentTarget)} onError={() => setFailed(true)} />
+    {schedule?.remaining_plays != null && <span className="pill-badge">
+      {t('eng_plays_left', 'Qolgan urinish')}: {schedule.remaining_plays}
+    </span>}
+  </>;
 }
 
 /** Speaking task: prompt, optional For/Against table, prep/answer timers, audio capture & exam upload. */

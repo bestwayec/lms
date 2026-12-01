@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { useAuth } from './auth/authState';
-import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import ParentRoute from './components/ParentRoute';
@@ -32,6 +31,7 @@ const Groups = lazyPage(() => import('./pages/Groups'));
 const GroupsRouter = lazyPage(() => import('./pages/GroupsRouter'));
 const Imports = lazyPage(() => import('./pages/Imports'));
 const Landing = lazyPage(() => import('./pages/Landing'));
+const Layout = lazyPage(() => import('./components/Layout'));
 const Login = lazyPage(() => import('./pages/Login'));
 const MySubscription = lazyPage(() => import('./pages/MySubscription'));
 const MyHomework = lazyPage(() => import('./pages/MyHomework'));
@@ -70,7 +70,7 @@ const Tma = lazyPage(() => import('./pages/Tma'));
 // Dynamic imports share one module record, so React.lazy reuses this fetch.
 const ROUTE_PRELOADS: [RegExp, () => Promise<unknown>][] = [
   [/^\/$/, () => import('./pages/Landing')],
-  [/^\/dashboard(\/|$)/, () => import('./pages/DashboardRouter')],
+  [/^\/dashboard(\/|$)/, () => Promise.all([import('./components/Layout'), import('./pages/DashboardRouter')])],
   [/^\/tma(\/|$)/, () => import('./pages/Tma')],
 ];
 if (typeof window !== 'undefined') {

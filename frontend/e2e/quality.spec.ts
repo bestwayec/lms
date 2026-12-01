@@ -129,6 +129,21 @@ test('the public hero renders both real product images without loading the Teleg
   expect(sdkRequests).toEqual([]);
 });
 
+test('a Telegram launch loads the bridge once across app and Mini App boot', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
+  let requests = 0;
+  await page.route('https://telegram.org/js/telegram-web-app.js', (route) => {
+    requests += 1;
+    return route.fulfill({
+      contentType: 'application/javascript',
+      body: 'window.Telegram = { WebApp: { initData: "", colorScheme: "light", ready() {}, expand() {} } };',
+    });
+  });
+  await page.goto('/tma#tgWebAppVersion=8.0&tgWebAppPlatform=android');
+  await expect(page.locator('.tma-auth-card')).toBeVisible();
+  expect(requests).toBe(1);
+});
+
 test('onboarding rejection preserves selections, retry saves once and survives refresh', async ({ page }) => {
   const errors = await mockApp(page, { onboarded: false });
   await page.goto('/onboarding');
@@ -347,6 +362,52 @@ for (const width of [375, 1440]) {
   });
 }
 
+
+test('private CBT listening audio uses session auth and the server playback count', async ({ page }) => {
+  const errors = await mockApp(page);
+  const audioPath = '/api/tests/attempts/85/listening/7/audio/';
+  const wav = Buffer.alloc(44 + 8000);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(8000, 40);
+  wav.fill(128, 44);
+  let auth = '';
+  let plays = 0;
+  await page.route('**/api/tests/attempts/85/', (route) => route.fulfill({ json: {
+    id: 85, test_title: 'Listening', remaining_seconds: null,
+    structure: [{ section_id: 2, code: 'LISTENING', name: 'Listening', duration_minutes: 0, parts: [{
+      id: 7, number: '1', title: 'Listening', audio_url: audioPath, private_audio_url: audioPath,
+      groups: [{ id: 9, title: '', instructions: '', answer_rule: '', passage_id: null, image_url: '', options_label: '' }],
+    }] }],
+    questions: [{ id: 1, group_id: 9, section_id: 2, question_type: 'MULTIPLE_CHOICE', text: 'Question', config: { number: 1 }, choices: [{ id: 1, text: 'A' }] }],
+  } }));
+  await page.route(`**${audioPath}`, (route) => {
+    auth = route.request().headers().authorization;
+    return route.fulfill({ contentType: 'audio/wav', body: wav });
+  });
+  await page.route('**/api/tests/attempts/85/listening/7/play/', (route) => {
+    if (route.request().method() === 'POST') plays += 1;
+    return route.fulfill({ json: { remaining_plays: 1 - plays, can_play: plays === 0 } });
+  });
+  await page.goto('/english-exam/85');
+  const audio = page.locator('audio.cd-audio');
+  await expect(audio).toHaveAttribute('src', /^blob:/);
+  expect(auth).toBe('Bearer local-test');
+  expect(plays).toBe(0);
+  await audio.evaluate((element: HTMLAudioElement) => { element.muted = true; return element.play(); });
+  await expect.poll(() => plays).toBe(1);
+  await expect(page.locator('.cd-audio-bar .pill-badge')).toContainText('0');
+  expect(errors).toEqual([]);
+});
 
 test('private speaking audio is fetched with the Bearer header and played from a blob URL, never a /media/ URL', async ({ page }) => {
   const errors = await mockApp(page);

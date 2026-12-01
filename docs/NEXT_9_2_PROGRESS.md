@@ -1,19 +1,19 @@
 # GRANDEC NEXT 9.2 progress
 
-| Phase | Status | Evidence or work ahead |
-|---|---|---|
-| 0. Design audit | Captured | Thirteen existing routes were captured at 390 and 1366 px using local Django and synthetic accounts. |
-| 1. Direction | Ready for review | Three desktop/mobile concept treatments. Recommend Premium academic. |
-| 2. Design system | Pilot | Landing tokens and component treatment are in use. Shared authenticated components await owner approval. |
-| 3. Public landing | Implemented | Editorial opening, five-subject index, exam and Telegram previews, classroom entry, pricing, FAQ and existing testimonials. |
-| 4. Student product | Audited | Dashboard, catalogue, exam detail and Learning Path captured. Full redesign awaits approval. |
-| 5. Teacher workspace | Audited | Overview and classroom detail captured. Full redesign awaits approval. |
-| 6. Administration | Audited | Dashboard, users and billing captured. Full redesign awaits approval. |
-| 7. Smart Builder | Audited | Existing form captured and real browser journeys rerun. Three-panel desktop and focused mobile design await approval. |
-| 8. Exams | Audited | Real synthetic attempt captured. Existing practice and import flows retained. Format-specific layout work awaits approval. |
-| 9. Mini App | Audited | Existing phone layout and a real preview are included. Dedicated native redesign awaits approval. |
-| 10. Motion and performance | Pilot | Light CSS transitions, reduced motion and responsive WebP images. See the performance report. |
-| 11. QA | Pilot | Eight widths, both themes and three locales for the landing slice. Baseline captures and regression outcomes are in the visual QA report. |
-| 12. Handoff | Draft | [PR #156](https://github.com/bestwayec/lms/pull/156) was opened from `feat/grandec-next-9-2-premium-redesign` on v5.2.0. Owner review is required before the authenticated redesign. |
+Work continues in [draft PR #156](https://github.com/bestwayec/lms/pull/156) on `feat/grandec-next-9-2-premium-redesign`, based on v5.2.0. The owner approved the hybrid direction and application-wide rollout. Final owner review precedes merge or deployment.
 
-PRs #154 and #155 were already merged upstream when this branch was created. Earlier local evidence is preserved in the existing workspace stash. The saved onboarding setup continues to target `main`. Production and deployment policy remain under owner control.
+| Phase | Delivered |
+|---|---|
+| 0. Audit | Thirteen baseline routes captured with real local Django, followed by expanded before/after captures during the continuation. |
+| 1. Direction | Professional SaaS for management, Premium academic for public pages, Mobile-first for student and Telegram experiences. |
+| 2. Design System 3.0 | Shared semantic tokens, a denser role shell, controls, tables, feedback and focus treatment. |
+| 3. Landing | Paired exam and Mini App product captures, five subjects and real routes to classroom entry, exams, and subscription plans. |
+| 4. Student | Tasks and resume at the top of the dashboard, compact homework summary, catalogue navigation, Learning Path and Smart Revision, and profile actions. |
+| 5. Teacher | Task index, workspace switcher and classroom rail. Existing attendance, homework, test, results and finance workflows remain accessible. |
+| 6. Administration | Payment and review queues, user filters, teacher directory and billing navigation. Existing scoped actions use the shared shell and controls. |
+| 7. Smart Builder | Outline, edit and preview layout, mobile outline disclosure, and reliable handoff from publication to assignment. |
+| 8. Exams | Common timer and navigation for all five subjects, independently scrollable IELTS and Multilevel panes, mobile passage switch, existing format-specific controls. |
+| 9. Telegram Mini App | Classroom and catalogue tasks lead, native-style bottom navigation, safe areas and shared theme fallbacks. |
+| 10. Performance | Responsive screenshots, system fonts, deferred optional dialogs, and Telegram SDK loading limited to Telegram launches. |
+| 11. QA | See the visual and performance reports for tested layouts, regressions, measurements, and device limitations. |
+| 12. Handoff | Branch is pushed and PR remains a draft for manual review. |

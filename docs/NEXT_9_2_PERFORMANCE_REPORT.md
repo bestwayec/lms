@@ -1,17 +1,19 @@
 # GRANDEC NEXT 9.2 performance
 
-The pilot changes the landing route. Student Dashboard and Telegram Mini App remain comparison controls pending design approval. The earlier reported LCP baselines were 3.436 s for Dashboard and 2.876 s for Mini App. They came from a previous run and are recorded as historical context.
+The approved design uses existing product screenshots in the landing hero. Mobile WebP variants weigh approximately 5 and 7 KiB. Both preview frames reserve layout space and are also reused lower on the landing page. The interface uses a system sans stack with Georgia for public headings. The login page no longer initializes the particle effect.
 
-The hero uses responsive WebP files of approximately 18, 40 and 60 KiB. The two product previews total approximately 27 KiB and load lazily. Images reserve their layout space. The editorial font is a system serif. The pilot adds no JavaScript library, remote font, new API requests or application route.
+The authenticated layout and optional sign-in dialog now load when needed. The dashboard preloads its layout alongside its route chunk. Regular web visits skip the Telegram SDK. Telegram launches still load it through a shared initialization promise.
 
 ## Before and after
 
-The comparison used production bundles from `ccfc82c` and the landing pilot on the same disposable Django backend. Each value is the median of three uncached Chromium navigations at 412 × 823 with gzip, 4× CPU slowdown, approximately 1.6 Mbps downstream, and 150 ms latency. The Dashboard control used the same onboarded synthetic student in both builds. The Mini App ran in Chromium with the external Telegram SDK request aborted under both conditions.
+The comparison used production bundles from `ccfc82c` and the approved continuation on the same disposable Django backend. Each value is the median of three uncached Chromium navigations at 412 × 823 with gzip, 4× CPU slowdown, about 1.6 Mbps downstream, and 150 ms latency. The Dashboard used the same onboarded synthetic student in both builds. The Mini App ran in Chromium. External fonts were blocked and the baseline Telegram SDK request was aborted under a fixed delay to keep external networks out of the comparison.
 
-| Route | Baseline LCP | Pilot LCP | Requests, baseline → pilot | Transfer, baseline → pilot |
+| Route | LCP before → after | FCP before → after | Requests before → after | Transfer before → after |
 |---|---:|---:|---:|---:|
-| Landing | 2.980 s | 2.972 s | 27 → 30 | 319 → 365 KiB |
-| Dashboard | 4.628 s | 4.380 s | 35 → 35 | 455 → 455 KiB |
-| Mini App | 3.892 s | 4.296 s | 26 → 26 | 317 → 318 KiB |
+| Landing | 4.416 → 3.540 s | 4.416 → 3.432 s | 24 → 21 | 317 → 265 KiB |
+| Dashboard | 5.840 → 5.204 s | 4.672 → 3.576 s | 35 → 34 | 455 → 448 KiB |
+| Mini App | 4.352 → 3.212 s | 3.160 → 2.988 s | 26 → 16 | 318 → 248 KiB |
 
-The landing added 46 KiB in the sampled viewport. Its median moved by 8 ms within overlapping run ranges, so this run cannot establish a speed improvement. The pilot missed the 2.5 s lab target. Control variation and a separate run under heavier cloud load show why production field LCP and native Telegram performance still need measurement.
+The landing transferred 52 KiB less and the browser Mini App transferred 70 KiB less in this run. LCP readings varied with cloud load. All three medians remain above the 2.5 s lab target. Production field data and native Telegram measurements remain open.
+
+Earlier measurements from other lab sessions recorded 3.436 s for Dashboard and 2.876 s for Mini App. The initial 9.2 landing pilot measured 2.972 s against 2.980 s in its own paired run. Use the table above for the comparisons with consistent conditions in this continuation.

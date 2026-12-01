@@ -1,6 +1,6 @@
 # GRANDEC NEXT 9.2 design direction
 
-The redesign starts from `ccfc82c` on `origin/main`, the v5.2.0 release. The brief requires owner approval before applying the direction across the platform. This draft contains a reversible public landing slice and three concept studies.
+The redesign starts from `ccfc82c` on `origin/main`, the v5.2.0 release. The initial public pilot and three concept studies informed the approved continuation below.
 
 ## Concepts
 
@@ -14,7 +14,7 @@ The three landing concepts were rendered from the same existing page with tempor
 
 **Recommendation — Direction B.** Use B for the brand and editorial surface. Adopt C's compact, task-first patterns when applying it to the student and Telegram experiences. Admin tables can use A's density while sharing the same palette and interaction conventions.
 
-## Implemented landing slice
+## Initial landing pilot
 
 - Rebuilt the opening around two clear actions and a responsive editorial image created for this pilot. Retained the Humo lockup and locale controls.
 - Changed the five-subject section to compact, touch-sized rows on small screens and a shared index on desktop. Each subject still opens the existing catalogue and stores the selected subject.
@@ -24,7 +24,7 @@ The three landing concepts were rendered from the same existing page with tempor
 
 [Landing on desktop](ux-evidence/next9-2/after-landing-light-1366.jpg) · [Landing on mobile](ux-evidence/next9-2/after-landing-light-390.jpg) · [Dark mobile](ux-evidence/next9-2/after-landing-dark-390.jpg) · [Product previews](ux-evidence/next9-2/after-platform-light-1366.jpg)
 
-## Design System 3.0 proposal
+## Initial Design System 3.0 proposal
 
 This slice establishes local surface, text, border, brand, focus, radius and motion tokens. Georgia supplies the editorial display hierarchy without a font download. Body text uses the existing application stack. Warm paper and charcoal form the two neutral canvases. Moss indicates action and focus. Gold appears on subject marks and selected accents. The sampled calls to action and mobile menu controls are at least 44 CSS pixels high.
 
@@ -37,4 +37,18 @@ This slice establishes local surface, text, border, brand, focus, radius and mot
 | Toasts, loaders, empty and error states | Existing semantic tones. Keep async feedback next to the affected action and offer recovery when supported. |
 | Assessment controls | Separate timer, progress, flagging and confirmed save status. Keep exam reading and writing free from decorative motion. |
 
-The authenticated shell, assessment surfaces and shared app-wide component rollout await design approval. The audit records which areas should be designed next.
+## Approved continuation
+
+The owner approved all phases and selected a hybrid of the three studies. Design System 3.0 supplies the shared neutral light and charcoal dark surfaces, moss actions and focus, gold premium accents, semantic feedback, spacing, and responsive control density. All three directions keep the Humo identity.
+
+| Surface | Direction | Implementation |
+|---|---|---|
+| Public and authentication | Premium academic | The landing hero pairs two real product captures. Sign-in and registration share the editorial title scale and compact form shell. System fonts and responsive WebP images keep the public path light. |
+| Student workspace | Mobile-first learning | The dashboard leads with progress, the active attempt and homework. The catalogue keeps search and results visible behind a compact disclosure for joining by code. Learning Path lifts due revision above metrics, and mobile navigation provides a direct route to it. |
+| Teacher and classrooms | Professional SaaS | The workspace uses a compact action index for attendance, assignments, classrooms, results and Test Studio. Classroom options use a horizontally scrollable tab rail, with existing nested actions retained. |
+| Admin and billing | Professional SaaS | The dashboard prioritizes payment and grading queues. Users keep search visible while compact filters expand on phones. The teacher directory adapts as records, and billing keeps administrative destinations separate from its plan and payment tabs. |
+| Smart Builder | Professional SaaS | A block outline joins the editor and assessment preview on wide screens. On smaller screens, the outline opens on demand and focuses the selected block. Publishing a newly created draft now opens the assignment dialog after the saved route loads. |
+| Exams | Task-focused shared system | IELTS and Multilevel passage/questions panes scroll independently on wide screens and switch on phones. Listening retrieves audio with the existing authenticated download client and server playback schedule. Writing and speaking share the exam shell. The non-English runner keeps subject-specific content and tool permissions, with a compact timer, progress and tool bar. |
+| Telegram Mini App | Mobile-first learning | Home gives priority to classroom access and test discovery. Navigation signals the active tab, clears room for the keyboard and respects Telegram safe areas and theme parameters. The profile links to the existing Learning Path and subscription routes. |
+
+The changes retain the existing React routes, API calls, and role guards. The shared primitives cover buttons, fields, cards, tables, dialogs, drawers, status feedback and loading states. Specialized supplement pages such as Arena, reports and English learning studios inherit the shell and tokens. Individual legacy screens and external integration states are described in the visual QA report.

@@ -780,6 +780,8 @@ export const Tests = {
       can_play: boolean;
       reading_ends_at?: string | null;
     }>(`/api/tests/attempts/${attemptId}/listening/${partId}/play/`),
+  listeningAudio: (attemptId: string, partId: number, signal: AbortSignal) =>
+    apiBlob(`/api/tests/attempts/${attemptId}/listening/${partId}/audio/`, { signal }),
   listeningPlay: (attemptId: string, partId: number, durationSeconds?: number) =>
     api<{
       attempt_id: number;

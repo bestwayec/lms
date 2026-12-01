@@ -42,3 +42,38 @@ Browser-computed contrast for eight text samples, including the heading, body co
 | Security | Bandit high-severity scan and Gitleaks diff scan passed. |
 
 Native Telegram themes, keyboard and safe-area behavior, assistive technology, live payments and all-format exam interactions remain outside this landing pilot's visual verification.
+
+## Approved continuation
+
+The continuation uses production React bundles, local Django APIs and disposable synthetic records. Each of 25 route or exam views has a before capture at 390 and 1366 px and an after capture at both widths in light and dark. Ten additional frames cover Smart Revision, a billing edit dialog, and the three other Multilevel skills. The evidence includes data-heavy teacher and admin views. Synthetic email addresses were masked in the shared screenshots.
+
+| Surface | Before | After |
+|---|---|---|
+| Landing | [Desktop](ux-evidence/next9-2-continuation/before-landing-light-1366.jpg) | [Desktop](ux-evidence/next9-2-continuation/after-landing-light-1366.jpg) · [Phone dark](ux-evidence/next9-2-continuation/after-landing-dark-390.jpg) |
+| Student dashboard | [Phone](ux-evidence/next9-2-continuation/before-dashboard-light-390.jpg) | [Phone](ux-evidence/next9-2-continuation/after-dashboard-light-390.jpg) |
+| Catalogue and homework | [Catalogue](ux-evidence/next9-2-continuation/before-catalogue-light-390.jpg) · [Homework](ux-evidence/next9-2-continuation/before-homework-light-390.jpg) | [Catalogue](ux-evidence/next9-2-continuation/after-catalogue-light-390.jpg) · [Homework](ux-evidence/next9-2-continuation/after-homework-light-390.jpg) |
+| Learning Path | [Phone](ux-evidence/next9-2-continuation/before-learning-light-390.jpg) | [Phone](ux-evidence/next9-2-continuation/after-learning-light-390.jpg) · [Revision session](ux-evidence/next9-2-continuation/state-revision-light-390.jpg) |
+| Teacher and classrooms | [Teacher](ux-evidence/next9-2-continuation/before-teacher-light-1366.jpg) · [Classroom](ux-evidence/next9-2-continuation/before-classroom-light-390.jpg) | [Teacher](ux-evidence/next9-2-continuation/after-teacher-light-1366.jpg) · [Classroom](ux-evidence/next9-2-continuation/after-classroom-light-390.jpg) |
+| Administration | [Dashboard](ux-evidence/next9-2-continuation/before-admin-light-1366.jpg) | [Dashboard](ux-evidence/next9-2-continuation/after-admin-light-1366.jpg) · [User management](ux-evidence/next9-2-continuation/after-users-light-390.jpg) · [Teacher directory](ux-evidence/next9-2-continuation/after-teachers-light-1366.jpg) |
+| Billing and subscriptions | [Billing](ux-evidence/next9-2-continuation/before-billing-light-390.jpg) | [Billing](ux-evidence/next9-2-continuation/after-billing-light-390.jpg) · [Edit dialog](ux-evidence/next9-2-continuation/state-admin-billing-dialog-light-390.jpg) · [Subscription](ux-evidence/next9-2-continuation/after-subscription-light-390.jpg) |
+| Smart Builder | [Desktop](ux-evidence/next9-2-continuation/before-builder-light-1366.jpg) | [Three panels](ux-evidence/next9-2-continuation/after-builder-light-1366.jpg) · [Phone dark](ux-evidence/next9-2-continuation/after-builder-dark-390.jpg) |
+| English CBT | [IELTS](ux-evidence/next9-2-continuation/before-ielts-light-1366.jpg) · [Multilevel](ux-evidence/next9-2-continuation/before-multilevel-light-390.jpg) | [IELTS](ux-evidence/next9-2-continuation/after-ielts-light-1366.jpg) · [Multilevel reading](ux-evidence/next9-2-continuation/after-multilevel-light-390.jpg) · [Listening](ux-evidence/next9-2-continuation/state-multilevel-listening-light-390.jpg) · [Writing](ux-evidence/next9-2-continuation/state-multilevel-writing-light-390.jpg) · [Speaking](ux-evidence/next9-2-continuation/state-multilevel-speaking-light-390.jpg) |
+| Other exam subjects | [Uzbek](ux-evidence/next9-2-continuation/before-uzbek-light-390.jpg) | [Uzbek](ux-evidence/next9-2-continuation/after-uzbek-light-390.jpg) · [Chemistry](ux-evidence/next9-2-continuation/after-chemistry-light-390.jpg) · [Biology](ux-evidence/next9-2-continuation/after-biology-light-390.jpg) · [Law](ux-evidence/next9-2-continuation/after-law-light-390.jpg) |
+| Telegram Mini App | [Phone](ux-evidence/next9-2-continuation/before-mini-app-light-390.jpg) | [Phone](ux-evidence/next9-2-continuation/after-mini-app-light-390.jpg) · [Dark](ux-evidence/next9-2-continuation/after-mini-app-dark-390.jpg) |
+| Account | [Login](ux-evidence/next9-2-continuation/before-login-light-390.jpg) | [Login](ux-evidence/next9-2-continuation/after-login-light-390.jpg) · [Register](ux-evidence/next9-2-continuation/after-register-dark-390.jpg) · [Profile](ux-evidence/next9-2-continuation/after-profile-light-390.jpg) |
+
+Keyboard checks verified that the IELTS separator resizes the passage/questions panes and each pane has independent scroll. The learning fixture exercised a real revision answer and server acknowledgement. The billing dialog stayed within both viewports. A signed-in student played the synthetic Multilevel listening file over the private media endpoint at both widths. The 26 real-Django browser cases passed and cover attendance, classroom authorization, homework, six import formats and rejection paths, answer saving, reload, results and Mini App attempt resume.
+
+The responsive sweep used 320, 360, 390, 430, 768, 1024, 1366 and 1920 CSS pixels across both themes. It found no document-level horizontal overflow in 272 combinations of 15 representative routes. The landing ran in Uzbek, Russian and English. Other routes used English. Internal scrolling in classrooms, tab rails and exam passages is intentional.
+
+| Local verification | Result |
+|---|---|
+| Frontend unit | 41 passed. |
+| Frontend browser | 28 passed, including public hero media, Telegram bridge initialization and authenticated listening playback. |
+| Backend pytest on SQLite | 2,159 passed, 15 skipped, and 282 subtests passed. |
+| Backend pytest on PostgreSQL 16 | 2,174 passed and 282 subtests passed. |
+| Django runner | 1,318 tests run with 3 skipped. |
+| Deployment verification | Frontend production build and container runtime checks passed. The nginx private-media suite passed against all four configurations. |
+| Security and static checks | Ruff, frontend lint, Django system and migration checks, Gitleaks and the hosted security workflow passed. |
+
+Native Telegram clients, live payments, hardware microphone capture and assistive technologies remain unverified. Listening and speaking use synthetic fixtures in this report. External media, payment-provider callbacks and production records were outside the local QA environment.

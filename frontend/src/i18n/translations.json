@@ -1,5 +1,6 @@
 {
   "uz": {
+    "next92_audio_load_error": "Audio yuklanmadi.",
     "next92_exam_part": "Qism {n}",
     "next92_reading_tools": "Matn vositalari",
     "next92_time_remaining": "Qolgan vaqt",
@@ -4036,6 +4037,7 @@
     "lp_next": "Keyingisi"
   },
   "ru": {
+    "next92_audio_load_error": "Не удалось загрузить аудио.",
     "next92_exam_part": "Часть {n}",
     "next92_reading_tools": "Инструменты чтения",
     "next92_time_remaining": "Оставшееся время",
@@ -8072,6 +8074,7 @@
     "lp_next": "Далее"
   },
   "en": {
+    "next92_audio_load_error": "Audio could not be loaded.",
     "next92_exam_part": "Part {n}",
     "next92_reading_tools": "Reading tools",
     "next92_time_remaining": "Time remaining",
