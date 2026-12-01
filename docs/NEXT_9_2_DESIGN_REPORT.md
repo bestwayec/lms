@@ -52,3 +52,16 @@ The owner approved all phases and selected a hybrid of the three studies. Design
 | Telegram Mini App | Mobile-first learning | Home gives priority to classroom access and test discovery. Navigation signals the active tab, clears room for the keyboard and respects Telegram safe areas and theme parameters. The profile links to the existing Learning Path and subscription routes. |
 
 The changes retain the existing React routes, API calls, and role guards. The shared primitives cover buttons, fields, cards, tables, dialogs, drawers, status feedback and loading states. Specialized supplement pages such as Arena, reports and English learning studios inherit the shell and tokens. Individual legacy screens and external integration states are described in the visual QA report.
+
+## Opus continuation
+
+New screens reuse Sol's Design System 3.0 primitives instead of new components: the `pt-*` list and table pattern, `Modal`, `Alert`, `Dropdown`, `EmptyState`, `lp-*` progress bars and the semantic colour tokens. No literal colours were introduced; every new style reads `--bg-*`, `--text-*`, `--border-*`, `--warning-*`, `--success-*` and `--brand-primary`, so both themes follow the existing palette.
+
+| Screen | Decisions |
+|---|---|
+| Resource Center | Scrollable pill rail of resource types with live counts, search and state filter in one toolbar, row action menu (edit, transfer, archive or restore, review deletion). On phones the table collapses to selectable cards with the action menu in the first row. The deletion dialog lists dependency categories as compact rows; retained categories use the warning surface. |
+| Ona tili center | Subject eyebrow and title, tool shortcuts, four exam-track cards and a two-column grid of progress, revision, essays and history. Empty states explain how data appears instead of showing placeholders. |
+| Builder profile panel | A bordered note in the publish step showing official or practice status, the profile version and the exact differences. |
+| Results | A practice-estimate note above the score that states the official Rasch levels. |
+
+Fixed during review: raw ISO timestamps in list rows, Django's generated name for membership rows, and confirmation inputs without `type="text"` (they missed the design-system input style, also in the older permanent-deletion dialog).

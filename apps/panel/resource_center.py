@@ -315,7 +315,7 @@ def serialize(spec: ResourceSpec, obj) -> dict[str, Any]:
         "id": obj.pk,
         "title": str(getattr(obj, spec.title_field, "") or _label(obj))[:160],
         "state": _state(spec, obj),
-        "fields": {name: _value(obj, name) for name in spec.list_fields},
+        "fields": {name: _value(obj, name) for name in spec.list_fields if name != spec.owner_field},
         "editable": {name: getattr(obj, name) for name in spec.editable},
     }
     if spec.owner_field:

@@ -77,3 +77,15 @@ The responsive sweep used 320, 360, 390, 430, 768, 1024, 1366 and 1920 CSS pixel
 | Security and static checks | Ruff, frontend lint, Django system and migration checks, Gitleaks and the hosted security workflow passed. |
 
 Native Telegram clients, live payments, hardware microphone capture and assistive technologies remain unverified. Listening and speaking use synthetic fixtures in this report. External media, payment-provider callbacks and production records were outside the local QA environment.
+
+## Opus continuation
+
+Real Django, production React code through Vite and disposable synthetic accounts (`seed_e2e_journey`). The journeys are automated in `frontend/e2e/real/next92-admin-uzbek.spec.ts`; set `NEXT92_EVIDENCE=1` to write the screenshots.
+
+| Surface | Evidence |
+|---|---|
+| Resource Center list | [1366 light](ux-evidence/next9-2-opus/resource-center-light-1366.jpg) · [390 dark](ux-evidence/next9-2-opus/resource-center-dark-390.jpg) |
+| Deletion review | [1366 light](ux-evidence/next9-2-opus/resource-center-review-light-1366.jpg) · [390 dark](ux-evidence/next9-2-opus/resource-center-review-dark-390.jpg) |
+| Ona tili center | [390 light](ux-evidence/next9-2-opus/uzbek-center-light-390.jpg) · [390 dark](ux-evidence/next9-2-opus/uzbek-center-dark-390.jpg) · [1366 light](ux-evidence/next9-2-opus/uzbek-center-light-1366.jpg) · [1366 dark](ux-evidence/next9-2-opus/uzbek-center-dark-1366.jpg) |
+
+Each journey asserts no document-level horizontal overflow and no page errors. The deletion journey completes the real deletion and checks that the member account and the audit event remain. The new screens were not swept at all eight widths; Sol's 272-combination sweep covers the routes that existed before this continuation.

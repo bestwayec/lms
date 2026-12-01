@@ -17,3 +17,7 @@ The comparison used production bundles from `ccfc82c` and the approved continuat
 The landing transferred 52 KiB less and the browser Mini App transferred 70 KiB less in this run. LCP readings varied with cloud load. All three medians remain above the 2.5 s lab target. Production field data and native Telegram measurements remain open.
 
 Earlier measurements from other lab sessions recorded 3.436 s for Dashboard and 2.876 s for Mini App. The initial 9.2 landing pilot measured 2.972 s against 2.980 s in its own paired run. Use the table above for the comparisons with consistent conditions in this continuation.
+
+## Opus continuation
+
+No new paired measurement was taken. The new pages (`PanelResources`, `UzbekCenter`) are lazy routes and add no code to the landing, dashboard or Mini App entry chunks; the production build succeeded without new shared dependencies. The 2.5 s LCP target remains open and should be re-measured with the paired method above.
