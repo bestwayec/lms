@@ -37,7 +37,16 @@ SECTIONS = ("GENERAL", "READING", "LISTENING")
 TF_LABELS = ["TRUE", "FALSE", "NOT GIVEN"]
 YN_LABELS = ["YES", "NO", "NOT GIVEN"]
 
-QUESTION_RE = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[.)]\s+(\S.*)$", re.IGNORECASE)
+QUESTION_RE = re.compile(
+    r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})\s*(?:[-–]?\s*(?:savol|topshiriq|савол|топшириқ|вопрос|задание))?"
+    r"\s*[.)]\s+(\S.*)$",
+    re.IGNORECASE,
+)
+# A line made only of "number-letter" answer pairs ("1-B", "1-B 2-C 3-A", "4) A,C").
+KEY_ONLY_RE = re.compile(
+    r"^\s*(?:\d{1,3}\s*[-–—.)]\s*[A-Ha-hА-Жа-ж](?:\s*,\s*[A-Ha-hА-Жа-ж])*\s*[,;]?\s*)+$"
+)
+KEY_NUMBERS_RE = re.compile(r"^\s*\d{1,3}(?:\s+\d{1,3})+\s*$")
 OPTION_RE = re.compile(r"^\s*(\*)?\s*\(?([A-Ha-hА-Жа-жСс])\s*[.)]\s+(.+?)\s*(\*)?\s*$")
 INLINE_OPTION_RE = re.compile(r"(?:^|\s)(\*)?\(?([A-HА-ЖС])[.)]\s+")
 GAP_RE = re.compile(r"\[(\d{1,3})(?:\s*:\s*([^\]]*))?\]")
@@ -360,6 +369,18 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
 
     lines = [(lineno, raw) for lineno, raw in enumerate(text.split("\n"), 1) if raw.strip()]
     last_number = 0
+    skip: set[int] = set()
+
+    def stem_continues(start: int) -> bool:
+        """True when an ``A)`` option follows before the next question, key or heading."""
+        for _ln, ahead in lines[start:start + 12]:
+            if QUESTION_RE.match(ahead) or KEY_HEADER_RE.match(ahead) or KEY_ONLY_RE.match(ahead):
+                return False
+            option = OPTION_RE.match(ahead)
+            if option:
+                return option_letter(option.group(2), 0) == "A"
+        return False
+
     for index, (lineno, raw_line) in enumerate(lines):
         line = raw_line.strip()
         next_option = OPTION_RE.match(lines[index + 1][1]) if index + 1 < len(lines) else None
@@ -381,12 +402,28 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
             key_mode = True
             key.update(header_pairs)
             continue
+        if index in skip:
+            continue
+        if key_mode and KEY_NUMBERS_RE.match(line) and index + 1 < len(lines):
+            # Tabular key: a row of question numbers above a row of answers.
+            numbers = [int(n) for n in line.split()]
+            answers = lines[index + 1][1].split()
+            if len(answers) == len(numbers):
+                key.update(zip(numbers, answers))
+                skip.add(index + 1)
+                continue
         if key_mode:
             pairs = parse_answer_pairs(line)
             if pairs:
                 key.update(pairs)
                 continue
             key_mode = False
+        if KEY_ONLY_RE.match(line):
+            pairs = parse_answer_pairs(line)
+            known = {q["number"] for b in blocks for q in b["questions"]} | {q["number"] for q in cur.questions}
+            if pairs and set(pairs) <= known:
+                key.update(pairs)
+                continue
         if KEY_LINE_RE.match(line) and not QUESTION_RE.match(line):
             pairs = parse_answer_pairs(line)
             if pairs:
@@ -484,6 +521,17 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                 letter, body, star = opts[-1]
                 opts[-1] = (letter, f"{body}\n{line}", star)
                 continue
+
+        # Multiline stem: quoted text or a second sentence before the first option.
+        if (
+            last_q is not None
+            and not last_q["options"]
+            and cur.tf_labels is None
+            and not GAP_RE.search(line)
+            and stem_continues(index + 1)
+        ):
+            last_q["text"] = f"{last_q['text']}\n{line}".strip()
+            continue
 
         # Plain text.
         if (
