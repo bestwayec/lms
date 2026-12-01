@@ -9,10 +9,12 @@ import type { TmaProfile } from './tma/api';
 import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript, tg } from './tma/telegram';
 import { useKeyboardOpen, useVisualViewport } from '../lib/useVisualViewport';
 import Home from './tma/Home';
+
 import './tma/Tma.css';
 import Brand from '../components/Brand';
 
 const TestFlow = lazy(() => import('./tma/TestFlow'));
+const UzbekPanel = lazy(() => import('./tma/UzbekPanel'));
 const TestsTab = lazy(() => import('./tma/TestsTab'));
 const ClassroomTab = lazy(() => import('./tma/ClassroomTab'));
 const ResultsTab = lazy(() => import('./tma/ResultsTab'));
@@ -39,6 +41,8 @@ export default function Tma() {
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<TmaProfile | null>(null);
   const [tab, setTab] = useState<Tab>(() => hash === '#/tests' ? 'tests' : 'home');
+  const [uzbekOpen, setUzbekOpen] = useState(() => hash === '#/uzbek');
+  const closeUzbek = useCallback(() => setUzbekOpen(false), []);
   const [activeTestId, setActiveTestId] = useState<number | null>(() => {
     const id = Number(new URLSearchParams(search).get('test'));
     return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -146,6 +150,7 @@ export default function Tma() {
   const switchTab = (next: Tab) => {
     backHandlerRef.current = null;
     setActiveTestId(null);
+    setUzbekOpen(false);
     setTab(next);
     window.scrollTo({ top: 0 });
     refreshProfile(false);
@@ -271,6 +276,9 @@ export default function Tma() {
           <Suspense fallback={<div className="tma-spin" style={{ margin: '48px auto' }} />}>
             {inFlow ? (
               <TestFlow testId={activeTestId} onExit={exitFlow} setBackHandler={setBackHandler} />
+            ) : tab === 'home' && uzbekOpen ? (
+              <UzbekPanel onOpenTest={openTest} onOpenClassroom={() => switchTab('classroom')}
+                onOpenResults={() => switchTab('results')} setBackHandler={setBackHandler} onBack={closeUzbek} />
             ) : tab === 'home' ? (
               <>
               <h1 className="tma-greet">{firstName ? `${t('tma_greeting')}, ${firstName}!` : t('dashboard')}</h1>
@@ -280,6 +288,7 @@ export default function Tma() {
                 onProfileLoaded={setProfile}
                 onOpenTest={openTest}
                 onNavigateClassroom={() => switchTab('classroom')}
+                onNavigateUzbek={roleKind === 'student' ? () => setUzbekOpen(true) : undefined}
               />
               </>
             ) : tab === 'tests' ? (

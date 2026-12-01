@@ -4283,7 +4283,11 @@
     "tgc_state_bot_not_added": "Bot qo'shilmagan",
     "tgc_state_bot_removed": "Bot chiqarilgan",
     "tgc_state_invalid_link": "Guruh havolasi noto'g'ri",
-    "tgc_state_api_unavailable": "Telegram mavjud emas"
+    "tgc_state_api_unavailable": "Telegram mavjud emas",
+    "tma_uz_assigned": "Sinfga berilgan testlar",
+    "tma_uz_mistakes": "Xatolar tahlili",
+    "tma_uz_assigned_essays": "Berilgan esselar",
+    "tma_uz_entry_sub": "Milliy sertifikat, attestatsiya, mavzuli testlar, esse, takrorlash"
   },
   "ru": {
     "next92_audio_load_error": "Не удалось загрузить аудио.",
@@ -8569,7 +8573,11 @@
     "tgc_state_bot_not_added": "Бот не добавлен",
     "tgc_state_bot_removed": "Бот удалён",
     "tgc_state_invalid_link": "Неверная привязка группы",
-    "tgc_state_api_unavailable": "Telegram недоступен"
+    "tgc_state_api_unavailable": "Telegram недоступен",
+    "tma_uz_assigned": "Тесты от учителя",
+    "tma_uz_mistakes": "Анализ ошибок",
+    "tma_uz_assigned_essays": "Заданные эссе",
+    "tma_uz_entry_sub": "Нацсертификат, аттестация, тематические тесты, эссе, повторение"
   },
   "en": {
     "next92_audio_load_error": "Audio could not be loaded.",
@@ -12855,6 +12863,10 @@
     "tgc_state_bot_not_added": "Bot not added",
     "tgc_state_bot_removed": "Bot removed",
     "tgc_state_invalid_link": "Invalid group link",
-    "tgc_state_api_unavailable": "Telegram unavailable"
+    "tgc_state_api_unavailable": "Telegram unavailable",
+    "tma_uz_assigned": "Assigned classroom tests",
+    "tma_uz_mistakes": "Mistake analysis",
+    "tma_uz_assigned_essays": "Assigned essays",
+    "tma_uz_entry_sub": "National Certificate, attestation, topic tests, essays, revision"
   }
 }

@@ -789,3 +789,18 @@
 .tma-chip, .tma-btn { border-radius: var(--r-sm); min-height: 2.75rem; }
 .tma-profile-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .85rem; }
 .tma-profile-links a { display: grid; place-items: center; text-align: center; text-decoration: none; }
+
+/* Ona tili va adabiyot entry and panel */
+.tma-uzbek-entry { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 12px; text-align: left; }
+.tma-uzbek-entry__icon { font-size: 24px; }
+.tma-uzbek-entry__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.tma-uzbek-entry__text span { font-size: 12px; color: var(--tma-info-sub); }
+.tma-uzbek { display: grid; gap: 12px; }
+.tma-uzbek__title { margin: 0; font-size: 20px; }
+.tma-uzbek__quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tma-uzbek__quick .tma-card { min-height: 52px; text-align: left; font-weight: 650; font-size: 13px; }
+.tma-uzbek__section { display: grid; gap: 6px; }
+.tma-uzbek__section h3 { margin: 4px 0 0; font-size: 15px; }
+.tma-uzbek__section p { margin: 0; font-size: 12px; }
+.tma-uzbek__section .tma-card { text-align: left; min-height: 48px; overflow-wrap: anywhere; }
+.tma-uzbek__area { display: grid; grid-template-columns: minmax(0, 7.5rem) 1fr 3.2rem; gap: 8px; align-items: center; font-size: 13px; }

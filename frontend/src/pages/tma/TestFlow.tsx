@@ -15,6 +15,18 @@ function changedAnswers(answers: Answers, saved: Answers): Answers {
   return Object.fromEntries(Object.entries(answers).filter(([id, value]) => !sameAnswer(value, saved[Number(id)])));
 }
 
+// One start request per test at a time: a double mount (React StrictMode) or a
+// double tap shares the same request instead of racing the server.
+const inFlightStarts = new Map<number, ReturnType<typeof TmaApi.startTest>>();
+function startOnce(testId: number) {
+  let pending = inFlightStarts.get(testId);
+  if (!pending) {
+    pending = TmaApi.startTest(testId).finally(() => inFlightStarts.delete(testId));
+    inFlightStarts.set(testId, pending);
+  }
+  return pending;
+}
+
 export default function TestFlow({
   testId,
   onExit,
@@ -100,7 +112,7 @@ export default function TestFlow({
     autoSubmittedRef.current = false;
     (async () => {
       try {
-        const data = await TmaApi.startTest(testId);
+        const data = await startOnce(testId);
         if (!alive) return;
         if (data.attempt_status && data.attempt_status !== 'in_progress') {
           const finalResult = await TmaApi.attemptResult(data.attempt_id);
