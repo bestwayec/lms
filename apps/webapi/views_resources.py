@@ -47,6 +47,12 @@ def resource_catalogue_view(request):
     return Response({"resources": rc.catalogue()})
 
 
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def resource_search_view(request):
+    return Response({"results": rc.search_all(request.query_params.get("q", ""))})
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
 def resource_list_view(request, resource: str):
@@ -72,7 +78,7 @@ def resource_detail_view(request, resource: str, pk: int):
         spec = rc.get_spec(resource)
         if request.method == "GET":
             obj = get_object_or_404(spec.model._default_manager.select_related(*spec.select_related), pk=pk)
-            return Response(rc.serialize(spec, obj))
+            return Response({**rc.serialize(spec, obj), "audit": rc.audit_history(spec, obj)})
         reason = _admin_reason(request)
         with transaction.atomic():
             obj = rc.lock(spec, pk)

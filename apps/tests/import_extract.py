@@ -79,6 +79,7 @@ class Extracted:
     rows: list[list[str]] | None = None
     warnings: list[dict[str, Any]] = field(default_factory=list)
     slide_lines: list[int] | None = None
+    page_text: list[str] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -372,7 +373,7 @@ def extract_xlsx(data: bytes) -> Extracted:
     return Extracted(kind="xlsx", rows=rows)
 
 
-def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
+def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
     from pypdf import PdfReader
 
     try:
@@ -385,7 +386,7 @@ def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
         texts = [(p.extract_text() or "") for p in pages]
         scanned = [
             i for i, (page, content) in enumerate(zip(pages, texts))
-            if scan_pages and len(content.strip()) < MIN_TEXT_CHARS_PER_PAGE and page.get_contents() is not None
+            if scan_pages and (force_scan or len(content.strip()) < MIN_TEXT_CHARS_PER_PAGE) and page.get_contents() is not None
         ]
     except ImportError_:
         raise
@@ -395,11 +396,11 @@ def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
         scanned_texts = scan_pages(data, scanned)
         for index, transcript in zip(scanned, scanned_texts, strict=True):
             texts[index] = transcript
-        return Extracted(kind="pdf", text="\n".join(texts), warnings=[{"code": "ocr_review"}])
+        return Extracted(kind="pdf", text="\n".join(texts), page_text=texts, warnings=[{"code": "ocr_review"}])
     chars = sum(len(t.strip()) for t in texts)
     if not pages or chars < MIN_TEXT_CHARS_PER_PAGE * len(pages):
         raise ImportError_("scanned_pdf")
-    return Extracted(kind="pdf", text="\n".join(texts))
+    return Extracted(kind="pdf", text="\n".join(texts), page_text=texts)
 
 
 def _looks_tabular(rows: list[list[str]]) -> bool:
@@ -413,9 +414,10 @@ def _looks_tabular(rows: list[list[str]]) -> bool:
 
 def extract(data: bytes, filename: str = "", **options) -> Extracted:
     scan_pages = options.pop("scan_pages", None)
+    force_scan = options.pop("force_scan", False)
     kind = sniff(data, filename, **options)
     if kind == "pdf":
-        return extract_pdf(data, scan_pages=scan_pages)
+        return extract_pdf(data, scan_pages=scan_pages, force_scan=force_scan)
     if kind == "docx":
         return extract_docx(data)
     if kind == "xlsx":

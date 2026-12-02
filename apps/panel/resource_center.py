@@ -421,6 +421,24 @@ def list_resources(spec: ResourceSpec, *, search: str = "", state: str = "", pag
     return {"count": total, "page": page, "page_size": size, "results": rows}
 
 
+def search_all(search):
+    query = (search or "").strip()[:100]
+    if len(query) < 2:
+        return {}
+    results = {}
+    for key, spec in _available_specs().items():
+        page = list_resources(spec, search=query, size=3)
+        if page["results"]:
+            results[key] = page
+    return results
+
+
+def audit_history(spec, obj):
+    return list(AdministrativeAuditEvent.objects.filter(
+        subject_id=obj.pk, action__startswith="resource.", details__resource=spec.key,
+    ).order_by("-created_at").values("actor_id", "action", "reason", "created_at")[:30])
+
+
 # ---------------------------------------------------------------------------
 # Dependency review
 # ---------------------------------------------------------------------------
@@ -444,7 +462,7 @@ EXAM_RECORDS = frozenset({
 })
 
 
-def _fingerprint(collector, obj):
+def _fingerprint(collector, obj, side_effect_rows):
     """Hash the exact dependency identities, including links that will be detached."""
     digest = sha256(f"{obj._meta.label_lower}:{obj.pk}".encode())
     parts = [(model._meta.label_lower, sorted(item.pk for item in rows)) for model, rows in collector.data.items()]
@@ -453,11 +471,18 @@ def _fingerprint(collector, obj):
         for batch in batches:
             ids = batch.order_by("pk").values_list("pk", flat=True).iterator() if isinstance(batch, QuerySet) else sorted(row.pk for row in batch)
             parts.append((f"{field.model._meta.label_lower}.{field.name}", ids))
+    parts.extend((name, rows.order_by("pk").values_list("pk", flat=True).iterator()) for name, rows in side_effect_rows.items())
     for model, ids in sorted(parts, key=lambda part: part[0]):
         digest.update(f"|{model}".encode())
         for pk in ids:
             digest.update(f":{pk}".encode())
     return digest.hexdigest()
+
+
+def _side_effect_rows(spec, obj):
+    from apps.tests.record_removal import related_attempts, side_effects
+
+    return side_effects(related_attempts(spec.key, obj))
 
 
 def _exam_guards(spec, obj):
@@ -573,7 +598,9 @@ def build_deletion_plan(spec: ResourceSpec, obj, *, exam_records=False) -> tuple
         "can_select_exam_records": spec.key in ASSESSMENT_RESOURCES,
     }
     if exam_records and eligible:
-        plan["review_token"] = signing.dumps(_fingerprint(collector, obj), salt="reviewed-assessment-removal")
+        effects = _side_effect_rows(spec, obj)
+        plan["effects"] = {name: queryset.count() for name, queryset in effects.items()}
+        plan["review_token"] = signing.dumps(_fingerprint(collector, obj, effects), salt="reviewed-assessment-removal")
     return (collector if eligible else None), plan
 
 
@@ -755,7 +782,7 @@ def delete(spec: ResourceSpec, obj, actor, *, reason: str, exam_records=False, r
             reviewed = signing.loads(review_token, salt="reviewed-assessment-removal", max_age=900)
         except (signing.BadSignature, TypeError, ValueError):
             reviewed = None
-        if reviewed != _fingerprint(collector, obj):
+        if not reviewed or reviewed != signing.loads(plan["review_token"], salt="reviewed-assessment-removal"):
             raise ResourceError("The dependency review changed or expired. Review it again.", code="review_changed", status=409)
         discard_derived_outcomes(attempts, reason)
     elif spec.key == "tests":
@@ -766,7 +793,7 @@ def delete(spec: ResourceSpec, obj, actor, *, reason: str, exam_records=False, r
             raise ResourceError(message, code="blocked", status=409)
         return plan
     counts = {d["model"]: d["count"] for d in plan["dependencies"]}
-    _audit(actor, obj, spec, "permanent_delete", reason, dependencies=counts)
+    _audit(actor, obj, spec, "permanent_delete", reason, dependencies=counts, effects=plan.get("effects", {}))
     collector.delete()
     plan.pop("review_token", None)
     return plan
@@ -794,6 +821,7 @@ def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> di
         items.append({"id": obj.pk, "title": plan["title"], "state": plan["state"], "eligible": plan["eligible"],
                       "review_token": plan.get("review_token"),
                       "dependencies": plan["dependencies"],
+                      "effects": plan.get("effects", {}),
                       "blockers": [{"category": b["category"], "name": b["name"], "count": b["count"],
                                     "detail": b.get("detail", "")} for b in plan["blockers"]]})
     eligible = [i["id"] for i in items if i["eligible"]]

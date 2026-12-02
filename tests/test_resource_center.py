@@ -73,6 +73,24 @@ def test_unknown_resource_and_action_are_rejected(admin):
     assert client.post(f"{BASE}/groups/{group.pk}/explode/", {"reason": "x" * 12}, format="json").status_code == 404
 
 
+def test_global_search_and_record_audit_obey_panel_permissions(admin, teacher):
+    client = _client(admin)
+    created = client.post(f"{BASE}/groups/", {
+        "fields": {"name": "Synthetic search marker", "teacher_id": teacher.pk},
+        "reason": "Creating synthetic audit fixture",
+    }, format="json")
+    assert created.status_code == 201, created.data
+    pk = created.data["id"]
+    assert client.get(f"{BASE}/search/", {"q": "s"}).data["results"] == {}
+    groups = client.get(f"{BASE}/search/", {"q": "search marker"}).data["results"]["groups"]
+    assert [row["id"] for row in groups["results"]] == [pk]
+    detail = client.get(f"{BASE}/groups/{pk}/").data
+    assert detail["audit"][0]["reason"] == "Creating synthetic audit fixture"
+    assert detail["audit"][0]["actor_id"] == admin.pk
+    assert _client(teacher).get(f"{BASE}/search/", {"q": "search marker"}).status_code == 403
+    assert _client(teacher).get(f"{BASE}/groups/{pk}/").status_code == 403
+
+
 def test_group_with_members_is_deletable_and_members_are_kept(admin, teacher, student):
     group = StudentGroup.objects.create(teacher=teacher, name="Fixture group")
     group.students.add(student)
@@ -377,3 +395,40 @@ def test_platform_role_does_not_grant_cascading_assessment_deletion(admin, teach
     rejected = _delete(_client(operator), "results", result.pk, exam_records=True, review_token=token)
     assert rejected.status_code == 403
     assert Result.objects.filter(pk=result.pk).exists()
+
+
+def test_create_and_remove_group_through_resource_center(admin, teacher, student):
+    client = _client(admin)
+    created = client.post(f"{BASE}/groups/", {
+        "reason": "Creating a disposable classroom fixture",
+        "fields": {"name": "Created by owner", "teacher_id": teacher.pk},
+    }, format="json")
+    assert created.status_code == 201
+    group = StudentGroup.objects.get(pk=created.data["id"])
+    group.students.add(student)
+    assert _delete(client, "groups", group.pk).status_code == 200
+    assert User.objects.filter(pk=student.pk).exists()
+
+
+def test_bulk_results_revalidate_all_records_before_committing(admin, teacher, student):
+    from apps.tests.services import SubmitAttemptService
+
+    course = _get_or_create_mock_course(teacher)
+    ids = []
+    for name in ("One fixture", "Two fixture"):
+        exam = Test.objects.create(title=name, course=course)
+        attempt = TestAttempt.objects.create(student=student, test=exam)
+        SubmitAttemptService.execute(attempt.pk, student)
+        ids.append(Result.objects.get(attempt=attempt).pk)
+    client = _client(admin)
+    review = client.post(f"{BASE}/results/bulk-review/", {"ids": ids, "exam_records": True}, format="json").json()
+    assert review["eligible"] == ids
+    data = {
+        "ids": ids, "exam_records": True, "review_tokens": review["review_tokens"],
+        "confirmation": review["confirmation"], "reason": "Removing two synthetic results", "password": PASSWORD,
+    }
+    stale = {"review_tokens": {**data["review_tokens"], str(ids[-1]): "forged"}}
+    assert client.post(f"{BASE}/results/bulk-delete/", {**data, **stale}, format="json").status_code == 409
+    assert Result.all_objects.filter(pk__in=ids).count() == 2
+    assert client.post(f"{BASE}/results/bulk-delete/", data, format="json").status_code == 200
+    assert not Result.all_objects.filter(pk__in=ids).exists()

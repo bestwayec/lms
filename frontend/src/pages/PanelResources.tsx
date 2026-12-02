@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Dropdown, EmptyState, Modal } from '../components/ui';
 import { useAuth } from '../auth/authState';
@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 
 type Dialog =
+  | { kind: 'record'; row: ResourceRow; resource: string }
   | { kind: 'delete'; row: ResourceRow }
   | { kind: 'state'; row: ResourceRow; action: 'archive' | 'restore' }
   | { kind: 'transfer'; row: ResourceRow }
@@ -21,11 +22,11 @@ type Dialog =
 const PAGE_SIZE = 25;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
 
-function formatField(value: ResourceRow['fields'][string]): string {
+function formatField(value: ResourceRow['fields'][string], limit?: number): string {
   if (value && typeof value === 'object') return value.label;
   if (typeof value === 'string' && ISO_DATE.test(value)) return new Date(value).toLocaleDateString();
   if (typeof value === 'boolean') return value ? '✓' : '—';
-  return String(value ?? '—').slice(0, 24);
+  return String(value ?? '—').slice(0, limit);
 }
 
 function errorText(err: unknown, fallback: string): string {
@@ -37,6 +38,7 @@ export default function PanelResources() {
   const [catalogue, setCatalogue] = useState<ResourceCatalogueItem[]>([]);
   const [resource, setResource] = useState('groups');
   const [query, setQuery] = useState('');
+  const [globalSearch, setGlobalSearch] = useState(false);
   const [state, setState] = useState<'' | 'active' | 'archived'>('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ count: number; results: ResourceRow[] }>();
@@ -127,6 +129,9 @@ export default function PanelResources() {
         )}
       </div>
 
+      <button type="button" className="btn secondary" onClick={() => setGlobalSearch(true)}>{t('next10_global_search')}</button>
+      {globalSearch && <GlobalResourceSearch onClose={() => setGlobalSearch(false)}
+        onSelect={(key, row) => { setGlobalSearch(false); setDialog({ kind: 'record', row, resource: key }); }} />}
       {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
 
@@ -177,6 +182,7 @@ export default function PanelResources() {
                   {spec?.transferable && <td data-label={t('rc_col_owner', 'Owner')} className="muted small">{row.owner?.label ?? '—'}</td>}
                   <td className="pt-c-actions">
                     <Dropdown trigger={<span className="btn secondary pt-more" aria-label={t('rc_col_actions', 'Actions')}>⋯</span>} items={[
+                      { id: 'record', label: t('next10_record_details'), onClick: () => setDialog({ kind: 'record', row, resource }) },
                       ...(spec && spec.editable.length ? [{ id: 'edit', label: t('rc_edit', 'Edit'), onClick: () => setDialog({ kind: 'edit', row }) }] : []),
                       ...(spec?.transferable ? [{ id: 'transfer', label: t('rc_transfer', 'Transfer ownership'), onClick: () => setDialog({ kind: 'transfer', row }) }] : []),
                       ...(spec?.archivable ? [row.state === 'archived'
@@ -203,6 +209,7 @@ export default function PanelResources() {
         </div>
       )}
 
+      {dialog?.kind === 'record' && <ResourceDetails resource={dialog.resource} row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'delete' && <DeletionDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
         onDone={() => done(t('rc_deleted', 'Deleted permanently.'))} />}
       {dialog?.kind === 'state' && <ReasonDialog title={dialog.action === 'archive' ? t('rc_archive', 'Archive') : t('rc_restore', 'Restore')}
@@ -268,6 +275,64 @@ function ReasonDialog({ title, subtitle, onClose, onSubmit, onDone }: {
     <form id="rc-reason" className="pt-deletion-form" onSubmit={submit}>
       <ReasonField id="rc-reason-text" value={reason} onChange={setReason} />
     </form>
+  </Modal>;
+}
+
+function GlobalResourceSearch({ onClose, onSelect }: {
+  onClose: () => void; onSelect: (resource: string, row: ResourceRow) => void;
+}) {
+  const { t } = useLang();
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<Awaited<ReturnType<typeof Resources.search>>['results']>({});
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      if (query.trim().length < 2) { setHits({}); return; }
+      Resources.search(query).then(({ results }) => {
+        if (live) { setHits(results); setError(''); }
+      }).catch((err) => { if (live) setError(errorText(err, t('error'))); });
+    }, 260);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [query, t]);
+  return <Modal open title={t('next10_global_search')} onClose={onClose}>
+    <div className="pu-form">
+      <label>{t('next10_global_search')}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {Object.entries(hits).map(([resource, page]) => <section key={resource}>
+        <h3>{t(`rc_res_${resource}`, resource)} · {page.count}</h3>
+        <div className="pu-resolutions">
+          {page.results.map((row) => <button type="button" className="btn secondary" key={row.id}
+            onClick={() => onSelect(resource, row)}>{row.title} · #{row.id}</button>)}
+        </div>
+      </section>)}
+    </div>
+  </Modal>;
+}
+
+function ResourceDetails({ resource, row, onClose }: { resource: string; row: ResourceRow; onClose: () => void }) {
+  const { t } = useLang();
+  const [record, setRecord] = useState<Awaited<ReturnType<typeof Resources.detail>>>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    Resources.detail(resource, row.id).then((next) => { if (current) setRecord(next); })
+      .catch((err) => { if (current) setError(errorText(err, t('error'))); });
+    return () => { current = false; };
+  }, [resource, row.id, t]);
+  return <Modal open title={t('next10_record_details')} subtitle={row.title} onClose={onClose}
+    footer={row.editor && <Link className="btn secondary" to={row.editor}>{t('next10_open_related')}</Link>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    {!record && !error && <p role="status">{t('loading')}</p>}
+    {record && <>
+      <dl className="pt-preview">{Object.entries(record.fields).map(([key, value]) =>
+        <Fragment key={key}><dt>{t(`rc_field_${key}`, key.replaceAll('_', ' '))}</dt><dd>{formatField(value)}</dd></Fragment>)}</dl>
+      <h3>{t('next10_audit_entries')}</h3>
+      {record.audit.length ? <ol>{record.audit.map((row, i) => <li key={i}>
+        <strong>{t(`next10_${row.action}`, row.action)} · #{row.actor_id}</strong>
+        <p>{row.reason} · {new Date(row.created_at).toLocaleString()}</p>
+      </li>)}</ol> : <p>{t('next10_no_audit')}</p>}
+    </>}
   </Modal>;
 }
 
@@ -351,9 +416,9 @@ function TransferDialog({ resource, row, onClose, onDone }: { resource: string; 
   </Modal>;
 }
 
-function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependencies' | 'blockers'> }) {
+function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependencies' | 'blockers' | 'effects'> }) {
   const { t } = useLang();
-  if (!plan.dependencies.length) return <p className="muted small">{t('rc_no_dependencies', 'No dependent records.')}</p>;
+  if (!plan.dependencies.length && !plan.blockers.length && !Object.keys(plan.effects ?? {}).length) return <p className="muted small">{t('rc_no_dependencies', 'No dependent records.')}</p>;
   return <ul className="rc-deps">
     {plan.dependencies.map((d) => (
       <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
@@ -363,6 +428,10 @@ function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependenci
         {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
       </li>
     ))}
+    {Object.entries(plan.effects ?? {}).map(([effect, count]) => <li className="rc-dep is-detached" key={effect}>
+      <span className="rc-dep__cat">{t('rc_cat_detached', 'Detached')}</span>
+      <span className="rc-dep__name">{t(`next10_effect_${effect}`, effect.replaceAll('_', ' '))}</span><b>{count}</b>
+    </li>)}
     {plan.blockers.filter((b) => b.category === 'guard').map((b) => (
       <li key={b.name} className="rc-dep is-guard"><span className="rc-dep__cat">{t('rc_cat_guard', 'Rule')}</span>
         <span className="rc-dep__name">{t(`rc_guard_${b.name}`, b.detail ?? b.name)}</span></li>

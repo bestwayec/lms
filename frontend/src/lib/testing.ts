@@ -5,7 +5,7 @@
  * The legacy `quiz/` WebSocket arena (ws/quiz/arena/) is a separate
  * 1v1-duel surface and is NOT used by the solo test-taking flow.
  */
-import { api, type Paginated } from './api';
+import { api, apiBlob, type Paginated } from './api';
 import type { FileImportResult } from './studio';
 import type { CefrScaleRule } from './paywall';
 
@@ -131,7 +131,35 @@ export interface ConvertedTestResult extends FileImportResult {
   subject: string;
   questions_count: number;
   questions: ConvertedQuestion[];
+  sources?: NonNullable<FileImportResult['source']>[];
 }
+
+export type ConversionMode = 'auto' | 'quick' | 'ocr' | 'vision';
+export interface ConversionJob {
+  id: number;
+  status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
+  subject: string;
+  mode: ConversionMode;
+  completed_sources: number;
+  total_sources: number;
+  error_code: string;
+  retries: number;
+  updated_at: string;
+  sources?: { id: number; position: number; filename: string; is_key: boolean; size: number }[];
+  output?: ConvertedTestResult;
+  partial?: { position: number; questions_count: number }[];
+}
+
+const conversionPath = '/api/v1/tests/conversion-jobs/';
+export const Conversion = {
+  list: () => api.get<{ jobs: ConversionJob[] }>(conversionPath),
+  detail: (id: number) => api.get<ConversionJob>(`${conversionPath}${id}/`),
+  create: (form: FormData) => api.post<ConversionJob>(conversionPath, form),
+  action: (id: number, action: 'cancel' | 'retry') => api.post<ConversionJob>(`${conversionPath}${id}/`, { action }),
+  preview: (job: number, source: number, page: number) =>
+    apiBlob(`${conversionPath}${job}/sources/${source}/pages/${page}/`),
+  path: (job: number, source: number) => `${conversionPath}${job}/sources/${source}/`,
+};
 
 export const TestsApi = {
   list(params: {
@@ -196,7 +224,7 @@ export const TestsApi = {
   },
 
   converterCapabilities: () => api<{ image_ocr: boolean; scanned_pdf_ocr: boolean; max_bytes: number;
-    max_pdf_pages: number; max_scanned_pages: number }>('/api/v1/tests/ai-convert-document/'),
+    max_pdf_pages: number; max_scanned_pages: number; local_ocr: boolean; vision: boolean }>('/api/v1/tests/ai-convert-document/'),
 
   aiConvertDocument(formData: FormData): Promise<{ success: boolean; data: ConvertedTestResult }> {
     return api<{ success: boolean; data: ConvertedTestResult }>('/api/v1/tests/ai-convert-document/', {

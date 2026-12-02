@@ -1891,6 +1891,7 @@ export interface ResourceDeletionPlan {
   exam_records?: boolean;
   can_select_exam_records?: boolean;
   review_token?: string;
+  effects?: Record<string, number>;
 }
 type DestructivePayload = { reason: string; confirmation: string; password: string;
   exam_records?: boolean; review_token?: string; review_tokens?: Record<string, string> };
@@ -1898,6 +1899,12 @@ const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(ke
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 export const Resources = {
+  search: (query: string) => api.get<{ results: Record<string, { count: number; results: ResourceRow[] }> }>(
+    `/api/v1/panel/resources/search/?q=${encodeURIComponent(query)}`,
+  ),
+  detail: (key: string, id: number) => api.get<ResourceRow & {
+    audit: { actor_id: number; action: string; reason: string; created_at: string }[];
+  }>(`${rcBase(key)}/${id}/`),
   catalogue: () => api<{ resources: ResourceCatalogueItem[] }>('/api/v1/panel/resources/'),
   list: (key: string, params: { q?: string; state?: string; page?: number; page_size?: number }) => {
     const sp = new URLSearchParams();
@@ -1921,7 +1928,7 @@ export const Resources = {
     api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
   bulkReview: (key: string, ids: number[], examRecords = false) => api<{
     selected: number; eligible: number[]; confirmation: string; exam_records?: boolean; review_tokens?: Record<string, string>;
-    reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers'>)[];
+    reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers' | 'effects'>)[];
     retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
   }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords })),
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>

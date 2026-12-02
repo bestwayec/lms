@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -21,7 +22,8 @@ from apps.tests.studio_service import import_test_file
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_SCANNED_PAGES = 8
 IMAGE_FORMATS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
-DOCUMENT_FORMATS = {".pdf", ".docx"}
+DOCUMENT_FORMATS = {".pdf", ".docx", ".txt", ".csv", ".tsv", ".xlsx"}
+CONVERTER_MODES = {"auto", "quick", "ocr", "vision"}
 
 
 class ConverterError(Exception):
@@ -46,22 +48,32 @@ def converter_ocr_provider() -> str:
 
 def converter_capabilities() -> dict[str, Any]:
     ready = ocr.get_provider(converter_ocr_provider()).is_available()
-    return {"image_ocr": ready, "scanned_pdf_ocr": ready and bool(shutil.which("pdftoppm"))}
+    return {
+        "image_ocr": ready, "scanned_pdf_ocr": ready and bool(shutil.which("pdftoppm")),
+        "local_ocr": ocr.get_provider("tesseract").is_available(),
+        "vision": ocr.get_provider("openrouter_vision").is_available(),
+    }
 
 
-def _transcribe_pages(pages: list[bytes]) -> ocr.OCRResult:
-    return ocr.extract_text(
-        pages,
-        languages=(*ocr.DEFAULT_LANGUAGES, "en"),
-        provider=converter_ocr_provider(),
-        max_pages=MAX_SCANNED_PAGES,
-    )
+def _transcribe_pages(pages: list[bytes], *, provider=None) -> ocr.OCRResult:
+    selected = converter_ocr_provider() if provider is None else provider
+    extract = partial(ocr.extract_text, pages, languages=(*ocr.DEFAULT_LANGUAGES, "en"), max_pages=MAX_SCANNED_PAGES)
+    try:
+        return extract(provider=selected)
+    except (ocr.OCRUnavailable, ocr.OCRFailed):
+        if provider is not None or selected != "openrouter_vision" or not ocr.get_provider("tesseract").is_available():
+            raise
+        return extract(provider="tesseract")
 
 
-def _scan_pdf(data: bytes, indices: list[int]) -> list[str]:
+def _scan_pdf(data: bytes, indices: list[int], *, provider=None) -> list[str]:
     if len(indices) > MAX_SCANNED_PAGES:
         raise ImportError_("too_many_scan_pages", limit=MAX_SCANNED_PAGES)
-    if not converter_capabilities()["scanned_pdf_ocr"]:
+    selected = converter_ocr_provider() if provider is None else provider
+    available = ocr.get_provider(selected).is_available()
+    if provider is None and selected == "openrouter_vision":
+        available = available or ocr.get_provider("tesseract").is_available()
+    if not available or not shutil.which("pdftoppm"):
         raise ocr.OCRUnavailable("Scanned PDF recognition is unavailable.")
     # Poppler receives a private, fixed-name file and never a user-supplied path.
     with TemporaryDirectory(prefix="grandec-exam-pdf-") as folder:
@@ -82,7 +94,7 @@ def _scan_pdf(data: bytes, indices: list[int]) -> list[str]:
                 pages.append(result.stdout)
         except (OSError, subprocess.SubprocessError):
             raise ImportError_("scan_render_failed") from None
-    result = _transcribe_pages(pages)
+    result = _transcribe_pages(pages) if provider is None else _transcribe_pages(pages, provider=provider)
     if len(indices) == 1:
         return [result.text]
     if len(result.pages) != len(indices) or any(not page.text.strip() for page in result.pages):
@@ -110,26 +122,36 @@ def _legacy_questions(blocks: list[dict]) -> list[dict]:
 
 
 def convert_document_to_test_data(
-    file_bytes: bytes, filename: str, content_type: str, subject: str = "uzbek",
+    file_bytes: bytes, filename: str, content_type: str, subject: str = "uzbek", *, mode="auto",
 ) -> dict[str, Any]:
+    if mode not in CONVERTER_MODES:
+        raise ImportError_("invalid_mode")
     suffix = Path(filename).suffix.lower()
+    provider = {"ocr": "tesseract", "vision": "openrouter_vision"}.get(mode)
+    if provider and suffix not in {*IMAGE_FORMATS, ".pdf"}:
+        raise ImportError_("mode_requires_scan")
+    if mode == "quick" and suffix in IMAGE_FORMATS:
+        raise ImportError_("mode_requires_text")
     extracted = None
     if suffix in IMAGE_FORMATS:
         detected_type = ocr.validate_image_bytes(file_bytes)
         if detected_type != IMAGE_FORMATS[suffix]:
             raise ImportError_("extension_mismatch")
-        result = _transcribe_pages([file_bytes])
+        result = _transcribe_pages([file_bytes]) if provider is None else _transcribe_pages([file_bytes], provider=provider)
         extracted = Extracted(kind="image", text=result.text, warnings=[{"code": "ocr_review"}])
     elif suffix not in DOCUMENT_FORMATS:
         raise ImportError_("unsupported_format")
     result = import_test_file(
-        file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES, scan_pages=_scan_pdf,
+        file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES,
+        scan_pages=None if mode == "quick" else (partial(_scan_pdf, provider=provider) if provider else _scan_pdf),
+        force_scan=provider is not None,
     )
     return {
         **result,
         "test_title": Path(filename).stem[:200],
         "reading_passage": next((block["passage"] for block in result["blocks"] if block.get("passage")), ""),
         "subject": subject,
+        "mode": mode,
         "questions": _legacy_questions(result["blocks"]),
     }
 

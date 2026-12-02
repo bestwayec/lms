@@ -1660,3 +1660,47 @@ class ReviewCard(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["student", "question"], name="uniq_review_card")]
         indexes = [models.Index(fields=["student", "due_at"], name="review_card_due_idx")]
+
+
+class ConversionJob(models.Model):
+    """An owned, restartable converter job with a bounded number of inputs."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        COMPLETE = "complete"
+        FAILED = "failed"
+        CANCELLED = "cancelled"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="conversion_jobs")
+    request_key = models.UUIDField()
+    input_digest = models.CharField(max_length=64)
+    subject = models.CharField(max_length=20)
+    mode = models.CharField(max_length=12)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    run_id = models.UUIDField(null=True)
+    expires_at = models.DateTimeField(null=True)
+    completed_sources = models.PositiveSmallIntegerField(default=0)
+    total_sources = models.PositiveSmallIntegerField()
+    retries = models.PositiveSmallIntegerField(default=0)
+    error_code = models.CharField(max_length=48, blank=True)
+    output = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("owner", "request_key"), name="uniq_converter_request")]
+
+
+class ConversionSource(models.Model):
+    job = models.ForeignKey(ConversionJob, on_delete=models.CASCADE, related_name="sources")
+    position = models.PositiveSmallIntegerField()
+    filename = models.CharField(max_length=200)
+    size = models.PositiveIntegerField()
+    is_key = models.BooleanField(default=False)
+    content = models.BinaryField(null=True, editable=False)
+    extraction = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ("position",)
+        constraints = [models.UniqueConstraint(fields=("job", "position"), name="uniq_converter_source_position")]

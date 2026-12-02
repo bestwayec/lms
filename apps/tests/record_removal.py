@@ -4,7 +4,8 @@ from datetime import timedelta
 
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import CharField, Q, Value
+from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from apps.accounts.gamification import _invalidate_gamification_caches
@@ -24,6 +25,17 @@ def related_attempts(resource, obj):
         return queryset.filter(pk=obj.attempt_id)
     return queryset.filter(pk=obj.pk)
 
+
+def side_effects(attempts):
+    """Queryable records affected outside Django's deletion collector."""
+    result_ids = Result.all_objects.filter(attempt__in=attempts).values("pk")
+    submissions = HomeworkSubmission.objects.filter(
+        Q(test_attempt__in=attempts) | Q(result_id__in=result_ids),
+    )
+    reference_ids = attempts.annotate(reference=Concat(Value("attempt_"), Cast("pk", CharField()))).values("reference")
+    rewards = EducationalXPEvent.objects.filter(user_id__in=attempts.values("student_id"), event_type="test_completed",
+                                                  reference_id__in=reference_ids)
+    return {"homework_submissions_reset": submissions, "exam_xp_awards_reversed": rewards}
 
 def discard_derived_outcomes(attempts, reason):
     """Uncount the selected outcomes and reset homework linked to them."""

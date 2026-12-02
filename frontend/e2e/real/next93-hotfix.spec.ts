@@ -42,7 +42,7 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   const file = execFileSync(process.env.E2E_PYTHON || 'python', ['-c',
     'import django, sys; django.setup(); from tests.test_next93_document_converter import digital_pdf; sys.stdout.buffer.write(digital_pdf(1, 2))',
   ], { cwd: repo, env: { ...process.env, DJANGO_SETTINGS_MODULE: 'config.settings.e2e' } });
-  await page.locator('input[type=file]').setInputFiles({ name: `Converter fixture ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: file });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: `Converter fixture ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: file });
   await page.getByRole('button', { name: 'Import questions' }).click();
   await expect(page.locator('.gx-converter__counts')).toContainText('2');
   await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();
