@@ -440,3 +440,125 @@ def test_bulk_results_revalidate_all_records_before_committing(admin, teacher, s
     assert Result.all_objects.filter(pk__in=ids).count() == 2
     assert client.post(f"{BASE}/results/bulk-delete/", data, format="json").status_code == 200
     assert not Result.all_objects.filter(pk__in=ids).exists()
+
+
+def test_assigned_exam_removal_requires_selected_assignments(admin, teacher, student):
+    from apps.courses.models import HomeworkSubmission
+    from apps.tests.services import SubmitAttemptService
+
+    group = StudentGroup.objects.create(teacher=teacher, name="Test classroom")
+    group.students.add(student)
+    exam = Test.objects.create(title="Assigned fixture", course=_get_or_create_mock_course(teacher), assigned_group=group,
+                               status=Test.Status.DRAFT)
+    homework = Homework.objects.create(group=group, test=exam, created_by=teacher, title=exam.title, due_date=timezone.now())
+    attempt = TestAttempt.objects.create(test=exam, student=student, classroom_group=group, classroom_assignment=homework)
+    SubmitAttemptService.execute(attempt.pk, student)
+    HomeworkSubmission.objects.create(
+        homework=homework, student=student, test_attempt=attempt, result=Result.objects.get(attempt=attempt),
+    )
+    client = _client(admin)
+    url = f"{BASE}/tests/{exam.pk}/delete/?exam_records=1"
+    assert not client.get(url).data["eligible"]
+    plan = client.get(f"{url}&remove_assignments=1").data
+    assert plan["eligible"], plan
+    assert any(record["model"] == "courses.homeworksubmission" and record["category"] == "selected"
+               for record in plan["dependencies"])
+    assert _delete(client, "tests", exam.pk, exam_records=True, remove_assignments=True,
+                   review_token=plan["review_token"]).status_code == 200
+    assert not TestAttempt.objects.filter(pk=attempt.pk).exists()
+    assert not Homework.objects.filter(pk=homework.pk).exists()
+    assert group.students.filter(pk=student.pk).exists()
+
+
+def test_group_exam_removal_requires_explicit_termination(admin, teacher, student):
+    from apps.tests.models import StudentAnswer
+
+    group = StudentGroup.objects.create(teacher=teacher, name="Scoped classroom")
+    group.students.add(student)
+    exam = Test.objects.create(title="Shared fixture", course=_get_or_create_mock_course(teacher), assigned_group=group)
+    question = Question.objects.create(test=exam, text="Shared question")
+    own = TestAttempt.objects.create(test=exam, student=student, classroom_group=group)
+    answer = StudentAnswer.objects.create(attempt=own, question=question, text_answer="Saved work")
+    other = TestAttempt.objects.create(test=exam, student=teacher, is_preview=True)
+    client = _client(admin)
+    url = f"{BASE}/groups/{group.pk}/delete/?exam_records=1&remove_assignments=1"
+    assert not client.get(url).data["eligible"]
+    assert _delete(client, "groups", group.pk).status_code == 409
+    terminated = client.post(f"{BASE}/attempts/{own.pk}/actions/terminate_attempt/", {
+        "reason": "Explicit synthetic exam termination", "confirmation": f"TERMINATE ATTEMPT {own.pk}", "password": PASSWORD,
+    }, format="json")
+    assert terminated.status_code == 200, terminated.data
+    own.refresh_from_db()
+    assert own.status == TestAttempt.Status.CANCELLED and own.voided_at
+    assert StudentAnswer.objects.filter(pk=answer.pk).exists()
+    plan = client.get(url).data
+    assert plan["eligible"], plan
+    assert _delete(client, "groups", group.pk, exam_records=True, remove_assignments=True,
+                   review_token=plan["review_token"]).status_code == 200
+    assert not TestAttempt.objects.filter(pk=own.pk).exists()
+    assert TestAttempt.objects.filter(pk=other.pk).exists()
+    assert User.objects.filter(pk=student.pk).exists()
+    assert Test.objects.filter(pk=exam.pk, assigned_group=None).exists()
+
+
+def test_revoked_certificate_cannot_be_verified_or_generated_again(admin, teacher, student):
+    from apps.certificates.services.generation import generate_certificate
+    from apps.results.models import Certificate
+    from apps.tests.services import SubmitAttemptService
+
+    exam = Test.objects.create(title="Certificate fixture", course=_get_or_create_mock_course(teacher))
+    attempt = TestAttempt.objects.create(test=exam, student=student)
+    SubmitAttemptService.execute(attempt.pk, student)
+    result = Result.objects.get(attempt=attempt)
+    certificate, _ = Certificate.objects.get_or_create(
+        result=result, defaults={"student": student, "test": exam, "course": exam.course},
+    )
+    client = _client(admin)
+    assert _delete(client, "certificates", certificate.pk).status_code == 409
+    revoked = client.post(f"{BASE}/certificates/{certificate.pk}/actions/revoke_certificate/", {
+        "reason": "Revoking a synthetic certificate", "confirmation": f"REVOKE CERTIFICATE {certificate.pk}", "password": PASSWORD,
+    }, format="json")
+    assert revoked.status_code == 200, revoked.data
+    verify = APIClient().get(f"/api/certificates/verify/{certificate.certificate_number}/")
+    assert verify.status_code == 422 and not verify.data["valid"]
+    assert verify.data["status"] == "revoked"
+    assert _delete(client, "certificates", certificate.pk).status_code == 200
+    assert generate_certificate(result) == (None, False)
+    result.refresh_from_db()
+    assert result.certificate_withheld
+
+
+def test_manual_result_keeps_provenance_without_creating_an_attempt(admin, teacher, student):
+    from apps.results.models import ManualAssessmentResult
+
+    exam = Test.objects.create(title="External assessment", course=_get_or_create_mock_course(teacher))
+    client = _client(admin)
+    payload = {
+        "fields": {
+            "student_id": student.pk, "test_id": exam.pk, "assessed_on": timezone.localdate().isoformat(),
+            "source": "External school grade sheet", "score": "8.25", "max_score": "10.00",
+            "criteria": "Reading | 8.25 | 10",
+        },
+        "reason": "Recording the external grade sheet",
+    }
+    operator = User.objects.create_user(email="ordinary-admin@example.test", role="admin")
+    assert _client(operator).post(f"{BASE}/manual_results/", payload, format="json").status_code == 403
+    created = client.post(f"{BASE}/manual_results/", payload, format="json")
+    assert created.status_code == 201, created.data
+    pk = created.data["id"]
+    record = ManualAssessmentResult.objects.get(pk=pk)
+    assert record.recorded_by == admin and record.assessment_label == exam.title
+    assert record.criteria == [{"criterion": "Reading", "score": "8.25", "max_score": "10.00"}]
+    assert not TestAttempt.objects.filter(test=exam).exists()
+    assert not Result.objects.filter(test=exam).exists()
+    rejected = client.patch(f"{BASE}/manual_results/{pk}/", {
+        "fields": {"max_score": "5.00"}, "reason": "Applying a synthetic correction",
+    }, format="json")
+    assert rejected.status_code == 400
+    change = client.patch(f"{BASE}/manual_results/{pk}/", {
+        "fields": {"score": "8.50"}, "reason": "Applying the verified correction",
+    }, format="json")
+    assert change.status_code == 200, change.data
+    assert client.get(f"{BASE}/manual_results/{pk}/").data["audit"][0]["action"] == "resource.edit"
+    assert _delete(client, "manual_results", pk).status_code == 200
+    assert User.objects.filter(pk=student.pk).exists()

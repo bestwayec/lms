@@ -21,6 +21,10 @@ type Dialog =
 
 const PAGE_SIZE = 25;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
+const REAUTH_ACTIONS: Record<string, string> = {
+  terminate_attempt: 'TERMINATE ATTEMPT',
+  revoke_certificate: 'REVOKE CERTIFICATE',
+};
 
 function formatField(value: ResourceRow['fields'][string], limit?: number): string {
   if (value && typeof value === 'object') return value.label;
@@ -35,6 +39,7 @@ function errorText(err: unknown, fallback: string): string {
 
 export default function PanelResources() {
   const { t } = useLang();
+  const { user } = useAuth();
   const [catalogue, setCatalogue] = useState<ResourceCatalogueItem[]>([]);
   const [resource, setResource] = useState('groups');
   const [query, setQuery] = useState('');
@@ -188,7 +193,9 @@ export default function PanelResources() {
                       ...(spec?.archivable ? [row.state === 'archived'
                         ? { id: 'restore', label: t('rc_restore', 'Restore'), onClick: () => setDialog({ kind: 'state', row, action: 'restore' }) }
                         : { id: 'archive', label: t('rc_archive', 'Archive'), onClick: () => setDialog({ kind: 'state', row, action: 'archive' }) }] : []),
-                      ...(row.actions ?? []).map((name) => ({ id: name, label: t(`rc_action_${name}`, name), onClick: () => setDialog({ kind: 'action', row, name }) })),
+                      ...(row.actions ?? []).filter((name) => user?.is_superuser || !REAUTH_ACTIONS[name]).map((name) => ({
+                        id: name, label: t(`rc_action_${name}`, name), onClick: () => setDialog({ kind: 'action', row, name }),
+                      })),
                       { id: 'delete', label: t('rc_delete', 'Review deletion'), danger: true, onClick: () => setDialog({ kind: 'delete', row }) },
                     ]} />
                   </td>
@@ -216,7 +223,9 @@ export default function PanelResources() {
         subtitle={dialog.row.title} onClose={() => setDialog(null)}
         onSubmit={(reason) => Resources.setState(resource, dialog.row.id, dialog.action, reason)}
         onDone={() => done(dialog.action === 'archive' ? t('rc_archived', 'Archived.') : t('rc_restored', 'Restored.'))} />}
-      {dialog?.kind === 'action' && <ReasonDialog title={t(`rc_action_${dialog.name}`, dialog.name)} subtitle={dialog.row.title}
+      {dialog?.kind === 'action' && REAUTH_ACTIONS[dialog.name] && <VerifiedActionDialog resource={resource} row={dialog.row}
+        name={dialog.name} onClose={() => setDialog(null)} onDone={() => done(t('rc_action_done', 'Done.'))} />}
+      {dialog?.kind === 'action' && !REAUTH_ACTIONS[dialog.name] && <ReasonDialog title={t(`rc_action_${dialog.name}`, dialog.name)} subtitle={dialog.row.title}
         onClose={() => setDialog(null)} onSubmit={(reason) => Resources.action(resource, dialog.row.id, dialog.name, reason)}
         onDone={() => done(t('rc_action_done', 'Done.'))} />}
       {dialog?.kind === 'transfer' && <TransferDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
@@ -257,6 +266,40 @@ function ReasonField({ id, value, onChange }: { id: string; value: string; onCha
     <label htmlFor={id}>{t('pt_delete_reason', 'Administrative reason')}</label>
     <textarea id={id} rows={3} minLength={10} maxLength={500} required value={value} onChange={(e) => onChange(e.target.value)} />
   </>;
+}
+
+function VerifiedActionDialog({ resource, row, name, onClose, onDone }: {
+  resource: string; row: ResourceRow; name: string; onClose: () => void; onDone: () => void;
+}) {
+  const { t } = useLang();
+  const [reason, setReason] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, error, run } = useSubmit();
+  const title = t(`rc_action_${name}`);
+  const phrase = `${REAUTH_ACTIONS[name]} ${row.id}`;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (confirmation !== phrase) return;
+    void run(() => Resources.confirmAction(resource, row.id, name, { reason: reason.trim(), confirmation, password }),
+      onDone, t('error')).finally(() => setPassword(''));
+  };
+  return <Modal open title={title} subtitle={row.title} onClose={() => !busy && onClose()} footer={<>
+    <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+    <button type="submit" className="btn danger" form="rc-verified-action"
+      disabled={busy || confirmation !== phrase || !password || reason.trim().length < 10}>{title}</button>
+  </>}>
+    <Alert tone="warning">{t(`rc_impact_${name}`)}</Alert>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form id="rc-verified-action" className="pt-deletion-form" onSubmit={submit}>
+      <ReasonField id="rc-action-reason" value={reason} onChange={setReason} />
+      <label htmlFor="rc-action-confirm">{t('pt_delete_confirmation').replace('{phrase}', phrase)}</label>
+      <input id="rc-action-confirm" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required />
+      <label htmlFor="rc-action-password">{t('pt_delete_password')}</label>
+      <input id="rc-action-password" value={password} onChange={(event) => setPassword(event.target.value)}
+        type="password" autoComplete="current-password" required />
+    </form>
+  </Modal>;
 }
 
 function ReasonDialog({ title, subtitle, onClose, onSubmit, onDone }: {
@@ -364,12 +407,23 @@ function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: 
             onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.checked }))} /> {t(`rc_field_${name}`, name)}</label>;
         }
         const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students'].includes(name);
+        const manual = resource === 'manual_results';
+        const optionalReference = manual && ['profile_id', 'test_id'].includes(name);
+        const decimal = manual && ['score', 'max_score'].includes(name);
         return <div key={name} className="rc-field">
           <label htmlFor={id}>{t(`rc_field_${name}`, name.replace(/_/g, ' '))}</label>
-          {name === 'description'
+          {name === 'criteria' ? <>
+            <textarea id={id} rows={4} maxLength={5000} aria-describedby="rc-criteria-hint" value={String(value ?? '')}
+              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
+            <small id="rc-criteria-hint">{t('next10_criteria_hint')}</small>
+          </> : name === 'description'
             ? <textarea id={id} rows={3} value={String(value ?? '')} onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-            : <input id={id} type={numeric ? 'number' : 'text'} min={createIntegers.includes(name) ? 1 : 0} required={createIntegers.includes(name)} value={String(value ?? '')}
-              onChange={(e) => setValues((v) => ({ ...v, [name]: numeric ? Number(e.target.value) : e.target.value }))} />}
+            : <input id={id} type={name === 'assessed_on' ? 'date' : numeric || decimal ? 'number' : 'text'}
+              min={createIntegers.includes(name) ? 1 : 0} step={decimal ? '0.01' : undefined}
+              required={(createIntegers.includes(name) && !optionalReference) || Boolean(manual && !optionalReference)}
+              value={String(value ?? '')} onChange={(e) => setValues((v) => ({
+                ...v, [name]: numeric && e.target.value ? Number(e.target.value) : e.target.value,
+              }))} />}
         </div>;
       })}
       <ReasonField id="rc-edit-reason" value={reason} onChange={setReason} />
@@ -446,21 +500,26 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
   const [plan, setPlan] = useState<ResourceDeletionPlan>();
   const [loadError, setLoadError] = useState('');
   const [examRecords, setExamRecords] = useState(false);
+  const [assignments, setAssignments] = useState(false);
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
   const { busy, error, run } = useSubmit();
   useEffect(() => {
     let active = true;
-    Resources.deletionPlan(resource, row.id, examRecords).then((next) => {
+    Resources.deletionPlan(resource, row.id, examRecords, assignments).then((next) => {
       if (active) { setPlan(next); setLoadError(''); }
     }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
     return () => { active = false; };
-  }, [resource, row.id, t, examRecords]);
-  const ready = plan?.eligible && Boolean(plan.exam_records) === examRecords && confirmation === plan.confirmation && password && reason.trim().length >= 10;
+  }, [resource, row.id, t, examRecords, assignments]);
+  const ready = plan?.eligible && Boolean(plan.exam_records) === examRecords && Boolean(plan.remove_assignments) === assignments
+    && confirmation === plan.confirmation && password && reason.trim().length >= 10;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) run(() => Resources.remove(resource, row.id, { reason: reason.trim(), confirmation, password, exam_records: examRecords, review_token: plan?.review_token }), onDone, t('error'))
+    if (ready) run(() => Resources.remove(resource, row.id, {
+      reason: reason.trim(), confirmation, password, exam_records: examRecords, remove_assignments: assignments,
+      review_token: plan?.review_token,
+    }), onDone, t('error'))
       .finally(() => setPassword(''));
   };
   return <Modal open title={t('pt_delete_review', 'Review permanent deletion')} subtitle={row.title} onClose={() => !busy && onClose()} maxWidth={600}
@@ -473,8 +532,16 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
     {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
     {plan && <>
       {plan.can_select_exam_records && <label className="rc-check">
-        <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => { setExamRecords(e.target.checked); setConfirmation(''); }} />
+        <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => {
+          setExamRecords(e.target.checked); setAssignments(false); setConfirmation('');
+        }} />
         {t('next10_exam_records')}
+      </label>}
+      {examRecords && plan.can_remove_assignments && <label className="rc-check">
+        <input type="checkbox" checked={assignments} disabled={busy} onChange={(e) => {
+          setAssignments(e.target.checked); setConfirmation('');
+        }} />
+        {t('next10_remove_assignments')}
       </label>}
       {examRecords && <p className="muted small">{t('next10_exam_effects')}</p>}
       <DependencyList plan={plan} />

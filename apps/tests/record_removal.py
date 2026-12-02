@@ -21,6 +21,8 @@ def related_attempts(resource, obj):
     queryset = TestAttempt.objects.all()
     if resource == "tests":
         return queryset.filter(test_id=obj.pk)
+    if resource == "groups":
+        return queryset.filter(Q(classroom_group_id=obj.pk) | Q(classroom_assignment__group_id=obj.pk))
     if resource == "results":
         return queryset.filter(pk=obj.attempt_id)
     return queryset.filter(pk=obj.pk)
