@@ -11,8 +11,10 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 
+from apps.core.ai_health import ALERT_AFTER, record_ai_failure, record_ai_success
 from apps.essays import ocr
 from apps.tests.import_extract import Extracted, ImportError_
 from apps.tests.mock_service import _get_or_create_mock_course, generate_unique_mock_code
@@ -24,6 +26,10 @@ MAX_SCANNED_PAGES = 8
 IMAGE_FORMATS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 DOCUMENT_FORMATS = {".pdf", ".docx", ".txt", ".csv", ".tsv", ".xlsx"}
 CONVERTER_MODES = {"auto", "quick", "ocr", "vision"}
+VISION_FEATURE = "converter_vision"
+VISION_COOLDOWN_KEY = "converter:vision_cooldown"
+VISION_COOLDOWN = 120
+VISION_TIMEOUT = 35
 
 
 class ConverterError(Exception):
@@ -60,10 +66,28 @@ def converter_capabilities() -> dict[str, Any]:
 def _transcribe_pages(pages: list[bytes], *, provider=None) -> ocr.OCRResult:
     selected = converter_ocr_provider() if provider is None else provider
     extract = partial(ocr.extract_text, pages, languages=(*ocr.DEFAULT_LANGUAGES, "en"), max_pages=MAX_SCANNED_PAGES)
-    try:
+    if selected != "openrouter_vision":
         return extract(provider=selected)
+    try:
+        cooling_down = cache.get(VISION_COOLDOWN_KEY)
+    except Exception:
+        cooling_down = False
+    try:
+        if cooling_down:
+            raise ocr.OCRUnavailable("Hosted recognition is temporarily unavailable.")
+        try:
+            result = extract(provider=selected, vision_timeout=VISION_TIMEOUT)
+        except ocr.OCRFailed:
+            if record_ai_failure(VISION_FEATURE, "ocr_failed") >= ALERT_AFTER:
+                try:
+                    cache.set(VISION_COOLDOWN_KEY, True, VISION_COOLDOWN)
+                except Exception:
+                    pass
+            raise
+        record_ai_success(VISION_FEATURE)
+        return result
     except (ocr.OCRUnavailable, ocr.OCRFailed):
-        if provider is not None or selected != "openrouter_vision" or not ocr.get_provider("tesseract").is_available():
+        if provider is not None or not ocr.get_provider("tesseract").is_available():
             raise
         return extract(provider="tesseract")
 

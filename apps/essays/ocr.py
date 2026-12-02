@@ -22,7 +22,7 @@ pretend otherwise:
 Configure with::
 
     ESSAY_OCR_PROVIDER = "openrouter_vision"      # or "" (unavailable)
-    ESSAY_OCR_VISION_MODEL = "google/gemini-flash-1.5"  # a multimodal model
+    ESSAY_OCR_VISION_MODEL = "google/gemini-2.5-flash-lite"  # OpenRouter example
 
 Nothing in this module claims that recognition has been exercised in
 production; that requires a configured multimodal provider and real images.
@@ -253,7 +253,7 @@ class OpenRouterVisionProvider:
             )
         return "https://api.groq.com/openai/v1"
 
-    def extract(self, pages: list[bytes], *, languages: tuple[str, ...]) -> OCRResult:
+    def extract(self, pages: list[bytes], *, languages: tuple[str, ...], timeout: int | None = None) -> OCRResult:
         if not self.is_available():
             raise OCRUnavailable("Vision model yoki API kalit sozlanmagan.")
 
@@ -292,15 +292,20 @@ class OpenRouterVisionProvider:
             },
             method="POST",
         )
-        timeout = int(getattr(settings, "ESSAY_OCR_TIMEOUT", 120))
+        configured_timeout = int(getattr(settings, "ESSAY_OCR_TIMEOUT", 120))
+        timeout = min(timeout, configured_timeout) if timeout is not None else configured_timeout
+        response_limit = 2 * 1024 * 1024
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
-                payload = json.loads(response.read().decode("utf-8"))
+                raw = response.read(response_limit + 1)
+                if len(raw) > response_limit:
+                    raise ValueError("Oversized OCR response")
+                payload = json.loads(raw.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             logger.warning("OCR vision HTTP %s", exc.code)
             raise OCRFailed("Rasmdan matn ajratib bo'lmadi (xizmat xatosi).") from exc
         except Exception as exc:
-            logger.warning("OCR vision request failed: %s", exc)
+            logger.warning("OCR vision request failed (%s)", type(exc).__name__)
             raise OCRFailed("Rasmdan matn ajratib bo'lmadi (aloqa xatosi).") from exc
 
         try:
@@ -308,7 +313,7 @@ class OpenRouterVisionProvider:
         except (KeyError, IndexError, TypeError) as exc:
             raise OCRFailed("OCR xizmati bo'sh javob qaytardi.") from exc
 
-        text = (text or "").strip()
+        text = text.strip() if isinstance(text, str) else ""
         if not text:
             raise OCRFailed("OCR xizmati bo'sh matn qaytardi.")
 
@@ -425,6 +430,7 @@ def extract_text(
     languages: tuple[str, ...] = DEFAULT_LANGUAGES,
     provider: str | None = None,
     max_pages: int | None = None,
+    vision_timeout: int | None = None,
 ) -> OCRResult:
     """Validate, orient and transcribe multi-page essay images in order.
 
@@ -450,7 +456,11 @@ def extract_text(
         normalized, _mime = normalize_image(data)
         prepared.append(normalized)
 
-    result = get_provider(provider).extract(tuple(prepared), languages=languages)
+    engine = get_provider(provider)
+    if isinstance(engine, OpenRouterVisionProvider):
+        result = engine.extract(tuple(prepared), languages=languages, timeout=vision_timeout)
+    else:
+        result = engine.extract(tuple(prepared), languages=languages)
     if result.is_probably_incomplete:
         result.warnings.append(
             "Rasmdan juda kam matn aniqlandi — iltimos, matnni tekshiring."

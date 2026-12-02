@@ -10,7 +10,8 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.tests.converter_batch import answer_key, combine_converted
-from apps.tests.ai_converter import convert_document_to_test_data
+from apps.tests.ai_converter import VISION_COOLDOWN_KEY, _transcribe_pages, convert_document_to_test_data
+from apps.essays.ocr import OCRFailed, OCRResult, OCRUnavailable
 from apps.tests.models import ConversionJob
 from apps.tests.tasks import MAX_LEASE_RECOVERIES, _claim, process_conversion_source
 from tests.test_next93_document_converter import digital_pdf
@@ -32,6 +33,37 @@ def test_pdf_page_mapping_and_separate_key():
     questions = [q for block in extracted["blocks"] for q in block["questions"]]
     assert [question["source_page"] for question in questions] == [1, 2, 3, 4]
     assert not combine_converted([extracted], key=answer_key(b"1,B\n", "answers.csv"))["report"]["missing_answers"]
+
+
+def test_auto_recovers_locally_and_vision_requests_cool_down(settings):
+    settings.CONVERTER_OCR_PROVIDER = "openrouter_vision"
+    cache.delete(VISION_COOLDOWN_KEY)
+    recovered = OCRResult(text="Local transcript")
+
+    def extract(*args, provider, **kwargs):
+        if provider == "openrouter_vision":
+            assert kwargs["vision_timeout"] == 35
+            raise OCRFailed("Upstream failure")
+        assert provider == "tesseract"
+        return recovered
+
+    try:
+        with (
+            patch("apps.tests.ai_converter.ocr.extract_text", side_effect=extract) as called,
+            patch("apps.tests.ai_converter.ocr.get_provider") as available,
+            patch("apps.tests.ai_converter.record_ai_failure", return_value=3),
+        ):
+            available.return_value.is_available.return_value = True
+            assert _transcribe_pages([b"scan"]) is recovered
+            assert cache.get(VISION_COOLDOWN_KEY)
+            assert _transcribe_pages([b"scan"]) is recovered
+            with pytest.raises(OCRUnavailable):
+                _transcribe_pages([b"scan"], provider="openrouter_vision")
+            assert [call.kwargs["provider"] for call in called.call_args_list] == [
+                "openrouter_vision", "tesseract", "tesseract",
+            ]
+    finally:
+        cache.delete(VISION_COOLDOWN_KEY)
 
 
 @pytest.mark.django_db
