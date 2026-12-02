@@ -363,6 +363,36 @@ for (const width of [375, 1440]) {
 }
 
 
+test('CBT highlights the selected passage when the same words occur in two passages', async ({ page }) => {
+  const errors = await mockApp(page);
+  const groups = [11, 12].map((id) => ({
+    id, passage_id: id, title: '', instructions: '', answer_rule: '', image_url: '', options_label: '',
+  }));
+  await page.route('**/api/tests/attempts/86/', (route) => route.fulfill({ json: {
+    id: 86, test_title: 'Reading', remaining_seconds: null,
+    structure: [{ section_id: 2, code: 'READING', name: 'Reading', duration_minutes: 0, parts: [{
+      id: 7, number: '1', title: 'Reading', groups,
+    }] }],
+    passages: groups.map(({ id }) => ({ id, title: `Passage ${id}`, content: 'The shared phrase appears in both passages.' })),
+    questions: groups.map(({ id }) => ({ id, group_id: id, section_id: 2, question_type: 'MULTIPLE_CHOICE',
+      text: 'Question', config: { number: id }, choices: [{ id: 1, text: 'A' }] })),
+  } }));
+  await page.goto('/english-exam/86');
+  const second = page.locator('[data-exam-passage="12"]');
+  await second.evaluate((element) => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 4);
+    range.setEnd(element.firstChild!, 17);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('.cd-sel-toolbar__btn.is-yellow').click();
+  await expect(second.locator('mark')).toHaveText('shared phrase');
+  await expect(page.locator('[data-exam-passage="11"] mark')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('private CBT listening audio uses session auth and the server playback count', async ({ page }) => {
   const errors = await mockApp(page);
   const audioPath = '/api/tests/attempts/85/listening/7/audio/';
