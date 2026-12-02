@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Dropdown, EmptyState, Modal } from '../components/ui';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import {
   Resources,
@@ -213,7 +214,7 @@ export default function PanelResources() {
         onDone={() => done(t('rc_action_done', 'Done.'))} />}
       {dialog?.kind === 'transfer' && <TransferDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
         onDone={() => done(t('rc_transferred', 'Ownership transferred.'))} />}
-      {dialog?.kind === 'edit' && spec && <EditDialog resource={resource} fields={spec.editable} row={dialog.row}
+      {dialog?.kind === 'edit' && spec && <EditDialog resource={resource} fields={spec.editable} createIntegers={spec.create_integer_fields ?? []} row={dialog.row}
         onClose={() => setDialog(null)} onDone={() => done(t('rc_saved', 'Saved.'))} />}
       {dialog?.kind === 'bulk' && <BulkDialog resource={resource} ids={selected} onClose={() => setDialog(null)}
         onDone={(n) => done(t('rc_bulk_done', '{n} deleted. Retained records are listed in the review.').replace('{n}', String(n)))} />}
@@ -270,8 +271,8 @@ function ReasonDialog({ title, subtitle, onClose, onSubmit, onDone }: {
   </Modal>;
 }
 
-function EditDialog({ resource, fields, row, onClose, onDone }: {
-  resource: string; fields: string[]; row: ResourceRow | null; onClose: () => void; onDone: () => void;
+function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: {
+  resource: string; fields: string[]; createIntegers: string[]; row: ResourceRow | null; onClose: () => void; onDone: () => void;
 }) {
   const { t } = useLang();
   const [values, setValues] = useState<Record<string, string | number | boolean>>(() => ({ ...(row?.editable ?? {}) }));
@@ -288,19 +289,19 @@ function EditDialog({ resource, fields, row, onClose, onDone }: {
     </>}>
     {error && <Alert tone="danger">{error}</Alert>}
     <form id="rc-edit" className="pt-deletion-form" onSubmit={submit}>
-      {fields.map((name) => {
+      {(row ? fields : [...fields, ...createIntegers]).map((name) => {
         const value = values[name];
         const id = `rc-field-${name}`;
         if (typeof value === 'boolean') {
           return <label key={name} className="rc-check"><input id={id} type="checkbox" checked={value}
             onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.checked }))} /> {t(`rc_field_${name}`, name)}</label>;
         }
-        const numeric = typeof value === 'number';
+        const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students'].includes(name);
         return <div key={name} className="rc-field">
           <label htmlFor={id}>{t(`rc_field_${name}`, name.replace(/_/g, ' '))}</label>
           {name === 'description'
             ? <textarea id={id} rows={3} value={String(value ?? '')} onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-            : <input id={id} type={numeric ? 'number' : 'text'} min={0} value={String(value ?? '')}
+            : <input id={id} type={numeric ? 'number' : 'text'} min={createIntegers.includes(name) ? 1 : 0} required={createIntegers.includes(name)} value={String(value ?? '')}
               onChange={(e) => setValues((v) => ({ ...v, [name]: numeric ? Number(e.target.value) : e.target.value }))} />}
         </div>;
       })}
@@ -350,7 +351,7 @@ function TransferDialog({ resource, row, onClose, onDone }: { resource: string; 
   </Modal>;
 }
 
-function DependencyList({ plan }: { plan: ResourceDeletionPlan }) {
+function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependencies' | 'blockers'> }) {
   const { t } = useLang();
   if (!plan.dependencies.length) return <p className="muted small">{t('rc_no_dependencies', 'No dependent records.')}</p>;
   return <ul className="rc-deps">
@@ -373,17 +374,22 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
   const { t } = useLang();
   const [plan, setPlan] = useState<ResourceDeletionPlan>();
   const [loadError, setLoadError] = useState('');
+  const [examRecords, setExamRecords] = useState(false);
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
   const { busy, error, run } = useSubmit();
   useEffect(() => {
-    Resources.deletionPlan(resource, row.id).then(setPlan).catch((err) => setLoadError(errorText(err, t('error'))));
-  }, [resource, row.id, t]);
-  const ready = plan?.eligible && confirmation === plan.confirmation && password && reason.trim().length >= 10;
+    let active = true;
+    Resources.deletionPlan(resource, row.id, examRecords).then((next) => {
+      if (active) { setPlan(next); setLoadError(''); }
+    }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
+    return () => { active = false; };
+  }, [resource, row.id, t, examRecords]);
+  const ready = plan?.eligible && Boolean(plan.exam_records) === examRecords && confirmation === plan.confirmation && password && reason.trim().length >= 10;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) run(() => Resources.remove(resource, row.id, { reason: reason.trim(), confirmation, password }), onDone, t('error'))
+    if (ready) run(() => Resources.remove(resource, row.id, { reason: reason.trim(), confirmation, password, exam_records: examRecords, review_token: plan?.review_token }), onDone, t('error'))
       .finally(() => setPassword(''));
   };
   return <Modal open title={t('pt_delete_review', 'Review permanent deletion')} subtitle={row.title} onClose={() => !busy && onClose()} maxWidth={600}
@@ -395,6 +401,11 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
     {!plan && !loadError && <p role="status">{t('loading')}</p>}
     {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
     {plan && <>
+      {plan.can_select_exam_records && <label className="rc-check">
+        <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => { setExamRecords(e.target.checked); setConfirmation(''); }} />
+        {t('next10_exam_records')}
+      </label>}
+      {examRecords && <p className="muted small">{t('next10_exam_effects')}</p>}
       <DependencyList plan={plan} />
       {plan.eligible
         ? <Alert tone="warning">{t('rc_eligible', 'Records marked “removed” are deleted with this item. Detached records stay without the link. Payments and audit history are never deleted.')}</Alert>
@@ -416,6 +427,9 @@ function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; 
 
 function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids: number[]; onClose: () => void; onDone: (n: number) => void }) {
   const { t } = useLang();
+  const { user } = useAuth();
+  const [examRecords, setExamRecords] = useState(false);
+  const canSelectRecords = user?.is_superuser && ['attempts', 'results'].includes(resource);
   const [review, setReview] = useState<Awaited<ReturnType<typeof Resources.bulkReview>>>();
   const [archivedOnly, setArchivedOnly] = useState(true);
   const [reason, setReason] = useState('');
@@ -424,15 +438,19 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
   const [loadError, setLoadError] = useState('');
   const { busy, error, run } = useSubmit();
   useEffect(() => {
-    Resources.bulkReview(resource, ids).then(setReview).catch((err) => setLoadError(errorText(err, t('error'))));
-  }, [resource, ids, t]);
-  const ready = review && review.eligible.length > 0 && confirmation === review.confirmation && password && reason.trim().length >= 10;
+    let active = true;
+    Resources.bulkReview(resource, ids, examRecords).then((next) => {
+      if (active) { setReview(next); setLoadError(''); }
+    }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
+    return () => { active = false; };
+  }, [resource, ids, t, examRecords]);
+  const ready = review && review.eligible.length > 0 && Boolean(review.exam_records) === examRecords && (!examRecords || review.eligible.length === ids.length) && confirmation === review.confirmation && password && reason.trim().length >= 10;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     let deleted = 0;
     run(async () => {
-      const outcome = await Resources.bulkDelete(resource, { ids, archived_only: archivedOnly, reason: reason.trim(), confirmation, password });
+      const outcome = await Resources.bulkDelete(resource, { ids, archived_only: archivedOnly, reason: reason.trim(), confirmation, password, exam_records: examRecords, review_tokens: review.review_tokens });
       deleted = outcome.deleted;
     }, () => onDone(deleted), t('error')).finally(() => setPassword(''));
   };
@@ -444,6 +462,10 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
     </>}>
     {!review && !loadError && <p role="status">{t('loading')}</p>}
     {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
+    {canSelectRecords && <label className="rc-check">
+      <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => { setExamRecords(e.target.checked); setConfirmation(''); }} />
+      {t('next10_exam_records')}
+    </label>}
     {review && <>
       <dl className="pt-preview">
         <dt>{t('rc_bulk_eligible', 'Eligible for deletion')}</dt><dd className="is-safe">{review.eligible.length}</dd>
@@ -455,9 +477,12 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
             <span className="muted small">{item.blockers.map((b) => b.detail || `${t(`rc_cat_${b.category}`, b.category)}: ${b.name} (${b.count})`).join('; ')}</span></li>
         ))}
       </ul>}
+      {review.reviews?.map((item) => <details key={item.id}><summary>{item.title} · #{item.id}</summary>
+        <DependencyList plan={item} />
+      </details>)}
       <form id="rc-bulk" className="pt-deletion-form" onSubmit={submit}>
-        <label className="rc-check"><input type="checkbox" checked={archivedOnly} onChange={(e) => setArchivedOnly(e.target.checked)} />
-          {t('rc_archived_only', 'Only delete records that are already archived')}</label>
+        {!examRecords && <label className="rc-check"><input type="checkbox" checked={archivedOnly} onChange={(e) => setArchivedOnly(e.target.checked)} />
+          {t('rc_archived_only', 'Only delete records that are already archived')}</label>}
         <ReasonField id="rc-bulk-reason" value={reason} onChange={setReason} />
         <label htmlFor="rc-bulk-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', review.confirmation)}</label>
         <input id="rc-bulk-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />

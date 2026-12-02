@@ -309,3 +309,71 @@ def test_attempts_with_results_are_retained_and_point_to_voiding(admin, teacher,
     assert plan["eligible"] is False and "history" in plan["retention"]
     assert "void_attempt" in plan["remedies"]
     assert Result.objects.filter(attempt=attempt).exists()
+
+
+def test_reviewed_result_removal_preserves_answers_and_reverses_linked_rewards(admin, teacher, student):
+    from apps.accounts.gamification import award_educational_xp
+    from apps.tests.models import StudentAnswer
+    from apps.tests.services import SubmitAttemptService
+
+    case = Test.objects.create(title="Graded fixture", course=_get_or_create_mock_course(teacher), created_by=teacher)
+    question = Question.objects.create(test=case, text="Answer to preserve")
+    attempt = TestAttempt.objects.create(test=case, student=student)
+    answer = StudentAnswer.objects.create(attempt=attempt, question=question, text_answer="Synthetic")
+    SubmitAttemptService.execute(attempt.pk, student)
+    result = Result.objects.get(attempt=attempt)
+    before = student.profile.xp_points
+    award_educational_xp(student, "test_completed", f"attempt_{attempt.pk}", xp_amount=15)
+    client = _client(admin)
+    review = client.get(f"{BASE}/results/{result.pk}/delete/?exam_records=1").data
+    assert review["eligible"]
+    assert _delete(client, "results", result.pk, exam_records=True).status_code == 409
+    assert _delete(client, "results", result.pk, exam_records=True, review_token=review["review_token"]).status_code == 200
+    assert not Result.all_objects.filter(pk=result.pk).exists()
+    assert StudentAnswer.objects.filter(pk=answer.pk).exists()
+    attempt.refresh_from_db()
+    assert attempt.voided_at
+    student.profile.refresh_from_db()
+    assert student.profile.xp_points == before
+    assert AdministrativeAuditEvent.objects.filter(action="resource.permanent_delete", subject_id=result.pk).exists()
+
+
+def test_test_removal_requires_exact_review_and_preserves_other_tests(admin, teacher, student):
+    from apps.tests.services import SubmitAttemptService
+
+    course = _get_or_create_mock_course(teacher)
+    case = Test.objects.create(title="Removed fixture", course=course, created_by=teacher)
+    other = Test.objects.create(title="Retained fixture", course=course, created_by=teacher)
+    attempt = TestAttempt.objects.create(test=case, student=student)
+    SubmitAttemptService.execute(attempt.pk, student)
+    # The exercise uses the finish workflow, then returns to an unpublished state.
+    Test.objects.filter(pk=case.pk).update(status=Test.Status.DRAFT)
+    client = _client(admin)
+    url = f"{BASE}/tests/{case.pk}/delete/?exam_records=1"
+    plan = client.get(url).data
+    assert plan["eligible"]
+    Question.objects.create(test=case, text="Added after review")
+    declined = _delete(client, "tests", case.pk, exam_records=True, review_token=plan["review_token"])
+    assert declined.status_code == 409
+    assert declined.data["code"] == "review_changed"
+    fresh = client.get(url).data
+    assert any(row["model"] == "results.result" and row["count"] == 1 for row in fresh["dependencies"])
+    assert _delete(client, "tests", case.pk, exam_records=True, review_token=fresh["review_token"]).status_code == 200
+    assert not TestAttempt.objects.filter(pk=attempt.pk).exists()
+    assert not Result.all_objects.filter(attempt_id=attempt.pk).exists()
+    assert Test.objects.filter(pk=other.pk).exists()
+    assert User.objects.filter(pk=student.pk).exists()
+
+
+def test_platform_role_does_not_grant_cascading_assessment_deletion(admin, teacher, student):
+    from apps.tests.services import SubmitAttemptService
+
+    operator = User.objects.create_user(email="operator-no-superuser@example.test", password=PASSWORD, role="admin")
+    exam = Test.objects.create(title="Protected results", course=_get_or_create_mock_course(teacher))
+    attempt = TestAttempt.objects.create(student=student, test=exam)
+    SubmitAttemptService.execute(attempt.pk, student)
+    result = Result.objects.get(attempt=attempt)
+    token = _client(admin).get(f"{BASE}/results/{result.pk}/delete/?exam_records=1").data["review_token"]
+    rejected = _delete(_client(operator), "results", result.pk, exam_records=True, review_token=token)
+    assert rejected.status_code == 403
+    assert Result.objects.filter(pk=result.pk).exists()

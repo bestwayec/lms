@@ -1,5 +1,10 @@
 {
   "uz": {
+    "next10_exam_records": "Mos imtihon yozuvlarini qo‘shish",
+    "next10_exam_effects": "Tasdiqlashdan oldin sertifikat, baho va uyga vazifaga ta’sirini ko‘ring.",
+    "rc_cat_selected": "O‘chirish uchun tanlangan",
+    "rc_res_results": "Imtihon natijalari",
+    "rc_field_teacher_id": "Ustoz hisobi ID raqami",
     "next93_formula_symbols": "Formula belgilari",
     "next93_formula_target": "Belgi qo‘shishdan oldin kursorni savol yoki javob variantiga qo‘ying.",
     "converter_intro": "Imtihon hujjatini import qiling va savollarni Smart Builder’da tekshiring.",
@@ -4374,6 +4379,11 @@
     "print_key": "Javoblar kaliti (ustoz)"
   },
   "ru": {
+    "next10_exam_records": "Включить допустимые записи экзамена",
+    "next10_exam_effects": "Перед подтверждением проверьте влияние на сертификат, оценку и домашнее задание.",
+    "rc_cat_selected": "Выбрано для удаления",
+    "rc_res_results": "Результаты экзаменов",
+    "rc_field_teacher_id": "ID аккаунта преподавателя",
     "next93_formula_symbols": "Символы формул",
     "next93_formula_target": "Перед вставкой символа установите курсор в вопросе или варианте ответа.",
     "converter_intro": "Импортируйте экзаменационный документ и проверьте вопросы в Smart Builder.",
@@ -8748,6 +8758,11 @@
     "print_key": "Ключ ответов (учитель)"
   },
   "en": {
+    "next10_exam_records": "Include eligible exam records",
+    "next10_exam_effects": "Review the linked certificate, grade and homework effects before confirming.",
+    "rc_cat_selected": "Selected for removal",
+    "rc_res_results": "Exam results",
+    "rc_field_teacher_id": "Teacher account ID",
     "next93_formula_symbols": "Formula symbols",
     "next93_formula_target": "Place the cursor in a question or answer choice before inserting a symbol.",
     "converter_intro": "Import an exam document and review the questions in Smart Builder.",

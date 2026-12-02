@@ -1854,6 +1854,7 @@ export interface ResourceCatalogueItem {
   archivable: boolean;
   transferable: boolean;
   creatable: boolean;
+  create_integer_fields?: string[];
   editable: string[];
   list_fields: string[];
 }
@@ -1887,8 +1888,12 @@ export interface ResourceDeletionPlan {
   blockers: ResourceDependency[];
   remedies: string[];
   retention: string[];
+  exam_records?: boolean;
+  can_select_exam_records?: boolean;
+  review_token?: string;
 }
-type DestructivePayload = { reason: string; confirmation: string; password: string };
+type DestructivePayload = { reason: string; confirmation: string; password: string;
+  exam_records?: boolean; review_token?: string; review_tokens?: Record<string, string> };
 const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(key)}`;
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
@@ -1911,13 +1916,14 @@ export const Resources = {
     api<ResourceRow>(`${rcBase(key)}/${id}/transfer/`, postJson({ owner_id: ownerId, reason })),
   action: (key: string, id: number, name: string, reason: string) =>
     api<{ outcome: Record<string, unknown> }>(`${rcBase(key)}/${id}/actions/${encodeURIComponent(name)}/`, postJson({ reason })),
-  deletionPlan: (key: string, id: number) => api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/`),
+  deletionPlan: (key: string, id: number, examRecords = false) => api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/${examRecords ? "?exam_records=1" : ""}`),
   remove: (key: string, id: number, payload: DestructivePayload) =>
     api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
-  bulkReview: (key: string, ids: number[]) => api<{
-    selected: number; eligible: number[]; confirmation: string;
+  bulkReview: (key: string, ids: number[], examRecords = false) => api<{
+    selected: number; eligible: number[]; confirmation: string; exam_records?: boolean; review_tokens?: Record<string, string>;
+    reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers'>)[];
     retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
-  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids })),
+  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords })),
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
     api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
 };

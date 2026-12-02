@@ -132,13 +132,18 @@ def resource_delete_view(request, resource: str, pk: int):
         spec = rc.get_spec(resource)
         if request.method == "GET":
             obj = get_object_or_404(spec.model, pk=pk)
-            _collector, plan = rc.build_deletion_plan(spec, obj)
+            select_records = request.user.is_superuser and request.query_params.get("exam_records") == "1"
+            _collector, plan = rc.build_deletion_plan(spec, obj, exam_records=select_records)
+            plan["can_select_exam_records"] &= request.user.is_superuser
             return Response(plan)
         reason, _password = _deletion_credentials(request, f"DELETE {spec.key} {pk}")
         with transaction.atomic():
             actor = _reauthenticate(request)
             obj = rc.lock(spec, pk)
-            plan = rc.delete(spec, obj, actor, reason=reason)
+            plan = rc.delete(
+                spec, obj, actor, reason=reason, exam_records=request.data.get("exam_records") is True,
+                review_token=request.data.get("review_token", ""),
+            )
         return Response({"deleted": True, "plan": plan})
     except rc.ResourceError as exc:
         return _error(exc)
@@ -150,7 +155,8 @@ def resource_bulk_review_view(request, resource: str):
     """POST {ids}: per-item dependency review (read only)."""
     try:
         spec = rc.get_spec(resource)
-        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids"))))
+        select_records = request.user.is_superuser and spec.key in {"attempts", "results"} and request.data.get("exam_records") is True
+        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids")), exam_records=select_records))
     except rc.ResourceError as exc:
         return _error(exc)
 
@@ -167,7 +173,10 @@ def resource_bulk_delete_view(request, resource: str):
         archived_only = request.data.get("archived_only", True) is not False
         with transaction.atomic():
             actor = _reauthenticate(request)
-            outcome = rc.bulk_delete(spec, ids, actor, reason=reason, archived_only=archived_only)
+            outcome = rc.bulk_delete(
+                spec, ids, actor, reason=reason, archived_only=archived_only,
+                exam_records=request.data.get("exam_records") is True, review_tokens=request.data.get("review_tokens"),
+            )
         return Response(outcome)
     except rc.ResourceError as exc:
         return _error(exc)

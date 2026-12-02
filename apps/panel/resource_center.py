@@ -28,10 +28,12 @@ writes an ``AdministrativeAuditEvent``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import Any, Callable
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import models, router
 from django.db.models import Q, QuerySet
@@ -101,6 +103,7 @@ class ResourceSpec:
     owner_roles: tuple[str, ...] = ("teacher", "admin")
     editable: tuple[str, ...] = ()
     creatable: bool = False
+    create_integer_fields: tuple[str, ...] = ()
     editor_route: str = ""
     guard: Callable[[Any], list[dict[str, Any]]] | None = None
     select_related: tuple[str, ...] = ()
@@ -165,7 +168,8 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         "groups", "courses.StudentGroup", "name", ("name", "invite_code", "teacher__email"),
         ("status", "subject", "teacher", "created_at"),
         archive=ArchiveRule("status", "archived", "active"), owner_field="teacher",
-        editable=("name", "description", "max_students"), editor_route="/groups/{id}",
+        editable=("name", "description", "max_students"), editor_route="/groups/manage/{id}",
+        creatable=True, create_integer_fields=("teacher_id",),
         select_related=("teacher",), actions=("unlink_telegram",),
     ),
     ResourceSpec(
@@ -260,6 +264,11 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "attempts", "tests.TestAttempt", "test", ("test__title", "student__email"),
         ("student", "status", "started_at", "voided_at"), select_related=("test", "student"),
+        editor_route="/panel/tests/{test_id}/attempts", extra_remedies=("void_attempt",),
+    ),
+    ResourceSpec(
+        "results", "results.Result", "test", ("test__title", "student__email"),
+        ("student", "percentage", "grading_status", "calculated_at"), select_related=("test", "student"),
         editor_route="/panel/tests/{test_id}/attempts", extra_remedies=("void_attempt",),
     ),
     ResourceSpec(
@@ -381,6 +390,7 @@ def catalogue() -> list[dict[str, Any]]:
             "archivable": spec.archive is not None or key == "tests",
             "transferable": bool(spec.owner_field),
             "creatable": spec.creatable,
+            "create_integer_fields": list(spec.create_integer_fields),
             "actions": list(spec.actions),
             "editable": list(spec.editable),
             "list_fields": list(spec.list_fields),
@@ -426,6 +436,44 @@ def _category(label: str) -> str:
     return "removed"
 
 
+ASSESSMENT_RESOURCES = frozenset({"tests", "attempts", "results"})
+EXAM_RECORDS = frozenset({
+    "tests.testattempt", "tests.studentanswer", "tests.gapresponse", "tests.matchingresponse",
+    "tests.examwrittenbridge", "tests.attemptsectionprogress", "tests.reviewcard",
+    "results.result", "results.resultsectionscore", "results.certificate",
+})
+
+
+def _fingerprint(collector, obj):
+    """Hash the exact dependency identities, including links that will be detached."""
+    digest = sha256(f"{obj._meta.label_lower}:{obj.pk}".encode())
+    parts = [(model._meta.label_lower, sorted(item.pk for item in rows)) for model, rows in collector.data.items()]
+    parts.extend((qs.model._meta.label_lower, qs.order_by("pk").values_list("pk", flat=True).iterator()) for qs in collector.fast_deletes)
+    for (field, _), batches in collector.field_updates.items():
+        for batch in batches:
+            ids = batch.order_by("pk").values_list("pk", flat=True).iterator() if isinstance(batch, QuerySet) else sorted(row.pk for row in batch)
+            parts.append((f"{field.model._meta.label_lower}.{field.name}", ids))
+    for model, ids in sorted(parts, key=lambda part: part[0]):
+        digest.update(f"|{model}".encode())
+        for pk in ids:
+            digest.update(f":{pk}".encode())
+    return digest.hexdigest()
+
+
+def _exam_guards(spec, obj):
+    from apps.tests.models import Test, TestAttempt
+    from apps.tests.record_removal import related_attempts
+
+    if related_attempts(spec.key, obj).filter(status=TestAttempt.Status.IN_PROGRESS, voided_at__isnull=True).exists():
+        return [{"code": "active_attempts", "detail": "End active attempts before removing assessment records."}]
+    if spec.key == "tests":
+        if obj.status == Test.Status.PUBLISHED:
+            return [{"code": "published_test", "detail": "Unpublish the test before removing assessment records."}]
+        if obj.assigned_group_id or obj.homework_assignments.exists():
+            return [{"code": "assigned_test", "detail": "Resolve the classroom and homework assignments before removing this test."}]
+    return []
+
+
 def _samples(objs, limit=5) -> list[dict[str, Any]]:
     return [{"id": obj.pk, "label": _label(obj)} for obj in list(objs)[:limit]]
 
@@ -439,8 +487,9 @@ def _count(batch) -> int:
         return 0
 
 
-def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict[str, Any]]:
+def build_deletion_plan(spec: ResourceSpec, obj, *, exam_records=False) -> tuple[Collector | None, dict[str, Any]]:
     """Return the collector (when deletion is allowed) and the reviewed plan."""
+    exam_records = bool(exam_records and spec.key in ASSESSMENT_RESOURCES)
     root_label = spec.model._meta.label_lower
     collector = Collector(using=router.db_for_write(spec.model, instance=obj))
     groups: dict[tuple[str, str], dict[str, Any]] = {}
@@ -474,10 +523,12 @@ def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict
     if collected:
         for model, instances in collector.data.items():
             items = [i for i in instances if not (model._meta.label_lower == root_label and i.pk == obj.pk)]
-            add(_category(model._meta.label_lower), model, len(items), _samples(items))
+            label = model._meta.label_lower
+            add("selected" if exam_records and label in EXAM_RECORDS else _category(label), model, len(items), _samples(items))
         for qs in collector.fast_deletes:
             count = qs.count()
-            add(_category(qs.model._meta.label_lower), qs.model, count, _samples(qs[:5]) if count else ())
+            label = qs.model._meta.label_lower
+            add("selected" if exam_records and label in EXAM_RECORDS else _category(label), qs.model, count, _samples(qs[:5]) if count else ())
         for (fld, _value_), batches in collector.field_updates.items():
             label = fld.model._meta.label_lower
             if label == "token_blacklist.outstandingtoken":
@@ -487,7 +538,9 @@ def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict
             add("detached" if category in ("removed", "identity", "history") else category, fld.model, count)
 
     blockers = [g for g in groups.values() if g["category"] in BLOCKING]
-    guards = spec.guard(obj) if spec.guard else []
+    guards = _exam_guards(spec, obj) if exam_records else (spec.guard(obj) if spec.guard else [])
+    if spec.key == "results" and not exam_records:
+        guards.append({"code": "result_requires_review", "detail": "Select examination records to review the removal and its effects."})
     for item in guards:
         blockers.append({"category": "guard", "model": root_label, "name": item["code"], "count": 1,
                          "samples": [], "detail": item["detail"]})
@@ -516,7 +569,11 @@ def build_deletion_plan(spec: ResourceSpec, obj) -> tuple[Collector | None, dict
         "blockers": blockers,
         "remedies": remedies,
         "retention": sorted(categories & {"financial", "audit", "history"}),
+        "exam_records": exam_records,
+        "can_select_exam_records": spec.key in ASSESSMENT_RESOURCES,
     }
+    if exam_records and eligible:
+        plan["review_token"] = signing.dumps(_fingerprint(collector, obj), salt="reviewed-assessment-removal")
     return (collector if eligible else None), plan
 
 
@@ -531,6 +588,10 @@ def _audit(actor, obj, spec: ResourceSpec, action: str, reason: str, **details):
 
 
 def lock(spec: ResourceSpec, pk: int):
+    if spec.key == "results":
+        attempt_id = spec.model._default_manager.filter(pk=pk).values_list("attempt_id", flat=True).first()
+        if attempt_id:
+            list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk=attempt_id).values_list("pk", flat=True))
     obj = spec.model._default_manager.select_for_update().filter(pk=pk).first()
     if obj is None:
         raise ResourceError("Resource not found.", code="not_found", status=404)
@@ -603,6 +664,14 @@ def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     if not spec.creatable:
         raise ResourceError("Use the dedicated editor to create this resource.", code="not_creatable")
     values = {name: _coerce(spec.model, name, raw) for name, raw in (data or {}).items() if name in spec.editable}
+    if spec.key == "groups":
+        teacher_id = data.get("teacher_id")
+        teacher = User.objects.filter(pk=teacher_id, role=User.Role.TEACHER, is_active=True,
+                                      anonymized_at__isnull=True, is_bot=False).first() if type(teacher_id) is int else None
+        if teacher is None:
+            raise ResourceError("Choose an active teacher by ID.")
+        values["teacher"] = teacher
+        values["branch_id"] = teacher.branch_id
     obj = spec.model(**values)
     if spec.key == "topics" and data.get("parent_id"):
         parent_id = data.get("parent_id")
@@ -666,11 +735,30 @@ def transfer(spec: ResourceSpec, obj, actor, new_owner_id: int, *, reason: str):
     return obj
 
 
-def delete(spec: ResourceSpec, obj, actor, *, reason: str) -> dict[str, Any]:
-    collector, plan = build_deletion_plan(spec, obj)
+def delete(spec: ResourceSpec, obj, actor, *, reason: str, exam_records=False, review_token="") -> dict[str, Any]:
+    if exam_records and spec.key not in ASSESSMENT_RESOURCES:
+        raise ResourceError("Assessment review does not apply to this resource.")
+    if exam_records and not actor.is_superuser:
+        raise ResourceError("Platform superuser required.", status=403, code="superuser_required")
+    if exam_records and spec.key in ASSESSMENT_RESOURCES:
+        from apps.tests.record_removal import related_attempts
+
+        attempts = related_attempts(spec.key, obj).order_by("pk")
+        list(attempts.select_for_update().values_list("pk", flat=True))
+    collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records)
     if collector is None:
         raise ResourceError("The dependency review does not permit deletion.", code="blocked", status=409)
-    if spec.key == "tests":
+    if exam_records:
+        from apps.tests.record_removal import discard_derived_outcomes
+
+        try:
+            reviewed = signing.loads(review_token, salt="reviewed-assessment-removal", max_age=900)
+        except (signing.BadSignature, TypeError, ValueError):
+            reviewed = None
+        if reviewed != _fingerprint(collector, obj):
+            raise ResourceError("The dependency review changed or expired. Review it again.", code="review_changed", status=409)
+        discard_derived_outcomes(attempts, reason)
+    elif spec.key == "tests":
         from apps.tests.admin_test_service import delete_test_content
 
         permitted, message, _impact = delete_test_content(obj, actor, reason=reason, allow_archived=True)
@@ -680,6 +768,7 @@ def delete(spec: ResourceSpec, obj, actor, *, reason: str) -> dict[str, Any]:
     counts = {d["model"]: d["count"] for d in plan["dependencies"]}
     _audit(actor, obj, spec, "permanent_delete", reason, dependencies=counts)
     collector.delete()
+    plan.pop("review_token", None)
     return plan
 
 
@@ -698,11 +787,13 @@ def bulk_phrase(spec: ResourceSpec, ids: list[int]) -> str:
     return f"DELETE {len(ids)} {spec.key}"
 
 
-def bulk_review(spec: ResourceSpec, ids: list[int]) -> dict[str, Any]:
+def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> dict[str, Any]:
     items = []
     for obj in spec.model._default_manager.filter(pk__in=ids).order_by("pk"):
-        _collector, plan = build_deletion_plan(spec, obj)
+        _collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records)
         items.append({"id": obj.pk, "title": plan["title"], "state": plan["state"], "eligible": plan["eligible"],
+                      "review_token": plan.get("review_token"),
+                      "dependencies": plan["dependencies"],
                       "blockers": [{"category": b["category"], "name": b["name"], "count": b["count"],
                                     "detail": b.get("detail", "")} for b in plan["blockers"]]})
     eligible = [i["id"] for i in items if i["eligible"]]
@@ -710,10 +801,30 @@ def bulk_review(spec: ResourceSpec, ids: list[int]) -> dict[str, Any]:
         "resource": spec.key, "selected": len(ids), "found": len(items), "eligible": eligible,
         "retained": [i for i in items if not i["eligible"]],
         "confirmation": bulk_phrase(spec, ids),
+        "exam_records": exam_records,
+        "review_tokens": {item["id"]: item["review_token"] for item in items if item["review_token"]},
+        "reviews": items if exam_records else [],
     }
 
 
-def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archived_only: bool) -> dict[str, Any]:
+def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archived_only: bool,
+                exam_records=False, review_tokens=None) -> dict[str, Any]:
+    if exam_records:
+        if not actor.is_superuser or spec.key not in {"attempts", "results"}:
+            raise ResourceError("Platform superuser required for bulk assessment removal.", status=403)
+        if not isinstance(review_tokens, dict) or set(review_tokens) != set(map(str, ids)):
+            raise ResourceError("Review every eligible item before confirming.", code="review_changed", status=409)
+        queryset = spec.model._default_manager.filter(pk__in=ids).order_by("pk")
+        if spec.key == "results":
+            attempt_ids = list(queryset.values_list("attempt_id", flat=True))
+            list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk__in=attempt_ids).order_by("pk").values_list("pk", flat=True))
+        queryset = queryset.select_for_update()
+        records = list(queryset)
+        if len(records) != len(ids):
+            raise ResourceError("The selected records changed. Review them again.", code="review_changed", status=409)
+        for obj in records:
+            delete(spec, obj, actor, reason=reason, exam_records=True, review_token=review_tokens[str(obj.pk)])
+        return {"deleted": len(ids), "deleted_ids": ids, "retained": []}
     deleted, retained = [], []
     for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
         if archived_only and _state(spec, obj) != "archived":
