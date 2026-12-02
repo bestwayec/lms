@@ -47,10 +47,12 @@ def converter_ocr_provider() -> str:
 
 
 def converter_capabilities() -> dict[str, Any]:
-    ready = ocr.get_provider(converter_ocr_provider()).is_available()
+    provider = converter_ocr_provider()
+    local = ocr.get_provider("tesseract").is_available()
+    ready = ocr.get_provider(provider).is_available() or (provider == "openrouter_vision" and local)
     return {
         "image_ocr": ready, "scanned_pdf_ocr": ready and bool(shutil.which("pdftoppm")),
-        "local_ocr": ocr.get_provider("tesseract").is_available(),
+        "local_ocr": local,
         "vision": ocr.get_provider("openrouter_vision").is_available(),
     }
 

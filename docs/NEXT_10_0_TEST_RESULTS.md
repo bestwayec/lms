@@ -4,12 +4,24 @@ All writes used disposable databases and synthetic documents.
 
 | Check | Evidence |
 | --- | --- |
-| Pytest with SQLite | 2,300 passed, 15 skipped in the branch-wide run. PostgreSQL-only race tests skip on SQLite. |
-| Focused Django APIs | 39 passed covering Resource Center, conversion jobs, NEXT 9.3 document compatibility and translation parity. |
+| Pytest on SQLite | 2,300 passed, 15 skipped in the full stage run. PostgreSQL-only race tests skip on SQLite. |
+| Pytest on PostgreSQL | 2,315 passed, including PostgreSQL concurrency regressions. |
+| Focused Django APIs | 40 passed across the Resource Center, job creation/recovery, NEXT 9.3 document compatibility and translation parity. |
 | Django test runner | 1,319 run, 3 skipped. |
-| Frontend | 42 unit tests passed and the TypeScript/Vite production build completed. |
-| Standard Playwright | 28 Chromium cases passed. |
-| Database migrations | Both additive conversion migrations applied to a disposable SQLite database. See the draft PR checks for PostgreSQL and other CI results. |
-| Security | Local Gitleaks history scan returned no leaks. Additional checks are recorded by the draft PR. |
+| Frontend | 42 unit tests passed. TypeScript and Vite production build completed. |
+| Standard Playwright | All 28 Chromium browser regressions passed. |
+| Real Django Playwright | The full run completed with 37 passed, 3 skipped and 1 connection failure during server reload. The failed converter journey passed in isolation. The added mobile exam-result deletion journey also passed against real Django. |
+| Migrations | Both additive conversion migrations applied to SQLite. Migration drift check passed. |
+| Security | Local Gitleaks and high-severity Bandit checks passed. The installed dependency audit found no known unignored vulnerabilities. Nginx private-media checks passed for both repository configurations. |
 
-Evidence and build checks are linked from [draft PR #158](https://github.com/bestwayec/lms/pull/158). The [device matrix](NEXT_10_0_DEVICE_MATRIX.md) gives the scope of the browser evidence. The [converter benchmark](NEXT_10_0_CONVERTER_BENCHMARK.md) records the separate quality run.
+## Visual evidence
+
+The screenshots show real Chromium sessions with synthetic data. The baseline uses v5.4.0. Visual review found a selected-tab contrast issue in dark mode, an internal exam-profile value shown as text, and a breadcrumb that said Teacher dashboard. The candidate screenshots include the fixes. No horizontal overflow was detected at the captured widths.
+
+| View | Desktop before and after | Mobile before and after |
+| --- | --- | --- |
+| Resource Center | [Before](ux-evidence/next10/before-control-1366.jpg) · [After](ux-evidence/next10/after-control-1366.jpg) | [Before](ux-evidence/next10/before-control-390.jpg) · [After](ux-evidence/next10/after-control-390.jpg) |
+| Converter | [Before](ux-evidence/next10/before-converter-1366.jpg) · [After](ux-evidence/next10/after-converter-1366.jpg) | [Before](ux-evidence/next10/before-converter-390.jpg) · [After](ux-evidence/next10/after-converter-390.jpg) |
+| Original PDF beside extract | [Candidate review](ux-evidence/next10/after-converter-source-review.jpg) | — |
+
+The [device matrix](NEXT_10_0_DEVICE_MATRIX.md) gives the scope of the browser evidence. The [converter benchmark](NEXT_10_0_CONVERTER_BENCHMARK.md) records the separate quality run. [Draft PR #158](https://github.com/bestwayec/lms/pull/158)

@@ -43,7 +43,7 @@ test('superadmin reviews and permanently removes an eligible result on mobile', 
     + `exam=Test.objects.create(title="${name}",course=_get_or_create_mock_course(teacher),created_by=teacher); `
     + 'attempt=TestAttempt.objects.create(test=exam,student=student); SubmitAttemptService.execute(attempt.pk,student); '
     + 'print(Result.objects.get(attempt=attempt).pk, attempt.pk)',
-  ).split(' ');
+  ).split('\n').at(-1)!.split(' ');
   const admin = await login(request, 'platform-admin');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await authenticate(page, admin.tokens, 'dark');

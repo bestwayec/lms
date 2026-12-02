@@ -254,6 +254,7 @@ function SourceReview({ job, busy, onDraft }: { job: ConversionJob; busy: boolea
   }, [job.id, file, page, canPreview]);
 
   function pick(nextSource: number, nextPage = 1) {
+    if (nextSource === source && nextPage === page) return;
     setBitmap('');
     setSourceError(false);
     setSource(nextSource);

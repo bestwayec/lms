@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import CharField, Q, Value
+from django.db.models import CharField, Exists, OuterRef, Q, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
@@ -32,10 +32,12 @@ def side_effects(attempts):
     submissions = HomeworkSubmission.objects.filter(
         Q(test_attempt__in=attempts) | Q(result_id__in=result_ids),
     )
-    reference_ids = attempts.annotate(reference=Concat(Value("attempt_"), Cast("pk", CharField()))).values("reference")
-    rewards = EducationalXPEvent.objects.filter(user_id__in=attempts.values("student_id"), event_type="test_completed",
-                                                  reference_id__in=reference_ids)
+    matching_attempts = attempts.annotate(reference=Concat(Value("attempt_"), Cast("pk", CharField()))).filter(
+        student_id=OuterRef("user_id"), reference=OuterRef("reference_id"),
+    )
+    rewards = EducationalXPEvent.objects.filter(Exists(matching_attempts), event_type="test_completed")
     return {"homework_submissions_reset": submissions, "exam_xp_awards_reversed": rewards}
+
 
 def discard_derived_outcomes(attempts, reason):
     """Uncount the selected outcomes and reset homework linked to them."""

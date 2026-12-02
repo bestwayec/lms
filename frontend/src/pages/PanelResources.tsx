@@ -127,9 +127,9 @@ export default function PanelResources() {
             {t('rc_bulk_delete', 'Delete selected ({n})').replace('{n}', String(selected.length))}
           </button>
         )}
+        <button type="button" className="btn secondary" onClick={() => setGlobalSearch(true)}>{t('next10_global_search')}</button>
       </div>
 
-      <button type="button" className="btn secondary" onClick={() => setGlobalSearch(true)}>{t('next10_global_search')}</button>
       {globalSearch && <GlobalResourceSearch onClose={() => setGlobalSearch(false)}
         onSelect={(key, row) => { setGlobalSearch(false); setDialog({ kind: 'record', row, resource: key }); }} />}
       {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
@@ -300,10 +300,12 @@ function GlobalResourceSearch({ onClose, onSelect }: {
       <label>{t('next10_global_search')}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       {error && <Alert tone="danger">{error}</Alert>}
       {Object.entries(hits).map(([resource, page]) => <section key={resource}>
-        <h3>{t(`rc_res_${resource}`, resource)} · {page.count}</h3>
+        <h3>{resource === 'accounts' ? t('users') : t(`rc_res_${resource}`, resource)} · {page.count}</h3>
         <div className="pu-resolutions">
-          {page.results.map((row) => <button type="button" className="btn secondary" key={row.id}
-            onClick={() => onSelect(resource, row)}>{row.title} · #{row.id}</button>)}
+          {page.results.map((row) => resource === 'accounts' && row.editor
+            ? <Link className="btn secondary" key={row.id} to={row.editor}>{row.title} · #{row.id}</Link>
+            : <button type="button" className="btn secondary" key={row.id}
+              onClick={() => onSelect(resource, row)}>{row.title} · #{row.id}</button>)}
         </div>
       </section>)}
     </div>
@@ -429,7 +431,7 @@ function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependenci
       </li>
     ))}
     {Object.entries(plan.effects ?? {}).map(([effect, count]) => <li className="rc-dep is-detached" key={effect}>
-      <span className="rc-dep__cat">{t('rc_cat_detached', 'Detached')}</span>
+      <span className="rc-dep__cat">{t('next10_effect')}</span>
       <span className="rc-dep__name">{t(`next10_effect_${effect}`, effect.replaceAll('_', ' '))}</span><b>{count}</b>
     </li>)}
     {plan.blockers.filter((b) => b.category === 'guard').map((b) => (

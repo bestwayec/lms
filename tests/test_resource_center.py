@@ -84,6 +84,9 @@ def test_global_search_and_record_audit_obey_panel_permissions(admin, teacher):
     assert client.get(f"{BASE}/search/", {"q": "s"}).data["results"] == {}
     groups = client.get(f"{BASE}/search/", {"q": "search marker"}).data["results"]["groups"]
     assert [row["id"] for row in groups["results"]] == [pk]
+    accounts = client.get(f"{BASE}/search/", {"q": teacher.email}).data["results"]["accounts"]
+    assert accounts["results"][0]["editor"] == "/panel/users?q=rc-teacher%40example.test"
+    assert client.get(f"{BASE}/accounts/{teacher.pk}/").status_code == 404
     detail = client.get(f"{BASE}/groups/{pk}/").data
     assert detail["audit"][0]["reason"] == "Creating synthetic audit fixture"
     assert detail["audit"][0]["actor_id"] == admin.pk
@@ -331,7 +334,7 @@ def test_attempts_with_results_are_retained_and_point_to_voiding(admin, teacher,
 
 def test_reviewed_result_removal_preserves_answers_and_reverses_linked_rewards(admin, teacher, student):
     from apps.accounts.gamification import award_educational_xp
-    from apps.tests.models import StudentAnswer
+    from apps.tests.models import ReviewCard, StudentAnswer
     from apps.tests.services import SubmitAttemptService
 
     case = Test.objects.create(title="Graded fixture", course=_get_or_create_mock_course(teacher), created_by=teacher)
@@ -340,6 +343,10 @@ def test_reviewed_result_removal_preserves_answers_and_reverses_linked_rewards(a
     answer = StudentAnswer.objects.create(attempt=attempt, question=question, text_answer="Synthetic")
     SubmitAttemptService.execute(attempt.pk, student)
     result = Result.objects.get(attempt=attempt)
+    card, _ = ReviewCard.objects.get_or_create(
+        student=student, question=question, defaults={"subject": case.subject, "due_at": timezone.now()},
+    )
+    StudentAnswer.objects.filter(pk=answer.pk).update(is_correct=False)
     before = student.profile.xp_points
     award_educational_xp(student, "test_completed", f"attempt_{attempt.pk}", xp_amount=15)
     client = _client(admin)
@@ -349,6 +356,7 @@ def test_reviewed_result_removal_preserves_answers_and_reverses_linked_rewards(a
     assert _delete(client, "results", result.pk, exam_records=True, review_token=review["review_token"]).status_code == 200
     assert not Result.all_objects.filter(pk=result.pk).exists()
     assert StudentAnswer.objects.filter(pk=answer.pk).exists()
+    assert not ReviewCard.objects.filter(pk=card.pk).exists()
     attempt.refresh_from_db()
     assert attempt.voided_at
     student.profile.refresh_from_db()

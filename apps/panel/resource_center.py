@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any, Callable
+from urllib.parse import urlencode
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -405,7 +406,7 @@ def list_resources(spec: ResourceSpec, *, search: str = "", state: str = "", pag
         query = Q()
         for name in spec.search_fields:
             query |= Q(**{f"{name}__icontains": search})
-        if search.isdigit():
+        if search.isascii() and search.isdecimal() and len(search) <= 18:
             query |= Q(pk=int(search))
         qs = qs.filter(query)
     if state in ("active", "archived"):
@@ -430,6 +431,19 @@ def search_all(search):
         page = list_resources(spec, search=query, size=3)
         if page["results"]:
             results[key] = page
+    accounts = User.objects.filter(anonymized_at__isnull=True).filter(
+        Q(email__icontains=query) | Q(first_name__icontains=query) | Q(last_name__icontains=query),
+    ).order_by("-pk").only("id", "email", "first_name", "last_name", "is_active")
+    matches = [{
+        "id": account.pk,
+        "title": account.get_full_name() or account.email,
+        "state": "active" if account.is_active else "archived",
+        "fields": {},
+        "editable": {},
+        "editor": f"/panel/users?{urlencode({'q': account.email})}",
+    } for account in accounts[:3]]
+    if matches:
+        results["accounts"] = {"count": accounts.count(), "page": 1, "page_size": 3, "results": matches}
     return results
 
 
