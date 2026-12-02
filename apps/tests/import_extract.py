@@ -392,7 +392,7 @@ def extract_xlsx(data: bytes) -> Extracted:
     return Extracted(kind="xlsx", rows=rows, warnings=warnings)
 
 
-def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
+def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
     from pypdf import PdfReader
 
     try:
@@ -402,15 +402,23 @@ def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
         pages = reader.pages
         if len(pages) > MAX_PDF_PAGES:
             raise ImportError_("pdf_too_many_pages", limit=MAX_PDF_PAGES)
-        texts = [(p.extract_text() or "") for p in pages]
-        scanned = [
-            i for i, (page, content) in enumerate(zip(pages, texts))
-            if scan_pages and (force_scan or len(content.strip()) < MIN_TEXT_CHARS_PER_PAGE) and page.get_contents() is not None
+        return [
+            (page.extract_text(extraction_mode="layout" if layout else "plain") or "", page.get_contents() is not None)
+            for page in pages
         ]
     except ImportError_:
         raise
     except Exception:
         raise ImportError_("file_corrupt") from None
+
+
+def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
+    pages = read_pdf_pages(data)
+    texts = [text for text, _ in pages]
+    scanned = [
+        index for index, (text, has_content) in enumerate(pages)
+        if scan_pages and has_content and (force_scan or len(text.strip()) < MIN_TEXT_CHARS_PER_PAGE)
+    ]
     if scanned:
         scanned_texts = scan_pages(data, scanned)
         for index, transcript in zip(scanned, scanned_texts, strict=True):

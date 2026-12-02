@@ -1701,6 +1701,7 @@ class ConversionSource(models.Model):
     is_key = models.BooleanField(default=False)
     content = models.BinaryField(null=True, editable=False)
     extraction = models.JSONField(default=dict, blank=True)
+    pdf_pages = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ("position",)

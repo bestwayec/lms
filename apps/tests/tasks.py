@@ -1,7 +1,8 @@
-"""Persistent conversion work and recovery. Each task processes one source."""
+"""Persistent conversion work and recovery. A worker leases one source or PDF page."""
 
 from datetime import timedelta
 import logging
+from pathlib import Path
 from uuid import uuid4
 
 from celery import shared_task
@@ -14,6 +15,7 @@ from apps.core.ai_health import record_ai_failure, record_ai_success
 from apps.essays.ocr import OCRFailed, OCRUnavailable, OCRValidationError
 from apps.tests.ai_converter import convert_document_to_test_data
 from apps.tests.converter_batch import answer_key, combine_converted
+from apps.tests.converter_pdf import assemble_pdf, prepare_pages, recognize_page
 from apps.tests.import_extract import ImportError_
 from apps.tests.models import ConversionJob, ConversionSource
 from apps.tests.studio_service import StudioError
@@ -60,7 +62,7 @@ def _claim(job_id):
         return job
 
 
-def _complete(job, *, source=None, extraction=None, output=None, failure=""):
+def _complete(job, *, source=None, extraction=None, pages=None, output=None, failure=""):
     with transaction.atomic():
         locked = ConversionJob.objects.select_for_update().filter(
             pk=job.pk, run_id=job.run_id, status=Status.RUNNING,
@@ -71,16 +73,19 @@ def _complete(job, *, source=None, extraction=None, output=None, failure=""):
         locked.expires_at = None
         locked.error_code = failure
         if source is not None:
-            source.extraction = extraction
-            source.save(update_fields=["extraction"])
-            locked.completed_sources += 1
+            if extraction is not None:
+                source.extraction = extraction
+                source.save(update_fields=["extraction"])
+                locked.completed_sources += 1
+            if pages is not None:
+                source.pdf_pages = pages
+                source.save(update_fields=["pdf_pages"])
             locked.lease_recoveries = 0
         if failure:
             locked.status = Status.FAILED
         elif output is not None:
             locked.status = Status.COMPLETE
             locked.output = output
-            ConversionSource.objects.filter(job=locked).update(extraction={})
         else:
             locked.status = Status.QUEUED
             transaction.on_commit(lambda: enqueue_conversion(locked.pk))
@@ -94,12 +99,23 @@ def process_conversion_source(job_id):
     if not job:
         return
     try:
-        source = job.sources.filter(is_key=False, position=job.completed_sources).first()
-        # The first source can have a position equal to completed_sources after a retry.
+        source = job.sources.filter(is_key=False, extraction={}).first()
         if source:
             if source.content is None:
                 raise ImportError_("source_expired")
-            result = convert_document_to_test_data(bytes(source.content), source.filename, "", job.subject, mode=job.mode)
+            data = bytes(source.content)
+            if Path(source.filename).suffix.lower() == ".pdf":
+                if not source.pdf_pages:
+                    _complete(job, source=source, pages=prepare_pages(data, source.filename, job.mode))
+                    return
+                pending = next((i for i, page in enumerate(source.pdf_pages) if page["text"] is None), None)
+                if pending is not None:
+                    recognize_page(data, source.pdf_pages, pending, job.mode)
+                    _complete(job, source=source, pages=source.pdf_pages)
+                    return
+                result = assemble_pdf(data, source, job, source.pdf_pages)
+            else:
+                result = convert_document_to_test_data(data, source.filename, "", job.subject, mode=job.mode)
             _complete(job, source=source, extraction=result)
             return
         extracted = list(job.sources.filter(is_key=False).values_list("extraction", flat=True))
@@ -136,5 +152,5 @@ def recover_conversion_jobs():
         enqueue_conversion(job_id)
     # Raw uploaded sources are short-lived. Completed drafts are independent.
     expired = ConversionJob.objects.exclude(status__in=ACTIVE_STATES).filter(updated_at__lt=now - timedelta(days=1))
-    ConversionSource.objects.filter(job__in=expired).exclude(content=None).update(content=None)
+    ConversionSource.objects.filter(job__in=expired).exclude(content=None).update(content=None, pdf_pages=[], extraction={})
     expired.filter(updated_at__lt=now - timedelta(days=30)).delete()

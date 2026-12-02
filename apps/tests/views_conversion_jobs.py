@@ -17,7 +17,7 @@ from rest_framework.throttling import UserRateThrottle
 from apps.accounts.models import User
 from apps.payments.ai_quota import consume_feature_cap, refund_feature_cap
 from apps.essays.ocr import OCRValidationError, normalize_image, validate_image_bytes
-from apps.tests.ai_converter import CONVERTER_MODES, DOCUMENT_FORMATS, IMAGE_FORMATS, MAX_UPLOAD_BYTES
+from apps.tests.ai_converter import CONVERTER_MODES, DOCUMENT_FORMATS, IMAGE_FORMATS, MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES
 from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES
 from apps.tests.models import ConversionJob, ConversionSource
 from apps.tests.tasks import ACTIVE_STATES, enqueue_conversion
@@ -47,7 +47,14 @@ def _job(job, *, detail=False):
         "error_code": job.error_code, "updated_at": job.updated_at, "retries": job.retries,
     }
     if detail:
-        record["sources"] = list(job.sources.values("id", "position", "filename", "is_key", "size"))
+        record["sources"] = []
+        for source in job.sources.values("id", "position", "filename", "is_key", "size", "pdf_pages"):
+            pages = source.pop("pdf_pages")
+            source["total_pages"] = len(pages)
+            source["completed_pages"] = sum(page["text"] is not None for page in pages)
+            source["pending_page"] = next((i + 1 for i, page in enumerate(pages) if page["text"] is None), None)
+            source["can_reprocess"] = bool(pages and job.mode != "quick")
+            record["sources"].append(source)
         record["output"] = job.output if job.status == Status.COMPLETE else None
         if job.status != Status.COMPLETE and job.completed_sources:
             record["partial"] = [
@@ -147,11 +154,29 @@ def converter_job_view(request, job_id):
             job.status = Status.CANCELLED
             job.run_id = None
             job.expires_at = None
-        elif action == "retry" and job.status in {Status.FAILED, Status.CANCELLED}:
+        elif (
+            (action == "retry" and job.status in {Status.FAILED, Status.CANCELLED})
+            or (action == "reprocess_page" and job.status == Status.COMPLETE)
+        ):
             if job.retries >= MAX_RETRIES or job.sources.filter(content=None).exists():
                 return Response({"code": "conversion_retry_unavailable"}, status=409)
             if ConversionJob.objects.filter(owner=owner, status__in=ACTIVE_STATES).count() >= MAX_ACTIVE:
                 return Response({"code": "conversion_concurrency"}, status=429)
+            if action == "reprocess_page":
+                source_id, page = request.data.get("source_id"), request.data.get("page")
+                if type(source_id) is not int or type(page) is not int or not 0 < source_id < 2**63 or page < 1:
+                    return Response({"code": "page_out_of_range"}, status=400)
+                source = job.sources.filter(pk=source_id, is_key=False).only("pdf_pages").first()
+                if not source or job.mode == "quick" or page > len(source.pdf_pages):
+                    return Response({"code": "page_out_of_range"}, status=400)
+                selected = source.pdf_pages[page - 1]
+                if not selected["ocr"] and sum(item["ocr"] for item in source.pdf_pages) >= MAX_SCANNED_PAGES:
+                    return Response({"code": "too_many_scan_pages"}, status=409)
+                selected.update(text=None, ocr=True)
+                source.pdf_pages[page - 1] = selected
+                source.extraction = {}
+                source.save(update_fields=["pdf_pages", "extraction"])
+                job.completed_sources -= 1
             job.status = Status.QUEUED
             job.error_code = ""
             job.retries += 1

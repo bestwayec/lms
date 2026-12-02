@@ -145,6 +145,19 @@ export default function TeacherAiConverter() {
     }
   }
 
+  async function reprocess(sourceId: number, page: number) {
+    if (!job || busy) return;
+    setBusy('action');
+    setError(undefined);
+    try {
+      adopt(await Conversion.reprocess(job.id, sourceId, page));
+    } catch (cause: unknown) {
+      fail(cause);
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   const disabled = Boolean(busy) || active;
   return <div className="gx-converter">
     <Link className="gx-converter__back" to="/teacher/studio"><ArrowLeft size={16} aria-hidden /> {t('studio_title')}</Link>
@@ -207,6 +220,12 @@ export default function TeacherAiConverter() {
             {t(`next10_job_${job.status}`)} · {job.completed_sources}/{job.total_sources}
           </p>
           <progress value={job.completed_sources} max={job.total_sources} aria-label={t('next10_source_progress')} />
+          {job.sources?.filter((source) => source.total_pages > 0).map((source) => <div key={source.id}>
+            <p>{source.filename} · {source.completed_pages}/{source.total_pages} {t('next10_pages_checkpointed')}</p>
+            {job.status === 'failed' && source.pending_page && <p>
+              {t('next10_next_page_on_retry')} {source.pending_page}
+            </p>}
+          </div>)}
           {job.partial?.map((source) => <p key={source.position}>{job.sources?.[source.position]?.filename} · {source.questions_count} {t('converter_questions')}</p>)}
           {job.error_code && <Alert tone="warning">{t(`converter_${job.error_code}`, t('next10_conversion_failed'))}</Alert>}
           {ongoing(job) && <button className="btn secondary" type="button" disabled={Boolean(busy)}
@@ -220,11 +239,14 @@ export default function TeacherAiConverter() {
         </li>)}</ul> : <p>{t('next10_no_jobs')}</p>}
       </aside>
     </div>
-    {job?.output && <SourceReview key={job.id} job={job} busy={busy === 'draft'} onDraft={openDraft} />}
+    {job?.output && <SourceReview key={`${job.id}:${job.retries}`} job={job} busy={Boolean(busy)} onDraft={openDraft}
+      onReprocess={reprocess} />}
   </div>;
 }
 
-function SourceReview({ job, busy, onDraft }: { job: ConversionJob; busy: boolean; onDraft: (blocks: StudioBlock[]) => void }) {
+function SourceReview({ job, busy, onDraft, onReprocess }: {
+  job: ConversionJob; busy: boolean; onDraft: (blocks: StudioBlock[]) => void; onReprocess: (sourceId: number, page: number) => void;
+}) {
   const { t } = useLang();
   const output = job.output!;
   const [history, setHistory] = useState<StudioBlock[][]>([output.blocks]);
@@ -234,6 +256,7 @@ function SourceReview({ job, busy, onDraft }: { job: ConversionJob; busy: boolea
   const [zoom, setZoom] = useState(100);
   const [bitmap, setBitmap] = useState('');
   const [sourceError, setSourceError] = useState(false);
+  const [confirmPage, setConfirmPage] = useState(false);
   const file = job.sources?.[source];
   const document = output.sources?.[source] || (source === 0 ? output.source : undefined);
   const canPreview = Boolean(file && /\.(pdf|jpe?g|png|webp)$/i.test(file.filename));
@@ -257,6 +280,7 @@ function SourceReview({ job, busy, onDraft }: { job: ConversionJob; busy: boolea
     if (nextSource === source && nextPage === page) return;
     setBitmap('');
     setSourceError(false);
+    setConfirmPage(false);
     setSource(nextSource);
     setPage(nextPage);
   }
@@ -299,6 +323,17 @@ function SourceReview({ job, busy, onDraft }: { job: ConversionJob; busy: boolea
         {file && <button type="button" className="btn secondary sm" onClick={() => {
           void downloadPrivateFile(Conversion.path(job.id, file.id), file.filename).catch(() => setSourceError(true));
         }}>{t('next10_download_source')}</button>}
+        {file?.can_reprocess && job.retries < 2 && <>
+          <button type="button" className="btn secondary sm" disabled={busy} onClick={() => setConfirmPage(!confirmPage)}>
+            {t('next10_reprocess_page')}
+          </button>
+          {confirmPage && <Alert tone="warning">
+            <p>{t('next10_reprocess_confirm')}</p>
+            <button type="button" className="btn secondary sm" disabled={busy} onClick={() => onReprocess(file.id, page)}>
+              {t('next10_reprocess_page')} {page}
+            </button>
+          </Alert>}
+        </>}
       </div>
       <div className="gx-converter__extracted">
         <div className="gx-converter__tools">

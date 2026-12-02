@@ -125,3 +125,52 @@ def test_job_restarts_from_checkpoint_and_requires_owner():
         client.force_authenticate(unrelated)
         assert client.get(source_url).status_code == 404
         assert client.get(job_url).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pdf_retry_checkpoints_and_reprocesses_only_the_selected_page():
+    from apps.essays.ocr import OCRFailed
+
+    cache.clear()
+    owner = User.objects.create_user(email="converter-pages@example.test", role="teacher")
+    client = APIClient()
+    client.force_authenticate(owner)
+    with (
+        patch("apps.tests.views_conversion_jobs.consume_feature_cap", return_value=(True, None)),
+        patch("apps.tests.views_conversion_jobs.enqueue_conversion"),
+        patch("apps.tests.tasks.enqueue_conversion"),
+        patch("apps.tests.converter_pdf._scan_pdf", side_effect=[
+            ["1. First scan question?\nA) One\nB) Two\nANSWER: A"],
+            OCRFailed("Simulated page failure"),
+            ["2. Second scan question?\nA) One\nB) Two\nANSWER: B"],
+            ["1. Corrected OCR question?\nA) One\nB) Two\nANSWER: A"],
+        ]) as scan,
+    ):
+        response = client.post(URL, {
+            "request_key": str(uuid.uuid4()), "mode": "ocr",
+            "file": SimpleUploadedFile("scan.pdf", digital_pdf(2, 1)),
+        }, format="multipart")
+        assert response.status_code == 202
+        job_id = response.data["id"]
+        url = f"{URL}{job_id}/"
+        for _ in range(3):
+            process_conversion_source(job_id)
+        failed = client.get(url).data
+        assert failed["status"] == "failed"
+        assert failed["sources"][0]["completed_pages"] == 1
+        assert failed["sources"][0]["pending_page"] == 2
+        assert client.post(url, {"action": "retry"}, format="json").status_code == 200
+        for _ in range(3):
+            process_conversion_source(job_id)
+        finished = client.get(url).data
+        assert finished["status"] == "complete"
+        assert finished["sources"][0]["completed_pages"] == 2
+        updated = client.post(url, {"action": "reprocess_page", "source_id": finished["sources"][0]["id"], "page": 1}, format="json")
+        assert updated.status_code == 200 and updated.data["sources"][0]["completed_pages"] == 1
+        for _ in range(3):
+            process_conversion_source(job_id)
+        output = client.get(url).data["output"]
+        assert [call.args[1] for call in scan.call_args_list] == [[0], [1], [1], [0]]
+        assert [(row["source_page"], row["text"]) for block in output["blocks"] for row in block["questions"]] == [
+            (1, "Corrected OCR question?"), (2, "Second scan question?"),
+        ]

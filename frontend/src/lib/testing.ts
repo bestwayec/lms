@@ -145,7 +145,8 @@ export interface ConversionJob {
   error_code: string;
   retries: number;
   updated_at: string;
-  sources?: { id: number; position: number; filename: string; is_key: boolean; size: number }[];
+  sources?: { id: number; position: number; filename: string; is_key: boolean; size: number;
+    total_pages: number; completed_pages: number; pending_page: number | null; can_reprocess: boolean }[];
   output?: ConvertedTestResult;
   partial?: { position: number; questions_count: number }[];
 }
@@ -156,6 +157,8 @@ export const Conversion = {
   detail: (id: number) => api.get<ConversionJob>(`${conversionPath}${id}/`),
   create: (form: FormData) => api.post<ConversionJob>(conversionPath, form),
   action: (id: number, action: 'cancel' | 'retry') => api.post<ConversionJob>(`${conversionPath}${id}/`, { action }),
+  reprocess: (id: number, sourceId: number, page: number) =>
+    api.post<ConversionJob>(`${conversionPath}${id}/`, { action: 'reprocess_page', source_id: sourceId, page }),
   preview: (job: number, source: number, page: number) =>
     apiBlob(`${conversionPath}${job}/sources/${source}/pages/${page}/`),
   path: (job: number, source: number) => `${conversionPath}${job}/sources/${source}/`,

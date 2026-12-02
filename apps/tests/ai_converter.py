@@ -167,11 +167,15 @@ def convert_document_to_test_data(
         extracted = Extracted(kind="image", text=result.text, warnings=[{"code": "ocr_review"}])
     elif suffix not in DOCUMENT_FORMATS:
         raise ImportError_("unsupported_format")
-    result = import_test_file(
+    return assemble_conversion(
         file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES,
         scan_pages=None if mode == "quick" else (partial(_scan_pdf, provider=provider) if provider else _scan_pdf),
-        force_scan=provider is not None,
+        force_scan=provider is not None, subject=subject, mode=mode,
     )
+
+
+def assemble_conversion(file_bytes, filename, *, subject, mode, **extract_options):
+    result = import_test_file(file_bytes, filename, **extract_options)
     return {
         **result,
         "test_title": Path(filename).stem[:200],
