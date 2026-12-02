@@ -16,6 +16,8 @@ def answer_key(data, filename):
     if Path(filename).suffix.lower() not in {".txt", ".pdf", ".docx", ".csv", ".tsv", ".xlsx"}:
         raise ImportError_("unsupported_key_format")
     source = extract(data, filename, max_bytes=MAX_KEY_BYTES)
+    if any(warning["code"] == "xlsx_first_sheet_only" for warning in source.warnings):
+        raise ImportError_("key_multiple_sheets")
     if source.rows is not None:
         pairs = [
             (int(row[0].strip()), row[1].strip()) for row in source.rows

@@ -1683,6 +1683,7 @@ class ConversionJob(models.Model):
     completed_sources = models.PositiveSmallIntegerField(default=0)
     total_sources = models.PositiveSmallIntegerField()
     retries = models.PositiveSmallIntegerField(default=0)
+    lease_recoveries = models.PositiveSmallIntegerField(default=0)
     error_code = models.CharField(max_length=48, blank=True)
     output = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

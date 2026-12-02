@@ -192,7 +192,7 @@ export default function TeacherAiConverter() {
           </label>
           <label className="gx-converter__subject">{t('next10_exam_profile')}
             <select value={category} onChange={(event) => setCategory(event.target.value as AssessmentCategory)}>
-              {ASSESSMENT_CATEGORIES.map((value) => <option key={value} value={value}>{t(`studio_cat_${value}`, value)}</option>)}
+              {ASSESSMENT_CATEGORIES.map((value) => <option key={value} value={value}>{t(`studio_category_${value}`, value)}</option>)}
             </select>
           </label>
         </div>

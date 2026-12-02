@@ -31,6 +31,7 @@ MAX_ZIP_ENTRIES = 2000
 MAX_ZIP_EXPANDED_BYTES = 60 * 1024 * 1024
 MAX_PDF_PAGES = 60
 MAX_SHEET_ROWS = 2000
+MAX_SHEET_COLUMNS = 64
 MIN_TEXT_CHARS_PER_PAGE = 25
 
 EXT_KIND = {
@@ -155,7 +156,17 @@ def _csv_rows(text: str) -> list[list[str]]:
         delimiter = dialect.delimiter
     except csv.Error:
         delimiter = ";" if sample.count(";") > sample.count(",") else ","
-    return [row for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            if len(rows) >= MAX_SHEET_ROWS:
+                raise ImportError_("table_too_many_rows", limit=MAX_SHEET_ROWS)
+            if len(row) > MAX_SHEET_COLUMNS:
+                raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+            rows.append(row)
+    except csv.Error:
+        raise ImportError_("file_corrupt") from None
+    return rows
 
 
 def _docx_paragraph_text(p: ET.Element) -> str:
@@ -359,10 +370,18 @@ def extract_xlsx(data: bytes) -> Extracted:
         raise ImportError_("file_corrupt") from None
     try:
         ws = wb.worksheets[0]
+        if ws.max_column and ws.max_column > MAX_SHEET_COLUMNS:
+            raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+        columns = ws.max_column or MAX_SHEET_COLUMNS + 1
+        warnings = [{"code": "xlsx_first_sheet_only"}] if len(wb.worksheets) > 1 else []
         rows: list[list[str]] = []
-        for i, row in enumerate(ws.iter_rows(values_only=True)):
+        for i, row in enumerate(ws.iter_rows(values_only=True, max_col=columns)):
             if i >= MAX_SHEET_ROWS:
-                break
+                raise ImportError_("table_too_many_rows", limit=MAX_SHEET_ROWS)
+            if columns > MAX_SHEET_COLUMNS:
+                if row[-1] is not None:
+                    raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+                row = row[:-1]
             cells = ["" if v is None else str(v).strip() for v in row]
             if any(cells):
                 rows.append(cells)
@@ -370,7 +389,7 @@ def extract_xlsx(data: bytes) -> Extracted:
         wb.close()
     if not rows:
         raise ImportError_("file_empty")
-    return Extracted(kind="xlsx", rows=rows)
+    return Extracted(kind="xlsx", rows=rows, warnings=warnings)
 
 
 def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:

@@ -1,16 +1,18 @@
 import uuid
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.tests.converter_batch import answer_key, combine_converted
 from apps.tests.ai_converter import convert_document_to_test_data
 from apps.tests.models import ConversionJob
-from apps.tests.tasks import process_conversion_source
+from apps.tests.tasks import MAX_LEASE_RECOVERIES, _claim, process_conversion_source
 from tests.test_next93_document_converter import digital_pdf
 
 URL = "/api/v1/tests/conversion-jobs/"
@@ -30,6 +32,25 @@ def test_pdf_page_mapping_and_separate_key():
     questions = [q for block in extracted["blocks"] for q in block["questions"]]
     assert [question["source_page"] for question in questions] == [1, 2, 3, 4]
     assert not combine_converted([extracted], key=answer_key(b"1,B\n", "answers.csv"))["report"]["missing_answers"]
+
+
+@pytest.mark.django_db
+def test_repeat_worker_losses_make_a_job_retryable():
+    owner = User.objects.create_user(email="converter-lease@example.test", role="teacher")
+    job = ConversionJob.objects.create(
+        owner=owner, request_key=uuid.uuid4(), subject="english", mode="quick", total_sources=1,
+    )
+    first = _claim(job.pk)
+    assert _claim(job.pk) is None
+    for _ in range(MAX_LEASE_RECOVERIES):
+        ConversionJob.objects.filter(pk=job.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        resumed = _claim(job.pk)
+        assert resumed.run_id != first.run_id
+    ConversionJob.objects.filter(pk=job.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+    assert _claim(job.pk) is None
+    job.refresh_from_db()
+    assert job.status == ConversionJob.Status.FAILED
+    assert job.error_code == "conversion_timeout"
 
 
 @pytest.mark.django_db(transaction=True)

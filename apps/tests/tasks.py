@@ -21,6 +21,7 @@ from apps.tests.studio_service import StudioError
 logger = logging.getLogger(__name__)
 Status = ConversionJob.Status
 ACTIVE_STATES = (Status.QUEUED, Status.RUNNING)
+MAX_LEASE_RECOVERIES = 2
 
 
 def enqueue_conversion(job_id):
@@ -43,10 +44,19 @@ def _claim(job_id):
             job.status = Status.CANCELLED
             job.save(update_fields=["status", "updated_at"])
             return None
+        if job.status == Status.RUNNING:
+            if job.lease_recoveries >= MAX_LEASE_RECOVERIES:
+                job.status = Status.FAILED
+                job.error_code = "conversion_timeout"
+                job.run_id = None
+                job.expires_at = None
+                job.save(update_fields=["status", "error_code", "run_id", "expires_at", "updated_at"])
+                return None
+            job.lease_recoveries += 1
         job.run_id = uuid4()
         job.status = Status.RUNNING
         job.expires_at = now + timedelta(minutes=4)
-        job.save(update_fields=["run_id", "status", "expires_at", "updated_at"])
+        job.save(update_fields=["run_id", "status", "expires_at", "lease_recoveries", "updated_at"])
         return job
 
 
@@ -64,6 +74,7 @@ def _complete(job, *, source=None, extraction=None, output=None, failure=""):
             source.extraction = extraction
             source.save(update_fields=["extraction"])
             locked.completed_sources += 1
+            locked.lease_recoveries = 0
         if failure:
             locked.status = Status.FAILED
         elif output is not None:

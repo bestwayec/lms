@@ -35,6 +35,11 @@ class ConversionJobThrottle(UserRateThrottle):
         return request.method == "GET" or super().allow_request(request, view)
 
 
+class ConversionPreviewThrottle(UserRateThrottle):
+    scope = "conversion_preview"
+    rate = "60/minute"
+
+
 def _job(job, *, detail=False):
     record = {
         "id": job.pk, "status": job.status, "subject": job.subject, "mode": job.mode,
@@ -150,6 +155,7 @@ def converter_job_view(request, job_id):
             job.status = Status.QUEUED
             job.error_code = ""
             job.retries += 1
+            job.lease_recoveries = 0
             transaction.on_commit(lambda: enqueue_conversion(job_id))
         else:
             return Response({"code": "invalid_job_state"}, status=409)
@@ -174,6 +180,7 @@ def converter_source_view(request, job_id, source_id):
 
 @api_view(["GET"])
 @permission_classes([IsStudioTeacher])
+@throttle_classes([ConversionPreviewThrottle])
 def converter_source_preview_view(request, job_id, source_id, page):
     source = get_object_or_404(ConversionSource, job_id=job_id, job__owner=request.user, pk=source_id)
     if source.content is None:

@@ -172,7 +172,7 @@ export default function PanelResources() {
                     <div className="pt-meta">
                       <span>#{row.id}</span>
                       {Object.entries(row.fields).filter(([k]) => !['status', 'is_active'].includes(k)).slice(0, 3).map(([k, v]) => (
-                        <span key={k}>{formatField(v)}</span>
+                        <span key={k}>{formatField(v, 24)}</span>
                       ))}
                     </div>
                   </td>
