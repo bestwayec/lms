@@ -5,6 +5,7 @@ from apps.accounts import google_auth as google_auth_views
 from apps.telegram_app.views import tma_auth_view as telegram_webapp_auth
 from apps.accounts import views as views_accounts
 from apps.accounts import views_gamification
+from apps.tests import views_conversion_jobs
 from . import (
     views_crm,
     views_attendance,
@@ -186,6 +187,11 @@ urlpatterns = [
     # -- AI Vocabulary Generator & Spaced Repetition (4-Modul) -----------
     path("vocabulary/", include("apps.vocabulary.urls")),
     # -- 5-Minute Placement Quiz & Multi-Subject Switcher ----------------
+    path("tests/conversion-jobs/", views_conversion_jobs.converter_jobs_view, name="conversion-jobs"),
+    path("tests/conversion-jobs/<int:job_id>/", views_conversion_jobs.converter_job_view, name="conversion-job"),
+    path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/pages/<int:page>/",
+         views_conversion_jobs.converter_source_preview_view, name="conversion-source-preview"),
+    path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/", views_conversion_jobs.converter_source_view, name="conversion-source"),
     path(
         "tests/ai-convert-document/",
         views_converter.AiConvertDocumentView.as_view(),
@@ -370,6 +376,7 @@ urlpatterns = [
     # Superadmin Resource Center (platform-wide management, dependency-aware deletion)
     path("panel/resources/", views_resources.resource_catalogue_view, name="panel-resources"),
     path("panel/media-cleanup/", views_resources.media_cleanup_report_view, name="panel-media-cleanup"),
+    path("panel/resources/search/", views_resources.resource_search_view, name="panel-resource-search"),
     path("panel/resources/<str:resource>/", views_resources.resource_list_view, name="panel-resource-list"),
     path("panel/resources/<str:resource>/bulk-review/", views_resources.resource_bulk_review_view, name="panel-resource-bulk-review"),
     path("panel/resources/<str:resource>/bulk-delete/", views_resources.resource_bulk_delete_view, name="panel-resource-bulk-delete"),

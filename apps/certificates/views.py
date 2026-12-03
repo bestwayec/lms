@@ -101,6 +101,9 @@ class CertificateDownloadView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        if certificate.result.certificate_withheld or certificate.status == Certificate.Status.REVOKED:
+            return Response({"status": Certificate.Status.REVOKED}, status=status.HTTP_410_GONE)
+
         # PDF fayl mavjudmi?
         if not certificate.file:
             return Response(
@@ -175,6 +178,7 @@ class CertificateVerifyView(APIView):
                 "student",
                 "test",
                 "course",
+                "result",
             ).get(certificate_number=certificate_number)
         except Certificate.DoesNotExist:
             result = {
@@ -182,6 +186,11 @@ class CertificateVerifyView(APIView):
                 "error": "Sertifikat topilmadi.",
             }
             return Response(result, status=status.HTTP_404_NOT_FOUND)
+
+        if certificate.result.certificate_withheld or certificate.status == Certificate.Status.REVOKED:
+            return Response({
+                "valid": False, "certificate_number": certificate.certificate_number, "status": Certificate.Status.REVOKED,
+            }, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         # Anti-fraud verification
         from apps.certificates.services.anti_fraud import verify_certificate_checksum
@@ -253,6 +262,7 @@ def certificate_verify_page_view(request, certificate_number: str):
         if (
             not fraud_check["valid"]
             or certificate.status != Certificate.Status.GENERATED
+            or certificate.result.certificate_withheld
         ):
             error = fraud_check["reason"]
             certificate = None

@@ -61,6 +61,8 @@ def certificate_status(result, *, is_milliy: bool | None = None, profile=None) -
     resolved them (hot grading path); cold callers omit them.
     """
     test = result.test
+    if getattr(result, "certificate_withheld", False):
+        return "revoked"
     if getattr(result, "grading_status", "graded") != "graded":
         return "pending_writing"
     milliy = exam_uses_milliy_rules(test) if is_milliy is None else is_milliy
@@ -93,6 +95,18 @@ def generate_certificate(
     or placeholder profile NEVER issues a certificate — no Certificate row
     is even created in that case.
     """
+    from django.db import transaction
+
+    from apps.results.models import Result
+
+    with transaction.atomic():
+        current = Result.all_objects.select_for_update().filter(pk=result.pk).first()
+        if current is None:
+            return None, False
+        return _generate_locked(current, is_milliy=is_milliy, profile=profile)
+
+
+def _generate_locked(result, *, is_milliy, profile):
     from django.conf import settings
     from django.core.files.base import ContentFile
 
@@ -121,7 +135,7 @@ def generate_certificate(
         },
     )
 
-    if cert.status == Certificate.Status.GENERATED and cert.file:
+    if cert.status == Certificate.Status.REVOKED or (cert.status == Certificate.Status.GENERATED and cert.file):
         return cert, False
 
     base_url = getattr(settings, "SITE_URL", "http://localhost:8000")
@@ -160,8 +174,8 @@ def mark_failed(result_id: int) -> None:
     try:
         from apps.results.models import Certificate
 
-        cert = Certificate.objects.get(result_id=result_id)
-        cert.status = Certificate.Status.FAILED
-        cert.save(update_fields=["status"])
+        Certificate.objects.filter(result_id=result_id, status=Certificate.Status.PENDING).update(
+            status=Certificate.Status.FAILED,
+        )
     except Exception:
         pass
