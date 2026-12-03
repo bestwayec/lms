@@ -420,7 +420,7 @@ test('RASH jumps to a unique fragment and leaves ambiguous markers unlinked', as
     passages: [{ id: 4, title: 'A practice passage', content: '[1] The students visited the observatory.\n[2] The guide explained how light travels.\n[3] They discussed stars.\n[3] They recorded their observations.' }],
     questions: [
       { id: 1, group_id: 9, section_id: 3, question_type: 'SINGLE_CHOICE', text: 'What did the guide explain?', config: { number: 26, rash_fragment: '2' }, choices: [{ id: 1, text: 'How light travels', position: 0 }, { id: 2, text: 'How planets form', position: 1 }] },
-      { id: 2, group_id: 9, section_id: 3, question_type: 'TEXT_MATCH', text: 'Write the word used for the location.', config: { number: 40, rash_subpart: 'a', rash_fragment: '3' }, choices: [] },
+      { id: 2, group_id: 9, section_id: 3, question_type: 'TEXT_MATCH', text: 'Write the word used for the location.', config: { number: 40, rash_label: '40a', rash_fragment: '3' }, choices: [] },
     ],
   } }));
   for (const width of [360, 390, 768, 1024, 1366, 1920]) {
@@ -431,6 +431,7 @@ test('RASH jumps to a unique fragment and leaves ambiguous markers unlinked', as
     await expect(jump.or(questionsTab)).toBeVisible();
     if (await questionsTab.isVisible()) await questionsTab.click();
     await expect(jump).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /40a/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /\[3\]/ })).toHaveCount(0);
     await jump.click();
     await expect(page.locator('#rash-fragment-4-2')).toBeFocused();

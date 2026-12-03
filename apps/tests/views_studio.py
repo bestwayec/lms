@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from apps.tests import studio_service as svc
+from apps.tests.content_integrity import ContentLocked, assert_test_duplicable
 from apps.tests.models import Test, TestAttempt
 from apps.tests.studio_parser import MAX_TEXT_CHARS, parse_smart_paste
 
@@ -180,6 +181,10 @@ def studio_export_view(request, test_id: int):
     from django.http import HttpResponse
 
     test = _own_test(request, test_id)
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     csv_data = svc.export_test_questions_csv(test)
     response = HttpResponse(csv_data, content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="test_{test.id}_questions.csv"'
@@ -305,6 +310,10 @@ def studio_package_export_view(request, test_id: int):
     from apps.tests.package_service import export_exam_package
 
     test = _own_test(request, test_id)
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     as_template = str(request.query_params.get("template") or "").lower() in ("1", "true")
     return Response(export_exam_package(test, template=as_template), status=200)
 

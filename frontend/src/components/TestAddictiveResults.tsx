@@ -104,6 +104,7 @@ export interface AddictiveResultProps {
   questions?: ReviewQuestion[];
   /** Show the "estimate" banner (server flag SHOW_ESTIMATE_NOTICE, off by default). */
   showEstimateNotice?: boolean;
+  calibrationPending?: boolean;
   onRetest?: () => void;
   children?: React.ReactNode;
   subjectAnalysis?: SubjectAnalysisData | null;
@@ -129,6 +130,7 @@ export default function TestAddictiveResults({
   testId,
   questions = [],
   showEstimateNotice = false,
+  calibrationPending = false,
   onRetest,
   children,
   subjectAnalysis,
@@ -147,6 +149,7 @@ export default function TestAddictiveResults({
 
   // 1. Dopamine celebration burst on result page mount
   useEffect(() => {
+    if (calibrationPending) return;
     try {
       hapticNotify('success');
       hapticImpact('heavy');
@@ -179,7 +182,7 @@ export default function TestAddictiveResults({
     } catch {
       /* ignore */
     }
-  }, [pct]);
+  }, [pct, calibrationPending]);
 
   const formatTime = (secs: number) => {
     if (!secs || secs <= 0) return '0 soniya';
@@ -297,7 +300,9 @@ export default function TestAddictiveResults({
 
   return (
     <div className="res" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {showEstimateNotice && <p className="res-notice">{t('cefr_result_estimate_note')}</p>}
+      {calibrationPending
+        ? <p className="res-notice">{t('rash_calibration_pending')}</p>
+        : showEstimateNotice && <p className="res-notice">{t('cefr_result_estimate_note')}</p>}
 
       {/* 1. Eng Yuqori Qism — Mistake Replay (Qayta ishlash) Banneri */}
       {(wrongCount > 0 || unansweredCount > 0) && (
@@ -649,7 +654,7 @@ export default function TestAddictiveResults({
       {/* ========================================================================= */}
       {/* 2-VAZIFA: 1-KLIKDA NATIJANI ULASHISH KARTASI (VIRAL SHARE & MOBILE UX) */}
       {/* ========================================================================= */}
-      <div
+      {!calibrationPending && <div
         style={{
           background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.08) 50%, rgba(15, 23, 42, 0.9) 100%)',
           border: '1.5px solid rgba(245, 158, 11, 0.4)',
@@ -770,7 +775,7 @@ export default function TestAddictiveResults({
             <span>📄 {t('result_pdf')}</span>
           </a>
         </div>
-      </div>
+      </div>}
 
       {/* Standard Action buttons (Retest, New Test) */}
       <div className="res-actions">
@@ -781,9 +786,9 @@ export default function TestAddictiveResults({
               : `🔥 Xatolar ustida ishlash (${wrongCount + unansweredCount} ta)`}
           </button>
         )}
-        <button type="button" className="ui-btn" onClick={() => setShowScoreCard(true)}>
+        {!calibrationPending && <button type="button" className="ui-btn" onClick={() => setShowScoreCard(true)}>
           {t('res_share_story')}
-        </button>
+        </button>}
         <Link to="/tests" className="ui-btn">
           {t('res_new_test')}
         </Link>

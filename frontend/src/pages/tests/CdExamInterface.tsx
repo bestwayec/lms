@@ -777,7 +777,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             return renderQuestion(q, group, qs);
           }
           return <div key={q.id}>
-            <button type="button" className="btn secondary sm" onClick={() => {
+            <button type="button" className="btn secondary cd-fragment-jump" onClick={() => {
               setPane('text');
               requestAnimationFrame(() => {
                 const marker = document.getElementById(fragmentId(passage.id, ref));

@@ -1669,7 +1669,7 @@ class RashExamPackage(models.Model):
         PRACTICE = "practice", "Practice"
         FULL = "full", "Full mock"
 
-    identifier = models.SlugField(max_length=64, unique=True)
+    identifier = models.SlugField(max_length=64)
     test = models.OneToOneField(Test, on_delete=models.CASCADE, related_name="rash_package")
     mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
     revision = models.CharField(max_length=64)
@@ -1685,6 +1685,7 @@ class RashExamPackage(models.Model):
 
     class Meta:
         ordering = ("library_order", "pk")
+        constraints = [models.UniqueConstraint(fields=("identifier", "mode"), name="unique_rash_library_mode")]
 
     @property
     def is_ready(self):

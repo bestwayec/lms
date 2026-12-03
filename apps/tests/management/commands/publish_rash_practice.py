@@ -25,15 +25,18 @@ class Command(BaseCommand):
         actor = get_user_model().objects.filter(pk=options["actor"], is_superuser=True, is_active=True).first()
         if not actor:
             raise CommandError("Record the active superadmin approving publication.")
-        package = RashExamPackage.objects.select_for_update().filter(identifier=options["identifier"]).first()
+        full = options["provisional_full"]
+        mode = RashExamPackage.Mode.FULL if full else RashExamPackage.Mode.PRACTICE
+        package = RashExamPackage.objects.select_for_update().filter(identifier=options["identifier"], mode=mode).first()
+        if not package and not full and RashExamPackage.objects.filter(
+            identifier=options["identifier"], mode=RashExamPackage.Mode.FULL,
+        ).exists():
+            raise CommandError("Full mocks require --provisional-full while the scoring calibration is pending.")
         if not package or package.manifest_digest != options["manifest_sha256"]:
             raise CommandError("The approved manifest fingerprint does not match this package.")
         test = Test.objects.select_for_update().get(pk=package.test_id)
         if not package.is_ready:
             raise CommandError("Editorial validation and distribution rights must both be confirmed.")
-        full = package.mode == package.Mode.FULL
-        if full and not options["provisional_full"]:
-            raise CommandError("Full mocks require --provisional-full while the scoring calibration is pending.")
         if test.status == Test.Status.PUBLISHED and package.is_released:
             self.stdout.write(f"Already published {package.identifier}.")
             return

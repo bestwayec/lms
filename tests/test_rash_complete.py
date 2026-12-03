@@ -13,9 +13,11 @@ from rest_framework.test import APIClient
 from apps.accounts.models import AdministrativeAuditEvent, User
 from apps.certificates.services.generation import certificate_status
 from apps.courses.models import Homework, StudentGroup
+from apps.essays.models import EssaySubmission
+from apps.essays.services import can_review_submission
 from apps.results.models import Certificate, Result
 from apps.tests.mock_service import _get_or_create_mock_course
-from apps.tests.models import Question, RashExamPackage, Test
+from apps.tests.models import ExamWrittenBridge, Question, RashExamPackage, Test
 from apps.tests.rash_import import Manifest, checked_manifest
 from apps.tests.rash_policy import combine_reviewed_scores, estimate_ability, normalize_short_answer, standardized_essay_score
 from apps.tests.services import SaveAnswerService, SubmitAttemptService
@@ -79,8 +81,9 @@ def test_manifest_reports_missing_marker_and_rejects_wrong_keys(source):
     path.write_text(json.dumps(data))
     cleaned, _ = checked_manifest(path, pdf)
     assert any("Question 26" in issue for issue in cleaned["editorial_issues"])
-    data["questions"][1]["answers"] = [["F"]]
-    assert not Manifest(data=data).is_valid()
+    for invalid in ("F", "AB"):
+        data["questions"][1]["answers"] = [[invalid]]
+        assert not Manifest(data=data).is_valid()
 
 
 @pytest.mark.django_db
@@ -100,6 +103,14 @@ def test_rash_import_access_and_grading_keep_each_subpart_independent(source):
     package = RashExamPackage.objects.get()
     assert not package.essay_topic.is_active
     assert package.test.questions.count() == 49
+    staff = APIClient()
+    staff.force_authenticate(teacher)
+    studio = f"/api/v1/teacher/studio/tests/{package.test_id}/"
+    assert staff.post(studio + "duplicate/").status_code == 409
+    assert staff.get(studio + "package/").status_code == 409
+    assert staff.get(studio + "export/").status_code == 409
+    staff.force_authenticate(owner)
+    assert staff.post(f"/api/v1/panel/tests/{package.test_id}/duplicate/").status_code == 409
     student_api = APIClient()
     student_api.force_authenticate(student)
     assert student_api.post(f"/api/tests/{package.test_id}/start/").status_code in (400, 403, 404)
@@ -139,6 +150,7 @@ def test_rash_import_access_and_grading_keep_each_subpart_independent(source):
     assert not result.rasch_grade and result.rasch_mode == "uncalibrated"
     assert certificate_status(result) == "calibration_pending"
     assert not Certificate.objects.filter(result=result).exists()
+
     assert Test.objects.filter(pk=package.test_id, status="published").exists()
 
 
@@ -185,3 +197,31 @@ def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(so
     assert AdministrativeAuditEvent.objects.filter(action="rash.essay_approve", subject_id=attempt_id).count() == 1
     assert certificate_status(result) == "calibration_pending"
     assert not Certificate.objects.filter(result=result).exists()
+
+    online_student = User.objects.create_user(email="online-student@example.test", role="student")
+    group.students.add(online_student)
+    other_group.students.add(online_student)
+    client.force_authenticate(online_student)
+    online_id = client.post(f"/api/tests/{package.test_id}/start/").data["id"]
+    question = Question.objects.get(test=package.test, question_type=Question.QuestionType.WRITTEN)
+    SaveAnswerService.execute(online_id, question.pk, student=online_student, written_text="Synthetic essay draft. " * 30)
+    assert client.get(f"/api/tests/attempts/{online_id}/").data["questions"][-1]["written_text"].startswith("Synthetic essay")
+    SubmitAttemptService.execute(online_id, online_student, idempotency_key="synthetic-online-submit")
+    SubmitAttemptService.execute(online_id, online_student, idempotency_key="synthetic-online-submit")
+    submission = ExamWrittenBridge.objects.get(attempt_id=online_id).essay_submission
+    assert submission.assigned_reviewer == teacher
+    assert submission.status == EssaySubmission.Status.PENDING_TEACHER
+    assert can_review_submission(teacher, submission)
+    assert not can_review_submission(unrelated, submission)
+    assert client.post(f"/api/tests/attempts/{online_id}/rash-external-essay/",
+                       {"action": "claim", "score": "20", "revision": 0}, format="json").status_code == 409
+    online_result = Result.objects.get(attempt_id=online_id)
+    assert online_result.total_questions == 49
+    assert client.get(f"/api/results/{online_result.pk}/pdf/").status_code == 409
+
+    call_command("import_rash_practice", str(path), str(pdf), apply=True, course=course.pk, owner=teacher.pk)
+    practice = RashExamPackage.objects.get(identifier=package.identifier, mode=RashExamPackage.Mode.PRACTICE)
+    assert practice.test_id != package.test_id and practice.test.questions.count() == 49
+    call_command("publish_rash_practice", package.identifier, **options)
+    practice.refresh_from_db()
+    assert practice.is_released

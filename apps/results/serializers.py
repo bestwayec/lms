@@ -222,6 +222,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         """Practice-estimate label for National Certificate and Attestation tests (never an official result)."""
         from apps.tests.exam_profiles import practice_notice
 
+        if obj.scoring_version.startswith("rash:"):
+            return None
         return practice_notice(obj.test) if obj.test_id else None
 
     def get_trial_part(self, obj: Result) -> dict[str, Any] | None:
@@ -557,7 +559,9 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "group_name": group_name,
         }
 
-    def get_share_data(self, obj: Result) -> dict[str, Any]:
+    def get_share_data(self, obj: Result) -> dict[str, Any] | None:
+        if obj.scoring_version.startswith("rash:"):
+            return None
         student = obj.student
         ref_code = getattr(student, "referral_code", "") or "GRAND"
         subject = getattr(obj.test, "subject", "uzbek")

@@ -1089,6 +1089,12 @@ def duplicate_test(user, test: Test) -> Test:
     if not owns_test(user, test):
         raise StudioError("unauthorized")
 
+    from apps.tests.content_integrity import ContentLocked, assert_test_duplicable
+
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        raise StudioConflict(exc.code, str(exc)) from exc
     blocks = load_blocks(test)
     new_title = f"{test.title} (Nusxa)"[:255]
     new_test = Test.objects.create(

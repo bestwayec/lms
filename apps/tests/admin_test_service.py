@@ -232,7 +232,10 @@ def duplicate_test(test: Test, user: Any, *, title: str | None = None) -> Test:
     assignments stay with the original, so a revised version never alters
     historical grading.
     """
+    from apps.tests.content_integrity import assert_test_duplicable
     from apps.tests.models import ExamPart, QuestionGroup
+
+    assert_test_duplicable(test)
 
     new_test = _copy_row(
         test,

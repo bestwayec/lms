@@ -72,7 +72,7 @@ class Manifest(serializers.Serializer):
             choices = 4 if number <= 32 else 6 if number <= 35 else 0
             if len(row["options"]) != choices:
                 raise serializers.ValidationError(f"Question {number} must have {choices} options.")
-            if choices and (len(row["answers"][0]) != 1 or row["answers"][0][0].upper() not in "ABCDEF"[:choices]):
+            if choices and (len(row["answers"][0]) != 1 or row["answers"][0][0].upper() not in tuple("ABCDEF"[:choices])):
                 raise serializers.ValidationError(f"Question {number} requires one option key from the supplied choices.")
             if any(any("|" in answer or not normalize_short_answer(answer) for answer in group)
                    or len("|".join(group)) > 500 for group in row["answers"]):
@@ -111,13 +111,16 @@ def checked_manifest(path, source):
 def import_practice(data, digest, course, actor, *, full=False):
     """Import a complete, reviewed or review-pending manuscript into a private draft."""
     type(course).objects.select_for_update().get(pk=course.pk)
-    existing = RashExamPackage.objects.filter(identifier=data["identifier"]).first()
+    mode = RashExamPackage.Mode.FULL if full else RashExamPackage.Mode.PRACTICE
+    existing = RashExamPackage.objects.filter(identifier=data["identifier"], mode=mode).first()
     if existing:
-        if existing.manifest_digest == digest and existing.mode == ("full" if full else "practice"):
+        if existing.manifest_digest == digest:
             return existing, False
-        raise ValueError("This library identifier already exists. Preserve the original draft and reconcile its revision explicitly.")
+        raise ValueError("This library identifier and mode already exist. Preserve the original draft and reconcile its revision explicitly.")
+    mode_suffix = " · RASH to‘liq sinov" if full else " · RASH mashq"
     test = Test.objects.create(
-        title=data["title"], course=course, created_by=actor, subject="uzbek", exam_type=Test.ExamType.NATIONAL_CERT,
+        title=data["title"][:255 - len(mode_suffix)] + mode_suffix,
+        course=course, created_by=actor, subject="uzbek", exam_type=Test.ExamType.NATIONAL_CERT,
         assessment_category=Test.AssessmentCategory.FULL_MOCK if full else Test.AssessmentCategory.NATIONAL_CERT,
         status=Test.Status.DRAFT,
         access_type=Test.AccessType.PRO_ONLY, audience_mode="GROUP_AND_SUBSCRIBERS",
@@ -126,7 +129,7 @@ def import_practice(data, digest, course, actor, *, full=False):
     essay = EssayTopic.objects.create(title=data["essay_title"], description=data["essay_prompt"], created_by=actor, is_active=False)
     package = RashExamPackage.objects.create(
         identifier=data["identifier"], test=test, revision=data["revision"], source_digest=data["source_sha256"],
-        mode=RashExamPackage.Mode.FULL if full else RashExamPackage.Mode.PRACTICE,
+        mode=mode,
         manifest_digest=digest, attribution=data["attribution"], library_order=LIBRARY[data["identifier"]],
         editorial_issues=data["editorial_issues"], distribution_confirmed=data["rights_confirmed"],
         review_confirmed=data["review_confirmed"], essay_topic=essay,

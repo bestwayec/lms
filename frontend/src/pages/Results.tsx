@@ -333,6 +333,7 @@ export default function Results() {
           const open = openId === r.id;
           // BMB grade, Rasch and "Milliy Sertifikat" labels belong to Ona tili only.
           const bmbScale = r.test_subject !== 'english' && r.exam_type !== 'cefr_multilevel';
+          const calibrationPending = r.certificate_status === 'calibration_pending';
           return (
             <div key={r.id} className="card">
               <div
@@ -393,14 +394,16 @@ export default function Results() {
                 <div style={{ textAlign: 'right' }}>
                   <p
                     className="stat-value small"
-                    style={{ color: r.is_passed || !bmbScale ? undefined : 'var(--danger)' }}
+                    style={{ color: r.is_passed || !bmbScale || calibrationPending ? undefined : 'var(--danger)' }}
                   >
                     {Math.round(pct)}%
                     {bmbScale && r.certificate_status === 'rules_unverified' && (
                       <span className="muted small"> {t('raw_score_not_official')}</span>
                     )}
                   </p>
-                  {r.grading_status === 'pending_grading' ? (
+                  {calibrationPending ? (
+                    <span className="badge blue">{t('rash_calibration_pending')}</span>
+                  ) : r.grading_status === 'pending_grading' ? (
                     <span className="badge blue">{t('take_pending_title')}</span>
                   ) : bmbScale && r.certificate_status === 'rules_unverified' ? (
                     <span className="badge blue">{t('raw_score_not_official')}</span>
@@ -617,6 +620,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         questions={detail.question_details ?? []}
         resultId={detail.id}
         testId={detail.test}
+        calibrationPending={detail.certificate_status === 'calibration_pending'}
         showEstimateNotice={detail.show_estimate_notice}
         onRetest={handleStartRetest}
         subjectAnalysis={detail.subject_analysis}

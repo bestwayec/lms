@@ -603,7 +603,10 @@ def test_duplicate_view(request, test_id: int):
     if not scoped_qs.filter(id=test.id).exists():
         return Response({"detail": "Sizda ushbu testni nusxalash huquqi yo'q."}, status=403)
 
-    cloned = duplicate_test(test, request.user)
+    try:
+        cloned = duplicate_test(test, request.user)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     return Response(TestAdminSerializer(cloned).data, status=201)
 
 

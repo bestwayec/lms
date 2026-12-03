@@ -31,7 +31,8 @@ class ContentLocked(Exception):
         self.state = state
 
     def payload(self) -> dict:
-        return {"detail": self.detail, "code": self.code, "attempts": self.state, "can_duplicate": True}
+        return {"detail": self.detail, "code": self.code, "attempts": self.state,
+                "can_duplicate": self.code != "rash_manifest_required"}
 
 
 def attempt_state(test: Test) -> dict[str, int]:
@@ -61,6 +62,11 @@ def assert_content_editable(test: Test) -> None:
             "savollarni o'zgartirish o'rniga testdan yangi versiya (nusxa) yarating.",
             state,
         )
+
+
+def assert_test_duplicable(test: Test) -> None:
+    if hasattr(test, "rash_package"):
+        raise ContentLocked("rash_manifest_required", "Use a reviewed RASH manifest to create a new version.", attempt_state(test))
 
 
 def assert_settings_editable(test: Test, changed_fields) -> None:

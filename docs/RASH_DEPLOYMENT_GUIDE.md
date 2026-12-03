@@ -8,6 +8,6 @@ Check manifests against their private source before any write. For each library 
     python manage.py import_rash_practice /private/manifest.json /private/source.pdf --apply --course COURSE_ID --owner USER_ID
     python manage.py publish_rash_practice LIBRARY_ID --manifest-sha256 SHA256 --actor ADMIN_ID --reason "Editorial and rights review reference"
 
-Pass `--full-draft` during import to create a full mock, or `--provisional-full` at release to explicitly allow a reviewed full mock with raw scores. One library ID currently identifies one active imported package, so choose its mode at import. Retain manuscript files, approvals and keys in private storage.
+Pass `--full-draft` during import to create the full version. Use `--provisional-full` at release to select and explicitly allow the reviewed full mock with raw scores. Each library ID supports one practice draft and one full draft. Retain manuscript files, approvals and keys in private storage.
 
 This branch adds no Telegram webhook or certificate configuration. Production release depends on content and rights verification, approval of the assessment policy, and the remaining checks in the handoff report.

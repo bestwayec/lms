@@ -379,6 +379,11 @@ html.dark .cd-cell.answered { color: #04130d; }
   .gx-exam-toolbar__tools button { min-width: 2.4rem; padding-inline: .45rem !important; }
 }
 
+.cd-fragment-jump {
+  min-height: 44px;
+  margin-bottom: 0.5rem;
+}
+
 .cd-fragment-marker {
   scroll-margin-block: 5rem;
 }
