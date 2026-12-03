@@ -61,6 +61,8 @@ def certificate_status(result, *, is_milliy: bool | None = None, profile=None) -
     resolved them (hot grading path); cold callers omit them.
     """
     test = result.test
+    if test.exam_type == "national_cert" and hasattr(test, "rash_package"):
+        return "calibration_pending"
     if getattr(result, "grading_status", "graded") != "graded":
         return "pending_writing"
     milliy = exam_uses_milliy_rules(test) if is_milliy is None else is_milliy

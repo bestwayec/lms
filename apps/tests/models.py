@@ -1660,3 +1660,36 @@ class ReviewCard(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["student", "question"], name="uniq_review_card")]
         indexes = [models.Index(fields=["student", "due_at"], name="review_card_due_idx")]
+
+
+class RashExamPackage(models.Model):
+    """Provenance for a reviewed National Certificate mock built on a canonical Test."""
+
+    class Mode(models.TextChoices):
+        PRACTICE = "practice", "Practice"
+        FULL = "full", "Full mock"
+
+    identifier = models.SlugField(max_length=64, unique=True)
+    test = models.OneToOneField(Test, on_delete=models.CASCADE, related_name="rash_package")
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
+    revision = models.CharField(max_length=64)
+    source_digest = models.CharField(max_length=64)
+    manifest_digest = models.CharField(max_length=64)
+    attribution = models.CharField(max_length=255)
+    library_order = models.PositiveSmallIntegerField(default=0)
+    editorial_issues = models.JSONField(default=list)
+    distribution_confirmed = models.BooleanField(default=False)
+    review_confirmed = models.BooleanField(default=False)
+    published_at = models.DateTimeField(null=True, editable=False)
+    essay_topic = models.ForeignKey("essays.EssayTopic", on_delete=models.PROTECT, related_name="rash_packages")
+
+    class Meta:
+        ordering = ("library_order", "pk")
+
+    @property
+    def is_ready(self):
+        return self.distribution_confirmed and self.review_confirmed and not self.editorial_issues
+
+    @property
+    def is_released(self):
+        return self.is_ready and bool(self.published_at)

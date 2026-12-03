@@ -45,6 +45,8 @@ def attempt_state(test: Test) -> dict[str, int]:
 def assert_content_editable(test: Test) -> None:
     """Reject question, answer-key, section and passage changes after real attempts."""
     state = attempt_state(test)
+    if hasattr(test, "rash_package"):
+        raise ContentLocked("rash_manifest_required", "Use a reviewed RASH manifest for changes to this package.", state)
     if state["in_progress"]:
         raise ContentLocked(
             "active_attempts",
@@ -63,6 +65,8 @@ def assert_content_editable(test: Test) -> None:
 
 def assert_settings_editable(test: Test, changed_fields) -> None:
     """Timing and scoring may not change while a real attempt is in progress."""
+    if set(changed_fields) & {"exam_type", "subject", "access_type", "audience_mode", "scoring_profile", "status"} and hasattr(test, "rash_package"):
+        raise ContentLocked("rash_manifest_required", "Use the approved publication workflow for this package.", attempt_state(test))
     sensitive = sorted(set(changed_fields) & ATTEMPT_SENSITIVE_FIELDS)
     if not sensitive:
         return

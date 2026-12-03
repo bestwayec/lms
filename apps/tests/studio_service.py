@@ -620,6 +620,8 @@ def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
     from apps.tests.package_service import check_mock_publish_readiness
 
     test = Test.objects.select_for_update().get(pk=test.pk)
+    if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+        return False, [{"code": "rash_manifest_required"}]
     issues = validate_blocks(load_blocks(test))
     issues.extend(check_mock_publish_readiness(test))
     if issues:

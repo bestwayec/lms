@@ -74,6 +74,8 @@ def normalize_audience_mode(test: Any) -> str:
     """Derive effective audience_mode, preserving backward compatibility with access_type."""
     access_type = getattr(test, "access_type", "")
     mode = getattr(test, "audience_mode", "")
+    if getattr(test, "exam_type", "") == "national_cert" and getattr(test, "rash_package", None):
+        return "GROUP_AND_SUBSCRIBERS"
 
     if access_type == "STUDENTS_ONLY":
         return "GROUP_ONLY"
@@ -245,6 +247,16 @@ def resolve_test_access(
             )
 
     # 5. Active and Publication Status Check (for regular users)
+    if test.exam_type == Test.ExamType.NATIONAL_CERT:
+        from apps.tests.rash_policy import package_for
+
+        package = package_for(test)
+        if package and not package.is_released:
+            return TestAccessDecision(
+                allowed=False, reason_code="DENIED_UNPUBLISHED",
+                reason="Imtihon tahririyat tekshiruvida.",
+                access_source="unknown", is_paid_catalog=True,
+            )
     if not getattr(test, "is_active", True) or getattr(test, "status", "") in ("draft", "archived"):
         return TestAccessDecision(
             allowed=False,

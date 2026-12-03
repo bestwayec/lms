@@ -22,6 +22,8 @@ interface CdQuestion {
   audio_start_sec?: number | null;
   config: {
     number?: number;
+    rash_label?: string;
+    rash_fragment?: string;
     min_words?: number;
     max_words?: number;
     target_words?: number;
@@ -83,6 +85,7 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const SELECT_TYPES = new Set(['MATCHING', 'MAP_LABELING', 'HEADING_MATCHING']);
 const GAP_RE = /\(\d+\)\s*_{2,}/;
 const FONT_SIZES = [16, 18, 20, 22];
+const fragmentId = (passageId: number, marker: string) => "rash-fragment-" + passageId + "-" + marker;
 
 const isAnswered = (a?: Answer) =>
   !!a && (a.choice != null || !!a.text?.trim() || !!a.written?.trim());
@@ -600,7 +603,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
 
   const renderQuestion = (q: CdQuestion, group: CdGroup, siblings: CdQuestion[]) => {
     const a = answers[q.id] || {};
-    const num = q.config.number;
+    const num = q.config.rash_label || q.config.number;
     const choices = [...q.choices].sort((x, y) => x.position - y.position);
     const qtype = (q.question_type || '').toUpperCase();
 
@@ -767,7 +770,24 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             </ol>
           </div>
         )}
-        <div className="cd-questions">{qs.map((q) => renderQuestion(q, group, qs))}</div>
+        <div className="cd-questions">{qs.map((q) => {
+          const ref = q.config.rash_fragment;
+          const passage = group.passage_id == null ? undefined : passages[group.passage_id];
+          if (!ref || !/^\d{1,3}$/.test(ref) || !passage || passage.content.split('[' + ref + ']').length !== 2) {
+            return renderQuestion(q, group, qs);
+          }
+          return <div key={q.id}>
+            <button type="button" className="btn secondary sm" onClick={() => {
+              setPane('text');
+              requestAnimationFrame(() => {
+                const marker = document.getElementById(fragmentId(passage.id, ref));
+                marker?.focus({ preventScroll: true });
+                marker?.scrollIntoView({ block: 'center' });
+              });
+            }}>{t('rash_jump_fragment').replace('{number}', ref)}</button>
+            {renderQuestion(q, group, qs)}
+          </div>;
+        })}</div>
       </section>
     );
   };
@@ -802,14 +822,14 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
   const firstQNum = currentPartQs[0]?.config?.number ?? 1;
   const lastQNum = currentPartQs[currentPartQs.length - 1]?.config?.number ?? (currentPartQs.length || 1);
 
-  const renderPassageWithHighlights = (p: { id: number; content: string }) => {
-    const list = highlights[p.id] || [];
-    if (!list.length) return p.content;
+  const renderTextWithHighlights = (text: string, passageId: number) => {
+    const list = highlights[passageId] || [];
+    if (!list.length) return text;
 
     const sorted = [...list].sort((a, b) => b.text.length - a.text.length);
     const escaped = sorted.map((h) => h.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     const regex = new RegExp(`(${escaped})`, 'gi');
-    const parts = p.content.split(regex);
+    const parts = text.split(regex);
 
     return parts.map((part, idx) => {
       const hit = sorted.find((h) => h.text.toLowerCase() === part.toLowerCase());
@@ -1193,7 +1213,12 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
                     </button>
                   )}
                 </div>
-                <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{renderPassageWithHighlights(p)}</p>
+                <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{p.content.split(/(\[\d{1,3}\])/).map((text, index) => {
+                  const marker = text.match(/^\[(\d{1,3})\]$/)?.[1];
+                  return marker && p.content.split(text).length === 2
+                    ? <strong key={index} tabIndex={-1} id={fragmentId(p.id, marker)} className="cd-fragment-marker">{text}</strong>
+                    : <span key={index}>{renderTextWithHighlights(text, p.id)}</span>;
+                })}</p>
                 {(notes[p.id] || []).length > 0 && (
                   <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--bg-elevated)', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning-text)' }}>📝 Yozilgan izohlar:</span>
@@ -1292,10 +1317,10 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
                             key={q.id}
                             type="button"
                             className={`cd-cell${isAnswered(answers[q.id]) ? ' answered' : ''}${flagged.has(q.id) ? ' flagged' : ''}${si === pos.s && pi === pos.p ? ' here' : ''}`}
-                            aria-label={`${t('cd_question')} ${q.config.number}`}
+                            aria-label={`${t('cd_question')} ${q.config.rash_label || q.config.number}`}
                             onClick={() => { goTo(si, pi, q.id); setPaletteOpen(false); }}
                           >
-                            {q.config.number}
+                            {q.config.rash_label || q.config.number}
                           </button>
                         ))}
                       </div>
