@@ -565,6 +565,18 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     """Create or rebuild a Studio test as a DRAFT (publish is a separate step)."""
     meta = _meta(payload)
     blocks = normalize_blocks(payload.get("blocks"))
+    from apps.tests.rash_architecture import UzbekRashModeError, resolve_uzbek_rash_mode
+
+    try:
+        resolved_exam_type, resolved_category, _ = resolve_uzbek_rash_mode(
+            meta.subject,
+            exam_type=payload.get("exam_type"),
+            assessment_category=meta.assessment_category or None,
+            rash_mode=payload.get("rash_mode"),
+        )
+    except UzbekRashModeError as exc:
+        raise StudioError(exc.code, str(exc)) from exc
+
     if test is not None:
         test = Test.objects.select_for_update().get(pk=test.pk)
         if not is_studio_test(test):
@@ -579,12 +591,13 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
         _clear_content(test)
         test.title = meta.title
         test.subject = meta.subject
+        test.exam_type = resolved_exam_type
         test.time_limit_minutes = meta.time_limit_minutes
         test.description = meta.description
         if meta.audience:
             _apply_audience(test, meta.audience)
-        if meta.assessment_category:
-            test.assessment_category = meta.assessment_category
+        if meta.assessment_category or meta.subject == "uzbek":
+            test.assessment_category = resolved_category
         test.available_from = meta.available_from
         test.available_until = meta.available_until
         test.status = Test.Status.DRAFT
@@ -597,9 +610,9 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             created_by=user,
             title=meta.title,
             subject=meta.subject,
-            exam_type=Test.ExamType.GENERAL,
+            exam_type=resolved_exam_type,
             scoring_type=Test.ScoringType.STANDARD,
-            assessment_category=meta.assessment_category or Test.AssessmentCategory.CLASSROOM_QUIZ,
+            assessment_category=resolved_category,
             available_from=meta.available_from,
             available_until=meta.available_until,
             time_limit_minutes=meta.time_limit_minutes,
@@ -620,6 +633,8 @@ def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
     from apps.tests.package_service import check_mock_publish_readiness
 
     test = Test.objects.select_for_update().get(pk=test.pk)
+    if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+        return False, [{"code": "rash_manifest_required"}]
     issues = validate_blocks(load_blocks(test))
     issues.extend(check_mock_publish_readiness(test))
     if issues:
@@ -849,9 +864,14 @@ def assign_test(
     idempotency_key: Any = None,
 ) -> dict[str, Any]:
     from apps.courses.homework_service import create_unified_homework
+    from apps.tests.rash_policy import package_for
 
     if test.status != Test.Status.PUBLISHED:
         raise StudioError("not_published")
+    package = package_for(test)
+    if package and (not package.is_released or (not owns_test(user, test)
+                                                and not (package.classroom_distribution_confirmed and group_id))):
+        raise StudioError("unauthorized")
 
     due = _parse_due(due_at)
     g_id = int(group_id) if group_id else None
@@ -904,10 +924,10 @@ def assign_test(
             raise StudioError("bad_assignment", str(e)) from e
 
     update_fields = []
-    if test.assigned_group_id is None and group is not None:
+    if package is None and test.assigned_group_id is None and group is not None:
         test.assigned_group = group
         update_fields.append("assigned_group")
-    if not test.mock_code:
+    if package is None and not test.mock_code:
         from apps.tests.mock_service import generate_unique_mock_code
 
         test.mock_code = generate_unique_mock_code()
@@ -930,12 +950,16 @@ def assignment_payload(hw) -> dict[str, Any]:
     }
 
 
-def assignments_for(test: Test) -> list[dict[str, Any]]:
+def assignments_for(test: Test, *, teacher=None) -> list[dict[str, Any]]:
     from apps.courses.models import Homework
+    from django.db.models import Q
 
+    assignments = Homework.objects.filter(test=test).select_related("group").order_by("due_date")
+    if teacher is not None:
+        assignments = assignments.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
     return [
         assignment_payload(hw)
-        for hw in Homework.objects.filter(test=test).select_related("group").order_by("due_date")
+        for hw in assignments
     ]
 
 
@@ -951,11 +975,16 @@ def student_has_assignment(student, test: Test) -> bool:
 # ---------------------------------------------------------------------------
 # Item analysis (real attempts only)
 # ---------------------------------------------------------------------------
-def item_analysis(test: Test, group=None) -> dict[str, Any]:
+def item_analysis(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     """Per-question accuracy over each student's latest finished attempt."""
     attempts = real_attempts(test).select_related("student").order_by("student_id", "-started_at")
+    managed_rash = hasattr(test, "rash_package")
+    if managed_rash and teacher is not None:
+        from apps.tests.rash_policy import assigned_teacher_q
+
+        attempts = attempts.filter(assigned_teacher_q(teacher))
     if group is not None:
-        attempts = attempts.filter(student__in=group.students.all())
+        attempts = attempts.filter(classroom_assignment__group=group) if managed_rash else attempts.filter(student__in=group.students.all())
     latest: dict[int, TestAttempt] = {}
     for att in attempts:
         latest.setdefault(att.student_id, att)
@@ -993,6 +1022,14 @@ def item_analysis(test: Test, group=None) -> dict[str, Any]:
     from apps.courses.models import Homework
 
     assigned_hws = Homework.objects.filter(test=test).select_related("group")
+    if managed_rash:
+        from django.db.models import Q
+
+        assigned_hws = assigned_hws.exclude(status=Homework.Status.CANCELLED)
+        if group is not None:
+            assigned_hws = assigned_hws.filter(group=group)
+        if teacher is not None:
+            assigned_hws = assigned_hws.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
     assigned_students_set: set[int] = set()
     for h in assigned_hws:
         if h.group:
@@ -1087,6 +1124,12 @@ def duplicate_test(user, test: Test) -> Test:
     if not owns_test(user, test):
         raise StudioError("unauthorized")
 
+    from apps.tests.content_integrity import ContentLocked, assert_test_duplicable
+
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        raise StudioConflict(exc.code, str(exc)) from exc
     blocks = load_blocks(test)
     new_title = f"{test.title} (Nusxa)"[:255]
     new_test = Test.objects.create(

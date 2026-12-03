@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from typing import Any
+from xml.sax.saxutils import escape
 
 
 # ReportLab imports
@@ -186,6 +187,8 @@ def generate_certificate_pdf(
     percentage: float,
     issued_at: Any,
     verify_url: str,
+    *,
+    rash_level: str = "",
 ) -> bytes:
     """
     Professional PDF sertifikat generatsiya qilish.
@@ -223,13 +226,13 @@ def generate_certificate_pdf(
     # -- Header: "CERTIFICATE OF COMPLETION" --------------------------------
     elements.append(
         Paragraph(
-            "SERTIFIKAT",
+            "GRANDEC SINOV SERTIFIKATI" if rash_level else "SERTIFIKAT",
             styles["title"],
         )
     )
     elements.append(
         Paragraph(
-            "O'QUVNI TAMOMLASH HAQIDA",
+            "UZBEK TILI VA ADABIYOTI" if rash_level else "O'QUVNI TAMOMLASH HAQIDA",
             styles["subtitle"],
         )
     )
@@ -264,7 +267,7 @@ def generate_certificate_pdf(
     # -- Student name (large, gold) -----------------------------------------
     elements.append(
         Paragraph(
-            f"<b>{student_full_name}</b>",
+            f"<b>{escape(student_full_name)}</b>",
             styles["student_name"],
         )
     )
@@ -274,13 +277,13 @@ def generate_certificate_pdf(
     # -- Course details -----------------------------------------------------
     elements.append(
         Paragraph(
-            f'"{course_title}" kursini muvaffaqiyatli tamomladi',
+            "GRANDEC ichki sinov imtihoni" if rash_level else f'"{escape(course_title)}" kursini muvaffaqiyatli tamomladi',
             styles["body"],
         )
     )
     elements.append(
         Paragraph(
-            f"Test: {test_title}",
+            f"Test: {escape(test_title)}",
             styles["body"],
         )
     )
@@ -289,7 +292,10 @@ def generate_certificate_pdf(
 
     # -- Score display ------------------------------------------------------
     score_data = [
-        [Paragraph(f"<b>{percentage:.1f}%</b>", styles["score"]), ""],
+        [Paragraph(
+            f"<b>{percentage:.2f} / 100 · {escape(rash_level)}</b>" if rash_level else f"<b>{percentage:.1f}%</b>",
+            styles["score"],
+        ), ""],
         ["Olingan ball", ""],
     ]
     score_table = Table(score_data, colWidths=[8 * cm, 8 * cm])

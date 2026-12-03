@@ -4824,10 +4824,13 @@ async def certificate_download_callback(
 
     from apps.results.models import Certificate
     from apps.certificates.services.generation import generate_certificate
+    from apps.certificates.services.rash import rash_certificate_current
 
     def _get_cert_path():
         cert = Certificate.objects.filter(id=cert_id, student=user).first()
         if not cert:
+            return None, None
+        if cert.rash_revision_id and (getattr(update.effective_chat, "type", None) != "private" or not rash_certificate_current(cert)):
             return None, None
         if not cert.file and cert.result:
             try:

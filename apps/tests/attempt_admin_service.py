@@ -158,6 +158,12 @@ def _regrade_locked(attempt: TestAttempt) -> tuple[dict | None, dict | None]:
     TestAttempt.objects.filter(pk=attempt.pk).update(**updates)
     if time_taken is not None:
         Result.all_objects.filter(attempt=attempt).update(time_taken_seconds=time_taken)
+    from apps.tests.rash_policy import package_for
+
+    if package_for(attempt.test) is not None:
+        from apps.tests.rash_results import update_rash_result
+
+        update_rash_result(attempt.pk)
     return before, result_snapshot(_result_for(attempt))
 
 

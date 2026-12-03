@@ -1,0 +1,861 @@
+{
+  "schema_version": "rash-manifest-1.0",
+  "identifier": "synthetic-rash-sample-1",
+  "revision": "sample-v1",
+  "source_pages": 8,
+  "attribution": "GRANDEC original synthetic RASH example (non-commercial test fixture)",
+  "title": "Sintetik RASH Namuna Imtihoni #1",
+  "time_limit_minutes": 180,
+  "editorial_issues": [],
+  "rights_confirmed": true,
+  "classroom_rights_confirmed": true,
+  "review_confirmed": true,
+  "essay_title": "Yoshlar hayotida kitobxonlik madaniyatining o‘rni",
+  "essay_prompt": "Raqamli axborot asrida kitobxonlik madaniyatini rivojlantirishning ahamiyati haqida 250–350 so‘zdan iborat tahliliy esse yozing. Fikringizni hayotiy va adabiy misollar bilan asoslang.",
+  "passages": [
+    {
+      "identifier": "ilmiy-ekologiya",
+      "title": "1-matn. Markaziy Osiyoda suv resurslarini tejash (Ilmiy-ommabop matn)",
+      "kind": "informational",
+      "text": "[1] Zamonaviy qishloq xo‘jaligida tomchilatib sug‘orish texnologiyasi suv sarfini qariyb ikki baravar qisqartiradi va tuproq sho‘rlanishining oldini oladi.\n[2] Ilmiy kuzatuvlar shuni ko‘rsatadiki, suvni oqilona taqsimlash nafaqat hosildorlikni oshiradi, balki mahalliy ekotizim muvozanatini ham barqaror saqlaydi.\n[3] Mutaxassislar fikricha, raqamli namlik datchiklarini joriy etish kelgusi o‘n yillikda eng samarali ekologik yechimlardan biriga aylanadi."
+    },
+    {
+      "identifier": "badiiy-tong",
+      "title": "2-matn. Kuzgi bog‘ sukunati (Badiiy matn)",
+      "kind": "literary",
+      "text": "[1] Tonggi salqin shabada chinor yaproqlarini ohista shitirlatar, hovli etagidagi ariqdan tiniq suvning shildirashi eshitilib turardi.\n[2] Bobom eski yog‘och kursida o‘tirib, har bir meva daraxtini xuddi qadrdon do‘stidek ko‘zdan kechirar, bog‘ning osoyishtaligidan kuch olardi.\n[3] Shu lahzada men inson mehnati va tabiat saxovati birlashgan joyda haqiqiy go‘zallik tug‘ilishini chin dildan his etdim."
+    },
+    {
+      "identifier": "gazal-namuna",
+      "title": "3-matn. Ma’rifat haqida she’riy parcha (G‘azal)",
+      "kind": "ghazal",
+      "text": "[1] Ilm istab yo‘lga chiqqan har ko‘ngil bo‘lgay charog‘on,\nBilim nuri yoritgaydir qorong‘u yo‘lni har zamon.\n[2] So‘z gavharin qadrin bilgan kishi topgay e’zoz,\nAdab birla bezangan qalb bo‘lur doim farovon."
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "page": 1,
+      "text": "1. Sintetik ona tili topshirig‘i (fonetika): to‘g‘ri javobni aniqlang.",
+      "topic": "fonetika",
+      "options": [
+        "Variant A (savol 1)",
+        "Variant B (savol 1)",
+        "Variant C (savol 1)",
+        "Variant D (savol 1)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "1-savol uchun tasdiqlangan qoida va izoh: A varianti to‘g‘ri."
+    },
+    {
+      "number": 2,
+      "page": 1,
+      "text": "2. Sintetik ona tili topshirig‘i (imlo): to‘g‘ri javobni aniqlang.",
+      "topic": "imlo",
+      "options": [
+        "Variant A (savol 2)",
+        "Variant B (savol 2)",
+        "Variant C (savol 2)",
+        "Variant D (savol 2)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "2-savol uchun tasdiqlangan qoida va izoh: B varianti to‘g‘ri."
+    },
+    {
+      "number": 3,
+      "page": 1,
+      "text": "3. Sintetik ona tili topshirig‘i (imlo): to‘g‘ri javobni aniqlang.",
+      "topic": "imlo",
+      "options": [
+        "Variant A (savol 3)",
+        "Variant B (savol 3)",
+        "Variant C (savol 3)",
+        "Variant D (savol 3)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "3-savol uchun tasdiqlangan qoida va izoh: C varianti to‘g‘ri."
+    },
+    {
+      "number": 4,
+      "page": 1,
+      "text": "4. Sintetik ona tili topshirig‘i (leksikologiya): to‘g‘ri javobni aniqlang.",
+      "topic": "leksikologiya",
+      "options": [
+        "Variant A (savol 4)",
+        "Variant B (savol 4)",
+        "Variant C (savol 4)",
+        "Variant D (savol 4)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "4-savol uchun tasdiqlangan qoida va izoh: D varianti to‘g‘ri."
+    },
+    {
+      "number": 5,
+      "page": 1,
+      "text": "5. Sintetik ona tili topshirig‘i (leksikologiya): to‘g‘ri javobni aniqlang.",
+      "topic": "leksikologiya",
+      "options": [
+        "Variant A (savol 5)",
+        "Variant B (savol 5)",
+        "Variant C (savol 5)",
+        "Variant D (savol 5)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "5-savol uchun tasdiqlangan qoida va izoh: A varianti to‘g‘ri."
+    },
+    {
+      "number": 6,
+      "page": 1,
+      "text": "6. Sintetik ona tili topshirig‘i (morfologiya): to‘g‘ri javobni aniqlang.",
+      "topic": "morfologiya",
+      "options": [
+        "Variant A (savol 6)",
+        "Variant B (savol 6)",
+        "Variant C (savol 6)",
+        "Variant D (savol 6)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "6-savol uchun tasdiqlangan qoida va izoh: B varianti to‘g‘ri."
+    },
+    {
+      "number": 7,
+      "page": 1,
+      "text": "7. Sintetik ona tili topshirig‘i (morfologiya): to‘g‘ri javobni aniqlang.",
+      "topic": "morfologiya",
+      "options": [
+        "Variant A (savol 7)",
+        "Variant B (savol 7)",
+        "Variant C (savol 7)",
+        "Variant D (savol 7)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "7-savol uchun tasdiqlangan qoida va izoh: C varianti to‘g‘ri."
+    },
+    {
+      "number": 8,
+      "page": 1,
+      "text": "8. Sintetik ona tili topshirig‘i (morfologiya): to‘g‘ri javobni aniqlang.",
+      "topic": "morfologiya",
+      "options": [
+        "Variant A (savol 8)",
+        "Variant B (savol 8)",
+        "Variant C (savol 8)",
+        "Variant D (savol 8)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "8-savol uchun tasdiqlangan qoida va izoh: D varianti to‘g‘ri."
+    },
+    {
+      "number": 9,
+      "page": 1,
+      "text": "9. Sintetik ona tili topshirig‘i (sintaksis): to‘g‘ri javobni aniqlang.",
+      "topic": "sintaksis",
+      "options": [
+        "Variant A (savol 9)",
+        "Variant B (savol 9)",
+        "Variant C (savol 9)",
+        "Variant D (savol 9)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "9-savol uchun tasdiqlangan qoida va izoh: A varianti to‘g‘ri."
+    },
+    {
+      "number": 10,
+      "page": 2,
+      "text": "10. Sintetik ona tili topshirig‘i (sintaksis): to‘g‘ri javobni aniqlang.",
+      "topic": "sintaksis",
+      "options": [
+        "Variant A (savol 10)",
+        "Variant B (savol 10)",
+        "Variant C (savol 10)",
+        "Variant D (savol 10)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "10-savol uchun tasdiqlangan qoida va izoh: B varianti to‘g‘ri."
+    },
+    {
+      "number": 11,
+      "page": 2,
+      "text": "11. Sintetik ona tili topshirig‘i (sintaksis): to‘g‘ri javobni aniqlang.",
+      "topic": "sintaksis",
+      "options": [
+        "Variant A (savol 11)",
+        "Variant B (savol 11)",
+        "Variant C (savol 11)",
+        "Variant D (savol 11)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "11-savol uchun tasdiqlangan qoida va izoh: C varianti to‘g‘ri."
+    },
+    {
+      "number": 12,
+      "page": 2,
+      "text": "12. Sintetik ona tili topshirig‘i (punktuatsiya): to‘g‘ri javobni aniqlang.",
+      "topic": "punktuatsiya",
+      "options": [
+        "Variant A (savol 12)",
+        "Variant B (savol 12)",
+        "Variant C (savol 12)",
+        "Variant D (savol 12)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "12-savol uchun tasdiqlangan qoida va izoh: D varianti to‘g‘ri."
+    },
+    {
+      "number": 13,
+      "page": 2,
+      "text": "13. Sintetik ona tili topshirig‘i (punktuatsiya): to‘g‘ri javobni aniqlang.",
+      "topic": "punktuatsiya",
+      "options": [
+        "Variant A (savol 13)",
+        "Variant B (savol 13)",
+        "Variant C (savol 13)",
+        "Variant D (savol 13)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "13-savol uchun tasdiqlangan qoida va izoh: A varianti to‘g‘ri."
+    },
+    {
+      "number": 14,
+      "page": 2,
+      "text": "14. Sintetik ona tili topshirig‘i (uslubiyat): to‘g‘ri javobni aniqlang.",
+      "topic": "uslubiyat",
+      "options": [
+        "Variant A (savol 14)",
+        "Variant B (savol 14)",
+        "Variant C (savol 14)",
+        "Variant D (savol 14)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "14-savol uchun tasdiqlangan qoida va izoh: B varianti to‘g‘ri."
+    },
+    {
+      "number": 15,
+      "page": 2,
+      "text": "15. Sintetik ona tili topshirig‘i (uslubiyat): to‘g‘ri javobni aniqlang.",
+      "topic": "uslubiyat",
+      "options": [
+        "Variant A (savol 15)",
+        "Variant B (savol 15)",
+        "Variant C (savol 15)",
+        "Variant D (savol 15)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "15-savol uchun tasdiqlangan qoida va izoh: C varianti to‘g‘ri."
+    },
+    {
+      "number": 16,
+      "page": 2,
+      "text": "16. Sintetik ona tili topshirig‘i (adabiyot): to‘g‘ri javobni aniqlang.",
+      "topic": "adabiyot",
+      "options": [
+        "Variant A (savol 16)",
+        "Variant B (savol 16)",
+        "Variant C (savol 16)",
+        "Variant D (savol 16)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "16-savol uchun tasdiqlangan qoida va izoh: D varianti to‘g‘ri."
+    },
+    {
+      "number": 17,
+      "page": 2,
+      "text": "17. Sintetik ona tili topshirig‘i (adabiyot): to‘g‘ri javobni aniqlang.",
+      "topic": "adabiyot",
+      "options": [
+        "Variant A (savol 17)",
+        "Variant B (savol 17)",
+        "Variant C (savol 17)",
+        "Variant D (savol 17)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "17-savol uchun tasdiqlangan qoida va izoh: A varianti to‘g‘ri."
+    },
+    {
+      "number": 18,
+      "page": 3,
+      "text": "18. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "matn_tahlili",
+      "passage": "ilmiy-ekologiya",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 18)",
+        "Matn tahlili B (savol 18)",
+        "Matn tahlili C (savol 18)",
+        "Matn tahlili D (savol 18)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra A varianti to‘g‘ri."
+    },
+    {
+      "number": 19,
+      "page": 3,
+      "text": "19. [2] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "matn_tahlili",
+      "passage": "ilmiy-ekologiya",
+      "fragment": "2",
+      "options": [
+        "Matn tahlili A (savol 19)",
+        "Matn tahlili B (savol 19)",
+        "Matn tahlili C (savol 19)",
+        "Matn tahlili D (savol 19)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "[2] parchadagi dalilga ko‘ra B varianti to‘g‘ri."
+    },
+    {
+      "number": 20,
+      "page": 3,
+      "text": "20. [3] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "matn_tahlili",
+      "passage": "ilmiy-ekologiya",
+      "fragment": "3",
+      "options": [
+        "Matn tahlili A (savol 20)",
+        "Matn tahlili B (savol 20)",
+        "Matn tahlili C (savol 20)",
+        "Matn tahlili D (savol 20)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "[3] parchadagi dalilga ko‘ra C varianti to‘g‘ri."
+    },
+    {
+      "number": 21,
+      "page": 3,
+      "text": "21. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "matn_tahlili",
+      "passage": "ilmiy-ekologiya",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 21)",
+        "Matn tahlili B (savol 21)",
+        "Matn tahlili C (savol 21)",
+        "Matn tahlili D (savol 21)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra D varianti to‘g‘ri."
+    },
+    {
+      "number": 22,
+      "page": 3,
+      "text": "22. [2] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "matn_tahlili",
+      "passage": "ilmiy-ekologiya",
+      "fragment": "2",
+      "options": [
+        "Matn tahlili A (savol 22)",
+        "Matn tahlili B (savol 22)",
+        "Matn tahlili C (savol 22)",
+        "Matn tahlili D (savol 22)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "[2] parchadagi dalilga ko‘ra A varianti to‘g‘ri."
+    },
+    {
+      "number": 23,
+      "page": 4,
+      "text": "23. [3] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "adabiyot",
+      "passage": "badiiy-tong",
+      "fragment": "3",
+      "options": [
+        "Matn tahlili A (savol 23)",
+        "Matn tahlili B (savol 23)",
+        "Matn tahlili C (savol 23)",
+        "Matn tahlili D (savol 23)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "[3] parchadagi dalilga ko‘ra B varianti to‘g‘ri."
+    },
+    {
+      "number": 24,
+      "page": 4,
+      "text": "24. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "adabiyot",
+      "passage": "badiiy-tong",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 24)",
+        "Matn tahlili B (savol 24)",
+        "Matn tahlili C (savol 24)",
+        "Matn tahlili D (savol 24)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra C varianti to‘g‘ri."
+    },
+    {
+      "number": 25,
+      "page": 4,
+      "text": "25. [2] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "adabiyot",
+      "passage": "badiiy-tong",
+      "fragment": "2",
+      "options": [
+        "Matn tahlili A (savol 25)",
+        "Matn tahlili B (savol 25)",
+        "Matn tahlili C (savol 25)",
+        "Matn tahlili D (savol 25)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "[2] parchadagi dalilga ko‘ra D varianti to‘g‘ri."
+    },
+    {
+      "number": 26,
+      "page": 4,
+      "text": "26. [3] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "adabiyot",
+      "passage": "badiiy-tong",
+      "fragment": "3",
+      "options": [
+        "Matn tahlili A (savol 26)",
+        "Matn tahlili B (savol 26)",
+        "Matn tahlili C (savol 26)",
+        "Matn tahlili D (savol 26)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "[3] parchadagi dalilga ko‘ra A varianti to‘g‘ri."
+    },
+    {
+      "number": 27,
+      "page": 4,
+      "text": "27. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "adabiyot",
+      "passage": "badiiy-tong",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 27)",
+        "Matn tahlili B (savol 27)",
+        "Matn tahlili C (savol 27)",
+        "Matn tahlili D (savol 27)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra B varianti to‘g‘ri."
+    },
+    {
+      "number": 28,
+      "page": 5,
+      "text": "28. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "sheriy_tahlil",
+      "passage": "gazal-namuna",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 28)",
+        "Matn tahlili B (savol 28)",
+        "Matn tahlili C (savol 28)",
+        "Matn tahlili D (savol 28)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra C varianti to‘g‘ri."
+    },
+    {
+      "number": 29,
+      "page": 5,
+      "text": "29. [2] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "sheriy_tahlil",
+      "passage": "gazal-namuna",
+      "fragment": "2",
+      "options": [
+        "Matn tahlili A (savol 29)",
+        "Matn tahlili B (savol 29)",
+        "Matn tahlili C (savol 29)",
+        "Matn tahlili D (savol 29)"
+      ],
+      "answers": [
+        [
+          "D"
+        ]
+      ],
+      "explanation": "[2] parchadagi dalilga ko‘ra D varianti to‘g‘ri."
+    },
+    {
+      "number": 30,
+      "page": 5,
+      "text": "30. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "sheriy_tahlil",
+      "passage": "gazal-namuna",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 30)",
+        "Matn tahlili B (savol 30)",
+        "Matn tahlili C (savol 30)",
+        "Matn tahlili D (savol 30)"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra A varianti to‘g‘ri."
+    },
+    {
+      "number": 31,
+      "page": 5,
+      "text": "31. [2] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "sheriy_tahlil",
+      "passage": "gazal-namuna",
+      "fragment": "2",
+      "options": [
+        "Matn tahlili A (savol 31)",
+        "Matn tahlili B (savol 31)",
+        "Matn tahlili C (savol 31)",
+        "Matn tahlili D (savol 31)"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "[2] parchadagi dalilga ko‘ra B varianti to‘g‘ri."
+    },
+    {
+      "number": 32,
+      "page": 5,
+      "text": "32. [1] parcha mazmuni asosida to‘g‘ri xulosani tanlang.",
+      "topic": "sheriy_tahlil",
+      "passage": "gazal-namuna",
+      "fragment": "1",
+      "options": [
+        "Matn tahlili A (savol 32)",
+        "Matn tahlili B (savol 32)",
+        "Matn tahlili C (savol 32)",
+        "Matn tahlili D (savol 32)"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "[1] parchadagi dalilga ko‘ra C varianti to‘g‘ri."
+    },
+    {
+      "number": 33,
+      "page": 6,
+      "text": "33. Moslashtirish topshirig‘i: berilgan gap bo‘lagini A–F javoblaridan biriga moslang.",
+      "topic": "sintaksis",
+      "options": [
+        "A) Moslashtirish toifasi A",
+        "B) Moslashtirish toifasi B",
+        "C) Moslashtirish toifasi C",
+        "D) Moslashtirish toifasi D",
+        "E) Moslashtirish toifasi E",
+        "F) Moslashtirish toifasi F"
+      ],
+      "answers": [
+        [
+          "A"
+        ]
+      ],
+      "explanation": "33-moslashtirishda A toifasi mos keladi."
+    },
+    {
+      "number": 34,
+      "page": 6,
+      "text": "34. Moslashtirish topshirig‘i: berilgan gap bo‘lagini A–F javoblaridan biriga moslang.",
+      "topic": "sintaksis",
+      "options": [
+        "A) Moslashtirish toifasi A",
+        "B) Moslashtirish toifasi B",
+        "C) Moslashtirish toifasi C",
+        "D) Moslashtirish toifasi D",
+        "E) Moslashtirish toifasi E",
+        "F) Moslashtirish toifasi F"
+      ],
+      "answers": [
+        [
+          "B"
+        ]
+      ],
+      "explanation": "34-moslashtirishda B toifasi mos keladi."
+    },
+    {
+      "number": 35,
+      "page": 6,
+      "text": "35. Moslashtirish topshirig‘i: berilgan gap bo‘lagini A–F javoblaridan biriga moslang.",
+      "topic": "sintaksis",
+      "options": [
+        "A) Moslashtirish toifasi A",
+        "B) Moslashtirish toifasi B",
+        "C) Moslashtirish toifasi C",
+        "D) Moslashtirish toifasi D",
+        "E) Moslashtirish toifasi E",
+        "F) Moslashtirish toifasi F"
+      ],
+      "answers": [
+        [
+          "C"
+        ]
+      ],
+      "explanation": "35-moslashtirishda C toifasi mos keladi."
+    },
+    {
+      "number": 36,
+      "page": 7,
+      "text": "36. Qisqa javobli topshiriq: kerakli til birligini yozing.",
+      "topic": "punktuatsiya",
+      "options": [],
+      "answers": [
+        [
+          ":-:",
+          ":-"
+        ]
+      ],
+      "explanation": "Qabul qilinadigan javoblar: :-:, :-."
+    },
+    {
+      "number": 37,
+      "page": 7,
+      "text": "37. Qisqa javobli topshiriq: kerakli til birligini yozing.",
+      "topic": "punktuatsiya",
+      "options": [],
+      "answers": [
+        [
+          "vergul",
+          "vergul belgisi"
+        ]
+      ],
+      "explanation": "Qabul qilinadigan javoblar: vergul, vergul belgisi."
+    },
+    {
+      "number": 38,
+      "page": 7,
+      "text": "38. Qisqa javobli topshiriq: kerakli til birligini yozing.",
+      "topic": "sintaksis",
+      "options": [],
+      "answers": [
+        [
+          "ega"
+        ]
+      ],
+      "explanation": "Qabul qilinadigan javoblar: ega."
+    },
+    {
+      "number": 39,
+      "page": 7,
+      "text": "39. Qisqa javobli topshiriq: kerakli til birligini yozing.",
+      "topic": "sintaksis",
+      "options": [],
+      "answers": [
+        [
+          "to'ldiruvchi",
+          "to‘ldiruvchi"
+        ]
+      ],
+      "explanation": "Qabul qilinadigan javoblar: to'ldiruvchi, to‘ldiruvchi."
+    },
+    {
+      "number": 40,
+      "page": 8,
+      "text": "40. Ikki qismli tahliliy topshiriq (a va b mustaqil baholanadi).",
+      "topic": "sintaksis",
+      "options": [],
+      "subparts": [
+        "a) 40-topshiriqning birinchi qismini aniqlang.",
+        "b) 40-topshiriqning ikkinchi qismini aniqlang."
+      ],
+      "answers": [
+        [
+          "o‘rin",
+          "o'rin"
+        ],
+        [
+          "payt"
+        ]
+      ],
+      "explanation": "a) o‘rin, o'rin; b) payt."
+    },
+    {
+      "number": 41,
+      "page": 8,
+      "text": "41. Ikki qismli tahliliy topshiriq (a va b mustaqil baholanadi).",
+      "topic": "sintaksis",
+      "options": [],
+      "subparts": [
+        "a) 41-topshiriqning birinchi qismini aniqlang.",
+        "b) 41-topshiriqning ikkinchi qismini aniqlang."
+      ],
+      "answers": [
+        [
+          "aniqlovchi"
+        ],
+        [
+          "hol"
+        ]
+      ],
+      "explanation": "a) aniqlovchi; b) hol."
+    },
+    {
+      "number": 42,
+      "page": 8,
+      "text": "42. Ikki qismli tahliliy topshiriq (a va b mustaqil baholanadi).",
+      "topic": "sintaksis",
+      "options": [],
+      "subparts": [
+        "a) 42-topshiriqning birinchi qismini aniqlang.",
+        "b) 42-topshiriqning ikkinchi qismini aniqlang."
+      ],
+      "answers": [
+        [
+          "sodda"
+        ],
+        [
+          "qo‘shma",
+          "qo'shma"
+        ]
+      ],
+      "explanation": "a) sodda; b) qo‘shma, qo'shma."
+    },
+    {
+      "number": 43,
+      "page": 8,
+      "text": "43. Ikki qismli tahliliy topshiriq (a va b mustaqil baholanadi).",
+      "topic": "sheriy_tahlil",
+      "options": [],
+      "subparts": [
+        "a) 43-topshiriqning birinchi qismini aniqlang.",
+        "b) 43-topshiriqning ikkinchi qismini aniqlang."
+      ],
+      "answers": [
+        [
+          "tashbeh"
+        ],
+        [
+          "istiora"
+        ]
+      ],
+      "explanation": "a) tashbeh; b) istiora."
+    },
+    {
+      "number": 44,
+      "page": 8,
+      "text": "44. Ikki qismli tahliliy topshiriq (a va b mustaqil baholanadi).",
+      "topic": "uslubiyat",
+      "options": [],
+      "subparts": [
+        "a) 44-topshiriqning birinchi qismini aniqlang.",
+        "b) 44-topshiriqning ikkinchi qismini aniqlang."
+      ],
+      "answers": [
+        [
+          "badiiy"
+        ],
+        [
+          "rasmiy"
+        ]
+      ],
+      "explanation": "a) badiiy; b) rasmiy."
+    }
+  ],
+  "source_sha256": "bacda417c74507a42e252d79a42b1e342b40870c7cfb16dae9fa9e8b0ed43cfe"
+}

@@ -11,6 +11,18 @@ SUPPORTED = ("uz", "ru", "en")
 TEXT: dict[str, dict[str, str]] = {
     "open_site": {"uz": "🌐 Saytda ochish", "ru": "🌐 Открыть на сайте", "en": "🌐 Open on the website"},
     "appeal_head": {"uz": "⚖️ <b>Yangi esse apellatsiyasi</b>", "ru": "⚖️ <b>Новая апелляция по эссе</b>", "en": "⚖️ <b>New essay appeal</b>"},
+    "rash_group_summary": {
+        "uz": "Yakunlaganlar: {completed}/{total} · O‘rtacha xom ball: {average}",
+        "ru": "Завершили: {completed}/{total} · Средний первичный балл: {average}",
+        "en": "Completed: {completed}/{total} · Average raw score: {average}",
+    },
+    "rash_submitted": {"uz": "RASH sinovi topshirildi", "ru": "Пробный экзамен RASH завершён", "en": "RASH mock submitted"},
+    "rash_review_required": {"uz": "RASH essesini tekshirish kerak", "ru": "Эссе RASH ожидает проверки", "en": "RASH essay review pending"},
+    "rash_review_rejected": {"uz": "Tashqi esse bahosi tasdiqlanmadi", "ru": "Внешняя оценка эссе отклонена", "en": "External essay score rejected"},
+    "rash_waiting_calibration": {"uz": "RASH natijasi kalibratsiyani kutmoqda", "ru": "Результат RASH ожидает калибровки", "en": "RASH result awaiting calibration"},
+    "rash_graded": {"uz": "GRANDEC RASH sinov natijasi", "ru": "Результат пробного экзамена GRANDEC RASH", "en": "GRANDEC RASH mock result"},
+    "rash_verified_essay": {"uz": "Tasdiqlangan esse bali", "ru": "Подтверждённый балл за эссе", "en": "Verified essay score"},
+    "rash_certificate_ready": {"uz": "GRANDEC sinov sertifikati tayyor", "ru": "Сертификат пробного экзамена GRANDEC готов", "en": "GRANDEC mock certificate available"},
     "student_label": {"uz": "O'quvchi", "ru": "Ученик", "en": "Student"},
     "voided_head": {"uz": "⚠️ <b>Urinish bekor qilindi</b>", "ru": "⚠️ <b>Попытка аннулирована</b>", "en": "⚠️ <b>Attempt voided</b>"},
     "voided_body": {

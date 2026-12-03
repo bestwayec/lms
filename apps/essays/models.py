@@ -937,6 +937,28 @@ class TeacherReview(models.Model):
         blank=True,
         default="",
     )
+    criterion_feedback = models.JSONField(
+        _("mezon bo'yicha izohlar (JSON)"),
+        default=dict,
+        blank=True,
+    )
+    annotations = models.JSONField(
+        _("matn ichidagi izohlar (JSON)"),
+        default=list,
+        blank=True,
+    )
+    exceptional_decision = models.CharField(
+        _("maxsus baholash qarori"),
+        max_length=32,
+        blank=True,
+        default="",
+    )
+    exceptional_reason = models.CharField(
+        _("maxsus qaror asosi"),
+        max_length=500,
+        blank=True,
+        default="",
+    )
     voice_feedback = models.FileField(
         _("ustoz audio mulohazasi"),
         upload_to="essays/audio/%Y/%m/",
@@ -957,6 +979,52 @@ class TeacherReview(models.Model):
     def __str__(self) -> str:
         teacher = self.teacher or "—"
         return f"{teacher}: {self.submission} — {self.final_score}/24"
+
+
+class EssayReviewerAssessment(models.Model):
+    """Independent per-reviewer 24-point assessment for multi-reviewer RASH grading."""
+
+    submission = models.ForeignKey(
+        EssaySubmission,
+        on_delete=models.CASCADE,
+        related_name="reviewer_assessments",
+    )
+    reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="essay_reviewer_assessments",
+    )
+    rubric_version = models.CharField(max_length=45, default="grandec-rash-24-v1")
+    criteria_scores = models.JSONField(default=dict)
+    criterion_feedback = models.JSONField(default=dict, blank=True)
+    annotations = models.JSONField(default=list, blank=True)
+    final_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(24)],
+    )
+    teacher_comments = models.TextField(blank=True, default="")
+    exceptional_decision = models.CharField(max_length=32, blank=True, default="")
+    exceptional_reason = models.CharField(max_length=500, blank=True, default="")
+    revision = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("created_at", "pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("submission", "reviewer"),
+                condition=models.Q(reviewer__isnull=False),
+                name="unique_essay_reviewer_assessment",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Reviewer {self.reviewer_id} -> submission {self.submission_id} ({self.final_score}/24)"
 
 
 # ---------------------------------------------------------------------------

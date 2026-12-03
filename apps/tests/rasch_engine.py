@@ -271,6 +271,13 @@ class RaschEngine:
         grade may be given) that fits the varchar(10) columns; whether it is an
         official or a practice result lives in ``mode`` (never in the code).
         """
+        from apps.tests.rash_policy import package_for
+
+        if attempt.test.exam_type == "national_cert" and package_for(attempt.test) is not None:
+            return RaschOutcome(
+                score=Decimal("0"), max_score=Decimal("0"), grade="",
+                explanation="Kalibratsiya kutilmoqda. Xom to‘g‘ri javoblar alohida ko‘rsatiladi.", mode=MODE_UNCALIBRATED,
+            )
         # Step 1: Update per-question counters incrementally for this attempt
         questions_to_update: list[Any] = []
         correct_questions: list[tuple[int, float, float]] = []

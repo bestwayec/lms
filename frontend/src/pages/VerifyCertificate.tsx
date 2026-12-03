@@ -15,6 +15,8 @@ interface VerifyResult {
   percentage?: string | number;
   issued_at?: string;
   status?: string;
+  kind?: 'grandec_mock';
+  level?: string;
   error?: string;
   anti_fraud?: { verified?: boolean; reason?: string };
 }
@@ -150,6 +152,7 @@ export default function VerifyCertificate() {
               ✅ {out.certificate_number}
             </p>
             <dl style={{ margin: 0, display: 'grid', gap: 6, fontSize: 14 }}>
+              {out.kind === 'grandec_mock' && <div><dt className="muted small">{t('rash_mock_certificate')}</dt><dd style={{ margin: 0 }}>{out.level}</dd></div>}
               {out.student_name && (
                 <div><dt className="muted small" style={{ display: 'inline' }}>{t('th_student')}: </dt><dd style={{ display: 'inline', margin: 0, fontWeight: 700 }}>{out.student_name}</dd></div>
               )}
@@ -179,7 +182,8 @@ export default function VerifyCertificate() {
         {out && !out.valid && (
           <div className="card" style={{ marginTop: 16 }}>
             <p className="error" style={{ margin: 0 }}>
-              ❌ {out.error || t('cert_verify_not_found')}
+              ❌ {out.status === 'superseded' ? t('rash_certificate_superseded') :
+                out.status === 'revoked' ? t('rash_certificate_revoked') : out.error || t('cert_verify_not_found')}
             </p>
             {out.certificate_number && (
               <p className="muted small" style={{ margin: '8px 0 0' }}>{out.certificate_number}</p>

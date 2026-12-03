@@ -39,6 +39,8 @@ export interface TmaQuestion {
 export interface TmaTestStart {
   attempt_id: number;
   attempt_status?: string;
+  structured_exam?: boolean;
+  result_id?: number | null;
   session_token?: string;
   test_title: string;
   test_description?: string;
@@ -72,6 +74,7 @@ export interface TmaAttemptResult extends TmaSubmitResult {
 
 export interface TmaResultItem {
   id?: number;
+  is_rash?: boolean;
   test_title: string;
   course_title?: string;
   percentage: number;
@@ -192,7 +195,7 @@ export const TmaApi = {
   tests: () => api<{ tests: TmaTestSummary[] }>('/tma/api/tests/'),
   results: () => api<{ results: TmaResultItem[] }>('/tma/api/results/'),
   startTest: (testId: number) =>
-    api<TmaTestStart>(`/tma/api/tests/${testId}/start/`, { method: 'POST', body: '{}' }),
+    api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, { method: 'POST', body: '{}' }),
   saveAnswer: (testId: number, attempt: TmaTestStart, questionId: number, answer: TmaAnswerValue, revision: number) =>
     api<{ saved: boolean; revision: number }>(`/tma/api/tests/${testId}/answer/`, {
       method: 'POST',

@@ -17,7 +17,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from apps.tests import studio_service as svc
+from apps.tests.content_integrity import ContentLocked, assert_test_duplicable
 from apps.tests.models import Test, TestAttempt
+from apps.tests.rash_policy import assigned_teacher_q, package_for
+from apps.accounts.access import is_platform_admin
 from apps.tests.studio_parser import MAX_TEXT_CHARS, parse_smart_paste
 
 
@@ -41,13 +44,38 @@ def _own_test(request, test_id: int) -> Test:
     return get_object_or_404(svc.teacher_tests(request.user), id=test_id)
 
 
+def _report_test(request, test_id):
+    from django.db.models import Q
+
+    owned = svc.teacher_tests(request.user).filter(id=test_id).first()
+    if owned:
+        return owned
+    return get_object_or_404(
+        Test.objects.filter(rash_package__isnull=False).filter(
+            Q(homework_assignments__group__teacher=request.user)
+            | Q(homework_assignments__group__isnull=True, homework_assignments__created_by=request.user)
+        ).distinct(), pk=test_id,
+    )
+
+
+def _reviewable_attempts(request, test, group=None):
+    attempts = TestAttempt.objects.select_related("student").filter(test=test, is_preview=False)
+    if package_for(test):
+        attempts = attempts.filter(voided_at__isnull=True).exclude(status=TestAttempt.Status.CANCELLED)
+        if not is_platform_admin(request.user):
+            attempts = attempts.filter(assigned_teacher_q(request.user))
+        if group is not None:
+            attempts = attempts.filter(classroom_assignment__group=group)
+    return attempts
+
+
 def _detail(test: Test) -> dict[str, Any]:
     blocks = svc.load_blocks(test)
     return {
         "test": svc.summarize_test(test),
         "blocks": blocks,
         "issues": svc.validate_blocks(svc.normalize_blocks(_without_urls(blocks))),
-        "assignments": svc.assignments_for(test),
+        "assignments": svc.assignments_for(test, teacher=test.created_by if package_for(test) else None),
         "links": svc.share_links(test),
     }
 
@@ -180,6 +208,10 @@ def studio_export_view(request, test_id: int):
     from django.http import HttpResponse
 
     test = _own_test(request, test_id)
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     csv_data = svc.export_test_questions_csv(test)
     response = HttpResponse(csv_data, content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="test_{test.id}_questions.csv"'
@@ -226,7 +258,12 @@ def studio_publish_view(request, test_id: int):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_assign_view(request, test_id: int):
-    test = _own_test(request, test_id)
+    test = svc.teacher_tests(request.user).filter(pk=test_id).first()
+    if not test:
+        test = get_object_or_404(Test.objects.filter(
+            rash_package__classroom_distribution_confirmed=True, rash_package__published_at__isnull=False,
+            rash_package__superseded_at__isnull=True, status=Test.Status.PUBLISHED,
+        ), pk=test_id)
     try:
         payload = svc.assign_test(
             user=request.user,
@@ -245,8 +282,24 @@ def studio_assign_view(request, test_id: int):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_rash_library_view(request):
+    from apps.tests.models import RashExamPackage
+
+    packages = RashExamPackage.objects.filter(
+        classroom_distribution_confirmed=True, distribution_confirmed=True, review_confirmed=True,
+        editorial_issues=[], superseded_at__isnull=True, published_at__isnull=False, test__status=Test.Status.PUBLISHED,
+    ).select_related("test")
+    return Response([
+        {"id": package.test_id, "title": package.test.title, "links": svc.share_links(package.test),
+         "assignments": svc.assignments_for(package.test, teacher=request.user)}
+        for package in packages
+    ])
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_analysis_view(request, test_id: int):
-    test = _own_test(request, test_id)
+    test = _report_test(request, test_id)
     group = None
     group_id = request.query_params.get("group")
     if group_id:
@@ -256,8 +309,9 @@ def studio_analysis_view(request, test_id: int):
             group = svc.teacher_groups(request.user).get(id=int(group_id))
         except (TypeError, ValueError, StudentGroup.DoesNotExist):
             return Response({"code": "group_not_found"}, status=404)
-    data = svc.item_analysis(test, group=group)
-    data["assignments"] = svc.assignments_for(test)
+    staff = None if is_platform_admin(request.user) else request.user
+    data = svc.item_analysis(test, group=group, teacher=staff)
+    data["assignments"] = svc.assignments_for(test) if not package_for(test) or staff is None else []
     return Response(data)
 
 
@@ -305,6 +359,10 @@ def studio_package_export_view(request, test_id: int):
     from apps.tests.package_service import export_exam_package
 
     test = _own_test(request, test_id)
+    try:
+        assert_test_duplicable(test)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     as_template = str(request.query_params.get("template") or "").lower() in ("1", "true")
     return Response(export_exam_package(test, template=as_template), status=200)
 
@@ -357,7 +415,7 @@ def studio_profile_check_view(request, test_id: int):
 
 
 def _analytics_scope(request, test_id: int):
-    test = _own_test(request, test_id)
+    test = _report_test(request, test_id)
     group = None
     group_id = request.query_params.get("group")
     if group_id:
@@ -379,7 +437,7 @@ def studio_exam_report_view(request, test_id: int):
     test, group, error = _analytics_scope(request, test_id)
     if error:
         return error
-    return Response(exam_report(test, group))
+    return Response(exam_report(test, group, teacher=None if is_platform_admin(request.user) else request.user))
 
 
 @api_view(["GET"])
@@ -388,10 +446,10 @@ def studio_student_review_view(request, test_id: int, attempt_id: int):
     """Every question of one student's attempt with the student's answer and the key."""
     from apps.tests.exam_analytics import student_review
 
-    test = _own_test(request, test_id)
-    attempt = get_object_or_404(
-        TestAttempt.objects.select_related("student"), pk=attempt_id, test=test, is_preview=False,
-    )
+    test = _report_test(request, test_id)
+    attempt = get_object_or_404(_reviewable_attempts(request, test), pk=attempt_id)
+    if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+        return Response({"code": "rash_attempt_in_progress"}, status=409)
     return Response(student_review(test, attempt))
 
 
@@ -412,14 +470,18 @@ def studio_exam_export_view(request, test_id: int):
     attempt_id = request.query_params.get("attempt")
     if attempt_id:
         try:
-            attempt = TestAttempt.objects.select_related("student").get(pk=int(attempt_id), test=test, is_preview=False)
+            attempt = _reviewable_attempts(request, test, group).get(pk=int(attempt_id))
         except (TypeError, ValueError, TestAttempt.DoesNotExist):
             return Response({"code": "attempt_not_found"}, status=404)
+        if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+            return Response({"code": "rash_attempt_in_progress"}, status=409)
         review = student_review(test, attempt)
         content, ctype, ext = export("student", fmt, f"{test.title} — {review['student']}", review)
         name = f"test-{test.pk}-attempt-{attempt.pk}.{ext}"
     else:
-        content, ctype, ext = export("group", fmt, test.title, exam_report(test, group))
+        content, ctype, ext = export(
+            "group", fmt, test.title, exam_report(test, group, teacher=None if is_platform_admin(request.user) else request.user),
+        )
         name = f"test-{test.pk}-report.{ext}"
     response = HttpResponse(content, content_type=ctype)
     response["Content-Disposition"] = f'attachment; filename="{name}"'
@@ -446,3 +508,52 @@ def studio_print_view(request, test_id: int):
     response["Content-Disposition"] = f'attachment; filename="{version_code(test)}-{kind}.pdf"'
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_convert_to_rash_view(request, test_id: int):
+    """Non-destructively convert an owned legacy Uzbek test into a draft RASH package."""
+    from apps.tests.rash_architecture import UzbekRashModeError, convert_legacy_uzbek_test_to_rash
+
+    test = _own_test(request, test_id)
+    mode = str(request.data.get("mode") or "practice").strip().lower()
+    dry_run = bool(request.data.get("dry_run", True))
+    try:
+        report = convert_legacy_uzbek_test_to_rash(
+            test,
+            request.user,
+            mode=mode,
+            dry_run=dry_run,
+            essay_title=str(request.data.get("essay_title") or ""),
+            essay_prompt=str(request.data.get("essay_prompt") or ""),
+        )
+    except UzbekRashModeError as exc:
+        return Response({"code": exc.code, "detail": str(exc)}, status=400)
+    return Response(report, status=200 if dry_run else 201)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_rash_revisions_view(request, test_id: int):
+    """GET: list RASH revision history. POST: create a new editable draft revision from a published RASH exam."""
+    from apps.tests.rash_architecture import UzbekRashModeError, create_rash_revision, list_rash_revisions
+
+    test = _own_test(request, test_id)
+    if request.method == "GET":
+        return Response({"revisions": list_rash_revisions(test)})
+    try:
+        new_test, new_pkg = create_rash_revision(
+            test,
+            request.user,
+            reason=str(request.data.get("reason") or ""),
+            new_revision=str(request.data.get("revision") or ""),
+        )
+    except UzbekRashModeError as exc:
+        return Response({"code": exc.code, "detail": str(exc)}, status=409)
+    return Response({
+        "test_id": new_test.pk,
+        "package_id": new_pkg.pk,
+        "revision": new_pkg.revision,
+        "revisions": list_rash_revisions(new_test),
+    }, status=201)

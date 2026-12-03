@@ -11,13 +11,16 @@ command -v nginx >/dev/null || { echo "nginx is required"; exit 2; }
 W="$(mktemp -d /var/tmp/lms-nginx-verify.XXXXXX)"; chmod 755 "$W"
 cleanup() { [ -f "$W/nginx.pid" ] && nginx -c "$W/nginx.conf" -s stop 2>/dev/null || true; [ -f "$W/stub.pid" ] && kill "$(cat "$W/stub.pid")" 2>/dev/null || true; rm -rf "$W"; }
 trap cleanup EXIT
-mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/lessons/attachments/2026/11" "$W/media/avatars" "$W/logs"
+mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/essays/private/evidence" "$W/media/lessons/attachments/2026/11" "$W/media/certificates/private" "$W/media/avatars" "$W/logs"
 echo -n SECRET-RECEIPT > "$W/media/receipts/2026/11/a.png"; echo -n SECRET-AUDIO > "$W/media/speaking/audio/v.wav"
 echo -n SECRET-PROOF > "$W/media/tuition/proofs/p.pdf";     echo -n SECRET-ESSAY-AUDIO > "$W/media/essays/audio/2026/11/f.wav"
+echo -n SECRET-ESSAY-EVIDENCE > "$W/media/essays/private/evidence/ev.pdf"
 echo -n SECRET-LESSON > "$W/media/lessons/attachments/2026/11/l.pdf"
+echo -n PRIVATE-MOCK-PDF > "$W/media/certificates/private/mock.pdf"
 echo -n PUBLIC-AVATAR > "$W/media/avatars/me.png"
 chmod -R a+rX "$W"
 python3 - "$CONF" "$W" <<'PY'
+import re
 import sys
 src=open(sys.argv[1]).read(); W=sys.argv[2]
 def block(start):
@@ -28,14 +31,20 @@ def block(start):
             depth-=1
             if depth==0: return src[i:k+1]
         k+=1
-parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|lessons/attachments)/"),block("location /media/ {"),block("location /_private_media/")]
-parts.append(block("location /api/ {"))
+parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|essays/private|lessons/attachments|certificates/private)/"),block("location /media/ {"),block("location /_private_media/")]
+api_location = "location /api/ {"
+parts.append(block(api_location if api_location in src else "location / {"))
+server_limit = ""
+if api_location not in src:
+    limit = re.search(r"^\s*client_max_body_size\s+([0-9]+[kKmMgG]?);", src, re.M)
+    if limit:
+        server_limit = f"client_max_body_size {limit[1]};"
 body="\n".join(parts).replace("/app/media/",W+"/media/").replace("web:8000","127.0.0.1:18081")
 open(W+"/nginx.conf","w").write(f"""worker_processes 1; pid {W}/nginx.pid; error_log {W}/logs/error.log;
 events {{ worker_connections 32; }}
 http {{ access_log off; client_body_temp_path {W}/t1; proxy_temp_path {W}/t2; fastcgi_temp_path {W}/t3; uwsgi_temp_path {W}/t4; scgi_temp_path {W}/t5;
   map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
-  server {{ listen 127.0.0.1:18080;
+  server {{ listen 127.0.0.1:18080; {server_limit}
 {body} }} }}
 """)
 open(W+"/stub.py","w").write('''
@@ -70,6 +79,8 @@ check /media/receipts/2026/11/a.png 404
 check /media/speaking/audio/v.wav 404
 check /media/tuition/proofs/p.pdf 404
 check /media/essays/audio/2026/11/f.wav 404
+check /media/essays/private/evidence/ev.pdf 404
+check /media/certificates/private/mock.pdf 404
 check //media//receipts//2026/11/a.png 404
 check //media//essays/audio/2026/11/f.wav 404
 check /media/lessons/attachments/2026/11/l.pdf 404
@@ -94,6 +105,10 @@ for route in /api/v1/tests/conversion-jobs/ /api/v1/tests/ai-convert-document/; 
   code=$(curl -s -o "$W/body" -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080$route")
   if [ "$code" = 202 ] && [ "$(cat "$W/body")" = 1500000 ]; then echo "ok   $code $route"; else echo "FAIL $code $route"; fail=1; fi
 done
+if ! grep -q 'location /api/ {' "$CONF"; then
+  # The HTTP fallback uses its server-wide 10 MB limit for every proxied path.
+  head -c 11000000 /dev/zero > "$W/upload"
+fi
 code=$(curl -s -o /dev/null -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080/api/v1/tests/unrelated/")
 if [ "$code" = 413 ]; then echo "ok   $code unrelated upload"; else echo "FAIL $code unrelated upload"; fail=1; fi
 [ "$fail" = 0 ] && echo "PRIVATE MEDIA NGINX CHECKS PASSED" || { echo "PRIVATE MEDIA NGINX CHECKS FAILED"; exit 1; }

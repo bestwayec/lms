@@ -49,6 +49,7 @@ export interface ResultListItem {
   percentage?: string | number;
   is_passed?: boolean;
   certificate_status?: string;
+  scoring_version?: string;
   grading_status?: string;
   time_taken_seconds?: number;
   calculated_at?: string;

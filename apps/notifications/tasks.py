@@ -62,6 +62,7 @@ def process_test_result_task(
         result = Result.objects.select_related(
             "student",
             "test",
+            "test__rash_package",
             "course",
             "attempt",
         ).get(id=result_id)

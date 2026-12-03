@@ -76,14 +76,19 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     # computed exactly like access_policy.normalize_audience_mode — OR-ing the raw
     # fields made every STUDENTS_ONLY test with the default audience_mode public.
     aud = effective_audience_q()
-    published_active = Q(is_active=True, status="published")
-    public_free = published_active & aud["PUBLIC_FREE"]
+    managed = Q(rash_package__isnull=False)
+    reviewed = Q(
+        rash_package__review_confirmed=True, rash_package__distribution_confirmed=True,
+        rash_package__editorial_issues=[], rash_package__published_at__isnull=False, rash_package__superseded_at__isnull=True,
+    )
+    published_active = Q(is_active=True, status="published") & (~managed | reviewed)
+    public_free = published_active & aud["PUBLIC_FREE"] & ~managed
     if not _authenticated(user):
         return queryset.filter(public_free)
 
     members = member_q(user)
-    classroom = published_active & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"]) & members
-    paid_catalog = published_active & (aud["GROUP_AND_SUBSCRIBERS"] | aud["SUBSCRIBERS_ONLY"])
+    classroom = published_active & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"] | managed) & members
+    paid_catalog = published_active & (aud["GROUP_AND_SUBSCRIBERS"] | aud["SUBSCRIBERS_ONLY"] | managed)
     allowed = public_free | classroom
     subjects = premium_test_subjects(user)
     if subjects is None:

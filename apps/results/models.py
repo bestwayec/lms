@@ -212,6 +212,8 @@ class Result(models.Model):
     def bmb_info(self) -> dict:
         from apps.tests.bmb_grading import calculate_bmb_grade
 
+        if self.scoring_version.startswith("rash:"):
+            return {"grade": "", "is_passed": False, "status": "calibration_pending"}
         return calculate_bmb_grade(
             self.percentage,
             test_score=self.objective_score or self.score,
@@ -371,6 +373,7 @@ class Certificate(models.Model):
         db_index=True,
         help_text=_("Sertifikat ma'lumotlarining kriptografik checksumi."),
     )
+    rash_revision = models.ForeignKey("tests.RashResultRevision", null=True, on_delete=models.PROTECT, related_name="+")
 
     class Meta:
         verbose_name = _("Sertifikat")
@@ -422,6 +425,14 @@ class Certificate(models.Model):
                 seq = counter.last_value
 
         return f"{prefix}{seq:06d}"
+
+
+class RashCertificateHistory(models.Model):
+    """Invalid public verification reference from an earlier mock score."""
+
+    certificate_number = models.CharField(max_length=30, unique=True)
+    revision = models.ForeignKey("tests.RashResultRevision", on_delete=models.PROTECT, related_name="+")
+    superseded_at = models.DateTimeField(auto_now_add=True)
 
 
 class CertificateNumberCounter(models.Model):

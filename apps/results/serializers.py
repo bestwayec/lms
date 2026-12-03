@@ -57,6 +57,7 @@ class ResultListSerializer(serializers.ModelSerializer):
             "time_taken_seconds",
             "calculated_at",
             "grading_status",
+            "scoring_version",
             "certificate_status",
             "bmb_grade",
             "bmb_info",
@@ -91,6 +92,7 @@ class ResultListSerializer(serializers.ModelSerializer):
 
 
 class ResultDetailSerializer(serializers.ModelSerializer):
+    rash_assessment = serializers.SerializerMethodField()
     """
     Natija detail serializer — to'liq tafsilotlar.
     Qaysi savollarda xato qilganini ko'rsatadi.
@@ -153,6 +155,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "question_details",
             "section_scores",
             "certificate_status",
+            "rash_assessment",
             "certificate_info",
             "calculated_at",
             "bmb_grade",
@@ -164,6 +167,13 @@ class ResultDetailSerializer(serializers.ModelSerializer):
 
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
+
+    def get_rash_assessment(self, obj: Result):
+        if not obj.scoring_version.startswith("rash:"):
+            return None
+        from apps.tests.rash_results import assessment_payload
+
+        return assessment_payload(obj.rash_revisions.first())
 
     def get_section_scores(self, obj: Result) -> list[dict[str, Any]]:
         """Bo'lim kesimidagi ballar (obyektiv + yozma)."""
@@ -193,7 +203,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     def get_show_estimate_notice(self, obj: Result) -> bool:
         from django.conf import settings
 
-        return bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
+        return obj.scoring_version.startswith("rash:") or bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
 
     def get_teacher_feedback(self, obj: Result) -> list[dict[str, Any]]:
         """Teacher comments attached to this attempt (homework feedback and written-task reviews)."""
@@ -222,6 +232,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         """Practice-estimate label for National Certificate and Attestation tests (never an official result)."""
         from apps.tests.exam_profiles import practice_notice
 
+        if obj.scoring_version.startswith("rash:"):
+            return None
         return practice_notice(obj.test) if obj.test_id else None
 
     def get_trial_part(self, obj: Result) -> dict[str, Any] | None:
@@ -521,6 +533,16 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         """Agar sertifikat bo'lsa, uning ma'lumotlarini qaytarish."""
         try:
             cert = obj.certificate
+            if cert.rash_revision_id:
+                from django.urls import reverse
+                from apps.certificates.services.rash import rash_certificate_current
+
+                if not rash_certificate_current(cert):
+                    return None
+                return {
+                    "certificate_number": cert.certificate_number, "status": cert.status, "issued_at": cert.issued_at,
+                    "file_url": reverse("certificates:certificate-download", args=[cert.pk]),
+                }
             return {
                 "certificate_number": cert.certificate_number,
                 "status": cert.status,
@@ -557,7 +579,9 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "group_name": group_name,
         }
 
-    def get_share_data(self, obj: Result) -> dict[str, Any]:
+    def get_share_data(self, obj: Result) -> dict[str, Any] | None:
+        if obj.scoring_version.startswith("rash:"):
+            return None
         student = obj.student
         ref_code = getattr(student, "referral_code", "") or "GRAND"
         subject = getattr(obj.test, "subject", "uzbek")

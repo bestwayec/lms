@@ -259,12 +259,19 @@ class StartAttemptService:
 
         # -- Test mavjudligini tekshirish ---------------------------------
         try:
-            test = Test.objects.get(id=test_id, is_active=True)
+            test = Test.objects.select_related("rash_package").get(id=test_id, is_active=True)
         except Test.DoesNotExist:
             logger.warning(
                 "Start attempt failed: test=%d not found or inactive", test_id
             )
             raise ValueError("Test topilmadi yoki faol emas.")
+
+        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode
+
+        try:
+            enforce_uzbek_attempt_mode(test)
+        except UzbekRashModeError as exc:
+            raise TestAccessDeniedError(str(exc)) from exc
 
         is_admin = (
             is_platform_admin(student)
@@ -310,6 +317,8 @@ class StartAttemptService:
 
         trial_part = None
         if trial:
+            if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+                raise TestAccessDeniedError("Bu imtihonda sinov qismi mavjud emas.")
             from apps.tests.trial import trial_part_for, trial_used
 
             trial_part = trial_part_for(test)
@@ -1008,6 +1017,23 @@ class ExamBridgeService:
         attempt = answer.attempt
         test = attempt.test
         exam_type = getattr(test, "exam_type", "")
+        rash = getattr(test, "rash_package", None) if exam_type == Test.ExamType.NATIONAL_CERT else None
+        if rash and rash.mode == rash.Mode.FULL:
+            from apps.tests.rash_policy import RUBRIC_VERSION, assigned_essay_reviewer
+
+            reviewer = assigned_essay_reviewer(attempt)
+            submission = EssaySubmission.objects.create(
+                student_id=student_id, topic=rash.essay_topic, essay_text=text, word_count=WordCounter.count(text),
+                max_score=24, status=EssaySubmission.Status.PENDING_TEACHER,
+                assigned_reviewer=reviewer, teacher_review_requested=True, teacher_review_reason="GRANDEC RASH",
+                group_visibility=EssaySubmission.GroupVisibility.PRIVATE, source=EssaySubmission.Source.EXAM,
+                cache_scope=EssaySubmission.CacheScope.HIGH_STAKES, submitted_at=timezone.now(),
+                raw_result={"rash_rubric": RUBRIC_VERSION},
+            )
+            bridge.essay_submission = submission
+            bridge.rubric_version = RUBRIC_VERSION
+            bridge.save(update_fields=["essay_submission", "rubric_version"])
+            return submission
         is_ielts = exam_type in (Test.ExamType.IELTS_ACADEMIC, Test.ExamType.IELTS_GENERAL)
         is_multilevel = exam_type == Test.ExamType.CEFR_MULTILEVEL
 
@@ -1166,13 +1192,9 @@ class SubmitAttemptService:
                 TestAttempt.objects.select_related(
                     "test",
                     "test__course",
+                    "test__rash_package",
                 )
-                .prefetch_related(
-                    "answers",
-                    "answers__question",
-                    "answers__selected_choices",
-                )
-                .select_for_update()
+                .select_for_update(of=("self",))
                 .get(id=attempt_id, student=student)
             )
         except TestAttempt.DoesNotExist:
@@ -1726,11 +1748,17 @@ class SubmitAttemptService:
                     for k in (question.correct_text or "").split("|")
                     if k.strip()
                 ]
-                is_correct = _evaluate_text_answer(
-                    student_answer.text_answer,
-                    raw_keys,
-                    word_limit_rule=(question.config or {}).get("word_limit_rule"),
-                )
+                if (question.config or {}).get("rash_revision"):
+                    from apps.tests.rash_policy import normalize_short_answer
+
+                    entered = normalize_short_answer(student_answer.text_answer or "")
+                    is_correct = bool(entered and entered in {normalize_short_answer(key) for key in raw_keys})
+                else:
+                    is_correct = _evaluate_text_answer(
+                        student_answer.text_answer,
+                        raw_keys,
+                        word_limit_rule=(question.config or {}).get("word_limit_rule"),
+                    )
                 question_scores.append(
                     QuestionScore(
                         question_id=question.id,
@@ -1833,14 +1861,28 @@ class SubmitAttemptService:
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
 
-                # -- Rasch 1PL continuous dynamic evaluation -----------------------
+        # -- Rasch 1PL continuous dynamic evaluation -----------------------
         from apps.tests.rasch_engine import RaschEngine
+        from apps.tests.rash_policy import package_for
+
+        rash = package_for(test) if test.exam_type == Test.ExamType.NATIONAL_CERT else None
         rasch_outcome = RaschEngine.evaluate_attempt_rasch(attempt, all_questions, answers_by_qid)
         rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
         rasch_mode = rasch_outcome.mode
 
         extra_fields: dict[str, Any] = {}
-        if attempt.trial_part_id:
+        if rash:
+            written_ids = {q.pk for q in all_questions if q.question_type == Question.QuestionType.WRITTEN}
+            objective = [row for row in question_scores if row.question_id not in written_ids]
+            total_questions = len(objective)
+            correct_count = sum(row.is_correct is True for row in objective)
+            wrong_count = sum(row.answered and row.is_correct is False for row in objective)
+            unanswered_count = sum(not row.answered for row in objective)
+            total_score = Decimal(correct_count)
+            max_score = Decimal(total_questions)
+            percentage = (total_score * 100 / max_score).quantize(Decimal("0.01")) if max_score else Decimal("0")
+            band_val, cefr_val, is_passed = None, "", False
+        elif attempt.trial_part_id:
             # One part is not a section: no 0–75 estimate, level or band.
             band_val, cefr_val = None, ""
             is_passed = False
@@ -1961,6 +2003,7 @@ class SubmitAttemptService:
         # get_or_create/update_or_create handle concurrency internally
         # (own savepoints) — never catch IntegrityError in this transaction.
         from apps.results.models import ResultSectionScore
+        version = ("rash:" + rash.revision) if rash else f"{profile.name}:{profile.version}"
 
         result, _created = Result.objects.get_or_create(
             attempt=attempt,
@@ -1981,7 +2024,7 @@ class SubmitAttemptService:
                 "objective_score": agg.objective_earned,
                 "writing_score": agg.writing_earned,
                 "scoring_profile": profile,
-                "scoring_version": f"{profile.name}:{profile.version}",
+                "scoring_version": version,
                 "rubric_version": ExamBridgeService._rubric_version(),
                 "rasch_score": rasch_score,
                 "max_rasch_score": max_rasch_score,
@@ -2006,7 +2049,7 @@ class SubmitAttemptService:
             objective_score=agg.objective_earned,
             writing_score=agg.writing_earned,
             scoring_profile=profile,
-            scoring_version=f"{profile.name}:{profile.version}",
+            scoring_version=version,
             rubric_version=ExamBridgeService._rubric_version(),
         )
         # NOTE: no refresh_from_db() here — downstream code only needs
@@ -2023,6 +2066,11 @@ class SubmitAttemptService:
                     "weight": sec.weight,
                 },
             )
+
+        if rash:
+            from apps.tests.rash_results import update_rash_result
+
+            update_rash_result(attempt.pk)
 
         logger.info(
             "Attempt graded: id=%d, score=%s/%s, pct=%s%%, passed=%s, status=%s",

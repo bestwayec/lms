@@ -68,7 +68,7 @@ export function clearTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
   // Isolate account sessions on shared devices: scrub cached exam drafts, answers, highlights & notes on logout.
-  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'exam_queue_', 'writing_studio_draft_'];
+  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'exam_queue_', 'writing_studio_draft_', 'rash-builder-draft:'];
   for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
     if (!store) continue;
     try {
@@ -1085,6 +1085,9 @@ export interface AttemptQuestionChoice {
 export interface AttemptQuestionDetail {
   question_id: number;
   question_number: number;
+  question_label?: string;
+  topic?: string;
+  fragment?: string;
   question_text: string;
   passage?: string;
   question_type: string;
@@ -3308,20 +3311,56 @@ export interface TeacherEssayCard {
   submitted_at: string | null;
 }
 
+export interface EssayInlineAnnotation {
+  quote: string;
+  comment: string;
+  criterion_id?: number | null;
+  kind?: 'note' | 'grammar' | 'style' | 'structure' | 'praise';
+}
+
 export interface TeacherEssayDetail {
   submission: TeacherEssayCard & { essay_text: string; summary: string; subject?: string; rubric_type?: string };
-  rubric_scale?: 'ielts' | 'multilevel' | 'bmb';
+  rubric_scale?: 'ielts' | 'multilevel' | 'bmb' | 'rash';
+  review_revision?: number;
   display_max?: number;
+  rubric_policy_status?: string;
   ai_criteria: { criterion_id: number; name: string; score: number; reason: string }[];
   criterion_names: Record<string, string>;
   /** Max score per criterion id (BMB 12-criterion or English rubric). */
   criterion_max?: Record<string, number>;
   existing_review: {
     criteria_scores: Record<string, number>;
+    criterion_feedback?: Record<string, string>;
+    annotations?: EssayInlineAnnotation[];
+    exceptional_decision?: string;
+    exceptional_reason?: string;
     final_score: number;
     teacher_comments: string;
     reviewed_at: string;
   } | null;
+  reviewer_assessments?: {
+    id: number;
+    reviewer_id: number | null;
+    reviewer_name: string;
+    rubric_version: string;
+    criteria_scores: Record<string, number>;
+    criterion_feedback: Record<string, string>;
+    annotations: EssayInlineAnnotation[];
+    final_score: number;
+    teacher_comments: string;
+    exceptional_decision: string;
+    exceptional_reason: string;
+    revision: number;
+    updated_at: string;
+  }[];
+  grade_history?: {
+    id: number;
+    actor_id: number | null;
+    action: string;
+    reason: string;
+    details: Record<string, unknown>;
+    created_at: string;
+  }[];
 }
 
 // Teacher essay review (/api/v1/essays/teacher/* — apps/webapi/views_essays.py, JWT).
@@ -3342,9 +3381,23 @@ export const TeacherEssays = {
     api<TeacherEssayDetail>(`/api/v1/essays/teacher/${id}/`),
   submitReview: (
     id: number | string,
-    payload: { criteria_scores: Record<number, number>; teacher_comments: string },
+    payload: {
+      criteria_scores: Record<number, number>;
+      teacher_comments: string;
+      expected_revision?: number;
+      criterion_feedback?: Record<string, string>;
+      annotations?: EssayInlineAnnotation[];
+      exceptional_decision?: string;
+      exceptional_reason?: string;
+    },
   ) =>
-    api<{ ok: boolean; final_score: number; reviewed_at: string }>(
+    api<{
+      ok: boolean;
+      final_score: number;
+      reviewed_at: string;
+      review_revision?: number;
+      reviewer_count?: number;
+    }>(
       `/api/v1/essays/teacher/${id}/review/`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),

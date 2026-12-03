@@ -275,13 +275,28 @@ def _test_scope_error(serializer, user, instance=None):
 @permission_classes([IsTeacherOrAdmin])
 def tests_view(request):
     if request.method == "POST":
+        from apps.tests.rash_architecture import UzbekRashModeError, resolve_uzbek_rash_mode
+
         ser = TestAdminSerializer(data=request.data)
         if not ser.is_valid():
             return Response(ser.errors, status=400)
+        try:
+            resolved_exam_type, resolved_category, _ = resolve_uzbek_rash_mode(
+                ser.validated_data.get("subject"),
+                exam_type=request.data.get("exam_type"),
+                assessment_category=ser.validated_data.get("assessment_category"),
+                rash_mode=request.data.get("rash_mode"),
+            )
+        except UzbekRashModeError as exc:
+            return Response({"code": exc.code, "detail": str(exc)}, status=400)
         failure = _test_scope_error(ser, request.user)
         if failure is not None:
             return failure
-        test = ser.save(created_by=request.user)
+        save_kwargs = {"created_by": request.user}
+        if (ser.validated_data.get("subject") or "").strip().lower() == "uzbek":
+            save_kwargs["exam_type"] = resolved_exam_type
+            save_kwargs["assessment_category"] = resolved_category
+        test = ser.save(**save_kwargs)
         return Response(TestAdminSerializer(test).data, status=201)
 
     base_qs = get_scoped_tests_queryset(request.user).select_related("course", "created_by")
@@ -603,7 +618,10 @@ def test_duplicate_view(request, test_id: int):
     if not scoped_qs.filter(id=test.id).exists():
         return Response({"detail": "Sizda ushbu testni nusxalash huquqi yo'q."}, status=403)
 
-    cloned = duplicate_test(test, request.user)
+    try:
+        cloned = duplicate_test(test, request.user)
+    except ContentLocked as exc:
+        return Response(exc.payload(), status=409)
     return Response(TestAdminSerializer(cloned).data, status=201)
 
 

@@ -1,3 +1,4 @@
+import RashEssayReview from '../components/RashEssayReview';
 import { useCallback, useEffect, useState } from 'react';
 import TestAddictiveResults, {
   type BranchInfoData,
@@ -99,6 +100,10 @@ interface ResultDetailData extends ResultListItem {
   objective_score?: string | number;
   writing_score?: string | number;
   scoring_version?: string;
+  rash_assessment?: {
+    state: string; score: string | null; level: string; essay_raw: string | null;
+    objective_standardized: string | null; essay_standardized: string | null; revision: number;
+  } | null;
   rubric_version?: string;
   section_scores?: SectionScoreItem[];
   subject_analysis?: SubjectAnalysisData | null;
@@ -331,7 +336,9 @@ export default function Results() {
           const pct = num(r.percentage, 0);
           const open = openId === r.id;
           // BMB grade, Rasch and "Milliy Sertifikat" labels belong to Ona tili only.
-          const bmbScale = r.test_subject !== 'english' && r.exam_type !== 'cefr_multilevel';
+          const rash = r.scoring_version?.startsWith('rash:');
+          const bmbScale = !rash && r.test_subject !== 'english' && r.exam_type !== 'cefr_multilevel';
+          const calibrationPending = r.certificate_status === 'calibration_pending';
           return (
             <div key={r.id} className="card">
               <div
@@ -392,14 +399,16 @@ export default function Results() {
                 <div style={{ textAlign: 'right' }}>
                   <p
                     className="stat-value small"
-                    style={{ color: r.is_passed || !bmbScale ? undefined : 'var(--danger)' }}
+                    style={{ color: r.is_passed || !bmbScale || calibrationPending ? undefined : 'var(--danger)' }}
                   >
                     {Math.round(pct)}%
                     {bmbScale && r.certificate_status === 'rules_unverified' && (
                       <span className="muted small"> {t('raw_score_not_official')}</span>
                     )}
                   </p>
-                  {r.grading_status === 'pending_grading' ? (
+                  {rash ? (
+                    <span className="badge blue">{t('rash_objective_raw')}</span>
+                  ) : r.grading_status === 'pending_grading' ? (
                     <span className="badge blue">{t('take_pending_title')}</span>
                   ) : bmbScale && r.certificate_status === 'rules_unverified' ? (
                     <span className="badge blue">{t('raw_score_not_official')}</span>
@@ -597,6 +606,14 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <ResultBreakdown details={detail.question_details ?? []} feedback={detail.teacher_feedback} />
       )}
 
+      {detail.rash_assessment?.state === 'final' && <aside className="result-practice-note card" role="status">
+        <strong>{t('rash_mock_result')}</strong>
+        <p className="stat-value small">{detail.rash_assessment.score} {detail.rash_assessment.level && `· ${detail.rash_assessment.level}`}</p>
+        <p className="small muted">{t('rash_objective_standardized')} {detail.rash_assessment.objective_standardized}
+          {' · '}{t('rash_essay_standardized')} {detail.rash_assessment.essay_standardized}</p>
+      </aside>}
+      {detail.scoring_version?.startsWith('rash:') && detail.rash_assessment?.state !== 'practice' && detail.attempt_id
+        && <RashEssayReview key={detail.attempt_id} attemptId={detail.attempt_id} />}
       <FeedbackPrompt />
       <TestAddictiveResults
         score={Number(detail.score ?? 0)}
@@ -615,6 +632,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         questions={detail.question_details ?? []}
         resultId={detail.id}
         testId={detail.test}
+        rashResult={Boolean(detail.scoring_version?.startsWith('rash:'))}
+        calibrationPending={detail.rash_assessment?.state === 'calibration_pending'}
         showEstimateNotice={detail.show_estimate_notice}
         onRetest={handleStartRetest}
         subjectAnalysis={detail.subject_analysis}
@@ -639,7 +658,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
           >
             <div>
               <strong style={{ color: 'var(--success-text)', fontSize: '0.95rem' }}>
-                📜 Rasmiy Elektron Sertifikat Mavjud!
+                {detail.rash_assessment ? t('rash_mock_certificate') : '📜 Rasmiy Elektron Sertifikat Mavjud!'}
               </strong>
               <p style={{ margin: '2px 0 0', fontSize: '0.85rem', color: 'var(--muted)' }}>
                 {t('mc_number')}: <strong>{detail.certificate_info.certificate_number}</strong> ({detail.certificate_info.status})

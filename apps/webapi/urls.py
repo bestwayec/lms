@@ -39,6 +39,7 @@ from apps.tests import (
     views_mistakes,
     views_omr,
     views_placement,
+    views_rash_admin,
     views_studio,
     views_teacher_inspector,
 )
@@ -46,6 +47,27 @@ from apps.tests import (
 app_name = "webapi"
 
 urlpatterns = [
+    # -- RASH Complete 1.0: Smart Builder 2.0, Universal Import, Calibration, Readiness, Certificates --
+    path("rash/builder/scaffold/", views_rash_admin.rash_builder_scaffold_view, name="rash-builder-scaffold"),
+    path("rash/builder/save/", views_rash_admin.rash_builder_save_view, name="rash-builder-create"),
+    path("rash/builder/<int:test_id>/save/", views_rash_admin.rash_builder_save_view, name="rash-builder-update"),
+    path("rash/builder/<int:test_id>/publish/", views_rash_admin.rash_builder_publish_view, name="rash-builder-publish"),
+    path("rash/builder/<int:test_id>/export/", views_rash_admin.rash_builder_export_view, name="rash-builder-export"),
+    path("rash/imports/preview/", views_rash_admin.rash_import_preview_view, name="rash-import-preview"),
+    path("rash/imports/commit/", views_rash_admin.rash_import_commit_view, name="rash-import-commit"),
+    path("rash/imports/", views_rash_admin.rash_import_history_view, name="rash-import-history"),
+    path("rash/imports/<int:record_id>/rollback/", views_rash_admin.rash_import_rollback_view, name="rash-import-rollback"),
+    path("rash/certificates/", views_rash_admin.rash_certificates_list_view, name="rash-certificates-list"),
+    path("panel/rash/readiness/", views_rash_admin.panel_rash_readiness_view, name="panel-rash-readiness"),
+    path("panel/rash/packages/<int:package_id>/calibrations/", views_rash_admin.panel_rash_package_calibrations_view, name="panel-rash-calibrations"),
+    path("panel/rash/packages/<int:package_id>/calibrations/export-cohort/", views_rash_admin.panel_rash_export_cohort_view, name="panel-rash-export-cohort"),
+    path("panel/rash/packages/<int:package_id>/calibrations/import/", views_rash_admin.panel_rash_import_calibration_view, name="panel-rash-import-calibration"),
+    path("panel/rash/packages/<int:package_id>/recalculate/", views_rash_admin.panel_rash_recalculate_view, name="panel-rash-recalculate"),
+    path("panel/rash/calibrations/<int:calibration_id>/impact/", views_rash_admin.panel_rash_calibration_impact_view, name="panel-rash-calibration-impact"),
+    path("panel/rash/calibrations/<int:calibration_id>/approve/", views_rash_admin.panel_rash_calibration_approve_view, name="panel-rash-calibration-approve"),
+    path("panel/rash/certificates/<str:number>/revoke/", views_rash_admin.panel_rash_certificate_revoke_view, name="panel-rash-cert-revoke"),
+    path("panel/rash/certificates/<int:result_id>/regenerate/", views_rash_admin.panel_rash_certificate_regenerate_view, name="panel-rash-cert-regenerate"),
+
     # -- Teacher & Student Classroom 6.0 ------------------------------------
     path("classroom/", include("apps.webapi.urls_classroom")),
 
@@ -64,6 +86,7 @@ urlpatterns = [
     path("subjects/uzbek/center/", views_learning.uzbek_center_view, name="uzbek-center"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
+    path("teacher/studio/rash-library/", views_studio.studio_rash_library_view, name="studio-rash-library"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),
     path("teacher/studio/tests/<int:test_id>/readiness/", views_studio.studio_readiness_view, name="studio-test-readiness"),
     path("teacher/studio/tests/<int:test_id>/profile-check/", views_studio.studio_profile_check_view, name="studio-test-profile-check"),
@@ -77,6 +100,8 @@ urlpatterns = [
     path("teacher/studio/tests/<int:test_id>/publish/", views_studio.studio_publish_view, name="studio-test-publish"),
     path("teacher/studio/tests/<int:test_id>/assign/", views_studio.studio_assign_view, name="studio-test-assign"),
     path("teacher/studio/tests/<int:test_id>/analysis/", views_studio.studio_analysis_view, name="studio-test-analysis"),
+    path("teacher/studio/tests/<int:test_id>/convert-to-rash/", views_studio.studio_convert_to_rash_view, name="studio-test-convert-to-rash"),
+    path("teacher/studio/tests/<int:test_id>/revisions/", views_studio.studio_rash_revisions_view, name="studio-test-revisions"),
     # -- Teacher Mistake Inspector & Test Analytics -------------------------
     path(
         "teacher/tests/<int:test_id>/analytics/",
@@ -211,6 +236,21 @@ urlpatterns = [
         "tests/mistake-vault/",
         views_mistakes.MistakeVaultView.as_view(),
         name="webapi-tests-mistake-vault",
+    ),
+    path(
+        "tests/mistake-vault/retry/",
+        views_mistakes.RetryMistakesView.as_view(),
+        name="webapi-tests-mistake-vault-retry",
+    ),
+    path(
+        "tests/mistake-vault/<int:question_id>/",
+        views_mistakes.MistakeItemActionView.as_view(),
+        name="webapi-tests-mistake-vault-item-action",
+    ),
+    path(
+        "rash/teacher/workspace/",
+        views_rash_admin.rash_teacher_workspace_view,
+        name="rash-teacher-workspace",
     ),
     path(
         "tests/placement-quiz/",

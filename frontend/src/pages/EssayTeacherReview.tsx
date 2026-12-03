@@ -6,14 +6,23 @@ import { useLang } from '../i18n/LangContext';
 import { TeacherEssays, canReviewEssays, isPlatformAdmin } from '../lib/api';
 import { PencilIcon } from '../components/icons';
 import InlineEssayHighlighter from '../components/InlineEssayHighlighter';
-import type { TeacherEssayDetail } from '../lib/api';
+import type { EssayInlineAnnotation, TeacherEssayDetail } from '../lib/api';
 
-const isScoreMissing = (val: any) => val === undefined || val === null || val === '';
+const isScoreMissing = (val: unknown) => val === undefined || val === null || val === '';
 
 const CRITERION_MAX: Record<number, number> = {
   1: 2, 2: 2, 3: 2, 4: 1.5, 5: 1.5, 6: 1.5,
   7: 2, 8: 1.5, 9: 1.5, 10: 1.5, 11: 1.5, 12: 1.5,
 };
+
+const EXCEPTIONAL_DECISIONS = [
+  { value: '', labelKey: 'rash_exc_none', fallback: 'Oddiy baholash (istisno yo‘q)' },
+  { value: 'off_topic', labelKey: 'rash_exc_off_topic', fallback: 'Mavzudan chetga chiqqan' },
+  { value: 'blank', labelKey: 'rash_exc_blank', fallback: 'Bo‘sh / yetarli matn yo‘q' },
+  { value: 'plagiarism', labelKey: 'rash_exc_plagiarism', fallback: 'Plagiat aniqlandi' },
+  { value: 'illegible', labelKey: 'rash_exc_illegible', fallback: 'O‘qib bo‘lmaydigan matn' },
+  { value: 'admin_override', labelKey: 'rash_exc_admin_override', fallback: 'Maxsus hakamlik qarori' },
+];
 
 const getScoreSteps = (cid: number, criterionMaxMap?: Record<string, number>, scale?: string) => {
   if (scale === 'ielts') {
@@ -27,13 +36,21 @@ const getScoreSteps = (cid: number, criterionMaxMap?: Record<string, number>, sc
   return out;
 };
 
-/** Single-essay teacher review (parity with legacy /essays/teacher/<id>/review/). */
+/** Single-essay teacher review (Essay Review Studio 2.0: 12-criterion rubric, inline annotations, multi-reviewer, audit history). */
 export default function EssayTeacherReview() {
   const { t } = useLang();
   const { user, loading } = useAuth();
   const { id = '' } = useParams();
   const [data, setData] = useState<TeacherEssayDetail | null>(null);
   const [scores, setScores] = useState<Record<number, number>>({});
+  const [criterionFeedback, setCriterionFeedback] = useState<Record<string, string>>({});
+  const [annotations, setAnnotations] = useState<EssayInlineAnnotation[]>([]);
+  const [newQuote, setNewQuote] = useState('');
+  const [newNote, setNewNote] = useState('');
+  const [newCriterion, setNewCriterion] = useState<string>('');
+  const [newKind, setNewKind] = useState<EssayInlineAnnotation['kind']>('note');
+  const [exceptionalDecision, setExceptionalDecision] = useState('');
+  const [exceptionalReason, setExceptionalReason] = useState('');
   const [comments, setComments] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<number | null>(null);
@@ -44,7 +61,7 @@ export default function EssayTeacherReview() {
   const [textBusy, setTextBusy] = useState(false);
   const [textSaved, setTextSaved] = useState(false);
 
-  useEffect(() => {
+  const loadDetail = () => {
     TeacherEssays.detail(id)
       .then((d) => {
         setData(d);
@@ -54,8 +71,8 @@ export default function EssayTeacherReview() {
           .sort((a, b) => a - b);
         const activeIds = criterionIds.length > 0 ? criterionIds : Array.from({ length: 12 }, (_, i) => i + 1);
         const preset: Record<number, number> = {};
-        for (const cid of activeIds) {
-          preset[cid] = 0;
+        if (d.rubric_scale !== 'rash') {
+          for (const cid of activeIds) preset[cid] = 0;
         }
         if (d.existing_review?.criteria_scores) {
           for (const [k, v] of Object.entries(d.existing_review.criteria_scores)) {
@@ -64,6 +81,10 @@ export default function EssayTeacherReview() {
             }
           }
           setComments(d.existing_review.teacher_comments || '');
+          setCriterionFeedback(d.existing_review.criterion_feedback || {});
+          setAnnotations(d.existing_review.annotations || []);
+          setExceptionalDecision(d.existing_review.exceptional_decision || '');
+          setExceptionalReason(d.existing_review.exceptional_reason || '');
         } else if (d.ai_criteria && d.ai_criteria.length > 0) {
           for (const c of d.ai_criteria) {
             if (!isScoreMissing(c.score)) {
@@ -74,6 +95,11 @@ export default function EssayTeacherReview() {
         setScores(preset);
       })
       .catch((e) => setErr(e instanceof Error ? e.message : t('err_retry_js')));
+  };
+
+  useEffect(() => {
+    loadDetail();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, t]);
 
   const criterionIds = data
@@ -119,6 +145,21 @@ export default function EssayTeacherReview() {
     }
   };
 
+  const addAnnotation = () => {
+    if (!newQuote.trim() || !newNote.trim()) return;
+    setAnnotations((prev) => [
+      ...prev,
+      {
+        quote: newQuote.trim(),
+        comment: newNote.trim(),
+        criterion_id: newCriterion ? Number(newCriterion) : null,
+        kind: newKind,
+      },
+    ]);
+    setNewQuote('');
+    setNewNote('');
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -142,12 +183,24 @@ export default function EssayTeacherReview() {
       sanitizedScores[cid] = num;
     }
 
+    if (exceptionalDecision && exceptionalReason.trim().length < 10) {
+      setErr(t('rash_reason_min10', 'Istisno qarori uchun kamida 10 ta belgili asos kiritish shart.'));
+      setBusy(false);
+      return;
+    }
+
     try {
       const r = await TeacherEssays.submitReview(id, {
         criteria_scores: sanitizedScores,
+        criterion_feedback: criterionFeedback,
+        annotations,
+        exceptional_decision: exceptionalDecision,
+        exceptional_reason: exceptionalReason.trim(),
         teacher_comments: comments,
+        expected_revision: data?.review_revision,
       });
       setSaved(r.final_score);
+      loadDetail();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : 'Failed.');
     } finally {
@@ -174,7 +227,19 @@ export default function EssayTeacherReview() {
       <p className="muted small">
         {t('score')}: {submission.total_score}/{submission.max_score} ·{' '}
         {submission.word_count} {t('essay_words')}
+        {data.rubric_scale === 'rash' && ` · RASH 24-ballik rubrika (${data.rubric_policy_status || 'awaiting_official_verification'})`}
       </p>
+
+      {data.rubric_scale === 'rash' && data.rubric_policy_status === 'awaiting_official_verification' && (
+        <div className="card" style={{ marginBottom: 12, borderLeft: '4px solid var(--amber, #d97706)' }}>
+          <p className="small">
+            {t(
+              'rash_rubric_verify_notice',
+              'Eslatma: 24 ballik 12-mezonli RASH rubrikasi versiyalangan. Rasmiy UZBMB mezon tavsiflari ishlab chiqarishda tasdiqlanishi kerak.',
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="card">
         <strong>{t('tr_essay_text')}</strong>
@@ -215,13 +280,63 @@ export default function EssayTeacherReview() {
         {textSaved && <p className="ok">{t('tr_text_saved')}</p>}
       </div>
 
+      {/* Inline Annotations Composer */}
+      <div className="card" style={{ marginTop: 12 }}>
+        <h3>{t('rash_inline_annotations', 'Matn ichidagi izohlar (Inline Annotations)')}</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 8 }}>
+          <input
+            value={newQuote}
+            onChange={(e) => setNewQuote(e.target.value)}
+            placeholder={t('rash_ann_quote', 'Essedan iqtibos / jumla')}
+          />
+          <input
+            value={newNote}
+            onChange={(e) => setNewNote(e.target.value)}
+            placeholder={t('rash_ann_comment', 'Ustoz izohi')}
+          />
+          <select value={newCriterion} onChange={(e) => setNewCriterion(e.target.value)}>
+            <option value="">{t('rash_ann_any_criterion', 'Mezon (ixtiyoriy)')}</option>
+            {activeIds.map((cid) => (
+              <option key={cid} value={cid}>#{cid} {data.criterion_names[String(cid)] ?? ''}</option>
+            ))}
+          </select>
+          <select value={newKind} onChange={(e) => setNewKind(e.target.value as EssayInlineAnnotation['kind'])}>
+            <option value="note">Note</option>
+            <option value="grammar">Grammar</option>
+            <option value="style">Style</option>
+            <option value="structure">Structure</option>
+            <option value="praise">Praise</option>
+          </select>
+          <button type="button" className="btn sm secondary" onClick={addAnnotation}>
+            + {t('rash_add_annotation', 'Izoh qo‘shish')}
+          </button>
+        </div>
+        {annotations.length > 0 && (
+          <ul style={{ marginTop: 10, display: 'grid', gap: 6, paddingLeft: 18 }}>
+            {annotations.map((ann, idx) => (
+              <li key={idx} className="small">
+                <strong>“{ann.quote}”</strong> — {ann.comment}
+                {ann.criterion_id ? ` (Mezon #${ann.criterion_id})` : ''} [{ann.kind || 'note'}]{' '}
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  onClick={() => setAnnotations((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       {saved !== null && (
-        <p className="ok">
+        <p className="ok" style={{ marginTop: 12 }}>
           {t('tr_review_saved')}: {saved}/{displayMax}
         </p>
       )}
 
-      <form onSubmit={onSubmit}>
+      <form onSubmit={onSubmit} style={{ marginTop: 16 }}>
         <h2>
           {t('tr_your_score')} — {total.toFixed(1)}/{displayMax}
         </h2>
@@ -231,8 +346,9 @@ export default function EssayTeacherReview() {
               <tr>
                 <th>#</th>
                 <th>{t('th_criterion')}</th>
-                <th>{t('tr_ai_score')}</th>
+                {data.rubric_scale !== 'rash' && <th>{t('tr_ai_score')}</th>}
                 <th>{t('tr_your_score')}</th>
+                <th>{t('rash_criterion_feedback', 'Mezon bo‘yicha izoh')}</th>
               </tr>
             </thead>
             <tbody>
@@ -240,20 +356,23 @@ export default function EssayTeacherReview() {
                 const ai = data.ai_criteria.find((c) => c.criterion_id === cid);
                 const max = data.criterion_max?.[String(cid)] ?? CRITERION_MAX[cid] ?? 2;
                 const steps = getScoreSteps(cid, data.criterion_max, data.rubric_scale);
-                const currentVal = isScoreMissing(scores[cid]) ? 0 : scores[cid];
+                const currentVal = scores[cid] ?? (data.rubric_scale === 'rash' ? '' : 0);
                 return (
                   <tr key={cid}>
                     <td>{cid}</td>
                     <td>{data.criterion_names[String(cid)] ?? ai?.name ?? '—'}</td>
-                    <td>{ai ? `${ai.score}/${max}` : `—/${max}`}</td>
+                    {data.rubric_scale !== 'rash' && <td>{ai ? `${ai.score}/${max}` : `—/${max}`}</td>}
                     <td>
                       <select
                         value={currentVal}
+                        aria-label={data.criterion_names[String(cid)]}
+                        required={data.rubric_scale === 'rash'}
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           setScores((s) => ({ ...s, [cid]: val }));
                         }}
                       >
+                        {data.rubric_scale === 'rash' && <option value="" disabled>—</option>}
                         {steps.map((v) => (
                           <option key={v} value={v}>
                             {v}
@@ -261,12 +380,50 @@ export default function EssayTeacherReview() {
                         ))}
                       </select>
                     </td>
+                    <td>
+                      <input
+                        value={criterionFeedback[String(cid)] ?? ''}
+                        onChange={(e) =>
+                          setCriterionFeedback((prev) => ({ ...prev, [String(cid)]: e.target.value }))
+                        }
+                        placeholder={t('rash_criterion_feedback_ph', 'Qisqa izoh...')}
+                        style={{ minWidth: 160 }}
+                      />
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+
+        {data.rubric_scale === 'rash' && (
+          <div className="card" style={{ marginTop: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <label className="form">
+                <span>{t('rash_exceptional_decision', 'Istisno baholash qarori')}</span>
+                <select value={exceptionalDecision} onChange={(e) => setExceptionalDecision(e.target.value)}>
+                  {EXCEPTIONAL_DECISIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {t(opt.labelKey, opt.fallback)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {exceptionalDecision && (
+                <label className="form">
+                  <span>{t('rash_exceptional_reason', 'Istisno asosi (kamida 10 belgi)')}</span>
+                  <input
+                    required
+                    minLength={10}
+                    value={exceptionalReason}
+                    onChange={(e) => setExceptionalReason(e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="form" style={{ marginTop: 16 }}>
           <label htmlFor="tr-comments">{t('tr_comments')}</label>
@@ -282,6 +439,47 @@ export default function EssayTeacherReview() {
           {busy ? '…' : t('tr_save_review')}
         </button>
       </form>
+
+      {data.reviewer_assessments && data.reviewer_assessments.length > 0 && (
+        <section className="card" style={{ marginTop: 16 }}>
+          <h3>{t('rash_multi_reviewer_title', 'Tekshiruvchilar baholari (Ko‘p hakamli tekshiruv)')}</h3>
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>{t('rash_reviewer', 'Tekshiruvchi')}</th>
+                  <th>{t('score', 'Ball')}</th>
+                  <th>{t('rash_exceptional_decision', 'Istisno')}</th>
+                  <th>{t('rash_revision', 'Versiya')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.reviewer_assessments.map((ra) => (
+                  <tr key={ra.id}>
+                    <td>{ra.reviewer_name}</td>
+                    <td>{ra.final_score}/{displayMax}</td>
+                    <td>{ra.exceptional_decision || '—'}</td>
+                    <td>v{ra.revision} · {new Date(ra.updated_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {data.grade_history && data.grade_history.length > 0 && (
+        <section className="card" style={{ marginTop: 16 }}>
+          <h3>{t('rash_grade_history', 'Baholash audit tarixi')}</h3>
+          <ul style={{ paddingLeft: 18, display: 'grid', gap: 4 }}>
+            {data.grade_history.map((ev) => (
+              <li key={ev.id} className="small muted">
+                {new Date(ev.created_at).toLocaleString()} — <strong>{ev.action}</strong>: {ev.reason}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

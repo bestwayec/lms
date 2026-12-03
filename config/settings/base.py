@@ -212,6 +212,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Site URL (for certificate verify links, etc.)
 # ---------------------------------------------------------------------------
 SITE_URL = env("SITE_URL", default="http://localhost:8000")
+RASH_MOCK_CERTIFICATES_ENABLED = env.bool("RASH_MOCK_CERTIFICATES_ENABLED", default=False)
 
 # Transactional notification outbox (apps.notifications.outbox). Rows are
 # always written; delivery runs only when this is true AND the

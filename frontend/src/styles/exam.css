@@ -378,3 +378,18 @@ html.dark .cd-cell.answered { color: #04130d; }
 @media (max-width: 420px) {
   .gx-exam-toolbar__tools button { min-width: 2.4rem; padding-inline: .45rem !important; }
 }
+
+.cd-fragment-jump {
+  min-height: 44px;
+  margin-bottom: 0.5rem;
+}
+
+.cd-fragment-marker {
+  scroll-margin-block: 5rem;
+}
+
+.cd-fragment-marker:focus {
+  outline: 2px solid var(--brand-primary);
+  background: var(--brand-tint);
+  border-radius: 3px;
+}
