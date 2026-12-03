@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { Tests as TestsApi } from '../../lib/api';
 import { useLang } from '../../i18n/LangContext';
 import CdExamInterface, { type CdAttempt } from './CdExamInterface';
@@ -10,8 +10,9 @@ import { withSyntheticStructure } from './cdAdapter';
  * runs on the CD engine: this component only loads the attempt and shows
  * loading / error / empty states around it.
  */
-export default function EnglishExamInterface({ miniApp = false }: { miniApp?: boolean }) {
+export default function EnglishExamInterface() {
   const { attemptId = '' } = useParams<{ attemptId: string }>();
+  const miniApp = useLocation().pathname.startsWith('/tma/exam/');
   const { t, lang } = useLang();
   const [retry, setRetry] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; attempt: CdAttempt | null; error: string | null } | null>(null);

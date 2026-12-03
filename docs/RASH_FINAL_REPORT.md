@@ -1,27 +1,18 @@
-# RASH Complete 1.0 handoff
+# RASH Complete 1.0 release handoff
 
-The draft starts from `3318352` on `main`. The table records implementation status for the owner brief.
+Continued the existing draft pull request on `feat/rash-complete-1-0`. Four real source packages were imported into an isolated private database. The four inspections generated 176 numbered items, 196 objective response fields, 12 passages, and four essay topics. Repeating the import created no duplicate packages. Zero packages were published.
 
-| Phase | Status | Evidence and remainder |
+| Workstream | Implementation and evidence | Release remainder |
 | --- | --- | --- |
-| 1. RASH architecture | PARTIAL | Dedicated modes and package exist. Compatibility and sole-mode enforcement for legacy Uzbek tests remain. |
-| 2. Premium content | BLOCKED | All 72 pages were inspected. Verified source transcriptions and rights are pending. |
-| 3. Passage navigation | PASS | Links target a unique numbered fragment. Ambiguous references remain unlinked. |
-| 4. Answer keys | BLOCKED | The loader and synthetic tests validate key structure. The actual keys need editorial review. |
-| 5. Answer grading | PARTIAL | Independent matching fields, a/b and exact short answers are graded. Actual manuscripts need verification. |
-| 6. Rasch standardization | BLOCKED | The live path emits raw scores and calibration pending. Approved coefficients and score conversion are absent. |
-| 7. Essay workflows | PARTIAL | Online bridge and external claims exist. Full online teacher review and history require further work and validation. |
-| 8. Rubric and final score | BLOCKED | Proposed decimal calculations are tested. Official 24-point rubric validation, versioned teacher review and live finalization remain. |
-| 9. Result lifecycle | PARTIAL | External claim transitions have revision protection and audit events. Verified final grading and supersession remain. |
-| 10. Entitlement and group access | PARTIAL | Premium and defined classroom assignments use the existing access policy. Full release scenarios remain to be verified. |
-| 11. Teacher workspace | PARTIAL | The assigned teacher can review external scores. Dedicated builder and rubric experience remain. |
-| 12. Error analytics | PARTIAL | Attempt inspection uses originating assignment scope. Dedicated content analytics and export remain. |
-| 13. Telegram group integration | BLOCKED | Native full-mock and verified notification flows remain. |
-| 14. Telegram notifications | BLOCKED | Private RASH-specific notifications and recipient verification remain. |
-| 15. Certificates | BLOCKED | Provisional results cannot issue certificates. Qualified issuance, verification and supersession require approved scores. |
-| 16. Exam UI | PARTIAL | Shared exam interface supports source fragment jumps and subpart labels. Content typography and Mini App work remain. |
-| 17. Migrations | PASS | Additive package and external essay review migrations. |
-| 18. Import | PARTIAL | Private dry run, strict source checks and draft import exist. Actual content and rich assets remain pending. |
-| 19. Security and reliability | PARTIAL | Release and access gates, audited review, PDF restrictions and revision checks exist. Complete cross-surface audit remains. |
-| 20. Verification | PARTIAL | See test report. The four actual manuscripts and native Telegram QA remain unverified. |
-| 21. Delivery | PARTIAL | Code, handoff docs and draft pull request are available for review. Release acceptance remains open. |
+| Premium content | Uzbek OCR and visual transcription for selected Premium 1 fields, layout-aware extraction for digital PDFs, private manifests and import verification | Proofread every question, complete Premium 5's unresolved keys, restore rich formatting and confirm rights |
+| Editorial review | Superuser issue queue, approve or reject recorded proposals, retained draft revisions, and verified-manifest publication gate | Confirm Premium 2 subpart mapping, Premium 6 [2]/[3], and other issue records |
+| Calibration | Private, deduplicated practice export; imported versioned item parameters, fixed-item diagnostics, reference scale and approval record | Real calibration cohort, independent item-fit and linking review, official scale limits and rounding |
+| Online and external essays | Shared autosave runner; private online and external review; 12 half-point criteria; revision history | Official rubric descriptor and exceptional-case validation, criterion-specific annotations, and a multi-reviewer workflow |
+| Final results | Raw counts, pending states, one revisioned scoring service, exact threshold evaluation, and isolated fixture verification | Real approved linked calibration; bulk recalibration of historical attempts remains manual/unimplemented |
+| Classroom access | Distinct rights setting for teacher assignment, canonical classroom entitlement checks, and scoped Studio reporting with XLSX/PDF exports | Dedicated RASH authoring and legacy Uzbek conversion remain incomplete |
+| Telegram | Mini App uses structured runner and private result screen. Transactional outbox supports private events and authorized aggregate classroom summaries | Live Telegram client and delivery QA; individually named group results remain disabled |
+| Mock certificates | Private GRANDEC PDF, QR verification, idempotent issuance, score revision supersession and audited revocation | Production issuance disabled pending authorization, calibration and rubric verification |
+| Visual QA | Six web viewport captures and synthetic Mini App essay screenshot | Actual exam manuscripts, physical keyboards and full device/connection matrix |
+| Security and delivery | Grade override and answer-leak protections, migration checks, targeted authorization, Nginx private-media coverage, and draft PR | Complete audit of remaining legacy Uzbek paths and production rollout |
+
+See the [deployment guide](RASH_DEPLOYMENT_GUIDE.md), [source audit](RASH_SOURCE_AUDIT.md), and [verification](RASH_TEST_RESULTS.md). The RASH-specific release remains unapproved. No merge or deployment was performed.

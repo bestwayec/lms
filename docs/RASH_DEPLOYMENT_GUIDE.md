@@ -15,3 +15,22 @@ This branch adds no Telegram webhook or certificate configuration. Production re
 ### Reviewing a source revision
 
 A private draft may retain empty answer fields with publication blocked. Verify each candidate against its source before setting editorial approval. Open **Django admin → Tests → Rash exam packages** as a platform superuser to inspect issues. Each decision is kept against the original manifest fingerprint. To apply approved corrections, create a new manifest with a new revision, then run the importer with `--apply --supersede-unreleased --course COURSE_ID --owner USER_ID`. The original draft and its recorded decisions remain available in the archive. The command rejects replacement of published or used packages.
+
+### Calibration and mock certificates
+
+The additional migrations add editorial history, calibration and result revisions, classroom distribution, mock certificates and Telegram outbox events. Test forward migrations on a private staging copy. Only set `classroom_rights_confirmed` in a reviewed manifest when its license includes classroom redistribution.
+
+    python manage.py export_rash_calibration_responses PRACTICE_PACKAGE_ID /private/cohort.json --key-file /private/cohort.key
+    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json
+    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply
+    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply --approve --actor ADMIN_ID --reason "Approval evidence reference"
+
+The calibration JSON combines the exported `manifest_sha256`, `synthetic` flag and `observations` with a unique `version`, `reference`, `mean`, `standard_deviation`, and exactly 49 `difficulties` keyed by question label. Keep the cohort pseudonym key and observations private. Review the Django admin calibration record before approving. Existing results can be refreshed deliberately through the `apps.tests.rash_results.update_rash_result` service. Final revisions retain the calibration they used.
+
+Leave `RASH_MOCK_CERTIFICATES_ENABLED=false` until approved. Apply the Nginx private-media rules before enabling issuance and check that /media/certificates/private/ returns 404. Review one mock certificate in staging through the authorized download API and its public verification link. Revocation retains the verification record.
+
+    python manage.py revoke_rash_certificate GRA-NUMBER --actor ADMIN_ID --reason "Documented revocation reference"
+
+Retain the existing Telegram webhook, verified account linking and outbox worker configuration. Teachers can queue a class aggregate in Studio after completion or the deadline. A verified bound chat and at least three completed learner results are required. The sender checks the original assignment and bound chat again before delivery.
+
+    python manage.py queue_rash_group_summary ASSIGNMENT_ID --teacher TEACHER_ID

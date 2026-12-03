@@ -358,6 +358,7 @@ def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(
 
     settings.RASH_MOCK_CERTIFICATES_ENABLED = True
     settings.MEDIA_ROOT = tmp_path / "private-media"
+    settings.PRIVATE_MEDIA_ACCEL_PREFIX = "/_private_media"
     cert, issued = generate_certificate(result)
     assert issued and cert.file.name.startswith("certificates/private/")
     first_number = cert.certificate_number
@@ -372,7 +373,7 @@ def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(
     client.force_authenticate(student)
     downloaded = client.get(f"/api/certificates/{cert.pk}/download/")
     assert downloaded.status_code == 200 and downloaded["Cache-Control"].startswith("private")
-    downloaded.close()
+    assert downloaded["X-Accel-Redirect"].startswith("/_private_media/certificates/private/")
     client.force_authenticate(teacher)
     revised = client.post(url, {**approval, "score": "22", "revision": 2}, format="json")
     assert revised.status_code == 200

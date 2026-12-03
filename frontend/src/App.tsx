@@ -176,7 +176,7 @@ function AnimatedRoutes() {
           <Route path="/certificates/verify/:number" element={<VerifyCertificate />} />
 
         <Route element={<ProtectedRoute />}>
-          <Route path="/tma/exam/:attemptId" element={<EnglishExamInterface miniApp />} />
+          <Route path="/tma/exam/:attemptId" element={<EnglishExamInterface />} />
           <Route path="/tma/results/:id" element={<TmaRashResult />} />
           {/* Authentic Cambridge CD-IELTS / BMB CBT Kiosk Mode (distraction-free 100vw x 100vh) */}
           <Route
