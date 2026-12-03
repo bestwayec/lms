@@ -584,10 +584,28 @@ def inspect_rash_manifest(payload: dict[str, Any], *, allow_reserved_premium: bo
         categories["invalid_config"].append({"question": 45, "message": "To‘liq RASH sinov uchun 45-esse topshirig‘i shart."})
 
     total_findings = sum(len(v) for v in categories.values())
+    blocking_cats = {"missing_questions", "incomplete_keys", "duplicate_numbers", "invalid_subparts", "broken_references", "invalid_config"}
+    flat_items: list[dict[str, Any]] = []
+    for cat, entries in categories.items():
+        sev = "blocking" if cat in blocking_cats else "warning"
+        for entry in entries:
+            flat_items.append({
+                "category": cat,
+                "severity": sev,
+                "question_number": entry.get("question"),
+                "message": entry.get("message", ""),
+            })
+    blocking_count = sum(1 for it in flat_items if it["severity"] == "blocking")
+    warning_count = sum(1 for it in flat_items if it["severity"] != "blocking")
     return {
+        "valid": bool(base["valid"] and blocking_count == 0),
         "publish_ready": bool(base["valid"] and not base["editorial_issues"] and total_findings == 0),
+        "blocking_count": blocking_count,
+        "warning_count": warning_count,
         "total_findings": total_findings,
+        "summary": base["summary"],
         "categories": categories,
+        "items": flat_items,
         "validation": base,
     }
 
@@ -595,7 +613,17 @@ def inspect_rash_manifest(payload: dict[str, Any], *, allow_reserved_premium: bo
 def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) -> dict[str, Any]:
     """Compute transparent reconciliation stats between extracted questions and separate answer keys."""
     if not key_map:
-        return {"provided": False, "matched_fields": 0, "orphan_keys": [], "unmatched_fields": []}
+        return {
+            "provided": False,
+            "total_keys_in_file": 0,
+            "total_keys_supplied": 0,
+            "matched_fields": 0,
+            "matched": 0,
+            "orphan_keys": [],
+            "unmatched_keys": [],
+            "unmatched_fields": [],
+            "missing_keys": [],
+        }
     expected: set[str] = set()
     for q in manifest.get("questions") or []:
         num = q.get("number")
@@ -610,9 +638,13 @@ def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) 
     return {
         "provided": True,
         "total_keys_in_file": len(key_map),
+        "total_keys_supplied": len(key_map),
         "matched_fields": len(matched),
+        "matched": len(matched),
         "orphan_keys": orphan[:30],
+        "unmatched_keys": orphan[:30],
         "unmatched_fields": unmatched[:30],
+        "missing_keys": unmatched[:30],
     }
 
 

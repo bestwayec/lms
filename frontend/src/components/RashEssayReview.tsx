@@ -162,6 +162,8 @@ export default function RashEssayReview({ attemptId }: { attemptId: number | str
               <option value="blank">{t('rash_exc_blank', 'Bo‘sh')}</option>
               <option value="plagiarism">{t('rash_exc_plagiarism', 'Plagiat')}</option>
               <option value="illegible">{t('rash_exc_illegible', 'O‘qib bo‘lmaydigan')}</option>
+              <option value="word_limit">{t('rash_exc_word_limit', 'So‘z meʼyori buzilgan')}</option>
+              <option value="manual_exception">{t('rash_exc_manual_exception', 'Qo‘lda kiritilgan istisno')}</option>
               <option value="admin_override">{t('rash_exc_admin_override', 'Maxsus qaror')}</option>
             </select>
           </label>

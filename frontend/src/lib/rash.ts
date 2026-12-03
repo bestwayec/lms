@@ -213,6 +213,12 @@ export interface MistakeItem {
   is_resolved: boolean;
   resolved_at: string | null;
   note: string;
+  box?: number;
+  interval_days?: number;
+  next_review_at?: string | null;
+  is_due?: boolean;
+  reviews?: number;
+  lapses?: number;
   date: string | null;
 }
 
@@ -220,10 +226,120 @@ export interface MistakeVaultData {
   unresolved_count: number;
   resolved_count: number;
   bookmarked_count: number;
+  due_count?: number;
   mastered_count: number;
+  spaced_review_intervals_days?: Record<string, number>;
   weak_topics: { topic: string; error_count: number }[];
   available_exams: { test_id: number; title: string }[];
   mistakes: MistakeItem[];
+}
+
+export interface ValidationInspectorItem {
+  category: string;
+  severity: 'blocking' | 'warning';
+  question_number: number | null;
+  message: string;
+}
+
+export interface ValidationInspectorReport {
+  valid: boolean;
+  blocking_count: number;
+  warning_count: number;
+  summary: RashValidationReport['summary'];
+  categories: Record<string, ValidationInspectorItem[]>;
+  items: ValidationInspectorItem[];
+}
+
+export interface QuestionBankItem {
+  id: number;
+  test_id: number;
+  test_title: string;
+  rash_label: string;
+  kind: 'single_choice' | 'matching' | 'short_answer';
+  topic: string;
+  text: string;
+  choices: { label: string; text: string }[];
+  correct_choice: string;
+  correct_answers: string[];
+  explanation: string;
+  passage_title: string;
+  fragment: string;
+}
+
+export interface TelegramOutboxRow {
+  id: number;
+  event: string;
+  status: string;
+  recipient_id: number;
+  recipient_email: string;
+  dedup_key: string;
+  attempts: number;
+  max_attempts: number;
+  last_error: string;
+  external_id: string;
+  next_attempt_at: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+  can_retry: boolean;
+}
+
+export interface ExamReportMatrixColumn {
+  number: string;
+  is_multipart?: boolean;
+  topic?: string;
+  question_ids?: number[];
+}
+
+export interface ExamReportMatrixRow {
+  student_id: number;
+  student?: string;
+  student_name?: string;
+  attempt_id: number;
+  result_id?: number | null;
+  accuracy?: number;
+  score?: number;
+  correct?: number;
+  correct_count?: number;
+  total?: number;
+  total_questions?: number;
+  cells: Record<string, 'correct' | 'incorrect' | 'unanswered' | 'partial_multipart'>;
+}
+
+export interface ExamReportData {
+  test_id?: number;
+  title?: string;
+  completion?: {
+    total?: number;
+    finished?: number;
+  };
+  summary?: {
+    students_attempted?: number;
+    average_percentage?: number;
+    median_percentage?: number;
+    pass_rate?: number;
+  };
+  student_question_matrix?: {
+    columns: (string | ExamReportMatrixColumn)[];
+    rows: ExamReportMatrixRow[];
+  };
+  students_needing_support?: {
+    student_id: number;
+    student?: string;
+    student_name?: string;
+    attempt_id: number;
+    accuracy?: number;
+    percentage?: number;
+    weak_topics?: string[];
+  }[];
+  topics?: { topic: string; accuracy: number; correct: number; answered: number }[];
+  questions?: {
+    question_id: number;
+    number: number;
+    rash_label?: string;
+    topic: string;
+    accuracy: number | null;
+    answered: number;
+  }[];
 }
 
 export interface RashCertificateRow {
@@ -343,6 +459,22 @@ export const RashApi = {
   builderScaffold: (mode: RashMode = 'practice', title = 'Yangi RASH imtihoni') =>
     api<RashManifest>(`/api/v1/rash/builder/scaffold/?mode=${encodeURIComponent(mode)}&title=${encodeURIComponent(title)}`),
 
+  builderInspect: (manifest: RashManifest, mode?: RashMode) =>
+    api<ValidationInspectorReport>('/api/v1/rash/builder/inspect/', {
+      method: 'POST',
+      body: JSON.stringify({ manifest, mode: mode ?? manifest.mode }),
+    }),
+
+  builderQuestionBank: (params?: { q?: string; topic?: string; kind?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set('q', params.q);
+    if (params?.topic) qs.set('topic', params.topic);
+    if (params?.kind) qs.set('kind', params.kind);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const s = qs.toString();
+    return api<{ count: number; results: QuestionBankItem[] }>(`/api/v1/rash/builder/question-bank/${s ? `?${s}` : ''}`);
+  },
+
   builderSave: (manifest: RashManifest & { create_revision?: boolean; revision_reason?: string }, testId?: number) =>
     api<{ test_id: number; package_id: number; status: string; manifest: RashManifest; validation: RashValidationReport }>(
       testId ? `/api/v1/rash/builder/${testId}/save/` : '/api/v1/rash/builder/save/',
@@ -378,6 +510,15 @@ export const RashApi = {
       import_record_id: number;
       source_format: string;
       ocr_required: boolean;
+      ocr_status?: 'not_needed' | 'ocr_extracted' | 'ocr_unavailable';
+      ocr_provider?: string;
+      key_reconciliation?: {
+        total_keys_supplied: number;
+        matched: number;
+        unmatched_keys: string[];
+        missing_keys: string[];
+      };
+      inspector?: ValidationInspectorReport;
       pages_preview: { page: number; chars: number; excerpt: string }[];
       manifest: RashManifest;
       validation: RashValidationReport;
@@ -398,6 +539,9 @@ export const RashApi = {
     }),
 
   teacherWorkspace: () => api<RashTeacherWorkspace>('/api/v1/rash/teacher/workspace/'),
+
+  examReport: (testId: number, groupId?: number | null) =>
+    api<ExamReportData>(`/api/v1/teacher/studio/tests/${testId}/report/${groupId ? `?group=${groupId}` : ''}`),
 
   liveClassroom: (homeworkId: number) =>
     api<LiveClassroomBoard>(`/api/v1/school/teacher/homeworks/${homeworkId}/live/`),
@@ -427,6 +571,22 @@ export const RashApi = {
       { method: 'PATCH', body: JSON.stringify(patch) },
     ),
 
+  recordMistakeReview: (questionId: number, remembered: boolean) =>
+    api<{
+      question_id: number;
+      remembered: boolean;
+      box: number;
+      interval_days: number;
+      next_review_at: string;
+      reviews: number;
+      lapses: number;
+      is_due: boolean;
+      is_resolved: boolean;
+    }>(`/api/v1/tests/mistake-vault/${questionId}/record-review/`, {
+      method: 'POST',
+      body: JSON.stringify({ remembered }),
+    }),
+
   retryMistakes: (body: { subject?: string; topic?: string; test_id?: number; bookmarked_only?: boolean }) =>
     api<{ has_mistakes: boolean; attempt_id?: number; total_questions?: number; message?: string }>(
       '/api/v1/tests/mistake-vault/retry/',
@@ -444,6 +604,22 @@ export const RashApi = {
 
   readiness: () => api<RashReadinessData>('/api/v1/panel/rash/readiness/'),
 
+  telegramOutbox: (params?: { status?: string; event?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set('status', params.status);
+    if (params?.event) q.set('event', params.event);
+    const qs = q.toString();
+    return api<{ counts_by_status: Record<string, number>; results: TelegramOutboxRow[] }>(
+      `/api/v1/panel/rash/telegram-outbox/${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  retryTelegramOutbox: (msgId: number, reason = 'Admin retry') =>
+    api<{ id: number; status: string; attempts: number; next_attempt_at: string }>(
+      `/api/v1/panel/rash/telegram-outbox/${msgId}/retry/`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
+
   packageCalibrations: (packageId: number) =>
     api<{
       package_id: number;
@@ -458,11 +634,23 @@ export const RashApi = {
       calibrations: CalibrationDetail[];
     }>(`/api/v1/panel/rash/packages/${packageId}/calibrations/`),
 
+  approveRubric: (packageId: number, reference: string) =>
+    api<{ rubric_approved: boolean; rubric_approval_reference: string }>(
+      `/api/v1/panel/rash/packages/${packageId}/calibrations/`,
+      { method: 'PATCH', body: JSON.stringify({ approve_rubric: true, rubric_approval_reference: reference }) },
+    ),
+
   exportCohort: (packageId: number) =>
     api<{ eligible_count: number; manifest_sha256: string; observations: unknown[]; privacy_notice: string }>(
       `/api/v1/panel/rash/packages/${packageId}/calibrations/export-cohort/`,
       { method: 'POST', body: '{}' },
     ),
+
+  estimateCalibration: (packageId: number, payload?: { version?: string; reference?: string; synthetic?: boolean; observations?: unknown[] }) =>
+    api<CalibrationDetail>(`/api/v1/panel/rash/packages/${packageId}/calibrations/estimate/`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
 
   importCalibration: (packageId: number, payload: Record<string, unknown>) =>
     api<CalibrationDetail>(`/api/v1/panel/rash/packages/${packageId}/calibrations/import/`, {
@@ -489,5 +677,11 @@ export const RashApi = {
     api<{ certificate_number: string; status: string }>(
       `/api/v1/panel/rash/certificates/${encodeURIComponent(certNumber)}/revoke/`,
       { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
+
+  regenerateCertificate: (resultId: number) =>
+    api<{ certificate_number: string; status: string; regenerated: boolean; download_url: string }>(
+      `/api/v1/panel/rash/certificates/${resultId}/regenerate/`,
+      { method: 'POST', body: '{}' },
     ),
 };

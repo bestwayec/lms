@@ -17,7 +17,7 @@ from apps.tests.rash_policy import estimate_ability
 
 
 def calibration_number(value, *, minimum, maximum):
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
         raise ValueError("A finite calibration number is required.")
     try:
         parsed = Decimal(str(value))

@@ -833,7 +833,7 @@ def rash_builder_inspect_view(request):
     data = request.data if isinstance(request.data, dict) else {}
     manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else data
     mode = str(data.get("mode") or manifest.get("mode") or "practice").strip().lower()
-    report = inspect_rash_manifest(manifest, mode=mode)
+    report = inspect_rash_manifest({**manifest, "mode": mode})
     return Response(report)
 
 

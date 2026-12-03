@@ -116,6 +116,17 @@ def update_rash_result(attempt_id, *, calibration_override=None):
             except ValueError:
                 logger.warning("RASH scale needs review for attempt %s with calibration %s.", attempt.pk, calibration.pk)
                 values["state"] = State.INVALID_SCALE
+    if package.mode == package.Mode.FULL and values["state"] in (
+        State.FINAL,
+        State.PENDING_CALIBRATION,
+        State.INVALID_SCALE,
+    ):
+        if attempt.status == TestAttempt.Status.PENDING_GRADING:
+            attempt.status = TestAttempt.Status.COMPLETED
+            attempt.save(update_fields=["status"])
+        if result.grading_status == "pending_grading":
+            result.grading_status = "graded"
+            result.save(update_fields=["grading_status"])
     if previous and all(getattr(previous, key) == value for key, value in values.items()):
         return previous
     revision = RashResultRevision.objects.create(result=result, number=previous.number + 1 if previous else 1, **values)

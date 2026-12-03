@@ -7,7 +7,7 @@ import unicodedata
 from django.db.models import F, Q
 
 
-APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´", "'"))
+APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´′ʹ", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
 RUBRIC_VERSION = "grandec-rash-24-v1"
 POLICY_VERSION = "grandec-rash-t-mock-v1"
