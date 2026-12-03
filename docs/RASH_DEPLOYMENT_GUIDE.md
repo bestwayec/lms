@@ -1,36 +1,101 @@
-# RASH deployment guide
+# RASH Complete 1.0 Deployment Guide
 
-This branch is for owner review. The additive Django migrations cover the package, release timestamp and external essay review. Apply them first in an isolated staging database and verify the migration graph before combining this work with another branch that adds migrations in the same app. The implementation adds no environment variables.
+This guide covers safe staging validation, additive migrations, Nginx private-media hardening, content import, calibration approval, mock certificate rollout, and Telegram verification for `feat/rash-complete-1-0` (PR #159).
 
-Check manifests against their private source before any write. For each library ID, use a private reviewed manifest and the matching PDF.
+---
 
-    python manage.py import_rash_practice /private/manifest.json /private/source.pdf
-    python manage.py import_rash_practice /private/manifest.json /private/source.pdf --apply --course COURSE_ID --owner USER_ID
-    python manage.py publish_rash_practice LIBRARY_ID --manifest-sha256 SHA256 --actor ADMIN_ID --reason "Editorial and rights review reference"
+## 1. Database Migrations (Additive Only)
 
-Pass `--full-draft` during import to create the full version. Use `--provisional-full` at release to select and explicitly allow the reviewed full mock with raw scores. Each library ID supports one practice draft and one full draft. Retain manuscript files, approvals and keys in private storage.
+RASH Complete 1.0 adds two additive-only migrations (zero destructive schema or data operations):
+- `apps/tests/migrations/0040_rash_complete_release_schema.py` (adds `source_origin`, `scoring_policy`, rubric approval metadata to `RashExamPackage`; private `evidence_file` and `exceptional_decision` to `RashExternalEssayScore`; bookmark/resolved/note fields to `ReviewCard`; creates `RashImportRecord`)
+- `apps/essays/migrations/0026_essay_multi_reviewer_annotations.py` (adds `criterion_feedback`, `annotations`, `exceptional_decision`, `exceptional_reason` to `TeacherReview`; creates `EssayReviewerAssessment`)
 
-This branch adds no Telegram webhook or certificate configuration. Production release depends on content and rights verification, approval of the assessment policy, and the remaining checks in the handoff report.
+Always test forward migrations on a staging snapshot before production:
 
-### Reviewing a source revision
+```bash
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py showmigrations tests essays results notifications
+python manage.py migrate --noinput
+```
 
-A private draft may retain empty answer fields with publication blocked. Verify each candidate against its source before setting editorial approval. Open **Django admin → Tests → Rash exam packages** as a platform superuser to inspect issues. Each decision is kept against the original manifest fingerprint. To apply approved corrections, create a new manifest with a new revision, then run the importer with `--apply --supersede-unreleased --course COURSE_ID --owner USER_ID`. The original draft and its recorded decisions remain available in the archive. The command rejects replacement of published or used packages.
+No new mandatory environment variables are required to boot the application. `RASH_MOCK_CERTIFICATES_ENABLED` defaults to `False`.
 
-### Calibration and mock certificates
+---
 
-The additional migrations add editorial history, calibration and result revisions, classroom distribution, mock certificates and Telegram outbox events. Test forward migrations on a private staging copy. Only set `classroom_rights_confirmed` in a reviewed manifest when its license includes classroom redistribution.
+## 2. Nginx Private-Media Hardening (Required Before Enabling Certificates or Essay Evidence)
 
-    python manage.py export_rash_calibration_responses PRACTICE_PACKAGE_ID /private/cohort.json --key-file /private/cohort.key
-    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json
-    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply
-    python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply --approve --actor ADMIN_ID --reason "Approval evidence reference"
+Both `certificates/private/` and `essays/private/` are registered in `apps/core/private_files.py` (`PRIVATE_MEDIA_PREFIXES`) and blocked from direct public `/media/` serving across all four Nginx deployment templates:
+- `nginx.conf`
+- `deploy/nginx/nginx.conf`
+- `deploy/nginx/nginx-http.conf`
+- `deploy/nginx/nginx-ssl.conf`
 
-The calibration JSON combines the exported `manifest_sha256`, `synthetic` flag and `observations` with a unique `version`, `reference`, `mean`, `standard_deviation`, and exactly 49 `difficulties` keyed by question label. Keep the cohort pseudonym key and observations private. Review the Django admin calibration record before approving. Existing results can be refreshed deliberately through the `apps.tests.rash_results.update_rash_result` service. Final revisions retain the calibration they used.
+Verify every Nginx template locally or in CI before reload:
 
-Leave `RASH_MOCK_CERTIFICATES_ENABLED=false` until approved. Apply the Nginx private-media rules before enabling issuance and check that /media/certificates/private/ returns 404. Review one mock certificate in staging through the authorized download API and its public verification link. Revocation retains the verification record.
+```bash
+for cfg in nginx.conf deploy/nginx/nginx.conf deploy/nginx/nginx-http.conf deploy/nginx/nginx-ssl.conf; do
+  bash deploy/scripts/verify_private_media_nginx.sh "$cfg"
+done
+```
 
-    python manage.py revoke_rash_certificate GRA-NUMBER --actor ADMIN_ID --reason "Documented revocation reference"
+Confirm in staging that direct requests to `/media/certificates/private/...` and `/media/essays/private/evidence/...` return `404`, while authenticated API downloads return `200` via internal `X-Accel-Redirect` with `Cache-Control: private, no-store`.
 
-Retain the existing Telegram webhook, verified account linking and outbox worker configuration. Teachers can queue a class aggregate in Studio after completion or the deadline. A verified bound chat and at least three completed learner results are required. The sender checks the original assignment and bound chat again before delivery.
+---
 
-    python manage.py queue_rash_group_summary ASSIGNMENT_ID --teacher TEACHER_ID
+## 3. Authorized Content Import & Publication
+
+Use either the web UI (`/teacher/rash-builder` → **Universal Import**) or the private CLI importer for owner-supplied Premium packages. See [`docs/RASH_IMPORT_GUIDE.md`](RASH_IMPORT_GUIDE.md) for the complete `rash-manifest-1.0` schema and workflow:
+
+```bash
+python manage.py import_rash_practice /private/manifest.json /private/source.pdf --full-draft
+python manage.py import_rash_practice /private/manifest.json /private/source.pdf --full-draft --apply --course COURSE_ID --owner USER_ID
+python manage.py publish_rash_practice LIBRARY_ID --manifest-sha256 SHA256 --actor ADMIN_ID --reason "Editorial and rights review reference"
+```
+
+Safe legacy Uzbek exam conversion (preserves original test and historical attempts):
+
+```bash
+python manage.py convert_legacy_uzbek_to_rash TEST_ID --mode practice
+python manage.py convert_legacy_uzbek_to_rash TEST_ID --mode practice --apply
+```
+
+---
+
+## 4. Calibration & Authorized Recalculation
+
+Calibration can be managed through the **Admin RASH Control Center** (`/panel/rash` → **Calibration**) or via CLI:
+
+```bash
+python manage.py export_rash_calibration_responses PRACTICE_PACKAGE_ID /private/cohort.json --key-file /private/cohort.key
+python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json
+python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply
+python manage.py import_rash_calibration FULL_PACKAGE_ID /private/calibration.json --apply --approve --actor ADMIN_ID --reason "Approval evidence reference"
+```
+
+Before applying a new calibration to existing results, run **Impact Preview** (`GET /api/v1/panel/rash/calibrations/<id>/impact/`) and **Dry-Run Recalculation** (`POST /api/v1/panel/rash/packages/<id>/recalculate/` with `dry_run: true`) in `/panel/rash`. Synthetic calibration profiles (`synthetic=True`) must never be approved in production.
+
+---
+
+## 5. GRANDEC Mock Certificates
+
+- Keep `RASH_MOCK_CERTIFICATES_ENABLED=false` until content rights, real-cohort calibration, official rubric policy, and Nginx private-media checks are signed off.
+- Once enabled, review one generated GRANDEC mock certificate PDF via the authenticated download endpoint and verify its public QR page (`/verify/<number>`).
+- Revoke any compromised certificate with an immutable audit record via `/panel/rash` → **Mock Certificates** or:
+
+```bash
+python manage.py revoke_rash_certificate CERT_NUMBER --actor ADMIN_ID --reason "Documented revocation reference"
+```
+
+---
+
+## 6. Telegram Bot & Mini App
+
+- Retain existing Telegram webhook, verified account linking, and outbox worker configuration.
+- Teachers can queue configurable aggregate classroom summaries (with optional top missed topics and pending review counts; never exposing individual student scores) from `/teacher/rash` or via:
+
+```bash
+python manage.py queue_rash_group_summary ASSIGNMENT_ID --teacher TEACHER_ID
+```
+
+- Automated tests never send live Telegram API calls; verify one live private card, one aggregate group card, and one Mini App session in staging before production rollout.

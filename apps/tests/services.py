@@ -1194,11 +1194,6 @@ class SubmitAttemptService:
                     "test__course",
                     "test__rash_package",
                 )
-                .prefetch_related(
-                    "answers",
-                    "answers__question",
-                    "answers__selected_choices",
-                )
                 .select_for_update(of=("self",))
                 .get(id=attempt_id, student=student)
             )

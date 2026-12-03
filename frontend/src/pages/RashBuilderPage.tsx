@@ -351,14 +351,14 @@ export default function RashBuilderPage() {
       {error && <div className="studio-alert is-bad" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
       {statusMsg && <div className="studio-alert" role="status" style={{ marginBottom: 12 }}>{statusMsg}</div>}
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <button type="button" className={`btn sm ${tab === 'builder' ? 'primary' : 'secondary'}`} onClick={() => setTab('builder')}>
+      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+        <button type="button" role="tab" aria-selected={tab === 'builder'} className={`btn sm ${tab === 'builder' ? 'primary' : 'secondary'}`} onClick={() => setTab('builder')}>
           {t('rash_tab_builder', 'RASH Konstruktor (44/49)')}
         </button>
-        <button type="button" className={`btn sm ${tab === 'import' ? 'primary' : 'secondary'}`} onClick={() => setTab('import')}>
+        <button type="button" role="tab" aria-selected={tab === 'import'} className={`btn sm ${tab === 'import' ? 'primary' : 'secondary'}`} onClick={() => setTab('import')}>
           {t('rash_tab_import', 'Universal Import')}
         </button>
-        <button type="button" className={`btn sm ${tab === 'revisions' ? 'primary' : 'secondary'}`} onClick={() => setTab('revisions')}>
+        <button type="button" role="tab" aria-selected={tab === 'revisions'} className={`btn sm ${tab === 'revisions' ? 'primary' : 'secondary'}`} onClick={() => setTab('revisions')}>
           {t('rash_tab_revisions', 'Versiya tarixi')} ({revisions.length})
         </button>
       </div>

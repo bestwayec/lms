@@ -151,11 +151,20 @@ def test_uzbek_rash_only_mode_enforcement_and_safe_legacy_conversion():
     assert chem.status_code == 201
     assert Test.objects.get(pk=chem.data["test"]["id"]).subject == "chemistry"
 
-    # Attempt start blocks Uzbek test misconfigured with IELTS exam_type
+    # Attempt start blocks RASH-packaged Uzbek test misconfigured with IELTS exam_type
     course = _get_or_create_mock_course(teacher)
     bad_test = Test.objects.create(
         course=course, created_by=teacher, title="Bad Uzbek", subject="uzbek",
         exam_type=Test.ExamType.IELTS_ACADEMIC, status=Test.Status.PUBLISHED, is_active=True,
+    )
+    from apps.essays.models import EssayTopic
+
+    bad_topic = EssayTopic.objects.create(title="Bad Rash Topic", description="Prompt", is_active=False)
+    RashExamPackage.objects.create(
+        test=bad_test, essay_topic=bad_topic, identifier="bad-misconfigured-rash",
+        mode=RashExamPackage.Mode.PRACTICE, revision="v1",
+        source_digest="b" * 64, manifest_digest="c" * 64,
+        review_confirmed=True, distribution_confirmed=True,
     )
     sclient = _client(student)
     assert sclient.post(f"/api/tests/{bad_test.pk}/start/").status_code in (400, 403)

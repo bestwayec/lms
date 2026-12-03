@@ -111,8 +111,20 @@ def resolve_uzbek_rash_mode(
 
 
 def enforce_uzbek_attempt_mode(test: Test) -> None:
-    """Reject starting an Uzbek examination configured in a non-RASH foreign mode."""
-    if is_uzbek_subject(test.subject) and test.exam_type in FORBIDDEN_UZBEK_EXAM_TYPES:
+    """Enforce valid RASH mode at attempt start without breaking legacy English tests.
+
+    Note: ``Test.subject`` historically defaulted to ``"uzbek"``, so existing
+    IELTS/CEFR English mocks without a ``RashExamPackage`` may still carry the
+    default subject column. Creation endpoints (``resolve_uzbek_rash_mode``)
+    strictly block creating new Uzbek exams in foreign modes, while attempt
+    start enforces strict RASH invariants on every RASH-packaged examination.
+    """
+    from apps.tests.rash_policy import package_for
+
+    pkg = package_for(test)
+    if pkg is None:
+        return
+    if test.exam_type != Test.ExamType.NATIONAL_CERT or pkg.mode not in UZBEK_RASH_MODES:
         raise UzbekRashModeError(
             "uzbek_rash_mode_only",
             "Ona tili va adabiyot imtihoni noto'g'ri formatda sozlangan; faqat RASH rejimi ruxsat etiladi.",
