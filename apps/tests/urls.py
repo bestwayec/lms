@@ -19,6 +19,7 @@ app_name = "tests"
 
 urlpatterns = [
     path("attempts/<int:attempt_id>/rash-external-essay/", views_rash.external_essay_view, name="rash-external-essay"),
+    path("attempts/<int:attempt_id>/rash-external-essay/evidence/", views_rash.external_essay_evidence_view, name="rash-external-essay-evidence"),
     path("rash/assignments/<int:assignment_id>/telegram-summary/", views_rash.group_summary_view, name="rash-group-summary"),
     # -- Teacher Mistake Inspector & Analytics ---------------------------------
     path(
@@ -224,6 +225,16 @@ urlpatterns = [
         "mistake-vault/",
         views_mistakes.MistakeVaultView.as_view(),
         name="mistake-vault",
+    ),
+    path(
+        "mistake-vault/retry/",
+        views_mistakes.RetryMistakesView.as_view(),
+        name="mistake-vault-retry",
+    ),
+    path(
+        "mistake-vault/<int:question_id>/",
+        views_mistakes.MistakeItemActionView.as_view(),
+        name="mistake-vault-item-action",
     ),
     # -- English IELTS & CEFR Evidence & Writing Evaluator --------------------
     path(

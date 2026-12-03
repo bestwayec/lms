@@ -10,6 +10,46 @@ from django.db.models import F, Q
 APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
 RUBRIC_VERSION = "grandec-rash-24-v1"
+POLICY_VERSION = "grandec-rash-t-mock-v1"
+DEFAULT_SCORING_POLICY = {
+    "policy_version": POLICY_VERSION,
+    "rubric_version": RUBRIC_VERSION,
+    "rounding": "ROUND_HALF_UP",
+    "decimal_places": 2,
+    "levels": [[minimum, name] for minimum, name in LEVELS],
+}
+EXCEPTIONAL_ESSAY_DECISIONS = (
+    "",
+    "off_topic",
+    "blank",
+    "illegible",
+    "word_limit",
+    "plagiarism",
+    "manual_exception",
+)
+
+
+def resolve_scoring_policy(package=None) -> dict:
+    """Return validated, versioned scoring policy (thresholds + rounding) for a package."""
+    custom = (getattr(package, "scoring_policy", None) or {}) if package is not None else {}
+    raw_levels = custom.get("levels") or DEFAULT_SCORING_POLICY["levels"]
+    levels: list[tuple[Decimal, str]] = []
+    for entry in raw_levels:
+        if isinstance(entry, (list, tuple)) and len(entry) == 2:
+            levels.append((Decimal(str(entry[0])), str(entry[1])))
+    if not levels:
+        levels = [(Decimal(str(m)), name) for m, name in LEVELS]
+    levels.sort(key=lambda pair: pair[0], reverse=True)
+    decimal_places = int(custom.get("decimal_places", 2))
+    if not 0 <= decimal_places <= 4:
+        decimal_places = 2
+    return {
+        "policy_version": str(custom.get("policy_version") or POLICY_VERSION)[:45],
+        "rubric_version": str(custom.get("rubric_version") or RUBRIC_VERSION)[:45],
+        "rounding": str(custom.get("rounding") or "ROUND_HALF_UP"),
+        "decimal_places": decimal_places,
+        "levels": levels,
+    }
 
 
 def normalize_short_answer(text):
@@ -35,16 +75,18 @@ def standardized_essay_score(value):
     return Decimal(27) + 2 * raw if raw else Decimal(0)
 
 
-def combine_reviewed_scores(standardized_test, verified_essay):
+def combine_reviewed_scores(standardized_test, verified_essay, *, policy=None):
     """Combine verified scale inputs. Callers must resolve calibration before invoking."""
     if standardized_test is None or verified_essay is None:
         return None
+    resolved = policy if isinstance(policy, dict) and "levels" in policy else resolve_scoring_policy(None)
     test_score = Decimal(str(standardized_test))
     if not test_score.is_finite() or not 0 <= test_score <= 100:
         raise ValueError("Invalid standardized test score.")
     exact = (test_score + standardized_essay_score(verified_essay)) / 2
-    score = exact.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    level = next((name for minimum, name in LEVELS if exact >= minimum), "")
+    quant = Decimal("1").scaleb(-resolved["decimal_places"])
+    score = exact.quantize(quant, rounding=ROUND_HALF_UP)
+    level = next((name for minimum, name in resolved["levels"] if exact >= minimum), "")
     return score, level
 
 

@@ -22,6 +22,7 @@ from .models import (
     RashCalibration,
     RashEditorialDecision,
     RashExamPackage,
+    RashImportRecord,
     ReadingPassage,
     StudentAnswer,
     Test,
@@ -45,9 +46,10 @@ class RashSuperuserAdmin(admin.ModelAdmin):
 
 @admin.register(RashExamPackage)
 class RashExamPackageAdmin(RashSuperuserAdmin):
-    list_display = ("identifier", "mode", "revision", "review_confirmed", "distribution_confirmed", "published_at")
-    fields = ("identifier", "mode", "test", "revision", "source_digest", "manifest_digest", "attribution",
+    list_display = ("identifier", "mode", "source_origin", "revision", "review_confirmed", "distribution_confirmed", "published_at")
+    fields = ("identifier", "mode", "source_origin", "test", "revision", "source_digest", "manifest_digest", "attribution",
               "review_confirmed", "distribution_confirmed", "classroom_distribution_confirmed",
+              "scoring_policy", "rubric_approved_at", "rubric_approved_by", "rubric_approval_reference",
               "published_at", "supersedes", "superseded_at", "issue_review")
     readonly_fields = fields
 
@@ -63,6 +65,18 @@ class RashExamPackageAdmin(RashSuperuserAdmin):
             ((issue, url, obj.pk, urlencode({"value": issue}).removeprefix("value="))
              for issue in obj.editorial_issues),
         )
+
+
+@admin.register(RashImportRecord)
+class RashImportRecordAdmin(RashSuperuserAdmin):
+    list_display = ("id", "filename", "source_format", "mode", "dry_run", "status", "actor", "created_at")
+    list_filter = ("source_format", "mode", "status", "dry_run")
+    fields = ("actor", "source_format", "filename", "source_digest", "manifest_digest", "mode",
+              "dry_run", "status", "package", "summary", "issues", "created_at", "rolled_back_at")
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
 
 
 class RashEditorialDecisionForm(forms.ModelForm):

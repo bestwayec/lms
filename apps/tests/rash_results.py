@@ -1,25 +1,35 @@
 """Persist one authoritative, revisioned RASH assessment beside the raw result."""
 
+from collections import Counter
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 from django.db import transaction
 
-from apps.essays.models import EssaySubmission
+from apps.accounts.models import AdministrativeAuditEvent
+from apps.essays.models import EssayReviewerAssessment, EssaySubmission
 from apps.results.models import Result
-from apps.tests.models import ExamWrittenBridge, RashCalibration, RashExternalEssayScore, RashResultRevision, StudentAnswer, TestAttempt
+from apps.tests.models import ExamWrittenBridge, RashCalibration, RashExamPackage, RashExternalEssayScore, RashResultRevision, StudentAnswer, TestAttempt
 from apps.tests.rash_calibration import objective_questions
-from apps.tests.rash_policy import LEVELS, RUBRIC_VERSION, essay_score, estimate_ability, package_for, standardized_essay_score
+from apps.tests.rash_policy import (
+    POLICY_VERSION,
+    RUBRIC_VERSION,
+    essay_score,
+    estimate_ability,
+    package_for,
+    resolve_scoring_policy,
+    standardized_essay_score,
+)
 
 logger = logging.getLogger(__name__)
-POLICY_VERSION = "grandec-rash-t-mock-v1"
 State = RashResultRevision.State
 ROUNDING = Decimal("0.01")
 
 
-def scale_mock_result(responses, calibration, essay_assessments):
+def scale_mock_result(responses, calibration, essay_assessments, *, policy=None):
     """Evaluate a fixed-item response vector and independently converted essay grades."""
+    resolved = policy if isinstance(policy, dict) and "levels" in policy else resolve_scoring_policy(None)
     theta = estimate_ability(responses, calibration.difficulties)
     if theta is None or set(responses) != set(calibration.difficulties) or None in responses.values():
         raise ValueError("The approved calibration does not match this response vector.")
@@ -30,15 +40,18 @@ def scale_mock_result(responses, calibration, essay_assessments):
         raise ValueError("A verified essay score is required.")
     essay = sum(standardized_essay_score(score) for score in essay_assessments) / len(essay_assessments)
     final = (objective + essay) / 2
-    level = next((level for minimum, level in LEVELS if final >= minimum), "")
+    level = next((level for minimum, level in resolved["levels"] if final >= minimum), "")
+    quant = Decimal("1").scaleb(-resolved["decimal_places"])
     return {
-        "objective_standardized": objective.quantize(ROUNDING, rounding=ROUND_HALF_UP),
-        "essay_standardized": essay.quantize(ROUNDING, rounding=ROUND_HALF_UP),
-        "score": final.quantize(ROUNDING, rounding=ROUND_HALF_UP), "level": level,
+        "objective_standardized": objective.quantize(quant, rounding=ROUND_HALF_UP),
+        "essay_standardized": essay.quantize(quant, rounding=ROUND_HALF_UP),
+        "score": final.quantize(quant, rounding=ROUND_HALF_UP),
+        "level": level,
     }
 
 
 def _verified_essay(attempt):
+    """Return (state, display_essay_raw, essay_revision, reviewer_scores_list)."""
     bridge = ExamWrittenBridge.objects.filter(attempt=attempt, essay_submission__isnull=False).select_related(
         "essay_submission", "essay_submission__teacher_review",
     ).first()
@@ -46,43 +59,56 @@ def _verified_essay(attempt):
         submission = bridge.essay_submission
         review = getattr(submission, "teacher_review", None)
         if submission.status == EssaySubmission.Status.TEACHER_REVIEWED and review and bridge.rubric_version == RUBRIC_VERSION:
-            return State.PENDING_CALIBRATION, essay_score(review.final_score), submission.raw_result.get("rash_review_revision")
-        return State.PENDING_ESSAY, None, None
+            multi = list(
+                EssayReviewerAssessment.objects.filter(
+                    submission=submission, rubric_version=RUBRIC_VERSION,
+                ).values_list("final_score", flat=True)
+            )
+            scores = [essay_score(s) for s in multi] if multi else [essay_score(review.final_score)]
+            avg_raw = (sum(scores) / len(scores)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+            return State.PENDING_CALIBRATION, avg_raw, submission.raw_result.get("rash_review_revision"), scores
+        return State.PENDING_ESSAY, None, None, []
     external = RashExternalEssayScore.objects.filter(attempt=attempt).first()
     if external and external.status == RashExternalEssayScore.Status.APPROVED:
-        return State.PENDING_CALIBRATION, essay_score(external.verified_score), external.revision
+        verified = essay_score(external.verified_score)
+        return State.PENDING_CALIBRATION, verified, external.revision, [verified]
     if external and external.status == RashExternalEssayScore.Status.REJECTED:
-        return State.REJECTED_ESSAY, None, external.revision
-    return State.PENDING_ESSAY, None, external.revision if external else None
+        return State.REJECTED_ESSAY, None, external.revision, []
+    return State.PENDING_ESSAY, None, external.revision if external else None, []
 
 
 @transaction.atomic
-def update_rash_result(attempt_id):
-    attempt = TestAttempt.objects.select_for_update(of=("self",)).select_related("test").get(pk=attempt_id)
+def update_rash_result(attempt_id, *, calibration_override=None):
+    attempt = TestAttempt.objects.select_for_update(of=("self",)).select_related("test", "test__rash_package").get(pk=attempt_id)
     package = package_for(attempt.test)
     if not package or not package.is_released or attempt.is_preview or attempt.voided_at:
         return None
     result = Result.objects.filter(attempt=attempt).first()
     if result is None:
         return None
+    policy = resolve_scoring_policy(package)
     previous = result.rash_revisions.first()
     values = {
-        "policy_version": POLICY_VERSION, "state": State.PRACTICE, "objective_raw": result.correct_answers,
+        "policy_version": policy["policy_version"], "state": State.PRACTICE, "objective_raw": result.correct_answers,
         "calibration_id": None, "essay_raw": None, "essay_revision": None, "score": None, "level": "",
         "objective_standardized": None, "essay_standardized": None,
     }
     if package.mode == package.Mode.FULL:
-        values["state"], values["essay_raw"], values["essay_revision"] = _verified_essay(attempt)
-        pinned = result.rash_revisions.filter(calibration__isnull=False).select_related("calibration").first()
-        calibration = pinned.calibration if pinned else RashCalibration.objects.filter(
-            package=package, approved_at__isnull=False, synthetic=False,
-        ).order_by("-approved_at", "-pk").first()
-        if calibration and values["essay_raw"] is not None:
+        state, essay_raw, essay_rev, reviewer_scores = _verified_essay(attempt)
+        values["state"], values["essay_raw"], values["essay_revision"] = state, essay_raw, essay_rev
+        if calibration_override is not None:
+            calibration = calibration_override
+        else:
+            pinned = result.rash_revisions.filter(calibration__isnull=False).select_related("calibration").first()
+            calibration = pinned.calibration if pinned else RashCalibration.objects.filter(
+                package=package, approved_at__isnull=False, synthetic=False,
+            ).order_by("-approved_at", "-pk").first()
+        if calibration and reviewer_scores:
             values["calibration_id"] = calibration.pk
             answers = dict(StudentAnswer.objects.filter(attempt=attempt).values_list("question_id", "is_correct"))
             responses = {q.config["rash_label"]: answers.get(q.pk) is True for q in objective_questions(package)}
             try:
-                values.update(scale_mock_result(responses, calibration, [values["essay_raw"]]))
+                values.update(scale_mock_result(responses, calibration, reviewer_scores, policy=policy))
                 values["state"] = State.FINAL
             except ValueError:
                 logger.warning("RASH scale needs review for attempt %s with calibration %s.", attempt.pk, calibration.pk)
@@ -100,6 +126,126 @@ def update_rash_result(attempt_id):
     return revision
 
 
+def preview_calibration_impact(calibration_id: int) -> dict:
+    """Simulate score and band changes on completed attempts without mutating any data."""
+    calibration = RashCalibration.objects.select_related("package", "package__test").get(pk=calibration_id)
+    package = calibration.package
+    policy = resolve_scoring_policy(package)
+    obj_qs = list(objective_questions(package))
+    results = Result.objects.filter(
+        test_id=package.test_id,
+        attempt__is_preview=False,
+        attempt__voided_at__isnull=True,
+    ).select_related("attempt").order_by("pk")
+
+    before_bands: Counter[str] = Counter()
+    after_bands: Counter[str] = Counter()
+    changed_count = 0
+    invalid_scale_count = 0
+    pending_essay_count = 0
+    samples = []
+
+    for res in results:
+        prev = res.rash_revisions.first()
+        before_level = prev.level if prev else ""
+        before_score = str(prev.score) if prev and prev.score is not None else None
+        before_bands[before_level or "none"] += 1
+
+        _state, _essay_raw, _essay_rev, reviewer_scores = _verified_essay(res.attempt)
+        if not reviewer_scores:
+            pending_essay_count += 1
+            after_bands["pending_essay"] += 1
+            continue
+        answers = dict(StudentAnswer.objects.filter(attempt_id=res.attempt_id).values_list("question_id", "is_correct"))
+        responses = {q.config["rash_label"]: answers.get(q.pk) is True for q in obj_qs}
+        try:
+            outcome = scale_mock_result(responses, calibration, reviewer_scores, policy=policy)
+            after_level = outcome["level"]
+            after_score = str(outcome["score"])
+            after_bands[after_level or "none"] += 1
+            if after_level != before_level or after_score != before_score:
+                changed_count += 1
+            if len(samples) < 25:
+                samples.append({
+                    "result_id": res.pk,
+                    "attempt_id": res.attempt_id,
+                    "before_score": before_score,
+                    "after_score": after_score,
+                    "before_level": before_level,
+                    "after_level": after_level,
+                })
+        except ValueError:
+            invalid_scale_count += 1
+            after_bands["invalid_scale"] += 1
+
+    return {
+        "calibration_id": calibration.pk,
+        "version": calibration.version,
+        "synthetic": calibration.synthetic,
+        "eligible_results": results.count(),
+        "changed_count": changed_count,
+        "pending_essay_count": pending_essay_count,
+        "invalid_scale_count": invalid_scale_count,
+        "before_band_distribution": dict(before_bands),
+        "after_band_distribution": dict(after_bands),
+        "samples": samples,
+    }
+
+
+@transaction.atomic
+def recalculate_package_results(
+    package_id: int,
+    actor,
+    reason: str,
+    *,
+    calibration_id: int | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Authorized recalculation of completed RASH attempts with explicit review & audit."""
+    if not (actor.is_active and actor.is_superuser and 10 <= len(reason.strip()) <= 500):
+        raise ValueError("Active superuser and an audit reason (10–500 chars) are required.")
+    package = RashExamPackage.objects.select_for_update().select_related("test").get(pk=package_id)
+    if calibration_id is not None:
+        calibration = RashCalibration.objects.filter(
+            pk=calibration_id, package=package, approved_at__isnull=False, synthetic=False,
+        ).first()
+    else:
+        calibration = RashCalibration.objects.filter(
+            package=package, approved_at__isnull=False, synthetic=False,
+        ).order_by("-approved_at", "-pk").first()
+    if calibration is None:
+        raise ValueError("An approved non-synthetic calibration is required before recalculation.")
+
+    impact = preview_calibration_impact(calibration.pk)
+    if dry_run:
+        return {"dry_run": True, "recalculated": 0, **impact}
+
+    results = Result.objects.filter(
+        test_id=package.test_id,
+        attempt__is_preview=False,
+        attempt__voided_at__isnull=True,
+    ).order_by("pk")
+    recalculated = 0
+    for res in results:
+        prev = res.rash_revisions.first()
+        updated = update_rash_result(res.attempt_id, calibration_override=calibration)
+        if updated and (prev is None or updated.pk != prev.pk):
+            recalculated += 1
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=package.pk,
+        action="rash.results_recalculated",
+        reason=reason.strip(),
+        details={
+            "calibration_id": calibration.pk,
+            "calibration_version": calibration.version,
+            "recalculated": recalculated,
+        },
+    )
+    return {"dry_run": False, "recalculated": recalculated, **impact}
+
+
 def assessment_payload(revision):
     if revision is None:
         return None
@@ -110,4 +256,6 @@ def assessment_payload(revision):
         "objective_standardized": str(revision.objective_standardized) if revision.objective_standardized is not None else None,
         "essay_standardized": str(revision.essay_standardized) if revision.essay_standardized is not None else None,
         "score": str(revision.score) if revision.score is not None else None, "level": revision.level,
+        "calibration_version": revision.calibration.version if revision.calibration_id else None,
+        "created_at": revision.created_at.isoformat() if revision.created_at else None,
     }

@@ -169,12 +169,30 @@ def _key_text(question: Question) -> str:
 
 def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
     """Every question with the student's answer and the key (teacher view)."""
+    from apps.tests.models import RashCalibration
+    from apps.tests.rash_policy import package_for
+    from apps.tests.rash_results import assessment_payload
+
+    pkg = package_for(test)
+    active_cal = (
+        RashCalibration.objects.filter(package=pkg, approved_at__isnull=False, synthetic=False)
+        .order_by("-approved_at", "-pk")
+        .first()
+        if pkg is not None
+        else None
+    )
+    difficulties = (active_cal.difficulties or {}) if active_cal else {}
+
     answers = {
         a.question_id: a
         for a in StudentAnswer.objects.filter(attempt=attempt).prefetch_related("selected_choices", "gap_responses")
     }
     rows = []
-    questions = test.questions.prefetch_related("choices", "gap_blanks").select_related("section").order_by("position")
+    questions = (
+        test.questions.prefetch_related("choices", "gap_blanks")
+        .select_related("section", "reading_passage")
+        .order_by("position")
+    )
     for index, q in enumerate(questions, start=1):
         answer = answers.get(q.pk)
         given = _answer_text(q, answer)
@@ -184,40 +202,140 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             state = "unanswered"
         else:
             state = "correct" if answer and answer.is_correct else "incorrect"
+        cfg = q.config or {}
+        label = str(cfg.get("rash_label") or cfg.get("number") or index)
         rows.append({
             "question_id": q.pk,
-            "number": (q.config or {}).get("rash_label") or (q.config or {}).get("number") or index,
+            "number": cfg.get("rash_label") or cfg.get("number") or index,
             "text": q.text[:500],
             "section": q.section.name if q.section_id else "",
-            "topic": (q.config or {}).get("topic", ""),
-            "fragment": (q.config or {}).get("rash_fragment", ""),
+            "topic": cfg.get("topic", ""),
+            "passage_title": q.reading_passage.title if q.reading_passage_id else "",
+            "passage_ref": q.reading_passage.stimulus_ref if q.reading_passage_id else "",
+            "fragment": cfg.get("rash_fragment", ""),
             "points": q.points,
+            "grading_contribution": float(difficulties[label]) if label in difficulties else q.points,
             "state": state,
             "answer": given[:500],
             "key": _key_text(q)[:500],
+            "teacher_feedback": (answer.ai_feedback if answer and answer.ai_feedback else "")[:500],
             "explanation": (q.explanation or "")[:1000],
         })
     counts = Counter(r["state"] for r in rows)
+    result = getattr(attempt, "result", None)
+    latest_rev = result.rash_revisions.first() if result and pkg else None
     return {
         "attempt_id": attempt.pk,
         "student": attempt.student.get_full_name() or attempt.student.email,
         "status": attempt.status,
         "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
+        "teacher_comment": (attempt.teacher_comment or "")[:500],
+        "rash_assessment": assessment_payload(latest_rev),
         "counts": {k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
         "questions": rows,
         "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered")],
     }
 
 
+def _rash_group_summary(test: Test, status: dict[str, Any], finished: list[TestAttempt]) -> dict[str, Any]:
+    from apps.essays.models import TeacherReview
+    from apps.results.models import Result
+    from apps.tests.models import ExamWrittenBridge
+
+    total = status["total"]
+    participated = sum(1 for s in status["students"] if s["state"] != "not_started")
+    completed_n = len(finished)
+
+    attempt_ids = [a.pk for a in finished]
+    results = list(
+        Result.objects.filter(attempt_id__in=attempt_ids)
+        .prefetch_related("rash_revisions")
+        .order_by("calculated_at", "pk")
+    )
+    raw_scores = [int(r.correct_answers or 0) for r in results]
+    calibrated_scores: list[float] = []
+    band_dist: Counter[str] = Counter()
+    by_day: dict[str, list[float]] = defaultdict(list)
+    by_attempt_rash: dict[int, dict[str, Any]] = {}
+
+    for r in results:
+        rev = r.rash_revisions.first()
+        if rev and rev.state == "final" and rev.score is not None:
+            sc = float(rev.score)
+            calibrated_scores.append(sc)
+            band_dist[rev.level or "below_46"] += 1
+            by_attempt_rash[r.attempt_id] = {
+                "raw": rev.objective_raw,
+                "essay_raw": str(rev.essay_raw) if rev.essay_raw is not None else "",
+                "calibrated_score": str(rev.score),
+                "level": rev.level or "below_46",
+            }
+        else:
+            by_attempt_rash[r.attempt_id] = {
+                "raw": rev.objective_raw if rev else r.correct_answers,
+                "essay_raw": str(rev.essay_raw) if (rev and rev.essay_raw is not None) else "",
+                "calibrated_score": "",
+                "level": "",
+            }
+        if r.calculated_at:
+            day_key = r.calculated_at.strftime("%Y-%m-%d")
+            by_day[day_key].append(float(r.percentage or 0))
+
+    # Essay criterion averages across reviewed online essays in this scope
+    sub_ids = list(
+        ExamWrittenBridge.objects.filter(attempt_id__in=attempt_ids, essay_submission__isnull=False)
+        .values_list("essay_submission_id", flat=True)
+    )
+    crit_totals: dict[str, list[float]] = defaultdict(list)
+    if sub_ids:
+        for rev in TeacherReview.objects.filter(submission_id__in=sub_ids):
+            for cid, val in (rev.criteria_scores or {}).items():
+                try:
+                    crit_totals[str(cid)].append(float(val))
+                except (TypeError, ValueError):
+                    continue
+    essay_criteria = [
+        {"criterion": int(cid), "average": round(sum(vals) / len(vals), 2), "count": len(vals)}
+        for cid, vals in sorted(crit_totals.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 99)
+    ]
+
+    # Attach RASH columns onto completion student rows for UI & exports
+    for row in status["students"]:
+        aid = row.get("attempt_id")
+        if aid and aid in by_attempt_rash:
+            row["rash"] = by_attempt_rash[aid]
+
+    return {
+        "participation_rate": round(100.0 * participated / total, 1) if total else 0.0,
+        "completion_rate": round(100.0 * completed_n / total, 1) if total else 0.0,
+        "average_raw_score": round(sum(raw_scores) / len(raw_scores), 2) if raw_scores else None,
+        "average_calibrated_score": round(sum(calibrated_scores) / len(calibrated_scores), 2) if calibrated_scores else None,
+        "calibrated_count": len(calibrated_scores),
+        "grade_distribution": {
+            band: band_dist.get(band, 0)
+            for band in ("A+", "A", "B+", "B", "C+", "C", "below_46")
+        },
+        "essay_criterion_averages": essay_criteria,
+        "historical_progress": [
+            {"date": day, "average_raw_percentage": round(sum(vals) / len(vals), 1), "count": len(vals)}
+            for day, vals in sorted(by_day.items())
+        ],
+    }
+
+
 def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
+    from apps.tests.rash_policy import package_for
     from apps.tests.studio_service import item_analysis
 
     base = item_analysis(test, group=group, teacher=teacher)
     status = completion(test, group, teacher)
     latest = _latest_attempts(test, [r["student_id"] for r in status["students"]], group, teacher)
+    finished = _finished(latest)
     base["completion"] = status
-    base["options"] = option_distribution(test, _finished(latest))
+    base["options"] = option_distribution(test, finished)
     base["most_missed"] = most_missed(base["items"])
+    if package_for(test) is not None:
+        base["rash_summary"] = _rash_group_summary(test, status, finished)
     return base
 
 
@@ -225,6 +343,23 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
 # Exports
 # ---------------------------------------------------------------------------
 def _group_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+    has_rash = "rash_summary" in report
+    if has_rash:
+        header = ["Student", "Status", "Raw Objective", "Essay (/24)", "Calibrated Score", "Grade Band", "Started", "Completed"]
+        rows = [
+            [
+                s["student"],
+                s["state"],
+                (s.get("rash") or {}).get("raw", ""),
+                (s.get("rash") or {}).get("essay_raw", ""),
+                (s.get("rash") or {}).get("calibrated_score", ""),
+                (s.get("rash") or {}).get("level", ""),
+                s["started_at"].strftime("%Y-%m-%d %H:%M") if s["started_at"] else "",
+                s["completed_at"].strftime("%Y-%m-%d %H:%M") if s["completed_at"] else "",
+            ]
+            for s in report["completion"]["students"]
+        ]
+        return header, rows
     header = ["Student", "Status", "Percentage", "Started", "Completed"]
     rows = [
         [s["student"], s["state"], s["percentage"] if s["percentage"] is not None else "",

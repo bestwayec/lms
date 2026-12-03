@@ -185,82 +185,389 @@ class MistakeVaultView(APIView):
     GET /api/v1/tests/mistake-vault/
     GET /api/tests/mistake-vault/
 
-    O'quvchining barcha o'tgan testlardagi xatoliklari, zaif nuqtalari
-    va o'zlashtirish darajasini monitoring qilish.
+    Student Mistake Notebook: collects incorrect and unanswered responses from
+    authorized released results, supports filtering by topic, examination, date,
+    and status (unresolved/resolved/bookmarked), preserves independent RASH a/b
+    subparts, passage context, teacher feedback, and bookmark/resolved tracking.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
+        from django.db.models import Q
+        from django.utils.dateparse import parse_date
+        from apps.tests.models import ReviewCard
+
         student = request.user
         subject = request.query_params.get("subject", "").strip().lower()
-        released = StudentAnswer.objects.filter(
+        topic_filter = request.query_params.get("topic", "").strip().lower()
+        status_filter = request.query_params.get("status", "all").strip().lower()
+        raw_test_id = request.query_params.get("test_id", "").strip()
+        date_from = parse_date(request.query_params.get("date_from", "").strip())
+        date_to = parse_date(request.query_params.get("date_to", "").strip())
+
+        released_attempts = TestAttempt.objects.filter(
+            student=student,
+            status__in=RELEASED_STATUSES,
+            result__isnull=False,
+            is_preview=False,
+            voided_at__isnull=True,
+            test__show_results_immediately=True,
+        ).select_related("test").order_by("-completed_at", "-pk")
+        if subject:
+            released_attempts = released_attempts.filter(test__subject=subject)
+        if raw_test_id.isdigit():
+            released_attempts = released_attempts.filter(test_id=int(raw_test_id))
+        if date_from:
+            released_attempts = released_attempts.filter(completed_at__date__gte=date_from)
+        if date_to:
+            released_attempts = released_attempts.filter(completed_at__date__lte=date_to)
+
+        attempts_list = list(released_attempts[:30])
+        attempt_ids = [a.pk for a in attempts_list]
+        attempts_by_id = {a.pk: a for a in attempts_list}
+
+        answers_by_pair: dict[tuple[int, int], StudentAnswer] = {}
+        if attempt_ids:
+            for ans in (
+                StudentAnswer.objects.filter(attempt_id__in=attempt_ids)
+                .select_related("question__section", "question__reading_passage", "attempt__test")
+                .prefetch_related(
+                    "selected_choices",
+                    Prefetch(
+                        "question__choices",
+                        queryset=Choice.objects.order_by("position", "pk"),
+                        to_attr="ordered_choices",
+                    ),
+                )
+            ):
+                answers_by_pair[(ans.attempt_id, ans.question_id)] = ans
+
+        # Collect incorrect AND unanswered objective questions across released attempts
+        test_ids = list({a.test_id for a in attempts_list})
+        questions_by_test: dict[int, list[Question]] = {}
+        if test_ids:
+            for q in (
+                Question.objects.filter(test_id__in=test_ids, question_type__in=PRACTICE_QUESTION_TYPES)
+                .select_related("section", "reading_passage")
+                .prefetch_related(
+                    Prefetch(
+                        "choices",
+                        queryset=Choice.objects.order_by("position", "pk"),
+                        to_attr="ordered_choices",
+                    ),
+                )
+                .order_by("position", "pk")
+            ):
+                questions_by_test.setdefault(q.test_id, []).append(q)
+
+        cards_by_qid = {
+            card.question_id: card
+            for card in ReviewCard.objects.filter(student=student)
+        }
+
+        topic_counts: dict[str, int] = {}
+        mistakes: list[dict[str, Any]] = []
+        seen_q: set[int] = set()
+        resolved_count = 0
+        bookmarked_count = 0
+
+        for att in attempts_list:
+            for q in questions_by_test.get(att.test_id, []):
+                if q.pk in seen_q:
+                    continue
+                ans = answers_by_pair.get((att.pk, q.pk))
+                if ans is not None and ans.is_correct is True:
+                    continue
+                is_unanswered = ans is None or (
+                    not ans.selected_choices.all()
+                    and not (ans.text_answer or "").strip()
+                )
+                topic = _topic(q, att.test.subject)
+                if topic_filter and topic.lower() != topic_filter:
+                    continue
+
+                card = cards_by_qid.get(q.pk)
+                is_bookmarked = bool(card and card.is_bookmarked)
+                is_resolved = bool(card and card.is_resolved)
+                if status_filter == "unresolved" and is_resolved:
+                    continue
+                if status_filter == "resolved" and not is_resolved:
+                    continue
+                if status_filter == "bookmarked" and not is_bookmarked:
+                    continue
+
+                seen_q.add(q.pk)
+                if is_resolved:
+                    resolved_count += 1
+                else:
+                    topic_counts[topic] = topic_counts.get(topic, 0) + 1
+                if is_bookmarked:
+                    bookmarked_count += 1
+
+                ordered_choices = getattr(q, "ordered_choices", [])
+                correct_choices = [c.text for c in ordered_choices if c.is_correct]
+                correct_answer = " / ".join(correct_choices) or (q.correct_text or "").replace("|", " / ")
+
+                student_answer = ""
+                if ans is not None:
+                    chosen = [c.text for c in ans.selected_choices.all()]
+                    student_answer = ", ".join(chosen) if chosen else (ans.text_answer or "").strip()
+
+                cfg = q.config or {}
+                passage = q.reading_passage
+                mistakes.append(
+                    {
+                        "question_id": q.pk,
+                        "question_number": cfg.get("rash_label") or cfg.get("number") or q.position,
+                        "rash_label": cfg.get("rash_label") or "",
+                        "question_text": q.text,
+                        "topic": topic,
+                        "test_id": att.test_id,
+                        "test_title": att.test.title,
+                        "attempt_id": att.pk,
+                        "is_unanswered": is_unanswered,
+                        "student_answer": student_answer,
+                        "correct_answer": correct_answer,
+                        "explanation": q.explanation or "",
+                        "passage_title": passage.title if passage else "",
+                        "passage_excerpt": (passage.content[:350] if passage else ""),
+                        "fragment": cfg.get("rash_fragment") or "",
+                        "teacher_feedback": (att.teacher_comment or "")[:500],
+                        "is_bookmarked": is_bookmarked,
+                        "is_resolved": is_resolved,
+                        "resolved_at": card.resolved_at.isoformat() if (card and card.resolved_at) else None,
+                        "note": card.note if card else "",
+                        "date": (ans.answered_at if ans and ans.answered_at else att.completed_at),
+                    }
+                )
+                if len(mistakes) >= 100:
+                    break
+            if len(mistakes) >= 100:
+                break
+
+        released_correct_qs = StudentAnswer.objects.filter(
             attempt__student=student,
             attempt__status__in=RELEASED_STATUSES,
             attempt__result__isnull=False,
             attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
             attempt__test__show_results_immediately=True,
+            is_correct=True,
         )
         if subject:
-            released = released.filter(attempt__test__subject=subject)
-        wrong_answers = (
-            released.filter(is_correct=False)
-            .select_related("question__section", "attempt__test")
-            .prefetch_related(Prefetch(
-                "question__choices", queryset=Choice.objects.filter(is_correct=True),
-                to_attr="review_correct_choices",
-            ))
-            .order_by("-answered_at", "-id")[:100]
-        )
-
-        topic_counts: dict[str, int] = {}
-        recent_mistakes: list[dict[str, Any]] = []
-
-        seen_q = set()
-        for a in wrong_answers:
-            if not a.question or a.question.id in seen_q:
-                continue
-            seen_q.add(a.question.id)
-            topic = _topic(a.question, a.attempt.test.subject)
-            topic_counts[topic] = topic_counts.get(topic, 0) + 1
-
-            if len(recent_mistakes) < 10:
-                choices = [c.text for c in a.question.review_correct_choices]
-                recent_mistakes.append(
-                    {
-                        "question_id": a.question.id,
-                        "question_text": a.question.text,
-                        "topic": topic,
-                        "test_title": a.attempt.test.title
-                        if a.attempt and a.attempt.test
-                        else "Test",
-                        "correct_answer": " / ".join(choices) or a.question.correct_text,
-                        "explanation": a.question.explanation,
-                        "date": a.answered_at,
-                    }
-                )
-
-        # To'g'ri ishlangan (o'zlashtirilgan) savollar soni
-        correct_count = (
-            released.filter(is_correct=True)
-            .values("question_id")
-            .distinct()
-            .count()
-        )
+            released_correct_qs = released_correct_qs.filter(attempt__test__subject=subject)
+        correct_count = released_correct_qs.values("question_id").distinct().count()
 
         weak_topics_list = [
             {"topic": k, "error_count": v}
-            for k, v in sorted(
-                topic_counts.items(), key=lambda item: item[1], reverse=True
-            )
+            for k, v in sorted(topic_counts.items(), key=lambda item: item[1], reverse=True)
         ]
+
+        exams_seen = [
+            {"test_id": tid, "title": next(a.test.title for a in attempts_list if a.test_id == tid)}
+            for tid in dict.fromkeys(a.test_id for a in attempts_list)
+        ]
+        _ = (Q, attempts_by_id)  # keep linters clean
 
         return Response(
             {
-                "unresolved_count": len(seen_q),
+                "unresolved_count": max(0, len(seen_q) - resolved_count),
+                "resolved_count": resolved_count,
+                "bookmarked_count": bookmarked_count,
                 "mastered_count": correct_count,
                 "weak_topics": weak_topics_list,
-                "recent_mistakes": recent_mistakes,
+                "available_exams": exams_seen,
+                "recent_mistakes": mistakes[:10],
+                "mistakes": mistakes,
             },
             status=status.HTTP_200_OK,
         )
+
+
+class MistakeItemActionView(APIView):
+    """PATCH /api/v1/tests/mistake-vault/<question_id>/ — bookmark, mark resolved, or save note."""
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request: Request, question_id: int) -> Response:
+        from django.utils import timezone
+        from apps.core.validators import sanitize_text_xss
+        from apps.tests.models import ReviewCard
+
+        student = request.user
+        # Verify the question belongs to one of this student's authorized released attempts.
+        authorized_attempt = TestAttempt.objects.filter(
+            student=student,
+            status__in=RELEASED_STATUSES,
+            result__isnull=False,
+            is_preview=False,
+            voided_at__isnull=True,
+            test__show_results_immediately=True,
+            test__questions__id=question_id,
+        ).select_related("test").first()
+        if authorized_attempt is None:
+            return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
+
+        question = Question.objects.get(pk=question_id)
+        card, _ = ReviewCard.objects.get_or_create(
+            student=student,
+            question=question,
+            defaults={"subject": authorized_attempt.test.subject or "uzbek", "due_at": timezone.now()},
+        )
+        updates: list[str] = []
+        if "is_bookmarked" in request.data:
+            card.is_bookmarked = bool(request.data["is_bookmarked"])
+            updates.append("is_bookmarked")
+        if "is_resolved" in request.data:
+            resolved = bool(request.data["is_resolved"])
+            card.is_resolved = resolved
+            card.resolved_at = timezone.now() if resolved else None
+            updates.extend(["is_resolved", "resolved_at"])
+        if "note" in request.data:
+            card.note = sanitize_text_xss(str(request.data["note"] or "").strip())[:500]
+            updates.append("note")
+        if updates:
+            card.save(update_fields=list(dict.fromkeys(updates)))
+        return Response({
+            "question_id": question_id,
+            "is_bookmarked": card.is_bookmarked,
+            "is_resolved": card.is_resolved,
+            "resolved_at": card.resolved_at.isoformat() if card.resolved_at else None,
+            "note": card.note,
+        })
+
+
+class RetryMistakesView(APIView):
+    """POST /api/v1/tests/mistake-vault/retry/ — launch an isolated Retry Mistakes practice attempt.
+
+    Never modifies original examination results, RASH revisions, or certificates.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request: Request) -> Response:
+        from apps.tests.models import ReviewCard
+
+        student = request.user
+        subject = str(request.data.get("subject") or "").strip().lower()
+        topic_filter = str(request.data.get("topic") or "").strip().lower()
+        bookmarked_only = bool(request.data.get("bookmarked_only", False))
+        raw_qids = request.data.get("question_ids")
+        allowed_qids = {int(x) for x in raw_qids if isinstance(x, int)} if isinstance(raw_qids, list) else None
+        raw_test_id = request.data.get("test_id")
+        test_id_filter = int(raw_test_id) if isinstance(raw_test_id, int) else None
+
+        released_attempts = TestAttempt.objects.filter(
+            student=student,
+            status__in=RELEASED_STATUSES,
+            result__isnull=False,
+            is_preview=False,
+            voided_at__isnull=True,
+            test__show_results_immediately=True,
+        ).select_related("test").order_by("-completed_at", "-pk")
+        if subject:
+            released_attempts = released_attempts.filter(test__subject=subject)
+        if test_id_filter:
+            released_attempts = released_attempts.filter(test_id=test_id_filter)
+
+        attempts_list = list(released_attempts[:20])
+        if not attempts_list:
+            return Response({"has_mistakes": False, "message": "Qayta mashq uchun xatolar topilmadi."})
+
+        attempt_ids = [a.pk for a in attempts_list]
+        correct_pairs = set(
+            StudentAnswer.objects.filter(attempt_id__in=attempt_ids, is_correct=True)
+            .values_list("attempt_id", "question_id")
+        )
+        cards_by_qid = {c.question_id: c for c in ReviewCard.objects.filter(student=student)}
+
+        selected: list[tuple[Question, Test]] = []
+        seen_q: set[int] = set()
+        for att in attempts_list:
+            for q in (
+                att.test.questions.filter(question_type__in=PRACTICE_QUESTION_TYPES)
+                .select_related("section", "reading_passage")
+                .prefetch_related("choices")
+                .order_by("position", "pk")
+            ):
+                if q.pk in seen_q or (att.pk, q.pk) in correct_pairs:
+                    continue
+                if allowed_qids is not None and q.pk not in allowed_qids:
+                    continue
+                card = cards_by_qid.get(q.pk)
+                if card and card.is_resolved and not allowed_qids:
+                    continue
+                if bookmarked_only and not (card and card.is_bookmarked):
+                    continue
+                if topic_filter and _topic(q, att.test.subject).lower() != topic_filter:
+                    continue
+                seen_q.add(q.pk)
+                selected.append((q, att.test))
+                if len(selected) >= 30:
+                    break
+            if len(selected) >= 30:
+                break
+
+        if not selected:
+            return Response({"has_mistakes": False, "message": "Tanlangan filtr bo'yicha xatolar topilmadi."})
+
+        first_test = selected[0][1]
+        weak_topics = {_topic(q, t.subject) for q, t in selected}
+        retest = Test.objects.create(
+            course=first_test.course,
+            subject=first_test.subject,
+            exam_type=Test.ExamType.NATIONAL_CERT if first_test.subject == "uzbek" else first_test.exam_type,
+            title=f"Xatolar daftari mashqi ({len(selected)} savol)"[:250],
+            description="Xatolar daftaridan yaratilgan shaxsiy qayta mashq (asosiy natijalarga ta'sir qilmaydi).",
+            time_limit_minutes=max(10, len(selected) * 2),
+            pass_percentage=70,
+            difficulty=first_test.difficulty,
+            status=Test.Status.PUBLISHED,
+            is_active=True,
+            access_type=Test.AccessType.STUDENTS_ONLY,
+            audience_mode=Test.AudienceMode.GROUP_ONLY,
+            shuffle_choices=False,
+        )
+        passages: dict[int, ReadingPassage] = {}
+        for pos, (src, orig_test) in enumerate(selected, start=1):
+            sp = src.reading_passage
+            if sp and sp.pk not in passages:
+                passages[sp.pk] = ReadingPassage.objects.create(
+                    test=retest, title=sp.title, content=sp.content,
+                    audio_url=sp.audio_url, source=sp.source,
+                )
+            src_cfg = src.config or {}
+            cloned = Question.objects.create(
+                test=retest,
+                text=src.text,
+                reading_passage=passages.get(src.reading_passage_id),
+                passage=src.passage,
+                question_type=src.question_type,
+                points=src.points or 1,
+                explanation=src.explanation,
+                correct_text=src.correct_text,
+                position=pos,
+                config={
+                    "topic": _topic(src, orig_test.subject),
+                    "rash_label": src_cfg.get("rash_label") or str(pos),
+                    "rash_fragment": src_cfg.get("rash_fragment") or "",
+                    "source_question_id": src.pk,
+                },
+            )
+            Choice.objects.bulk_create([
+                Choice(question=cloned, text=c.text, is_correct=c.is_correct, position=c.position)
+                for c in src.choices.all()
+            ])
+
+        revision_attempt = TestAttempt.objects.create(
+            test=retest,
+            student=student,
+            status=TestAttempt.Status.IN_PROGRESS,
+            mode="practice",
+            study_mode="practice",
+            access_source="revision",
+            media_state={"mistake_notebook_retry": True, "source_question_ids": [q.pk for q, _ in selected]},
+        )
+        return _practice_response(revision_attempt, weak_topics, status.HTTP_201_CREATED)

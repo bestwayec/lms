@@ -166,6 +166,10 @@ def teacher_submission_view(request, submission_id: int):
             "existing_review": (
                 {
                     "criteria_scores": existing_review.criteria_scores,
+                    "criterion_feedback": existing_review.criterion_feedback or {},
+                    "annotations": existing_review.annotations or [],
+                    "exceptional_decision": existing_review.exceptional_decision or "",
+                    "exceptional_reason": existing_review.exceptional_reason or "",
                     "final_score": float(existing_review.final_score),
                     "teacher_comments": existing_review.teacher_comments,
                     "reviewed_at": existing_review.reviewed_at.isoformat(),
@@ -173,8 +177,46 @@ def teacher_submission_view(request, submission_id: int):
                 if existing_review
                 else None
             ),
+            "reviewer_assessments": [
+                {
+                    "id": ra.pk,
+                    "reviewer_id": ra.reviewer_id,
+                    "reviewer_name": (ra.reviewer.get_full_name() or ra.reviewer.email) if ra.reviewer_id else "—",
+                    "rubric_version": ra.rubric_version,
+                    "criteria_scores": ra.criteria_scores,
+                    "criterion_feedback": ra.criterion_feedback or {},
+                    "annotations": ra.annotations or [],
+                    "final_score": float(ra.final_score),
+                    "teacher_comments": ra.teacher_comments,
+                    "exceptional_decision": ra.exceptional_decision,
+                    "exceptional_reason": ra.exceptional_reason,
+                    "revision": ra.revision,
+                    "updated_at": ra.updated_at.isoformat(),
+                }
+                for ra in submission.reviewer_assessments.select_related("reviewer").all()
+            ],
+            "grade_history": [
+                {
+                    "id": ev.pk,
+                    "actor_id": ev.actor_id,
+                    "action": ev.action,
+                    "reason": ev.reason,
+                    "details": ev.details,
+                    "created_at": ev.created_at.isoformat(),
+                }
+                for ev in _essay_grade_history(submission.pk)
+            ],
+            "rubric_policy_status": "awaiting_official_verification" if rubric_scale == "rash" else "active",
         }
     )
+
+
+def _essay_grade_history(submission_id: int):
+    from apps.accounts.models import AdministrativeAuditEvent
+
+    return AdministrativeAuditEvent.objects.filter(
+        action="rash.online_review", subject_id=submission_id,
+    ).order_by("-created_at", "-pk")[:25]
 
 
 @api_view(["POST"])
@@ -244,6 +286,10 @@ def teacher_submit_review_view(request, submission_id: int):
                 str(request.data.get("teacher_comments", ""))
             ),
             expected_revision=request.data.get("expected_revision", 0),
+            criterion_feedback=request.data.get("criterion_feedback"),
+            annotations=request.data.get("annotations"),
+            exceptional_decision=str(request.data.get("exceptional_decision") or ""),
+            exceptional_reason=str(request.data.get("exceptional_reason") or ""),
         )
     except PermissionDenied as e:
         return Response({"detail": str(e)}, status=403)
@@ -256,6 +302,10 @@ def teacher_submit_review_view(request, submission_id: int):
             "final_score": float(review.final_score),
             "review_revision": request.data.get("expected_revision", 0) + 1 if rubric_scale == "rash" else 0,
             "reviewed_at": review.reviewed_at.isoformat(),
+            "criterion_feedback": review.criterion_feedback or {},
+            "annotations": review.annotations or [],
+            "exceptional_decision": review.exceptional_decision or "",
+            "reviewer_count": submission.reviewer_assessments.count(),
         }
     )
 

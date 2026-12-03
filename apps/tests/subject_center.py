@@ -113,18 +113,52 @@ def _score(submission):
     return float(value) if value is not None else None
 
 
-def history(student, limit: int = 8) -> list[dict[str, Any]]:
-    results = counted_results(student, SUBJECT).select_related("test").order_by("-calculated_at")[:limit]
-    return [
-        {"result_id": r.pk, "test_id": r.test_id, "title": r.test.title,
-         "category": r.test.assessment_category, "percentage": float(r.percentage or 0),
-         "calculated_at": r.calculated_at}
-        for r in results
-    ]
+def history(student, limit: int = 12) -> list[dict[str, Any]]:
+    results = (
+        counted_results(student, SUBJECT)
+        .select_related("test")
+        .prefetch_related("rash_revisions")
+        .order_by("-calculated_at")[:limit]
+    )
+    rows = []
+    for r in results:
+        is_rash = r.scoring_version.startswith("rash:")
+        rev = r.rash_revisions.first() if is_rash else None
+        is_calibrated = bool(rev and rev.state == "final" and rev.score is not None)
+        rows.append({
+            "result_id": r.pk,
+            "test_id": r.test_id,
+            "title": r.test.title,
+            "category": r.test.assessment_category,
+            "score_kind": "calibrated_rash" if is_calibrated else "raw_practice",
+            "percentage": float(r.percentage or 0),
+            "objective_raw": rev.objective_raw if rev else r.correct_answers,
+            "total_questions": r.total_questions,
+            "calibrated_score": float(rev.score) if is_calibrated else None,
+            "rash_level": rev.level if is_calibrated else "",
+            "rash_state": rev.state if rev else "practice",
+            "calculated_at": r.calculated_at,
+        })
+    return rows
 
 
 def uzbek_center(student) -> dict[str, Any]:
     learning = learning_overview(student, SUBJECT)
+    hist = history(student)
+    resolved_cards = (
+        ReviewCard.objects.filter(student=student, subject=SUBJECT, is_resolved=True)
+        .select_related("question")
+        .order_by("-resolved_at", "-pk")[:8]
+    )
+    recommendations = [
+        {
+            "topic": row["topic"],
+            "accuracy": row["accuracy"],
+            "reason": "verified_topic_accuracy",
+            "action": "retry_mistakes",
+        }
+        for row in learning.get("weak_topics", [])[:5]
+    ]
     return {
         "subject": SUBJECT,
         "learning": learning,
@@ -132,7 +166,18 @@ def uzbek_center(student) -> dict[str, Any]:
         "topics": list(TOPICS_BY_SUBJECT[SUBJECT]),
         "tracks": catalogue(student),
         "essays": essay_progress(student),
-        "history": history(student),
+        "history": hist,
+        "raw_practice_history": [h for h in hist if h["score_kind"] == "raw_practice"],
+        "calibrated_grade_history": [h for h in hist if h["score_kind"] == "calibrated_rash"],
+        "recently_resolved_mistakes": [
+            {
+                "question_id": c.question_id,
+                "question_text": c.question.text[:140],
+                "resolved_at": c.resolved_at.isoformat() if c.resolved_at else None,
+            }
+            for c in resolved_cards
+        ],
+        "recommendations": recommendations,
         "bookmarks": ReviewCard.objects.filter(student=student, subject=SUBJECT).count(),
         "profiles": {key: {"version": PROFILES[key].version, "status": PROFILES[key].status,
                            "tasks": PROFILES[key].total_tasks, "minutes": PROFILES[key].time_minutes}

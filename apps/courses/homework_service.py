@@ -1322,16 +1322,33 @@ def get_homework_live_board(user, homework_id: int) -> dict[str, Any]:
     import hashlib
     import json
 
-    from apps.tests.models import StudentAnswer
+    from apps.results.models import Result
+    from apps.tests.models import RashExternalEssayScore, StudentAnswer, TestAttempt
+    from apps.tests.rash_policy import package_for
 
-    hw = Homework.objects.select_related("group", "student", "test").filter(id=homework_id).first()
+    hw = Homework.objects.select_related("group", "student", "test", "test__rash_package").filter(id=homework_id).first()
     if hw is None or not _teacher_can_manage(user, hw):
         raise HomeworkNotFound("Vazifa topilmadi.")
     now = timezone.now()
     rows = homework_roster(hw, now)
+    rash_pkg = package_for(hw.test) if hw.test_id else None
     total_questions = hw.test.questions.count() if hw.test_id else None
     subs = {s.student_id: s for s in HomeworkSubmission.objects.filter(homework=hw).select_related("test_attempt")}
-    attempt_ids = [s.test_attempt_id for s in subs.values() if s.test_attempt_id]
+
+    # Also match direct RASH TestAttempts linked via classroom_assignment
+    direct_attempts: dict[int, TestAttempt] = {}
+    if hw.test_id:
+        for att in (
+            TestAttempt.objects.filter(classroom_assignment=hw, is_preview=False, voided_at__isnull=True)
+            .exclude(status=TestAttempt.Status.CANCELLED)
+            .order_by("student_id", "-started_at", "-pk")
+        ):
+            direct_attempts.setdefault(att.student_id, att)
+
+    attempt_ids = list({
+        *[s.test_attempt_id for s in subs.values() if s.test_attempt_id],
+        *[a.pk for a in direct_attempts.values()],
+    })
     answered: dict[int, int] = {}
     last_answer: dict[int, Any] = {}
     if attempt_ids:
@@ -1344,28 +1361,83 @@ def get_homework_live_board(user, homework_id: int) -> dict[str, Any]:
         ):
             answered[row["attempt_id"]] = row["n"]
             last_answer[row["attempt_id"]] = row["last"]
+
+    external_by_aid = {
+        e.attempt_id: e.status
+        for e in RashExternalEssayScore.objects.filter(attempt_id__in=attempt_ids)
+    } if attempt_ids else {}
+    latest_rev_by_aid: dict[int, str] = {}
+    if attempt_ids and rash_pkg is not None:
+        for res in Result.objects.filter(attempt_id__in=attempt_ids).prefetch_related("rash_revisions"):
+            rev = res.rash_revisions.first()
+            if rev:
+                latest_rev_by_aid[res.attempt_id] = rev.state
+
+    live_counts = {
+        "not_started": 0,
+        "in_progress": 0,
+        "submitted": 0,
+        "essay_pending": 0,
+        "awaiting_score_verification": 0,
+        "finalized": 0,
+    }
+
     for r in rows:
         sub = subs.get(r["student_id"])
-        aid = sub.test_attempt_id if sub else None
-        r["answered"] = answered.get(aid, 0) if aid else 0
+        att = (sub.test_attempt if sub and sub.test_attempt_id else None) or direct_attempts.get(r["student_id"])
+        aid = att.pk if att else None
+        ans_n = answered.get(aid, 0) if aid else 0
+        r["answered"] = ans_n
+        r["progress_percent"] = round(100.0 * ans_n / total_questions, 1) if (total_questions and aid) else 0.0
         last = last_answer.get(aid) if aid else None
-        r["last_activity_at"] = (last or (sub.updated_at if sub else None))
+        r["last_activity_at"] = last or (att.completed_at if att and att.completed_at else None) or (att.started_at if att else None) or (sub.updated_at if sub else None)
         r["last_activity_at"] = r["last_activity_at"].isoformat() if r["last_activity_at"] else None
         remaining = None
-        if sub and sub.test_attempt_id and r["status"] == HomeworkSubmission.Status.IN_PROGRESS:
-            remaining = sub.test_attempt.remaining_seconds
+        if att and att.status == TestAttempt.Status.IN_PROGRESS:
+            remaining = att.remaining_seconds
         elif sub and r["status"] == HomeworkSubmission.Status.IN_PROGRESS:
             deadline = submission_deadline(hw, sub)
             remaining = max(0, int((deadline - now).total_seconds())) if deadline else None
         r["remaining_seconds"] = remaining
-    state = [(r["student_id"], r["status"], r["answered"], r["score"]) for r in rows]
+
+        # Compute authoritative 6-state live classroom status
+        if att is None:
+            if r["status"] == HomeworkSubmission.Status.IN_PROGRESS:
+                live_state = "in_progress"
+            elif r["status"] in (HomeworkSubmission.Status.GRADED, HomeworkSubmission.Status.SUBMITTED):
+                live_state = "finalized" if r["status"] == HomeworkSubmission.Status.GRADED else "submitted"
+            else:
+                live_state = "not_started"
+        elif att.status == TestAttempt.Status.IN_PROGRESS:
+            live_state = "in_progress"
+        elif rash_pkg is not None:
+            rev_state = latest_rev_by_aid.get(att.pk)
+            ext_status = external_by_aid.get(att.pk)
+            if rev_state == "final":
+                live_state = "finalized"
+            elif ext_status == RashExternalEssayScore.Status.PENDING or rev_state == "calibration_pending":
+                live_state = "awaiting_score_verification"
+            elif rev_state in ("pending_essay", "rejected_essay") or rash_pkg.mode == rash_pkg.Mode.FULL:
+                live_state = "essay_pending"
+            else:
+                live_state = "submitted"
+        else:
+            live_state = "finalized" if att.status in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT) else "submitted"
+
+        r["rash_live_state"] = live_state
+        live_counts[live_state] += 1
+
+    state = [(r["student_id"], r["status"], r["rash_live_state"], r["answered"], r["score"]) for r in rows]
     revision = hashlib.sha256(json.dumps(state, default=str).encode()).hexdigest()[:16]
     return {
         "homework_id": hw.id,
         "title": hw.title,
+        "is_rash": rash_pkg is not None,
+        "rash_mode": rash_pkg.mode if rash_pkg else None,
         "total_questions": total_questions,
         "revision": revision,
         "server_now": now.isoformat(),
         "summary": summarize_homework_progress(hw, now),
+        "rash_live_counts": live_counts,
         "students": rows,
     }

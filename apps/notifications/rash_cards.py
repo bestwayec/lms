@@ -86,10 +86,12 @@ def render_rash_card(msg, lang, open_buttons):
 
 
 def _group_summary_data(assignment_id, teacher_id):
+    from collections import Counter
     from django.utils import timezone
 
     from apps.courses.models import Homework, StudentGroup
     from apps.results.models import Result
+    from apps.tests.models import StudentAnswer
     from apps.tests.rash_policy import package_for
 
     assignment = Homework.objects.select_related("group", "test__rash_package").filter(
@@ -103,28 +105,50 @@ def _group_summary_data(assignment_id, teacher_id):
         return None
     group = assignment.group
     members = group.students.filter(is_active=True)
-    latest = {}
+    latest: dict[int, tuple[float, int]] = {}
     attempt_results = Result.objects.filter(
         attempt__classroom_assignment=assignment, attempt__is_preview=False, attempt__voided_at__isnull=True,
         test_id=assignment.test_id, student__in=members,
-    ).order_by("-calculated_at", "-pk").values_list("student_id", "score")
-    for student_id, objective in attempt_results:
-        latest.setdefault(student_id, objective)
+    ).prefetch_related("rash_revisions").order_by("-calculated_at", "-pk")
+    pending_reviews = 0
+    for res in attempt_results:
+        if res.student_id in latest:
+            continue
+        latest[res.student_id] = (float(res.score or 0), res.attempt_id)
+        rev = res.rash_revisions.first()
+        if rev and rev.state in ("pending_essay", "calibration_pending"):
+            pending_reviews += 1
     total, completed = members.count(), len(latest)
     # A score average for one or two readers discloses individual performance.
     if completed < 3 or (completed != total and (assignment.due_date is None or assignment.due_date > timezone.now())):
         return None
-    return assignment, completed, total, round(sum(latest.values()) / completed, 1)
+    avg_raw = round(sum(val for val, _ in latest.values()) / completed, 1)
+    attempt_ids = [aid for _, aid in latest.values() if aid]
+    missed_topics: Counter[str] = Counter()
+    if attempt_ids:
+        for ans in StudentAnswer.objects.filter(attempt_id__in=attempt_ids, is_correct=False).select_related("question"):
+            topic = (ans.question.config or {}).get("topic")
+            if topic:
+                missed_topics[str(topic)] += 1
+    top_topics = [topic for topic, _ in missed_topics.most_common(3)]
+    return assignment, completed, total, avg_raw, pending_reviews, top_topics
 
 
-def enqueue_group_summary(assignment_id, teacher):
+def enqueue_group_summary(assignment_id, teacher, *, include_topics: bool = True, include_pending: bool = True):
     data = _group_summary_data(assignment_id, teacher.pk) if teacher.is_active and teacher.role == "teacher" else None
     if data is None:
         raise ValueError("A completed RASH classroom and a verified Telegram binding are required.")
     assignment = data[0]
     return enqueue(
         teacher, Event.RASH_GROUP_SUMMARY, f"rash_group_summary:{assignment.pk}",
-        {"assignment_id": assignment.pk, "group_id": assignment.group_id, "chat_id": assignment.group.telegram_chat_id},
+        {
+            "assignment_id": assignment.pk,
+            "group_id": assignment.group_id,
+            "chat_id": assignment.group.telegram_chat_id,
+            "include_topics": bool(include_topics),
+            "include_pending": bool(include_pending),
+            "share_mode": "aggregate",
+        },
     )
 
 
@@ -132,10 +156,16 @@ def render_group_summary(msg, lang):
     data = _group_summary_data(msg.payload.get("assignment_id"), msg.recipient_id)
     if data is None:
         return None
-    assignment, completed, total, average = data
+    assignment, completed, total, average, pending_reviews, top_topics = data
     if msg.payload.get("group_id") != assignment.group_id or msg.payload.get("chat_id") != assignment.group.telegram_chat_id:
         return None
     title = html.escape(assignment.test.title)
     group = html.escape(assignment.group.name)
     body = tr("rash_group_summary", lang, completed=completed, total=total, average=average)
-    return assignment.group.telegram_chat_id, Card(f"{title}\n{group}\n\n{body}", [])
+    extra: list[str] = []
+    if msg.payload.get("include_pending", True) and pending_reviews:
+        extra.append(f"Pending reviews: {pending_reviews}")
+    if msg.payload.get("include_topics", True) and top_topics:
+        extra.append("Commonly missed topics: " + ", ".join(html.escape(t) for t in top_topics))
+    suffix = ("\n" + "\n".join(extra)) if extra else ""
+    return assignment.group.telegram_chat_id, Card(f"{title}\n{group}\n\n{body}{suffix}", [])
