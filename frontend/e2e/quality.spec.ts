@@ -447,7 +447,7 @@ test('RASH Mini App opens the structured runner and restores its private result 
   const errors = await mockApp(page);
   await page.setViewportSize({ width: 390, height: 860 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  await page.addInitScript(() => localStorage.setItem('theme_v2', 'dark'));
   await page.route('**/tma/api/tests/11/start/?runner=structured', (route) => route.fulfill({ json: {
     attempt_id: 87, attempt_status: 'in_progress', structured_exam: true,
   } }));
@@ -472,6 +472,7 @@ test('RASH Mini App opens the structured runner and restores its private result 
   } }));
   await page.goto('/tma/?test=11');
   await expect(page).toHaveURL(/\/tma\/exam\/87$/);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('textarea')).toHaveValue('Draft from the server');
   const capture = testInfo.outputPath('rash-mini-app-390.png');
   await page.screenshot({ path: capture, animations: 'disabled' });
