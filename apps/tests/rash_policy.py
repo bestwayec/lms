@@ -4,6 +4,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import math
 import unicodedata
 
+from django.db.models import Q
+
 
 APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
@@ -79,3 +81,11 @@ def assigned_essay_reviewer(attempt):
         return None
     reviewer = assignment.group.teacher if assignment.group_id else assignment.created_by
     return reviewer if reviewer and reviewer.is_active and reviewer.role == "teacher" else None
+
+
+def assigned_teacher_q(user, prefix=""):
+    """Match the actual assignment used for an attempt, never arbitrary membership."""
+    return Q(**{prefix + "classroom_assignment__group__teacher": user}) | Q(**{
+        prefix + "classroom_assignment__group__isnull": True,
+        prefix + "classroom_assignment__created_by": user,
+    })

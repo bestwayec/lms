@@ -38,6 +38,15 @@ def _can_inspect_test_or_attempt(user: Any, test: Test, attempt: TestAttempt | N
     # Platform Admins and Superusers have global root inspection rights
     if is_platform_admin(user) or user.is_superuser or getattr(user, "role", "") == "admin":
         return True
+    if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+        from apps.tests.rash_policy import assigned_essay_reviewer
+
+        if attempt:
+            referee = assigned_essay_reviewer(attempt)
+            return attempt.student_id == user.pk or bool(referee and referee.pk == user.pk)
+        return user.role == "teacher" and (
+            test.created_by_id == user.pk or test.homework_assignments.filter(group__teacher=user).exists()
+        )
 
     # Center Admin can inspect tests/attempts within their learning center / branch
     if getattr(user, "role", "") == "center_admin":
@@ -110,6 +119,10 @@ class TeacherTestAnalyticsView(APIView):
             test=test,
             status__in=[TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT],
         )
+        if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package") and not is_platform_admin(request.user):
+            from apps.tests.rash_policy import assigned_teacher_q
+
+            attempts = attempts.filter(assigned_teacher_q(request.user))
         total_attempts = attempts.count()
 
         question_stats = []

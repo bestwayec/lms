@@ -1,3 +1,4 @@
+import RashEssayReview from '../components/RashEssayReview';
 import { useCallback, useEffect, useState } from 'react';
 import TestAddictiveResults, {
   type BranchInfoData,
@@ -597,6 +598,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <ResultBreakdown details={detail.question_details ?? []} feedback={detail.teacher_feedback} />
       )}
 
+      {detail.certificate_status === 'calibration_pending' && detail.attempt_id && <RashEssayReview key={detail.attempt_id} attemptId={detail.attempt_id} />}
       <FeedbackPrompt />
       <TestAddictiveResults
         score={Number(detail.score ?? 0)}

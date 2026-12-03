@@ -1787,6 +1787,16 @@ class CertificateCardView(APIView):
 
         user = request.user
         is_admin = is_platform_admin(user) or getattr(user, "is_superuser", False) or getattr(user, "role", "") == "admin"
+        if attempt.test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(attempt.test, "rash_package"):
+            from apps.tests.rash_policy import assigned_essay_reviewer
+
+            reviewer = assigned_essay_reviewer(attempt)
+            if attempt.student_id != user.pk and not is_admin and (not reviewer or reviewer.pk != user.pk):
+                return Response({"error": "Ruxsat berilmagan."}, status=403)
+            return Response({
+                "scale": "rash_practice", "exam_type": "national_cert", "calibration_status": "pending",
+                "is_valid": False, "show_estimate_notice": True,
+            })
         can_view = (
             attempt.student_id == user.id
             or is_admin
@@ -2009,6 +2019,11 @@ class TestGradebookView(APIView):
             .prefetch_related("answers")
             .order_by("-band_score", "-score", "-rasch_score", "completed_at")
         )
+        managed_rash = test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package")
+        if managed_rash and not is_admin:
+            from apps.tests.rash_policy import assigned_teacher_q
+
+            attempts = attempts.filter(assigned_teacher_q(user))
 
         seen_students = set()
         ranking = []
@@ -2063,9 +2078,13 @@ class TestGradebookView(APIView):
                 badge_class = grade_info.get("badge_class", "badge-gold")
 
                 total_raw_sum += raw
-                total_rasch_sum += rasch
+                if not managed_rash:
+                    total_rasch_sum += rasch
                 total_pct_sum += pct
 
+            if managed_rash:
+                rasch = 0.0
+                grade = "Kalibratsiya kutilmoqda" if not is_in_progress else "-"
             time_spent_secs = 0
             if att.completed_at and att.started_at:
                 delta = (att.completed_at - att.started_at).total_seconds()

@@ -210,6 +210,8 @@ class Result(models.Model):
     def bmb_info(self) -> dict:
         from apps.tests.bmb_grading import calculate_bmb_grade
 
+        if self.scoring_version.startswith("rash:"):
+            return {"grade": "", "is_passed": False, "status": "calibration_pending"}
         return calculate_bmb_grade(
             self.percentage,
             test_score=self.objective_score or self.score,

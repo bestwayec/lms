@@ -409,6 +409,39 @@ test('private CBT listening audio uses session auth and the server playback coun
   expect(errors).toEqual([]);
 });
 
+test('RASH jumps to a unique fragment and leaves ambiguous markers unlinked', async ({ page }, testInfo) => {
+  const errors = await mockApp(page);
+  await page.route('**/api/tests/attempts/86/', (route) => route.fulfill({ json: {
+    id: 86, test_title: 'RASH practice · synthetic exam', remaining_seconds: null,
+    structure: [{ section_id: 3, code: 'READING', name: 'Reading', duration_minutes: 0, parts: [{
+      id: 7, number: '1', title: 'Passage analysis',
+      groups: [{ id: 9, title: '', instructions: '', answer_rule: '', passage_id: 4, image_url: '', options_label: '' }],
+    }] }],
+    passages: [{ id: 4, title: 'A practice passage', content: '[1] The students visited the observatory.\n[2] The guide explained how light travels.\n[3] They discussed stars.\n[3] They recorded their observations.' }],
+    questions: [
+      { id: 1, group_id: 9, section_id: 3, question_type: 'SINGLE_CHOICE', text: 'What did the guide explain?', config: { number: 26, rash_fragment: '2' }, choices: [{ id: 1, text: 'How light travels', position: 0 }, { id: 2, text: 'How planets form', position: 1 }] },
+      { id: 2, group_id: 9, section_id: 3, question_type: 'TEXT_MATCH', text: 'Write the word used for the location.', config: { number: 40, rash_subpart: 'a', rash_fragment: '3' }, choices: [] },
+    ],
+  } }));
+  for (const width of [360, 390, 768, 1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/english-exam/86');
+    const jump = page.getByRole('button', { name: /\[2\]/ });
+    const questionsTab = page.getByRole('tab', { name: /Savollar/ });
+    await expect(jump.or(questionsTab)).toBeVisible();
+    if (await questionsTab.isVisible()) await questionsTab.click();
+    await expect(jump).toBeVisible();
+    await expect(page.getByRole('button', { name: /\[3\]/ })).toHaveCount(0);
+    await jump.click();
+    await expect(page.locator('#rash-fragment-4-2')).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const path = testInfo.outputPath('rash-passage-' + width + '.png');
+    await page.screenshot({ path, animations: 'disabled' });
+    await testInfo.attach('RASH passage at ' + width + 'px', { path, contentType: 'image/png' });
+  }
+  expect(errors).toEqual([]);
+});
+
 test('private speaking audio is fetched with the Bearer header and played from a blob URL, never a /media/ URL', async ({ page }) => {
   const errors = await mockApp(page);
   const wav = Buffer.concat([Buffer.from('RIFF$\x00\x00\x00WAVEfmt ', 'binary'), Buffer.alloc(24)]);

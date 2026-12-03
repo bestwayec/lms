@@ -1693,3 +1693,33 @@ class RashExamPackage(models.Model):
     @property
     def is_released(self):
         return self.is_ready and bool(self.published_at)
+
+
+class RashExternalEssayScore(models.Model):
+    """Unverified student claim and separately attributed teacher decision."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Awaiting teacher review"
+        APPROVED = "approved", "Teacher verified"
+        REJECTED = "rejected", "Rejected by reviewer"
+
+    attempt = models.OneToOneField(TestAttempt, on_delete=models.CASCADE, related_name="rash_external_essay")
+    claim = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    verified_score = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    comment = models.CharField(max_length=500, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(claim__isnull=True) | models.Q(claim__range=(0, 24)), name="rash_external_claim_range"),
+            models.CheckConstraint(condition=models.Q(verified_score__isnull=True) | models.Q(verified_score__range=(0, 24)),
+                                   name="rash_external_verified_range"),
+            models.CheckConstraint(
+                condition=models.Q(status="approved", verified_score__isnull=False) |
+                models.Q(status__in=("pending", "rejected"), verified_score__isnull=True),
+                name="rash_external_verification_consistency",
+            ),
+        ]

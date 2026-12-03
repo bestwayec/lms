@@ -140,3 +140,48 @@ def test_rash_import_access_and_grading_keep_each_subpart_independent(source):
     assert certificate_status(result) == "calibration_pending"
     assert not Certificate.objects.filter(result=result).exists()
     assert Test.objects.filter(pk=package.test_id, status="published").exists()
+
+
+@pytest.mark.django_db
+def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(source):
+    pdf, path = source
+    path.write_text(json.dumps(manuscript(pdf)))
+    teacher = User.objects.create_user(email="full-teacher@example.test", role="teacher")
+    unrelated = User.objects.create_user(email="full-outsider@example.test", role="teacher")
+    student = User.objects.create_user(email="full-student@example.test", role="student")
+    admin = User.objects.create_superuser(email="full-admin@example.test", password="Synthetic-test-only-3")
+    course = _get_or_create_mock_course(teacher)
+    call_command("import_rash_practice", str(path), str(pdf), apply=True, course=course.pk, owner=teacher.pk, full_draft=True)
+    package = RashExamPackage.objects.get()
+    options = {"manifest_sha256": package.manifest_digest, "actor": admin.pk, "reason": "Synthetic provisional exam"}
+    with pytest.raises(CommandError):
+        call_command("publish_rash_practice", package.identifier, **options)
+    call_command("publish_rash_practice", package.identifier, provisional_full=True, **options)
+    group = StudentGroup.objects.create(name="Essay group", teacher=teacher)
+    group.students.add(student)
+    Homework.objects.create(group=group, test=package.test, title="Full mock", created_by=teacher,
+                            due_date=timezone.now() + timedelta(days=1))
+    other_group = StudentGroup.objects.create(name="Other group", teacher=unrelated)
+    other_group.students.add(student)
+    client = APIClient()
+    client.force_authenticate(student)
+    attempt_id = client.post(f"/api/tests/{package.test_id}/start/").data["id"]
+    SubmitAttemptService.execute(attempt_id, student)
+    result = Result.objects.get(attempt=attempt_id)
+    assert result.total_questions == 49 and not result.bmb_grade
+    url = f"/api/tests/attempts/{attempt_id}/rash-external-essay/"
+    claim = client.post(url, {"action": "claim", "score": "23,5", "revision": 0}, format="json")
+    assert claim.status_code == 200 and claim.data["status"] == "pending" and claim.data["verified_score"] is None
+    approval = {"action": "approve", "score": "24", "revision": 1, "reason": "Reviewed the marked paper essay"}
+    assert client.post(url, approval, format="json").status_code == 403
+    client.force_authenticate(unrelated)
+    assert client.get(url).status_code == 404
+    assert client.post(url, approval, format="json").status_code == 404
+    assert client.get(f"/api/tests/attempts/{attempt_id}/certificate-card/").status_code == 403
+    client.force_authenticate(teacher)
+    accepted = client.post(url, approval, format="json")
+    assert accepted.status_code == 200 and accepted.data["verified_score"] == "24.0"
+    assert client.post(url, approval, format="json").status_code == 409
+    assert AdministrativeAuditEvent.objects.filter(action="rash.essay_approve", subject_id=attempt_id).count() == 1
+    assert certificate_status(result) == "calibration_pending"
+    assert not Certificate.objects.filter(result=result).exists()

@@ -1,3 +1,4 @@
+import RashEssayReview from './RashEssayReview';
 import { useEffect, useState } from 'react';
 import {
   type AttemptQuestionDetail,
@@ -377,6 +378,7 @@ function StudentAttemptReviewBody({
                 gap: 16,
               }}
             >
+              {attemptId && <RashEssayReview attemptId={attemptId} />}
               {filteredQuestions.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--muted)' }}>
                   {filter === 'mistakes'

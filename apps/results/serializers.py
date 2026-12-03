@@ -193,7 +193,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     def get_show_estimate_notice(self, obj: Result) -> bool:
         from django.conf import settings
 
-        return bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
+        return obj.scoring_version.startswith("rash:") or bool(getattr(settings, "SHOW_ESTIMATE_NOTICE", False))
 
     def get_teacher_feedback(self, obj: Result) -> list[dict[str, Any]]:
         """Teacher comments attached to this attempt (homework feedback and written-task reviews)."""

@@ -1856,7 +1856,7 @@ class SubmitAttemptService:
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
 
-                # -- Rasch 1PL continuous dynamic evaluation -----------------------
+        # -- Rasch 1PL continuous dynamic evaluation -----------------------
         from apps.tests.rasch_engine import RaschEngine
         from apps.tests.rash_policy import package_for
 
@@ -1867,6 +1867,15 @@ class SubmitAttemptService:
 
         extra_fields: dict[str, Any] = {}
         if rash:
+            written_ids = {q.pk for q in all_questions if q.question_type == Question.QuestionType.WRITTEN}
+            objective = [row for row in question_scores if row.question_id not in written_ids]
+            total_questions = len(objective)
+            correct_count = sum(row.is_correct is True for row in objective)
+            wrong_count = sum(row.answered and row.is_correct is False for row in objective)
+            unanswered_count = sum(not row.answered for row in objective)
+            total_score = Decimal(correct_count)
+            max_score = Decimal(total_questions)
+            percentage = (total_score * 100 / max_score).quantize(Decimal("0.01")) if max_score else Decimal("0")
             band_val, cefr_val, is_passed = None, "", False
         elif attempt.trial_part_id:
             # One part is not a section: no 0–75 estimate, level or band.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from apps.accounts.access import is_platform_admin
 
@@ -18,7 +18,12 @@ def result_queryset_for_user(user) -> QuerySet:
     if getattr(user, "role", None) == "student":
         return queryset.filter(student=user)
     if getattr(user, "role", None) == "teacher":
-        return queryset.filter(course__teacher=user)
+        from apps.tests.rash_policy import assigned_teacher_q
+
+        return queryset.filter(
+            Q(test__rash_package__isnull=True, course__teacher=user)
+            | (Q(test__rash_package__isnull=False) & assigned_teacher_q(user, "attempt__")),
+        )
     if getattr(user, "role", None) == "parent":
         return queryset.filter(
             student__parent_links__parent=user,

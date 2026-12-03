@@ -134,6 +134,10 @@ class ResultVedomostPdfView(APIView):
             raise Http404("Natija topilmadi.")
 
         user = request.user
+        if result.scoring_version.startswith("rash:"):
+            if not result_queryset_for_user(user).filter(pk=pk).exists():
+                return Response(status=status.HTTP_403_FORBIDDEN)
+            return Response({"code": "rash_calibration_pending"}, status=status.HTTP_409_CONFLICT)
         if (
             result.student_id != user.id
             and not is_platform_admin(user)
