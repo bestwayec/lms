@@ -1655,6 +1655,10 @@ class ReviewCard(models.Model):
     reviews = models.PositiveIntegerField(default=0)
     lapses = models.PositiveIntegerField(default=0)
     last_reviewed_at = models.DateTimeField(null=True, blank=True)
+    is_bookmarked = models.BooleanField(default=False)
+    is_resolved = models.BooleanField(default=False)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1669,18 +1673,31 @@ class RashExamPackage(models.Model):
         PRACTICE = "practice", "Practice"
         FULL = "full", "Full mock"
 
+    class SourceOrigin(models.TextChoices):
+        MANIFEST = "manifest", "Private manifest"
+        BUILDER = "builder", "Smart RASH Builder"
+        UNIVERSAL_IMPORT = "universal_import", "Universal RASH Import"
+        LEGACY_CONVERSION = "legacy_conversion", "Legacy Uzbek conversion"
+
     identifier = models.SlugField(max_length=64)
     test = models.OneToOneField(Test, on_delete=models.CASCADE, related_name="rash_package")
     mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
+    source_origin = models.CharField(max_length=24, choices=SourceOrigin.choices, default=SourceOrigin.MANIFEST)
     revision = models.CharField(max_length=64)
     source_digest = models.CharField(max_length=64)
     manifest_digest = models.CharField(max_length=64)
     attribution = models.CharField(max_length=255)
     library_order = models.PositiveSmallIntegerField(default=0)
     editorial_issues = models.JSONField(default=list)
+    scoring_policy = models.JSONField(default=dict, blank=True)
     distribution_confirmed = models.BooleanField(default=False)
     classroom_distribution_confirmed = models.BooleanField(default=False)
     review_confirmed = models.BooleanField(default=False)
+    rubric_approved_at = models.DateTimeField(null=True, blank=True, editable=False)
+    rubric_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    rubric_approval_reference = models.CharField(max_length=500, blank=True, default="")
     published_at = models.DateTimeField(null=True, editable=False)
     superseded_at = models.DateTimeField(null=True, editable=False)
     supersedes = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="successor")
@@ -1703,6 +1720,33 @@ class RashExamPackage(models.Model):
         return self.is_ready and bool(self.published_at)
 
 
+class RashImportRecord(models.Model):
+    """Audit trail for universal RASH import previews, transactional imports, and rollbacks."""
+
+    class Status(models.TextChoices):
+        PREVIEWED = "previewed", "Previewed"
+        IMPORTED = "imported", "Imported as draft"
+        ROLLED_BACK = "rolled_back", "Rolled back"
+        FAILED = "failed", "Failed"
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="rash_import_records")
+    source_format = models.CharField(max_length=24)
+    filename = models.CharField(max_length=255, blank=True, default="")
+    source_digest = models.CharField(max_length=64, db_index=True)
+    manifest_digest = models.CharField(max_length=64, blank=True, default="")
+    mode = models.CharField(max_length=10, choices=RashExamPackage.Mode.choices, default=RashExamPackage.Mode.PRACTICE)
+    dry_run = models.BooleanField(default=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PREVIEWED)
+    package = models.ForeignKey(RashExamPackage, null=True, blank=True, on_delete=models.SET_NULL, related_name="import_records")
+    summary = models.JSONField(default=dict, blank=True)
+    issues = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    rolled_back_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
 class RashExternalEssayScore(models.Model):
     """Unverified student claim and separately attributed teacher decision."""
 
@@ -1717,6 +1761,8 @@ class RashExternalEssayScore(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices)
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     comment = models.CharField(max_length=500, blank=True)
+    exceptional_decision = models.CharField(max_length=32, blank=True, default="")
+    evidence_file = models.FileField(upload_to="essays/private/evidence/", null=True, blank=True)
     revision = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 

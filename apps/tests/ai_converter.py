@@ -268,13 +268,21 @@ def save_converted_test(
 
     course = _get_or_create_mock_course(teacher)
 
-    exam_type = Test.ExamType.GENERAL
+    from apps.tests.rash_architecture import resolve_uzbek_rash_mode
+
+    exam_type = str(payload.get("exam_type") or "").strip().lower() or Test.ExamType.GENERAL
     if raw_subject in ("milliy", "national_cert"):
         exam_type = Test.ExamType.NATIONAL_CERT
     elif raw_subject in ("ielts", "ielts_academic"):
         exam_type = Test.ExamType.IELTS_ACADEMIC
     elif raw_subject in ("cefr", "cefr_multilevel"):
         exam_type = Test.ExamType.CEFR_MULTILEVEL
+    exam_type, _assessment_category, _ = resolve_uzbek_rash_mode(
+        norm_subject,
+        exam_type=exam_type,
+        assessment_category=payload.get("assessment_category"),
+        rash_mode=payload.get("rash_mode"),
+    )
 
     raw_access = str(payload.get("access_type") or "PUBLIC").strip().upper()
     access_type = (

@@ -78,6 +78,8 @@ urlpatterns = [
     path("teacher/studio/tests/<int:test_id>/publish/", views_studio.studio_publish_view, name="studio-test-publish"),
     path("teacher/studio/tests/<int:test_id>/assign/", views_studio.studio_assign_view, name="studio-test-assign"),
     path("teacher/studio/tests/<int:test_id>/analysis/", views_studio.studio_analysis_view, name="studio-test-analysis"),
+    path("teacher/studio/tests/<int:test_id>/convert-to-rash/", views_studio.studio_convert_to_rash_view, name="studio-test-convert-to-rash"),
+    path("teacher/studio/tests/<int:test_id>/revisions/", views_studio.studio_rash_revisions_view, name="studio-test-revisions"),
     # -- Teacher Mistake Inspector & Test Analytics -------------------------
     path(
         "teacher/tests/<int:test_id>/analytics/",

@@ -259,12 +259,19 @@ class StartAttemptService:
 
         # -- Test mavjudligini tekshirish ---------------------------------
         try:
-            test = Test.objects.get(id=test_id, is_active=True)
+            test = Test.objects.select_related("rash_package").get(id=test_id, is_active=True)
         except Test.DoesNotExist:
             logger.warning(
                 "Start attempt failed: test=%d not found or inactive", test_id
             )
             raise ValueError("Test topilmadi yoki faol emas.")
+
+        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode
+
+        try:
+            enforce_uzbek_attempt_mode(test)
+        except UzbekRashModeError as exc:
+            raise TestAccessDeniedError(str(exc)) from exc
 
         is_admin = (
             is_platform_admin(student)
@@ -1185,13 +1192,14 @@ class SubmitAttemptService:
                 TestAttempt.objects.select_related(
                     "test",
                     "test__course",
+                    "test__rash_package",
                 )
                 .prefetch_related(
                     "answers",
                     "answers__question",
                     "answers__selected_choices",
                 )
-                .select_for_update()
+                .select_for_update(of=("self",))
                 .get(id=attempt_id, student=student)
             )
         except TestAttempt.DoesNotExist:

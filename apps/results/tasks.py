@@ -54,6 +54,7 @@ def generate_certificate_task(
         result = Result.objects.select_related(
             "student",
             "test",
+            "test__rash_package",
             "course",
         ).get(id=result_id)
 

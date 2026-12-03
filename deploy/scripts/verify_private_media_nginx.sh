@@ -11,9 +11,10 @@ command -v nginx >/dev/null || { echo "nginx is required"; exit 2; }
 W="$(mktemp -d /var/tmp/lms-nginx-verify.XXXXXX)"; chmod 755 "$W"
 cleanup() { [ -f "$W/nginx.pid" ] && nginx -c "$W/nginx.conf" -s stop 2>/dev/null || true; [ -f "$W/stub.pid" ] && kill "$(cat "$W/stub.pid")" 2>/dev/null || true; rm -rf "$W"; }
 trap cleanup EXIT
-mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/lessons/attachments/2026/11" "$W/media/certificates/private" "$W/media/avatars" "$W/logs"
+mkdir -p "$W/media/receipts/2026/11" "$W/media/speaking/audio" "$W/media/tuition/proofs" "$W/media/essays/audio/2026/11" "$W/media/essays/private/evidence" "$W/media/lessons/attachments/2026/11" "$W/media/certificates/private" "$W/media/avatars" "$W/logs"
 echo -n SECRET-RECEIPT > "$W/media/receipts/2026/11/a.png"; echo -n SECRET-AUDIO > "$W/media/speaking/audio/v.wav"
 echo -n SECRET-PROOF > "$W/media/tuition/proofs/p.pdf";     echo -n SECRET-ESSAY-AUDIO > "$W/media/essays/audio/2026/11/f.wav"
+echo -n SECRET-ESSAY-EVIDENCE > "$W/media/essays/private/evidence/ev.pdf"
 echo -n SECRET-LESSON > "$W/media/lessons/attachments/2026/11/l.pdf"
 echo -n PRIVATE-MOCK-PDF > "$W/media/certificates/private/mock.pdf"
 echo -n PUBLIC-AVATAR > "$W/media/avatars/me.png"
@@ -30,7 +31,7 @@ def block(start):
             depth-=1
             if depth==0: return src[i:k+1]
         k+=1
-parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|lessons/attachments|certificates/private)/"),block("location /media/ {"),block("location /_private_media/")]
+parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|essays/private|lessons/attachments|certificates/private)/"),block("location /media/ {"),block("location /_private_media/")]
 api_location = "location /api/ {"
 parts.append(block(api_location if api_location in src else "location / {"))
 server_limit = ""
@@ -78,6 +79,7 @@ check /media/receipts/2026/11/a.png 404
 check /media/speaking/audio/v.wav 404
 check /media/tuition/proofs/p.pdf 404
 check /media/essays/audio/2026/11/f.wav 404
+check /media/essays/private/evidence/ev.pdf 404
 check /media/certificates/private/mock.pdf 404
 check //media//receipts//2026/11/a.png 404
 check //media//essays/audio/2026/11/f.wav 404

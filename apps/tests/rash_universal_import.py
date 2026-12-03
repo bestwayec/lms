@@ -1,0 +1,1020 @@
+"""Universal RASH Import Infrastructure (schema rash-manifest-1.0).
+
+Supports authorized import of RASH examinations from:
+- Structured JSON manifests (``rash-manifest-1.0`` and private manifest format)
+- Selectable-text PDFs (with per-page references)
+- Scanned PDFs (delegating to GRANDEC OCR/AI Converter when available, or flagging OCR issues safely)
+- DOCX documents
+- Plain text question sets
+- Separate answer key files (.txt, .csv, .json)
+
+Never fabricates missing answer keys, never imports owner Premium 1/2/5/6
+without explicit manifest provenance, and supports dry-run, duplicate detection,
+transactional draft import, import history, and safe rollback.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+from typing import Any
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import AdministrativeAuditEvent
+from apps.essays.models import EssayTopic
+from apps.tests.import_extract import ImportError_, decode_text, extract_docx, extract_pdf, sniff
+from apps.tests.models import (
+    Choice,
+    ExamPart,
+    ExamSection,
+    Question,
+    QuestionGroup,
+    RashExamPackage,
+    RashImportRecord,
+    ReadingPassage,
+    Test,
+    TestAttempt,
+)
+from apps.tests.rash_import import FRAGMENT, LIBRARY, MAX_MANIFEST_BYTES
+from apps.tests.rash_policy import RUBRIC_VERSION, normalize_short_answer
+
+MANIFEST_SCHEMA_VERSION = "rash-manifest-1.0"
+RESERVED_PREMIUM_IDS = frozenset(LIBRARY.keys())
+KEY_PAIR_RE = re.compile(r"\b(\d{1,2}[abAB]?)\s*[:=\-.)]\s*([^\n,;]+)")
+QUESTION_START_RE = re.compile(r"^\s*(\d{1,2})\s*[.)]\s+(.+)$")
+OPTION_LINE_RE = re.compile(r"^\s*([A-Fa-f])\s*[.)]\s+(.+)$")
+SUBPART_LINE_RE = re.compile(r"^\s*([abAB])\s*[.)]\s+(.+)$")
+PASSAGE_HEADER_RE = re.compile(r"^\s*(?:MATN|PASSAGE|G['ʻ’]?AZAL|ADABIY MATN|ILMIY MATN)\s*[:#\-]?\s*(.*)$", re.IGNORECASE)
+ESSAY_HEADER_RE = re.compile(r"^\s*(?:45\s*[.)]?\s*)?(?:ESSE|YOZMA ISH|ESSAY)\s*[:\-]?\s*(.*)$", re.IGNORECASE)
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+class UniversalImportError(ValueError):
+    def __init__(self, code: str, message: str, **extra: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.extra = extra
+
+
+def parse_separate_answer_key(raw: bytes, filename: str = "") -> dict[str, list[str]]:
+    """Parse separate answer key files (.json, .csv, .txt) into label -> accepted answers."""
+    if not raw:
+        return {}
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise UniversalImportError("key_too_large", "Javob kaliti fayli juda katta.")
+    text = decode_text(raw).strip()
+    if not text:
+        return {}
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    out: dict[str, list[str]] = {}
+
+    if ext == "json" or text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise UniversalImportError("invalid_key_json", "Javob kaliti JSON formati noto'g'ri.") from exc
+        if isinstance(data, dict):
+            source = data.get("answers") if isinstance(data.get("answers"), dict) else data
+            for k, v in source.items():
+                label = str(k).strip().lower()
+                if isinstance(v, list):
+                    vals = [str(x).strip() for x in v if str(x).strip()]
+                elif isinstance(v, str):
+                    vals = [p.strip() for p in v.split("|") if p.strip()]
+                else:
+                    vals = [str(v).strip()] if v is not None else []
+                if label and vals:
+                    out[label] = vals
+        return out
+
+    if ext in ("csv", "tsv"):
+        sample = text[:2048]
+        delim = "\t" if ext == "tsv" else (";" if sample.count(";") > sample.count(",") else ",")
+        for row in csv.reader(io.StringIO(text), delimiter=delim):
+            if len(row) < 2:
+                continue
+            label = row[0].strip().lower()
+            if not re.fullmatch(r"\d{1,2}[ab]?", label):
+                continue
+            vals = [p.strip() for p in row[1].split("|") if p.strip()]
+            if vals:
+                out[label] = vals
+        return out
+
+    for line in text.splitlines():
+        for match in KEY_PAIR_RE.finditer(line):
+            label = match.group(1).lower()
+            vals = [p.strip() for p in match.group(2).split("|") if p.strip()]
+            if vals:
+                out[label] = vals
+    return out
+
+
+def _extract_structured_from_pages(
+    pages: list[str],
+    *,
+    title: str,
+    identifier: str,
+    key_map: dict[str, list[str]],
+    source_digest: str,
+) -> dict[str, Any]:
+    """Turn page-indexed text into an editable rash-manifest-1.0 draft payload."""
+    passages: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]] = []
+    issues: list[str] = []
+    essay_title = f"{title} — Esse"
+    essay_prompt = ""
+
+    current_passage: dict[str, Any] | None = None
+    current_q: dict[str, Any] | None = None
+    in_essay = False
+
+    def flush_passage():
+        nonlocal current_passage
+        if current_passage is not None:
+            current_passage["text"] = "\n".join(current_passage["_lines"]).strip()
+            del current_passage["_lines"]
+            if current_passage["text"]:
+                passages.append(current_passage)
+            current_passage = None
+
+    def flush_question():
+        nonlocal current_q
+        if current_q is not None:
+            questions.append(current_q)
+            current_q = None
+
+    for page_no, page_text in enumerate(pages, start=1):
+        for raw_line in page_text.splitlines():
+            line = raw_line.rstrip()
+            stripped = line.strip()
+            if not stripped:
+                if current_passage is not None:
+                    current_passage["_lines"].append("")
+                continue
+
+            essay_m = ESSAY_HEADER_RE.match(stripped)
+            if essay_m:
+                flush_passage()
+                flush_question()
+                in_essay = True
+                if essay_m.group(1).strip():
+                    essay_title = essay_m.group(1).strip()[:250]
+                continue
+
+            if in_essay:
+                essay_prompt = (essay_prompt + "\n" + stripped).strip()
+                continue
+
+            pass_m = PASSAGE_HEADER_RE.match(stripped)
+            if pass_m:
+                flush_question()
+                flush_passage()
+                pid = f"text-{len(passages) + 1}"
+                ptitle = pass_m.group(1).strip() or f"Matn {len(passages) + 1}"
+                current_passage = {
+                    "identifier": pid,
+                    "title": ptitle[:255],
+                    "kind": "literary" if "adabiy" in stripped.lower() else ("ghazal" if "az" in stripped.lower() else "informational"),
+                    "page": page_no,
+                    "_lines": [],
+                }
+                continue
+
+            q_m = QUESTION_START_RE.match(stripped)
+            if q_m:
+                num = int(q_m.group(1))
+                if 1 <= num <= 44:
+                    flush_passage()
+                    flush_question()
+                    passage_id = passages[-1]["identifier"] if (18 <= num <= 32 and passages) else None
+                    frag_matches = FRAGMENT.findall(q_m.group(2))
+                    current_q = {
+                        "number": num,
+                        "page": page_no,
+                        "text": q_m.group(2).strip(),
+                        "topic": "aralash",
+                        "options": [],
+                        "subparts": [],
+                        "answers": [[], []] if num >= 40 else [[]],
+                        "explanation": "",
+                        "editorial_notes": [],
+                        **({"passage": passage_id} if passage_id else {}),
+                        **({"fragment": frag_matches[0]} if frag_matches and passage_id else {}),
+                    }
+                    continue
+
+            if current_q is not None:
+                opt_m = OPTION_LINE_RE.match(stripped)
+                if opt_m and current_q["number"] <= 35:
+                    current_q["options"].append(opt_m.group(2).strip())
+                    continue
+                sub_m = SUBPART_LINE_RE.match(stripped)
+                if sub_m and current_q["number"] >= 40:
+                    current_q["subparts"].append(sub_m.group(2).strip())
+                    continue
+                if stripped.lower().startswith(("javob:", "answer:")):
+                    raw_val = stripped.split(":", 1)[1].strip()
+                    vals = [p.strip() for p in raw_val.split("|") if p.strip()]
+                    if current_q["number"] >= 40 and len(vals) == 2 and not current_q["answers"][0]:
+                        current_q["answers"] = [[vals[0]], [vals[1]]]
+                    elif vals:
+                        current_q["answers"][0] = vals
+                    continue
+                current_q["text"] = f"{current_q['text']}\n{stripped}"
+                continue
+
+            if current_passage is not None:
+                current_passage["_lines"].append(stripped)
+
+    flush_passage()
+    flush_question()
+
+    # Merge separate answer keys
+    for q in questions:
+        num = q["number"]
+        if num >= 40:
+            if f"{num}a" in key_map:
+                q["answers"][0] = key_map[f"{num}a"]
+            if f"{num}b" in key_map:
+                q["answers"][1] = key_map[f"{num}b"]
+        elif str(num) in key_map:
+            q["answers"][0] = key_map[str(num)]
+
+    if not essay_prompt:
+        essay_prompt = "Mavzu bo'yicha o'z fikringizni izchil, dalillar bilan yozma bayon qiling."
+        issues.append("Essay prompt (question 45) was not detected in source; default placeholder attached.")
+
+    return {
+        "schema_version": MANIFEST_SCHEMA_VERSION,
+        "identifier": identifier,
+        "revision": "import-v1",
+        "source_sha256": source_digest,
+        "source_pages": max(1, len(pages)),
+        "attribution": "Imported RASH draft",
+        "title": title[:255],
+        "time_limit_minutes": 180,
+        "editorial_issues": issues,
+        "rights_confirmed": False,
+        "classroom_rights_confirmed": False,
+        "review_confirmed": False,
+        "essay_title": essay_title[:250],
+        "essay_prompt": essay_prompt[:10000],
+        "passages": passages,
+        "questions": questions,
+    }
+
+
+def validate_universal_manifest(
+    payload: dict[str, Any],
+    *,
+    allow_reserved_premium: bool = False,
+    require_complete_44: bool = True,
+) -> dict[str, Any]:
+    """Validate an editable RASH manifest without writing to the database.
+
+    Returns ``{"valid": bool, "blocking_errors": [...], "editorial_issues": [...],
+    "duplicates": [...], "summary": {...}}``.
+    """
+    blocking: list[str] = []
+    issues: list[str] = list(payload.get("editorial_issues") or [])
+    duplicates: list[dict[str, Any]] = []
+
+    if not isinstance(payload, dict):
+        return {
+            "valid": False,
+            "blocking_errors": ["Manifest must be a JSON object."],
+            "editorial_issues": [],
+            "duplicates": [],
+            "summary": {},
+        }
+
+    schema = str(payload.get("schema_version") or MANIFEST_SCHEMA_VERSION)
+    if schema != MANIFEST_SCHEMA_VERSION:
+        blocking.append(f"Unsupported schema_version '{schema}'. Expected '{MANIFEST_SCHEMA_VERSION}'.")
+
+    identifier = str(payload.get("identifier") or "").strip().lower()
+    if not identifier or not SLUG_RE.match(identifier) or len(identifier) > 64:
+        blocking.append("Identifier must be a lowercase slug (letters, digits, hyphens).")
+    elif identifier in RESERVED_PREMIUM_IDS and not allow_reserved_premium:
+        blocking.append(
+            f"Identifier '{identifier}' is reserved for verified owner Premium manifests. Use a distinct identifier."
+        )
+
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        blocking.append("Examination title is required.")
+
+    revision = str(payload.get("revision") or "v1").strip()
+    if not revision or len(revision) > 64:
+        blocking.append("Revision label is required (max 64 chars).")
+
+    try:
+        duration = int(payload.get("time_limit_minutes", 180) or 180)
+        if not 10 <= duration <= 360:
+            blocking.append("Examination duration must be between 10 and 360 minutes.")
+    except (TypeError, ValueError):
+        blocking.append("Examination duration must be an integer.")
+        duration = 180
+
+    raw_passages = payload.get("passages") or []
+    if not isinstance(raw_passages, list):
+        blocking.append("Passages must be a list.")
+        raw_passages = []
+    passages_by_id: dict[str, dict[str, Any]] = {}
+    for idx, p in enumerate(raw_passages, start=1):
+        if not isinstance(p, dict):
+            blocking.append(f"Passage #{idx} must be an object.")
+            continue
+        pid = str(p.get("identifier") or "").strip()
+        if not pid:
+            blocking.append(f"Passage #{idx} is missing an identifier.")
+        elif pid in passages_by_id:
+            blocking.append(f"Duplicate passage identifier '{pid}'.")
+        else:
+            passages_by_id[pid] = p
+        if not str(p.get("text") or "").strip():
+            issues.append(f"Passage '{pid or idx}' has empty text.")
+
+    raw_questions = payload.get("questions") or []
+    if not isinstance(raw_questions, list) or not raw_questions:
+        blocking.append("At least one question is required.")
+        raw_questions = []
+
+    seen_numbers: set[int] = set()
+    objective_fields = 0
+    missing_keys = 0
+    source_pages = int(payload.get("source_pages") or 1)
+
+    for idx, q in enumerate(raw_questions, start=1):
+        if not isinstance(q, dict):
+            blocking.append(f"Question row #{idx} must be an object.")
+            continue
+        try:
+            num = int(q.get("number"))
+        except (TypeError, ValueError):
+            blocking.append(f"Question row #{idx} has an invalid number.")
+            continue
+        if not 1 <= num <= 44:
+            blocking.append(f"Question number {num} is outside 1–44.")
+            continue
+        if num in seen_numbers:
+            blocking.append(f"Duplicate question number {num}.")
+            continue
+        seen_numbers.add(num)
+
+        page = q.get("page", 1)
+        if not isinstance(page, int) or page < 1 or page > max(source_pages, 100):
+            blocking.append(f"Question {num} has an invalid source page reference.")
+
+        if not str(q.get("text") or "").strip():
+            issues.append(f"Question {num} is missing question text.")
+
+        expected_fields = 2 if num >= 40 else 1
+        objective_fields += expected_fields
+        expected_choices = 4 if num <= 32 else (6 if num <= 35 else 0)
+        options = q.get("options") or []
+        subparts = q.get("subparts") or []
+        answers = q.get("answers") or ([[]] * expected_fields)
+
+        if len(options) != expected_choices:
+            msg = f"Question {num} expects {expected_choices} options (found {len(options)})."
+            if require_complete_44:
+                blocking.append(msg)
+            else:
+                issues.append(msg)
+
+        if expected_fields == 2:
+            if len(subparts) != 2 or any(not str(s or "").strip() for s in subparts):
+                msg = f"Question {num} requires both a) and b) subparts."
+                if require_complete_44:
+                    blocking.append(msg)
+                else:
+                    issues.append(msg)
+
+        if len(answers) != expected_fields:
+            blocking.append(f"Question {num} has incorrect answer field count (expected {expected_fields}).")
+        else:
+            for sub_idx, accepted in enumerate(answers):
+                if not isinstance(accepted, list) or not accepted:
+                    missing_keys += 1
+                    issues.append(f"Question {num}{'ab'[sub_idx] if expected_fields == 2 else ''} is missing an answer key.")
+                    continue
+                if expected_choices:
+                    if len(accepted) != 1 or str(accepted[0]).strip().upper() not in tuple("ABCDEF"[:expected_choices]):
+                        blocking.append(f"Question {num} option key must be a single letter in A–{'ABCDEF'[expected_choices - 1]}.")
+                else:
+                    for ans in accepted:
+                        if "|" in str(ans) or not normalize_short_answer(str(ans)):
+                            blocking.append(f"Question {num} contains an invalid short-answer entry.")
+
+        pid = q.get("passage")
+        if pid:
+            if pid not in passages_by_id:
+                blocking.append(f"Question {num} references unknown passage '{pid}'.")
+            else:
+                frag = str(q.get("fragment") or "").strip()
+                if frag:
+                    matches = FRAGMENT.findall(str(passages_by_id[pid].get("text") or ""))
+                    if matches.count(frag) != 1:
+                        issues.append(f"Question {num} points to ambiguous or missing fragment [{frag}] in passage '{pid}'.")
+        elif 18 <= num <= 32 or q.get("fragment"):
+            msg = f"Question {num} must be associated with a shared passage."
+            if require_complete_44:
+                blocking.append(msg)
+            else:
+                issues.append(msg)
+
+    if require_complete_44:
+        if sorted(seen_numbers) != list(range(1, 45)):
+            blocking.append(f"Standard RASH exam requires numbered questions 1–44 (found {len(seen_numbers)}).")
+        if len(passages_by_id) < 3:
+            blocking.append("Standard RASH exam requires at least 3 shared passages.")
+
+    # Duplicate detection against existing packages & import history
+    manifest_digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    source_digest = str(payload.get("source_sha256") or manifest_digest)
+    mode = str(payload.get("mode") or RashExamPackage.Mode.PRACTICE)
+    for pkg in RashExamPackage.objects.filter(
+        superseded_at__isnull=True,
+    ).filter(identifier=identifier, mode=mode)[:5]:
+        duplicates.append({
+            "kind": "active_package",
+            "package_id": pkg.pk,
+            "test_id": pkg.test_id,
+            "identifier": pkg.identifier,
+            "revision": pkg.revision,
+            "exact_manifest_match": pkg.manifest_digest == manifest_digest,
+        })
+    for pkg in RashExamPackage.objects.filter(source_digest=source_digest).exclude(identifier=identifier)[:5]:
+        duplicates.append({
+            "kind": "source_digest_match",
+            "package_id": pkg.pk,
+            "test_id": pkg.test_id,
+            "identifier": pkg.identifier,
+            "revision": pkg.revision,
+        })
+
+    dedup_issues = list(dict.fromkeys(issues))
+    return {
+        "valid": len(blocking) == 0,
+        "blocking_errors": blocking,
+        "editorial_issues": dedup_issues,
+        "duplicates": duplicates,
+        "manifest_digest": manifest_digest,
+        "source_digest": source_digest,
+        "summary": {
+            "questions": len(seen_numbers),
+            "objective_fields": objective_fields,
+            "passages": len(passages_by_id),
+            "missing_keys": missing_keys,
+            "editorial_issues_count": len(dedup_issues),
+            "time_limit_minutes": duration,
+            "has_essay": bool(str(payload.get("essay_prompt") or "").strip()),
+        },
+    }
+
+
+def preview_universal_rash_import(
+    actor,
+    *,
+    file_bytes: bytes | None = None,
+    filename: str = "",
+    pasted_text: str = "",
+    json_payload: dict[str, Any] | None = None,
+    answer_key_bytes: bytes | None = None,
+    answer_key_filename: str = "",
+    identifier: str = "",
+    title: str = "",
+    mode: str = RashExamPackage.Mode.PRACTICE,
+    allow_reserved_premium: bool = False,
+) -> dict[str, Any]:
+    """Extract, validate, and preview a RASH exam source without writing Test/Question rows."""
+    key_map = parse_separate_answer_key(answer_key_bytes or b"", answer_key_filename)
+    source_format = "json"
+    source_pages_preview: list[dict[str, Any]] = []
+    ocr_required = False
+
+    if json_payload is not None:
+        raw_bytes = json.dumps(json_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        source_digest = hashlib.sha256(raw_bytes).hexdigest()
+        manifest = {
+            **json_payload,
+            "schema_version": json_payload.get("schema_version") or MANIFEST_SCHEMA_VERSION,
+            "source_sha256": json_payload.get("source_sha256") or source_digest,
+            "mode": mode,
+        }
+        if key_map and isinstance(manifest.get("questions"), list):
+            for q in manifest["questions"]:
+                num = q.get("number")
+                if isinstance(num, int):
+                    if num >= 40:
+                        ans = list(q.get("answers") or [[], []])
+                        if len(ans) < 2:
+                            ans = [[], []]
+                        if f"{num}a" in key_map:
+                            ans[0] = key_map[f"{num}a"]
+                        if f"{num}b" in key_map:
+                            ans[1] = key_map[f"{num}b"]
+                        q["answers"] = ans
+                    elif str(num) in key_map:
+                        q["answers"] = [key_map[str(num)]]
+    else:
+        raw = file_bytes if file_bytes is not None else pasted_text.encode("utf-8")
+        if not raw.strip():
+            raise UniversalImportError("source_required", "Fayl yuklang yoki matn kiriting.")
+        source_digest = hashlib.sha256(raw).hexdigest()
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+        if ext == "json" or (file_bytes is not None and raw.lstrip().startswith(b"{")):
+            try:
+                parsed_json = json.loads(decode_text(raw))
+            except json.JSONDecodeError as exc:
+                raise UniversalImportError("invalid_json", "JSON fayl formati noto'g'ri.") from exc
+            return preview_universal_rash_import(
+                actor,
+                json_payload=parsed_json,
+                answer_key_bytes=answer_key_bytes,
+                answer_key_filename=answer_key_filename,
+                identifier=identifier,
+                title=title,
+                mode=mode,
+                allow_reserved_premium=allow_reserved_premium,
+            )
+
+        try:
+            kind = sniff(raw, filename) if file_bytes is not None else "text"
+        except ImportError_ as exc:
+            raise UniversalImportError(exc.code, "Fayl formati qo'llab-quvvatlanmaydi.", **exc.extra) from exc
+
+        pages: list[str] = []
+        if kind == "pdf":
+            try:
+                extracted = extract_pdf(raw)
+                source_format = "pdf_text"
+                pages = extracted.page_text or [extracted.text]
+            except ImportError_ as exc:
+                if exc.code == "scanned_pdf":
+                    source_format = "pdf_scan"
+                    ocr_required = True
+                    from pypdf import PdfReader
+
+                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                    pages = [""] * max(1, page_count)
+                else:
+                    raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
+        elif kind == "docx":
+            source_format = "docx"
+            extracted = extract_docx(raw)
+            pages = [extracted.text]
+        else:
+            source_format = "text"
+            pages = [decode_text(raw)]
+
+        source_pages_preview = [
+            {"page": i, "chars": len(p), "excerpt": p[:400]}
+            for i, p in enumerate(pages, start=1)
+        ]
+        slug = re.sub(r"[^a-z0-9]+", "-", (identifier or filename.rsplit(".", 1)[0] or "rash-import").lower()).strip("-") or "rash-import"
+        manifest = _extract_structured_from_pages(
+            pages,
+            title=title or filename or "Imported RASH Exam",
+            identifier=slug[:60],
+            key_map=key_map,
+            source_digest=source_digest,
+        )
+        manifest["mode"] = mode
+        if ocr_required:
+            manifest["editorial_issues"].append(
+                "Scanned PDF detected (no selectable text layer). Route through AI Converter OCR or supply reviewed JSON manifest."
+            )
+
+    require_complete = source_format == "json"
+    validation = validate_universal_manifest(
+        manifest,
+        allow_reserved_premium=allow_reserved_premium,
+        require_complete_44=require_complete,
+    )
+
+    record = RashImportRecord.objects.create(
+        actor=actor,
+        source_format=source_format,
+        filename=(filename or "manifest.json")[:255],
+        source_digest=validation["source_digest"],
+        manifest_digest=validation["manifest_digest"],
+        mode=mode,
+        dry_run=True,
+        status=RashImportRecord.Status.PREVIEWED,
+        summary={**validation["summary"], "ocr_required": ocr_required},
+        issues=validation["blocking_errors"] + validation["editorial_issues"],
+    )
+
+    return {
+        "import_record_id": record.pk,
+        "source_format": source_format,
+        "ocr_required": ocr_required,
+        "pages_preview": source_pages_preview,
+        "manifest": manifest,
+        "validation": validation,
+    }
+
+
+@transaction.atomic
+def commit_universal_rash_import(
+    actor,
+    manifest: dict[str, Any],
+    *,
+    mode: str = RashExamPackage.Mode.PRACTICE,
+    dry_run: bool = False,
+    course=None,
+    filename: str = "manifest.json",
+    source_format: str = "json",
+    allow_reserved_premium: bool = False,
+    supersede_unreleased: bool = False,
+) -> dict[str, Any]:
+    """Transactionally validate and import an editable RASH manifest as a draft examination."""
+    if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
+        raise UniversalImportError("invalid_mode", "RASH rejimi 'practice' yoki 'full' bo'lishi kerak.")
+
+    payload = {**manifest, "mode": mode, "schema_version": manifest.get("schema_version") or MANIFEST_SCHEMA_VERSION}
+    validation = validate_universal_manifest(
+        payload,
+        allow_reserved_premium=allow_reserved_premium,
+        require_complete_44=True,
+    )
+    if not validation["valid"]:
+        raise UniversalImportError(
+            "manifest_invalid",
+            validation["blocking_errors"][0],
+            blocking_errors=validation["blocking_errors"],
+            editorial_issues=validation["editorial_issues"],
+        )
+
+    if dry_run:
+        record = RashImportRecord.objects.create(
+            actor=actor,
+            source_format=source_format,
+            filename=filename[:255],
+            source_digest=validation["source_digest"],
+            manifest_digest=validation["manifest_digest"],
+            mode=mode,
+            dry_run=True,
+            status=RashImportRecord.Status.PREVIEWED,
+            summary=validation["summary"],
+            issues=validation["editorial_issues"],
+        )
+        return {"dry_run": True, "created": False, "import_record_id": record.pk, "validation": validation}
+
+    if course is None:
+        from apps.tests.mock_service import _get_or_create_mock_course
+
+        course = _get_or_create_mock_course(actor)
+
+    type(course).objects.select_for_update().get(pk=course.pk)
+    identifier = str(payload["identifier"]).strip().lower()
+    digest = validation["manifest_digest"]
+
+    existing = RashExamPackage.objects.select_for_update().filter(
+        identifier=identifier, mode=mode, superseded_at__isnull=True,
+    ).first()
+    if existing is not None:
+        if existing.manifest_digest == digest:
+            record = RashImportRecord.objects.create(
+                actor=actor,
+                source_format=source_format,
+                filename=filename[:255],
+                source_digest=validation["source_digest"],
+                manifest_digest=digest,
+                mode=mode,
+                dry_run=False,
+                status=RashImportRecord.Status.IMPORTED,
+                package=existing,
+                summary={**validation["summary"], "reused_existing": True},
+                issues=validation["editorial_issues"],
+            )
+            return {
+                "dry_run": False,
+                "created": False,
+                "reused": True,
+                "test_id": existing.test_id,
+                "package_id": existing.pk,
+                "import_record_id": record.pk,
+                "validation": validation,
+            }
+        if not supersede_unreleased or existing.revision == payload["revision"]:
+            raise UniversalImportError(
+                "duplicate_package",
+                "Bu identifikator uchun faol RASH paketi mavjud. Yangi revision ko'rsating va supersede_unreleased=True yuboring.",
+            )
+        original = Test.objects.select_for_update().get(pk=existing.test_id)
+        from apps.courses.models import Homework
+
+        if (
+            existing.published_at
+            or original.status != Test.Status.DRAFT
+            or TestAttempt.objects.filter(test=original).exists()
+            or Homework.objects.filter(test=original).exists()
+        ):
+            raise UniversalImportError(
+                "cannot_supersede_active",
+                "Faqat urinish va topshiriqsiz qoralama paketni almashtirish mumkin.",
+            )
+        existing.superseded_at = timezone.now()
+        existing.save(update_fields=["superseded_at"])
+        original.status = Test.Status.ARCHIVED
+        original.is_active = False
+        original.save(update_fields=["status", "is_active"])
+
+    is_full = mode == RashExamPackage.Mode.FULL
+    mode_suffix = " · RASH to‘liq sinov" if is_full else " · RASH mashq"
+    raw_title = str(payload["title"]).strip()
+    test_title = raw_title if raw_title.endswith(mode_suffix) else raw_title[: 255 - len(mode_suffix)] + mode_suffix
+    duration = int(payload.get("time_limit_minutes", 180) or 180)
+
+    test = Test.objects.create(
+        title=test_title,
+        course=course,
+        created_by=actor,
+        subject="uzbek",
+        exam_type=Test.ExamType.NATIONAL_CERT,
+        assessment_category=Test.AssessmentCategory.FULL_MOCK if is_full else Test.AssessmentCategory.NATIONAL_CERT,
+        status=Test.Status.DRAFT,
+        access_type=Test.AccessType.PRO_ONLY,
+        audience_mode="GROUP_AND_SUBSCRIBERS",
+        time_limit_minutes=duration,
+        shuffle_questions=False,
+        shuffle_choices=False,
+        show_results_immediately=True,
+    )
+    essay = EssayTopic.objects.create(
+        title=str(payload.get("essay_title") or f"{raw_title} — Esse")[:250],
+        description=str(payload.get("essay_prompt") or "Mavzu bo'yicha esse yozing.")[:10000],
+        subject="uzbek",
+        created_by=actor,
+        is_active=False,
+    )
+    package = RashExamPackage.objects.create(
+        identifier=identifier,
+        test=test,
+        mode=mode,
+        source_origin=RashExamPackage.SourceOrigin.UNIVERSAL_IMPORT,
+        revision=str(payload["revision"])[:64],
+        source_digest=validation["source_digest"],
+        manifest_digest=digest,
+        attribution=str(payload.get("attribution") or "Imported RASH exam")[:255],
+        library_order=LIBRARY.get(identifier, 100),
+        editorial_issues=validation["editorial_issues"],
+        scoring_policy=dict(payload.get("scoring_policy") or {}),
+        distribution_confirmed=bool(payload.get("rights_confirmed", False)),
+        classroom_distribution_confirmed=bool(payload.get("classroom_rights_confirmed", False))
+        and bool(payload.get("rights_confirmed", False)),
+        review_confirmed=bool(payload.get("review_confirmed", False)) and not validation["editorial_issues"],
+        supersedes=existing,
+        essay_topic=essay,
+    )
+
+    section = ExamSection.objects.create(test=test, name="Ona tili va adabiyot", code=ExamSection.LANGUAGE, order=1)
+    passages = {
+        row["identifier"]: ReadingPassage.objects.create(
+            test=test,
+            section=section,
+            title=str(row.get("title") or row["identifier"])[:255],
+            content=str(row.get("text") or ""),
+            source=package.attribution,
+            order=idx,
+            stimulus_ref=row["identifier"],
+        )
+        for idx, row in enumerate(payload["passages"], start=1)
+    }
+
+    groups: dict[tuple[str | None, int], QuestionGroup] = {}
+    field_index = 0
+    for row in sorted(payload["questions"], key=lambda item: int(item["number"])):
+        num = int(row["number"])
+        passage = passages.get(row.get("passage"))
+        group_key = (row.get("passage"), next(v for v in (17, 22, 27, 32, 35, 39, 44) if num <= v))
+        if group_key not in groups:
+            part = ExamPart.objects.create(section=section, number=str(len(groups) + 1), order=len(groups) + 1)
+            groups[group_key] = QuestionGroup.objects.create(part=part, passage=passage)
+        options = list(row.get("options") or [])
+        subparts = list(row.get("subparts") or [])
+        answers = list(row.get("answers") or ([[]] * (2 if num >= 40 else 1)))
+        topic = str(row.get("topic") or "aralash")[:120]
+
+        for sub_idx, accepted in enumerate(answers):
+            field_index += 1
+            suffix = "ab"[sub_idx] if subparts else ""
+            label = f"{num}{suffix}"
+            text = "\n".join((row["text"], f"{suffix}) {subparts[sub_idx]}")) if suffix else row["text"]
+            q_cfg = {
+                "number": num,
+                "rash_label": label,
+                "rash_revision": package.revision,
+                "source_page": int(row.get("page") or 1),
+                "rash_fragment": str(row.get("fragment") or ""),
+                "topic": topic,
+            }
+            for extra_key in ("extraction_status", "answer_status", "rich_content", "editorial_notes"):
+                if extra_key in row:
+                    q_cfg[extra_key] = row[extra_key]
+            question = Question.objects.create(
+                test=test,
+                section=section,
+                group=groups[group_key],
+                reading_passage=passage,
+                position=field_index,
+                text=text,
+                explanation=str(row.get("explanation") or ""),
+                skill_tags=[topic],
+                question_type=Question.QuestionType.SINGLE_CHOICE if options else Question.QuestionType.TEXT_MATCH,
+                correct_text="" if options else "|".join(str(a).strip() for a in accepted),
+                config=q_cfg,
+            )
+            if options:
+                Choice.objects.bulk_create([
+                    Choice(
+                        question=question,
+                        text=choice,
+                        position=opt_idx + 1,
+                        is_correct=bool(accepted) and str(accepted[0]).strip().upper() == "ABCDEF"[opt_idx],
+                    )
+                    for opt_idx, choice in enumerate(options)
+                ])
+
+    if is_full:
+        writing = ExamSection.objects.create(test=test, name="Esse", code=ExamSection.WRITING, order=2)
+        part = ExamPart.objects.create(section=writing, number="1", order=1)
+        group = QuestionGroup.objects.create(part=part)
+        Question.objects.create(
+            test=test,
+            section=writing,
+            group=group,
+            position=field_index + 1,
+            text=essay.description,
+            question_type=Question.QuestionType.WRITTEN,
+            points=24,
+            config={"number": 45, "rash_label": "45", "rash_revision": package.revision, "rubric_version": RUBRIC_VERSION},
+        )
+
+    record = RashImportRecord.objects.create(
+        actor=actor,
+        source_format=source_format,
+        filename=filename[:255],
+        source_digest=validation["source_digest"],
+        manifest_digest=digest,
+        mode=mode,
+        dry_run=False,
+        status=RashImportRecord.Status.IMPORTED,
+        package=package,
+        summary=validation["summary"],
+        issues=validation["editorial_issues"],
+    )
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=package.pk,
+        action="rash.universal_import",
+        reason=f"Imported RASH draft {identifier} ({mode}, {package.revision})",
+        details={"import_record_id": record.pk, "test_id": test.pk, "source_format": source_format},
+    )
+
+    return {
+        "dry_run": False,
+        "created": True,
+        "reused": False,
+        "test_id": test.pk,
+        "package_id": package.pk,
+        "import_record_id": record.pk,
+        "validation": validation,
+    }
+
+
+@transaction.atomic
+def rollback_universal_rash_import(record_id: int, actor, *, reason: str = "") -> dict[str, Any]:
+    """Safely roll back an unreleased imported RASH draft with zero attempts or assignments."""
+    record = RashImportRecord.objects.select_for_update(of=("self",)).select_related("package", "package__test").get(pk=record_id)
+    if record.status != RashImportRecord.Status.IMPORTED or record.package is None:
+        raise UniversalImportError("not_rollbackable", "Faqat import qilingan qoralama paketni bekor qilish mumkin.")
+    package = RashExamPackage.objects.select_for_update().get(pk=record.package_id)
+    test = Test.objects.select_for_update().get(pk=package.test_id)
+    from apps.courses.models import Homework
+
+    if (
+        package.published_at is not None
+        or test.status != Test.Status.DRAFT
+        or TestAttempt.objects.filter(test=test, is_preview=False).exists()
+        or Homework.objects.filter(test=test).exists()
+    ):
+        raise UniversalImportError(
+            "rollback_blocked",
+            "Nashr qilingan, biriktirilgan yoki urinishlari mavjud paketni orqaga qaytarib bo'lmaydi.",
+        )
+
+    now = timezone.now()
+    package.superseded_at = now
+    package.save(update_fields=["superseded_at"])
+    test.status = Test.Status.ARCHIVED
+    test.is_active = False
+    test.save(update_fields=["status", "is_active"])
+    record.status = RashImportRecord.Status.ROLLED_BACK
+    record.rolled_back_at = now
+    record.save(update_fields=["status", "rolled_back_at"])
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=package.pk,
+        action="rash.import_rolled_back",
+        reason=(reason or f"Rolled back unreleased import record #{record.pk}")[:500],
+        details={"import_record_id": record.pk, "test_id": test.pk},
+    )
+    return {"rolled_back": True, "import_record_id": record.pk, "package_id": package.pk, "test_id": test.pk}
+
+
+def export_rash_manifest(test: Test) -> dict[str, Any]:
+    """Export a RASH examination into the versioned rash-manifest-1.0 JSON format."""
+    pkg = getattr(test, "rash_package", None)
+    passages = [
+        {
+            "identifier": p.stimulus_ref or f"text-{p.order or p.pk}",
+            "title": p.title,
+            "text": p.content,
+        }
+        for p in test.passages.order_by("order", "pk")
+    ]
+    passage_ref_by_id = {p.pk: (p.stimulus_ref or f"text-{p.order or p.pk}") for p in test.passages.all()}
+
+    grouped: dict[int, list[Question]] = {}
+    for q in test.questions.exclude(question_type=Question.QuestionType.WRITTEN).prefetch_related("choices").order_by("position", "pk"):
+        num = int((q.config or {}).get("number") or q.position)
+        grouped.setdefault(num, []).append(q)
+
+    questions_out = []
+    for num in sorted(grouped):
+        rows = grouped[num]
+        first = rows[0]
+        cfg = first.config or {}
+        choices = list(first.choices.order_by("position", "pk"))
+        options = [c.text for c in choices]
+        subparts: list[str] = []
+        answers: list[list[str]] = []
+
+        if len(rows) == 2:
+            base_text = first.text.split("\na) ", 1)[0]
+            for idx, sub_q in enumerate(rows):
+                marker = f"\n{'ab'[idx]}) "
+                sub_text = sub_q.text.split(marker, 1)[1] if marker in sub_q.text else sub_q.text
+                subparts.append(sub_text)
+                answers.append([a.strip() for a in (sub_q.correct_text or "").split("|") if a.strip()])
+        else:
+            base_text = first.text
+            if choices:
+                correct_letters = ["ABCDEF"[i] for i, c in enumerate(choices) if c.is_correct and i < 6]
+                answers.append(correct_letters[:1])
+            else:
+                answers.append([a.strip() for a in (first.correct_text or "").split("|") if a.strip()])
+
+        item: dict[str, Any] = {
+            "number": num,
+            "page": int(cfg.get("source_page") or 1),
+            "text": base_text,
+            "topic": str(cfg.get("topic") or "aralash"),
+            "options": options,
+            "answers": answers,
+            "explanation": first.explanation or "",
+        }
+        if subparts:
+            item["subparts"] = subparts
+        if first.reading_passage_id and first.reading_passage_id in passage_ref_by_id:
+            item["passage"] = passage_ref_by_id[first.reading_passage_id]
+        if cfg.get("rash_fragment"):
+            item["fragment"] = str(cfg["rash_fragment"])
+        if cfg.get("rich_content"):
+            item["rich_content"] = cfg["rich_content"]
+        questions_out.append(item)
+
+    return {
+        "schema_version": MANIFEST_SCHEMA_VERSION,
+        "identifier": pkg.identifier if pkg else f"rash-{test.pk}",
+        "mode": pkg.mode if pkg else RashExamPackage.Mode.PRACTICE,
+        "revision": pkg.revision if pkg else "v1",
+        "source_sha256": pkg.source_digest if pkg else "",
+        "source_pages": max((q["page"] for q in questions_out), default=1),
+        "attribution": pkg.attribution if pkg else "GRANDEC Teacher Authoring",
+        "title": test.title,
+        "time_limit_minutes": test.time_limit_minutes,
+        "editorial_issues": list(pkg.editorial_issues or []) if pkg else [],
+        "rights_confirmed": bool(pkg.distribution_confirmed) if pkg else True,
+        "classroom_rights_confirmed": bool(pkg.classroom_distribution_confirmed) if pkg else False,
+        "review_confirmed": bool(pkg.review_confirmed) if pkg else True,
+        "essay_title": pkg.essay_topic.title if pkg and pkg.essay_topic_id else f"{test.title} — Esse",
+        "essay_prompt": pkg.essay_topic.description if pkg and pkg.essay_topic_id else "",
+        "passages": passages,
+        "questions": questions_out,
+    }

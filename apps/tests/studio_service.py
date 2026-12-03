@@ -565,6 +565,18 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     """Create or rebuild a Studio test as a DRAFT (publish is a separate step)."""
     meta = _meta(payload)
     blocks = normalize_blocks(payload.get("blocks"))
+    from apps.tests.rash_architecture import UzbekRashModeError, resolve_uzbek_rash_mode
+
+    try:
+        resolved_exam_type, resolved_category, _ = resolve_uzbek_rash_mode(
+            meta.subject,
+            exam_type=payload.get("exam_type"),
+            assessment_category=meta.assessment_category or None,
+            rash_mode=payload.get("rash_mode"),
+        )
+    except UzbekRashModeError as exc:
+        raise StudioError(exc.code, str(exc)) from exc
+
     if test is not None:
         test = Test.objects.select_for_update().get(pk=test.pk)
         if not is_studio_test(test):
@@ -579,12 +591,13 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
         _clear_content(test)
         test.title = meta.title
         test.subject = meta.subject
+        test.exam_type = resolved_exam_type
         test.time_limit_minutes = meta.time_limit_minutes
         test.description = meta.description
         if meta.audience:
             _apply_audience(test, meta.audience)
-        if meta.assessment_category:
-            test.assessment_category = meta.assessment_category
+        if meta.assessment_category or meta.subject == "uzbek":
+            test.assessment_category = resolved_category
         test.available_from = meta.available_from
         test.available_until = meta.available_until
         test.status = Test.Status.DRAFT
@@ -597,9 +610,9 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             created_by=user,
             title=meta.title,
             subject=meta.subject,
-            exam_type=Test.ExamType.GENERAL,
+            exam_type=resolved_exam_type,
             scoring_type=Test.ScoringType.STANDARD,
-            assessment_category=meta.assessment_category or Test.AssessmentCategory.CLASSROOM_QUIZ,
+            assessment_category=resolved_category,
             available_from=meta.available_from,
             available_until=meta.available_until,
             time_limit_minutes=meta.time_limit_minutes,

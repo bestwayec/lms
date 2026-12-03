@@ -73,7 +73,14 @@ def estimate_ability(responses, difficulties):
 
 
 def package_for(test):
-    return getattr(test, "rash_package", None) if test is not None else None
+    if test is None:
+        return None
+    cache = test._state.fields_cache
+    if "rash_package" in cache:
+        return cache["rash_package"]
+    pkg = getattr(test, "rash_package", None)
+    cache["rash_package"] = pkg
+    return pkg
 
 
 def assigned_essay_reviewer(attempt):

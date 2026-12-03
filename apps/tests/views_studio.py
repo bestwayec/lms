@@ -508,3 +508,52 @@ def studio_print_view(request, test_id: int):
     response["Content-Disposition"] = f'attachment; filename="{version_code(test)}-{kind}.pdf"'
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_convert_to_rash_view(request, test_id: int):
+    """Non-destructively convert an owned legacy Uzbek test into a draft RASH package."""
+    from apps.tests.rash_architecture import UzbekRashModeError, convert_legacy_uzbek_test_to_rash
+
+    test = _own_test(request, test_id)
+    mode = str(request.data.get("mode") or "practice").strip().lower()
+    dry_run = bool(request.data.get("dry_run", True))
+    try:
+        report = convert_legacy_uzbek_test_to_rash(
+            test,
+            request.user,
+            mode=mode,
+            dry_run=dry_run,
+            essay_title=str(request.data.get("essay_title") or ""),
+            essay_prompt=str(request.data.get("essay_prompt") or ""),
+        )
+    except UzbekRashModeError as exc:
+        return Response({"code": exc.code, "detail": str(exc)}, status=400)
+    return Response(report, status=200 if dry_run else 201)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_rash_revisions_view(request, test_id: int):
+    """GET: list RASH revision history. POST: create a new editable draft revision from a published RASH exam."""
+    from apps.tests.rash_architecture import UzbekRashModeError, create_rash_revision, list_rash_revisions
+
+    test = _own_test(request, test_id)
+    if request.method == "GET":
+        return Response({"revisions": list_rash_revisions(test)})
+    try:
+        new_test, new_pkg = create_rash_revision(
+            test,
+            request.user,
+            reason=str(request.data.get("reason") or ""),
+            new_revision=str(request.data.get("revision") or ""),
+        )
+    except UzbekRashModeError as exc:
+        return Response({"code": exc.code, "detail": str(exc)}, status=409)
+    return Response({
+        "test_id": new_test.pk,
+        "package_id": new_pkg.pk,
+        "revision": new_pkg.revision,
+        "revisions": list_rash_revisions(new_test),
+    }, status=201)

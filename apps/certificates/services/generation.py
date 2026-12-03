@@ -63,7 +63,9 @@ def certificate_status(result, *, is_milliy: bool | None = None, profile=None) -
     test = result.test
     if getattr(result, "certificate_withheld", False):
         return "revoked"
-    if test.exam_type == "national_cert" and hasattr(test, "rash_package"):
+    from apps.tests.rash_policy import package_for
+
+    if test.exam_type == "national_cert" and package_for(test) is not None:
         from apps.certificates.services.rash import rash_certificate_status
 
         return rash_certificate_status(result)
@@ -108,7 +110,12 @@ def generate_certificate(
 
         return generate_rash_certificate(result)
     with transaction.atomic():
-        current = Result.all_objects.select_for_update().filter(pk=result.pk).first()
+        current = (
+            Result.all_objects.select_for_update(of=("self",))
+            .select_related("test", "test__rash_package", "student", "course")
+            .filter(pk=result.pk)
+            .first()
+        )
         if current is None:
             return None, False
         return _generate_locked(current, is_milliy=is_milliy, profile=profile)
