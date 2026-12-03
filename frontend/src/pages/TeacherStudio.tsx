@@ -119,6 +119,12 @@ export default function TeacherStudio() {
           <p className="muted">{t('studio_subtitle', 'Savollar tuzing, import qiling, guruhga biriktiring va natijalarni tahlil qiling')}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/teacher/rash" className="btn secondary">
+            {t('rash_workspace_open', 'RASH Kabineti')}
+          </Link>
+          <Link to="/teacher/rash-builder" className="btn secondary">
+            {t('rash_builder_open', 'Smart RASH Builder 2.0')}
+          </Link>
           <Link to="/teacher/ai-converter" className="btn secondary">
             ✨ {t('studio_ai_btn', 'AI Konvertor')}
           </Link>

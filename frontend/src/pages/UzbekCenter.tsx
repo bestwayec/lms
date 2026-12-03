@@ -1,12 +1,27 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Alert, EmptyState } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
+import { RashApi, type MistakeVaultData } from '../lib/rash';
 
 type TestCard = { id: number; title: string; questions: number; time_limit_minutes: number; attempted: boolean };
 type Track = { key: string; category: string; count: number; tests: TestCard[] };
 type Area = { area: string; correct: number; answered: number; accuracy: number };
+type HistoryRow = {
+  result_id: number;
+  test_id?: number;
+  title: string;
+  category: string;
+  score_kind?: 'calibrated_rash' | 'raw_practice';
+  percentage: number;
+  objective_raw?: number;
+  total_questions?: number;
+  calibrated_score?: number | null;
+  rash_level?: string;
+  rash_state?: string;
+  calculated_at: string;
+};
 type Center = {
   learning: {
     progress: { results_total: number; average_30d: number | null; trend: number | null };
@@ -23,7 +38,11 @@ type Center = {
     recent: { id: number; title: string; score: number | null; max_score: number; status: string; teacher_verified: boolean }[];
     assignments: { id: number; topic_id: number; title: string; due_at: string | null }[];
   };
-  history: { result_id: number; title: string; category: string; percentage: number; calculated_at: string }[];
+  history: HistoryRow[];
+  raw_practice_history?: HistoryRow[];
+  calibrated_grade_history?: HistoryRow[];
+  recently_resolved_mistakes?: { question_id: number; question_text: string; resolved_at: string | null }[];
+  recommendations?: { topic: string; accuracy: number; reason: string; action: string }[];
   bookmarks: number;
   profiles: Record<string, { version: string; status: string; tasks: number; minutes: number }>;
 };
@@ -36,11 +55,20 @@ const TOOLS = [
   { key: 'path', to: '/learning' },
 ];
 
-/** Ona tili va adabiyot workspace built from the student's own released records. */
+/** Ona tili va adabiyot RASH center: calibrated vs raw history, essay criteria, recommendations, and Mistake Notebook. */
 export default function UzbekCenter() {
   const { t } = useLang();
+  const navigate = useNavigate();
   const [data, setData] = useState<Center>();
   const [error, setError] = useState('');
+
+  // Mistake Notebook state
+  const [vault, setVault] = useState<MistakeVaultData | null>(null);
+  const [topicFilter, setTopicFilter] = useState('');
+  const [examFilter, setExamFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'unresolved' | 'bookmarked' | 'resolved' | 'all'>('unresolved');
+  const [retryBusy, setRetryBusy] = useState(false);
+  const [vaultMsg, setVaultMsg] = useState('');
 
   useEffect(() => {
     let current = true;
@@ -50,8 +78,57 @@ export default function UzbekCenter() {
     return () => { current = false; };
   }, [t]);
 
+  const loadMistakes = useCallback(() => {
+    RashApi.mistakeVault({
+      subject: 'uzbek',
+      topic: topicFilter || undefined,
+      test_id: examFilter || undefined,
+      status: statusFilter,
+    })
+      .then(setVault)
+      .catch(() => {});
+  }, [topicFilter, examFilter, statusFilter]);
+
+  useEffect(() => {
+    loadMistakes();
+  }, [loadMistakes]);
+
+  const toggleMistakeFlag = async (questionId: number, patch: { is_bookmarked?: boolean; is_resolved?: boolean }) => {
+    try {
+      await RashApi.mistakeAction(questionId, patch);
+      loadMistakes();
+    } catch {
+      setVaultMsg(t('error_retry'));
+    }
+  };
+
+  const handleRetryMistakes = async (overrideTopic?: string) => {
+    setRetryBusy(true);
+    setVaultMsg('');
+    try {
+      const res = await RashApi.retryMistakes({
+        subject: 'uzbek',
+        topic: overrideTopic ?? (topicFilter || undefined),
+        test_id: examFilter ? Number(examFilter) : undefined,
+        bookmarked_only: !overrideTopic && statusFilter === 'bookmarked',
+      });
+      if (res.has_mistakes && res.attempt_id) {
+        navigate(`/take/${res.attempt_id}`);
+      } else {
+        setVaultMsg(res.message || t('rash_no_retry_mistakes', 'Qayta ishlash uchun ochiq xatolar topilmadi.'));
+      }
+    } catch (e) {
+      setVaultMsg(e instanceof Error ? e.message : t('error_retry'));
+    } finally {
+      setRetryBusy(false);
+    }
+  };
+
   const ms = data?.profiles.ms_uzbek;
   const att = data?.profiles.attestation_general;
+  const calibratedHistory = data?.calibrated_grade_history ?? [];
+  const rawHistory = data?.raw_practice_history ?? data?.history ?? [];
+
   return (
     <div className="uzc-page">
       <header className="uzc-head">
@@ -115,11 +192,23 @@ export default function UzbekCenter() {
                   </li>
                 ))}
               </ul>}
-            {data.learning.weak_topics.length > 0 && (
-              <p className="small">
-                <b>{t('uzc_weak', 'Needs practice')}:</b>{' '}
-                {data.learning.weak_topics.map((w) => `${t(`topic_${w.topic}`, w.topic)} (${w.accuracy}%)`).join(', ')}
-              </p>
+            {data.recommendations && data.recommendations.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <p className="small"><strong>{t('rash_recommendations', 'Tavsiya etilgan mashqlar (aniqlik asosida)')}:</strong></p>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  {data.recommendations.map((rec) => (
+                    <button
+                      key={rec.topic}
+                      type="button"
+                      className="btn sm secondary"
+                      disabled={retryBusy}
+                      onClick={() => void handleRetryMistakes(rec.topic)}
+                    >
+                      {t(`topic_${rec.topic}`, rec.topic)} ({rec.accuracy}%) → {t('rash_retry_short', 'Mashq')}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </section>
 
@@ -130,7 +219,22 @@ export default function UzbekCenter() {
               <dt>{t('uzc_saved_questions', 'Saved and missed questions')}</dt><dd>{data.bookmarks}</dd>
               <dt>{t('lp_avg_30d', '30-day average')}</dt><dd>{data.learning.progress.average_30d !== null ? `${data.learning.progress.average_30d}%` : '—'}</dd>
             </dl>
-            <Link className="btn primary sm" to="/learning">{t('lp_start_review', 'Start review')}</Link>
+            {data.recently_resolved_mistakes && data.recently_resolved_mistakes.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <p className="small"><strong>{t('rash_recently_resolved', 'Yaqinda tuzatilgan xatolar')}:</strong></p>
+                <ul className="uzc-tests">
+                  {data.recently_resolved_mistakes.slice(0, 4).map((m) => (
+                    <li key={m.question_id} className="small muted">✓ {m.question_text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn primary sm" disabled={retryBusy} onClick={() => void handleRetryMistakes()}>
+                {t('rash_retry_mistakes_btn', 'Xatolarni qayta ishlash')}
+              </button>
+              <Link className="btn secondary sm" to="/learning">{t('lp_start_review', 'Start review')}</Link>
+            </div>
           </section>
 
           <section className="card uzc-section" aria-labelledby="uzc-essays">
@@ -171,19 +275,139 @@ export default function UzbekCenter() {
 
           <section className="card uzc-section" aria-labelledby="uzc-history">
             <h2 id="uzc-history">{t('uzc_history', 'Exam history')}</h2>
-            {data.history.length === 0
+            {calibratedHistory.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <p className="small"><strong>{t('rash_calibrated_history', 'Kalibratsiyalangan RASH Mock natijalari')}</strong></p>
+                <ul className="uzc-tests">
+                  {calibratedHistory.map((h) => (
+                    <li key={h.result_id}>
+                      <Link to={`/results/${h.result_id}`}>{h.title}</Link>
+                      <span className="small">
+                        <strong>{h.calibrated_score?.toFixed(2)}</strong> ({h.rash_level || '—'}) · {new Date(h.calculated_at).toLocaleDateString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="small"><strong>{t('rash_raw_practice_history', 'Amaliyot (xom foiz) natijalari')}</strong></p>
+            {rawHistory.length === 0
               ? <p className="muted small">{t('uzc_history_empty', 'Your graded Uzbek results will appear here.')}</p>
               : <ul className="uzc-tests">
-                {data.history.map((h) => (
+                {rawHistory.map((h) => (
                   <li key={h.result_id}>
                     <Link to={`/results/${h.result_id}`}>{h.title}</Link>
-                    <span className="muted small">{Math.round(h.percentage)}% · {new Date(h.calculated_at).toLocaleDateString()}</span>
+                    <span className="muted small">
+                      {Math.round(h.percentage)}% (raw) · {new Date(h.calculated_at).toLocaleDateString()}
+                    </span>
                   </li>
                 ))}
               </ul>}
             <p className="muted small">{t('studio_profile_note', 'Scores on GRANDEC are practice estimates, not official UZBMB results.')}</p>
           </section>
         </div>
+
+        {/* Student Mistake Notebook (§10) */}
+        <section className="card" style={{ marginTop: 16 }} aria-labelledby="uzc-mistakes">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h2 id="uzc-mistakes">{t('rash_mistake_notebook', 'Xatolar Daftari (Mistake Notebook)')}</h2>
+              <p className="muted small">
+                {t(
+                  'rash_mistake_notebook_hint',
+                  'Noto‘g‘ri va javobsiz qolgan savollar avtomatik yig‘iladi. Qayta ishlash rejimi asl natija va sertifikat ballini o‘zgartirmaydi.',
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn primary sm"
+              disabled={retryBusy || !vault || vault.mistakes.length === 0}
+              onClick={() => void handleRetryMistakes()}
+            >
+              {retryBusy ? '…' : t('rash_retry_mistakes_btn', 'Xatolarni qayta ishlash')}
+            </button>
+          </div>
+
+          {vaultMsg && <p className="small muted" role="status" style={{ marginTop: 8 }}>{vaultMsg}</p>}
+
+          {vault && (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, marginBottom: 12 }}>
+                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
+                  <option value="unresolved">{t('rash_mistakes_unresolved', 'Hal qilinmagan')} ({vault.unresolved_count})</option>
+                  <option value="bookmarked">{t('rash_mistakes_bookmarked', 'Saqlangan')} ({vault.bookmarked_count})</option>
+                  <option value="resolved">{t('rash_mistakes_resolved', 'Hal qilingan')} ({vault.resolved_count})</option>
+                  <option value="all">{t('all', 'Barchasi')}</option>
+                </select>
+                <select value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)}>
+                  <option value="">{t('rash_all_topics', 'Barcha mavzular')}</option>
+                  {vault.weak_topics.map((wt) => (
+                    <option key={wt.topic} value={wt.topic}>{wt.topic} ({wt.error_count})</option>
+                  ))}
+                </select>
+                <select value={examFilter} onChange={(e) => setExamFilter(e.target.value)}>
+                  <option value="">{t('rash_all_exams', 'Barcha imtihonlar')}</option>
+                  {vault.available_exams.map((ex) => (
+                    <option key={ex.test_id} value={ex.test_id}>{ex.title}</option>
+                  ))}
+                </select>
+              </div>
+
+              {vault.mistakes.length === 0 ? (
+                <p className="muted small">{t('rash_mistakes_empty', 'Tanlangan filtr bo‘yicha xatolar topilmadi.')}</p>
+              ) : (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {vault.mistakes.slice(0, 25).map((m) => (
+                    <article
+                      key={`${m.question_id}-${m.attempt_id}`}
+                      style={{
+                        border: '1px solid var(--border, #e5e7eb)',
+                        borderRadius: 10,
+                        padding: 12,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <strong className="small">
+                          #{m.rash_label || m.question_number} · {m.test_title} · {m.topic}
+                        </strong>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className={`btn sm ${m.is_bookmarked ? 'primary' : 'secondary'}`}
+                            onClick={() => void toggleMistakeFlag(m.question_id, { is_bookmarked: !m.is_bookmarked })}
+                          >
+                            {m.is_bookmarked ? '★' : '☆'} {t('rash_bookmark', 'Saqlash')}
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn sm ${m.is_resolved ? 'primary' : 'secondary'}`}
+                            onClick={() => void toggleMistakeFlag(m.question_id, { is_resolved: !m.is_resolved })}
+                          >
+                            {m.is_resolved ? '✓ ' + t('rash_resolved', 'Tuzatildi') : t('rash_mark_resolved', 'Tuzatildi deb belgilash')}
+                          </button>
+                        </div>
+                      </div>
+                      {m.passage_excerpt && (
+                        <p className="muted small" style={{ marginTop: 6 }}>
+                          <em>{m.passage_title}{m.fragment ? ` [${m.fragment}]` : ''}:</em> {m.passage_excerpt}
+                        </p>
+                      )}
+                      <p className="small" style={{ marginTop: 6 }}>{m.question_text}</p>
+                      <p className="small" style={{ marginTop: 6 }}>
+                        <span>{t('rash_your_answer', 'Sizning javobingiz')}: <strong>{m.is_unanswered ? t('rash_unanswered', 'Javobsiz') : m.student_answer}</strong></span>
+                        {' · '}
+                        <span>{t('rash_correct_answer', 'To‘g‘ri javob')}: <strong>{m.correct_answer || '—'}</strong></span>
+                      </p>
+                      {m.explanation && <p className="muted small" style={{ marginTop: 4 }}>{m.explanation}</p>}
+                      {m.teacher_feedback && <p className="small" style={{ marginTop: 4 }}><strong>{t('rash_teacher_feedback', 'Ustoz izohi')}:</strong> {m.teacher_feedback}</p>}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </>}
     </div>
   );

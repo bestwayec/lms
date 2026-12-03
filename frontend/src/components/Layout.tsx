@@ -72,6 +72,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/billing', 'bl_title'],
   ['/panel/feedback', 'fbi_title'],
   ['/panel/groups', 'groups'],
+  ['/panel/rash', 'rash_admin_title'],
   ['/panel', 'tb_admin_panel'],
   ['/enterprise', 'enterprise_title'],
   ['/dashboard', 'tb_title_home'],
@@ -93,6 +94,8 @@ const PAGE_TITLES: [string, string][] = [
   ['/my-subscription', 'pay_current_sub'],
   ['/certificates', 'certificates'],
   ['/games', 'games'],
+  ['/teacher/rash-builder', 'rash_builder_open'],
+  ['/teacher/rash', 'rash_workspace_open'],
   ['/teacher/studio', 'studio_title'],
   ['/teacher/ai-converter', 'nav_converter'],
   ['/teacher/essays', 'teacher_queue'],
@@ -264,6 +267,9 @@ export default function Layout() {
               <NavLink to="/panel/tests" className={linkClass} onClick={close} title={t('all_tests_control', 'Barcha Testlar')}>
                 <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('all_tests_control', 'Barcha Testlar')}</span>
               </NavLink>
+              <NavLink to="/panel/rash" className={linkClass} onClick={close} title={t('rash_admin_title', 'RASH Reliz va Kalibratsiya')}>
+                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('rash_admin_nav', 'RASH 1.0 Nazorat')}</span>
+              </NavLink>
               <NavLink to="/panel/topics" className={linkClass} onClick={close} title={t('essay_topics', 'Esse Mavzulari')}>
                 <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('essay_topics', 'Esse Mavzulari')}</span>
               </NavLink>
@@ -299,6 +305,12 @@ export default function Layout() {
               </NavLink>
             </Section>
             <Section title={t('tests')}>
+              <NavLink to="/teacher/rash" className={linkClass} onClick={close} title={t('rash_workspace_open', 'Ustoz RASH Kabineti')}>
+                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+              </NavLink>
+              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title={t('rash_builder_open', 'Smart RASH Builder 2.0')}>
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('rash_builder_nav', 'RASH Builder 2.0')}</span>
+              </NavLink>
               <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Test Studio')}>
                 <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Test Studio')}</span>
               </NavLink>
