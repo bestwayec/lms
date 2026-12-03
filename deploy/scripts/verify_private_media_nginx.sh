@@ -19,6 +19,7 @@ echo -n PRIVATE-MOCK-PDF > "$W/media/certificates/private/mock.pdf"
 echo -n PUBLIC-AVATAR > "$W/media/avatars/me.png"
 chmod -R a+rX "$W"
 python3 - "$CONF" "$W" <<'PY'
+import re
 import sys
 src=open(sys.argv[1]).read(); W=sys.argv[2]
 def block(start):
@@ -30,13 +31,19 @@ def block(start):
             if depth==0: return src[i:k+1]
         k+=1
 parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|lessons/attachments|certificates/private)/"),block("location /media/ {"),block("location /_private_media/")]
-parts.append(block("location /api/ {"))
+api_location = "location /api/ {"
+parts.append(block(api_location if api_location in src else "location / {"))
+server_limit = ""
+if api_location not in src:
+    limit = re.search(r"^\s*client_max_body_size\s+([0-9]+[kKmMgG]?);", src, re.M)
+    if limit:
+        server_limit = f"client_max_body_size {limit[1]};"
 body="\n".join(parts).replace("/app/media/",W+"/media/").replace("web:8000","127.0.0.1:18081")
 open(W+"/nginx.conf","w").write(f"""worker_processes 1; pid {W}/nginx.pid; error_log {W}/logs/error.log;
 events {{ worker_connections 32; }}
 http {{ access_log off; client_body_temp_path {W}/t1; proxy_temp_path {W}/t2; fastcgi_temp_path {W}/t3; uwsgi_temp_path {W}/t4; scgi_temp_path {W}/t5;
   map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
-  server {{ listen 127.0.0.1:18080;
+  server {{ listen 127.0.0.1:18080; {server_limit}
 {body} }} }}
 """)
 open(W+"/stub.py","w").write('''
@@ -96,6 +103,10 @@ for route in /api/v1/tests/conversion-jobs/ /api/v1/tests/ai-convert-document/; 
   code=$(curl -s -o "$W/body" -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080$route")
   if [ "$code" = 202 ] && [ "$(cat "$W/body")" = 1500000 ]; then echo "ok   $code $route"; else echo "FAIL $code $route"; fail=1; fi
 done
+if ! grep -q 'location /api/ {' "$CONF"; then
+  # The HTTP fallback uses its server-wide 10 MB limit for every proxied path.
+  head -c 11000000 /dev/zero > "$W/upload"
+fi
 code=$(curl -s -o /dev/null -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080/api/v1/tests/unrelated/")
 if [ "$code" = 413 ]; then echo "ok   $code unrelated upload"; else echo "FAIL $code unrelated upload"; fail=1; fi
 [ "$fail" = 0 ] && echo "PRIVATE MEDIA NGINX CHECKS PASSED" || { echo "PRIVATE MEDIA NGINX CHECKS FAILED"; exit 1; }
