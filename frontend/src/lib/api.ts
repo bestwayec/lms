@@ -1085,6 +1085,9 @@ export interface AttemptQuestionChoice {
 export interface AttemptQuestionDetail {
   question_id: number;
   question_number: number;
+  question_label?: string;
+  topic?: string;
+  fragment?: string;
   question_text: string;
   passage?: string;
   question_type: string;
@@ -3291,7 +3294,8 @@ export interface TeacherEssayCard {
 
 export interface TeacherEssayDetail {
   submission: TeacherEssayCard & { essay_text: string; summary: string; subject?: string; rubric_type?: string };
-  rubric_scale?: 'ielts' | 'multilevel' | 'bmb';
+  rubric_scale?: 'ielts' | 'multilevel' | 'bmb' | 'rash';
+  review_revision?: number;
   display_max?: number;
   ai_criteria: { criterion_id: number; name: string; score: number; reason: string }[];
   criterion_names: Record<string, string>;
@@ -3323,9 +3327,9 @@ export const TeacherEssays = {
     api<TeacherEssayDetail>(`/api/v1/essays/teacher/${id}/`),
   submitReview: (
     id: number | string,
-    payload: { criteria_scores: Record<number, number>; teacher_comments: string },
+    payload: { criteria_scores: Record<number, number>; teacher_comments: string; expected_revision?: number },
   ) =>
-    api<{ ok: boolean; final_score: number; reviewed_at: string }>(
+    api<{ ok: boolean; final_score: number; reviewed_at: string; review_revision?: number }>(
       `/api/v1/essays/teacher/${id}/review/`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),

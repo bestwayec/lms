@@ -279,6 +279,7 @@ class Certificate(models.Model):
         PENDING = "pending", _("Tayyorlanmoqda")
         GENERATED = "generated", _("Tayyor")
         FAILED = "failed", _("Xatolik")
+        REVOKED = "revoked", _("Bekor qilingan")
 
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -336,6 +337,7 @@ class Certificate(models.Model):
         db_index=True,
         help_text=_("Sertifikat ma'lumotlarining kriptografik checksumi."),
     )
+    rash_revision = models.ForeignKey("tests.RashResultRevision", null=True, on_delete=models.PROTECT, related_name="+")
 
     class Meta:
         verbose_name = _("Sertifikat")
@@ -387,6 +389,14 @@ class Certificate(models.Model):
                 seq = counter.last_value
 
         return f"{prefix}{seq:06d}"
+
+
+class RashCertificateHistory(models.Model):
+    """Invalid public verification reference from an earlier mock score."""
+
+    certificate_number = models.CharField(max_length=30, unique=True)
+    revision = models.ForeignKey("tests.RashResultRevision", on_delete=models.PROTECT, related_name="+")
+    superseded_at = models.DateTimeField(auto_now_add=True)
 
 
 class CertificateNumberCounter(models.Model):

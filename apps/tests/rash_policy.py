@@ -4,11 +4,12 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import math
 import unicodedata
 
-from django.db.models import Q
+from django.db.models import F, Q
 
 
 APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
+RUBRIC_VERSION = "grandec-rash-24-v1"
 
 
 def normalize_short_answer(text):
@@ -85,7 +86,9 @@ def assigned_essay_reviewer(attempt):
 
 def assigned_teacher_q(user, prefix=""):
     """Match the actual assignment used for an attempt, never arbitrary membership."""
-    return Q(**{prefix + "classroom_assignment__group__teacher": user}) | Q(**{
-        prefix + "classroom_assignment__group__isnull": True,
-        prefix + "classroom_assignment__created_by": user,
-    })
+    return Q(**{prefix + "classroom_assignment__test_id": F(prefix + "test_id")}) & (
+        Q(**{prefix + "classroom_assignment__group__teacher": user}) | Q(**{
+            prefix + "classroom_assignment__group__isnull": True,
+            prefix + "classroom_assignment__created_by": user,
+        })
+    )

@@ -495,6 +495,7 @@ def tma_results_view(request: Request) -> Response:
             "results": [
                 {
                     "id": r.id,
+                    "is_rash": r.scoring_version.startswith("rash:"),
                     "test_title": r.test.title if r.test else "",
                     "course_title": r.course.title if r.course else "",
                     "percentage": r.percentage,

@@ -64,7 +64,7 @@ def generate_certificate_task(
             result.is_passed,
         )
 
-        if not result.is_passed:
+        if not result.is_passed and not result.scoring_version.startswith("rash:"):
             logger.info("Student did not pass — no certificate generated.")
             return {
                 "status": "skipped",
@@ -75,6 +75,8 @@ def generate_certificate_task(
         from apps.certificates.services.generation import generate_certificate as _gen
 
         cert, generated = _gen(result)
+        if cert is None:
+            return {"status": "skipped", "reason": "not_eligible", "certificate_number": None}
 
         file_size = cert.file.size if cert.file else 0
         logger.info(

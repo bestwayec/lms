@@ -153,7 +153,7 @@ class TestListView(generics.ListAPIView):
 
     def get_queryset(self):
         try:
-            from django.db.models import Count, Q
+            from django.db.models import Count, F, Q
             from apps.tests.views_placement import ensure_multi_subject_seed_data
 
             try:
@@ -173,7 +173,7 @@ class TestListView(generics.ListAPIView):
                     Q(title__icontains="IELTS")
                     | Q(title__icontains="Multi-level")
                     | Q(mock_code__icontains="IELTS")
-                )
+                ).order_by(F("rash_package__library_order").asc(nulls_last=True), "rash_package__mode", "-created_at", "-pk")
             elif subject == "english":
                 qs = qs.filter(
                     Q(subject="english")

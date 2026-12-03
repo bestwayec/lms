@@ -144,6 +144,13 @@ export interface StudioDetail {
   links: StudioLinks;
 }
 
+export interface RashLibraryEntry {
+  id: number;
+  title: string;
+  links: StudioLinks;
+  assignments: StudioAssignment[];
+}
+
 export interface StudioListItem {
   id: number;
   title: string;
@@ -250,6 +257,7 @@ function clean(blocks: StudioBlock[]): StudioBlock[] {
 }
 
 export const StudioApi = {
+  rashLibrary: () => api.get<RashLibraryEntry[]>(`${BASE}/rash-library/`),
   list: (params?: { q?: string; status?: string; subject?: string; category?: string; assessment_category?: string }) => {
     const sp = new URLSearchParams();
     if (params?.q) sp.set('q', params.q);

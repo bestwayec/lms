@@ -23,27 +23,43 @@ from apps.tests.question_review import LETTERS
 STATUS_ORDER = ("completed", "pending_grading", "expired", "in_progress", "not_started")
 
 
-def _assigned_students(test: Test, group=None):
+def _assigned_students(test: Test, group=None, teacher=None):
     from apps.accounts.models import User
     from apps.courses.models import Homework
 
-    if group is not None:
+    managed_rash = hasattr(test, "rash_package")
+    if group is not None and not managed_rash:
         return list(group.students.order_by("first_name", "last_name", "email"))
     ids: set[int] = set()
-    for hw in Homework.objects.filter(test=test).exclude(status="cancelled").select_related("group"):
+    assignments = Homework.objects.filter(test=test).exclude(status="cancelled").select_related("group")
+    if managed_rash and group is not None:
+        assignments = assignments.filter(group=group)
+    if managed_rash and teacher is not None:
+        from django.db.models import Q
+
+        assignments = assignments.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
+    for hw in assignments:
         if hw.group_id:
             ids.update(hw.group.students.values_list("id", flat=True))
         if hw.student_id:
             ids.add(hw.student_id)
-    ids.update(TestAttempt.objects.filter(test=test, is_preview=False).values_list("student_id", flat=True))
+    if not managed_rash:
+        ids.update(TestAttempt.objects.filter(test=test, is_preview=False).values_list("student_id", flat=True))
     return list(User.objects.filter(pk__in=ids).order_by("first_name", "last_name", "email"))
 
 
-def _latest_attempts(test: Test, student_ids) -> dict[int, TestAttempt]:
+def _latest_attempts(test: Test, student_ids, group=None, teacher=None) -> dict[int, TestAttempt]:
     latest: dict[int, TestAttempt] = {}
     attempts = TestAttempt.objects.filter(
         test=test, is_preview=False, voided_at__isnull=True, student_id__in=student_ids,
     ).exclude(status=TestAttempt.Status.CANCELLED).order_by("student_id", "-started_at", "-pk")
+    if hasattr(test, "rash_package"):
+        from apps.tests.rash_policy import assigned_teacher_q
+
+        if teacher is not None:
+            attempts = attempts.filter(assigned_teacher_q(teacher))
+        if group is not None:
+            attempts = attempts.filter(classroom_assignment__group=group)
     for attempt in attempts:
         latest.setdefault(attempt.student_id, attempt)
     return latest
@@ -60,9 +76,9 @@ def _state(attempt: TestAttempt | None) -> str:
     }.get(attempt.status, "not_started")
 
 
-def completion(test: Test, group=None) -> dict[str, Any]:
-    students = _assigned_students(test, group)
-    latest = _latest_attempts(test, [s.pk for s in students])
+def completion(test: Test, group=None, teacher=None) -> dict[str, Any]:
+    students = _assigned_students(test, group, teacher)
+    latest = _latest_attempts(test, [s.pk for s in students], group, teacher)
     rows = []
     for student in students:
         attempt = latest.get(student.pk)
@@ -106,7 +122,7 @@ def option_distribution(test: Test, attempts: list[TestAttempt]) -> list[dict[st
         blanks[q.pk] = sum(1 for a in attempts if (a.pk, q.pk) not in answered)
         out.append({
             "question_id": q.pk,
-            "number": (q.config or {}).get("number") or index,
+            "number": (q.config or {}).get("rash_label") or (q.config or {}).get("number") or index,
             "text": q.text[:160],
             "options": [
                 {"letter": LETTERS[i] if i < len(LETTERS) else str(i + 1), "text": c.text.strip()[:120],
@@ -170,10 +186,11 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             state = "correct" if answer and answer.is_correct else "incorrect"
         rows.append({
             "question_id": q.pk,
-            "number": (q.config or {}).get("number") or index,
+            "number": (q.config or {}).get("rash_label") or (q.config or {}).get("number") or index,
             "text": q.text[:500],
             "section": q.section.name if q.section_id else "",
             "topic": (q.config or {}).get("topic", ""),
+            "fragment": (q.config or {}).get("rash_fragment", ""),
             "points": q.points,
             "state": state,
             "answer": given[:500],
@@ -192,12 +209,12 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
     }
 
 
-def exam_report(test: Test, group=None) -> dict[str, Any]:
+def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     from apps.tests.studio_service import item_analysis
 
-    base = item_analysis(test, group=group)
-    status = completion(test, group)
-    latest = _latest_attempts(test, [r["student_id"] for r in status["students"]])
+    base = item_analysis(test, group=group, teacher=teacher)
+    status = completion(test, group, teacher)
+    latest = _latest_attempts(test, [r["student_id"] for r in status["students"]], group, teacher)
     base["completion"] = status
     base["options"] = option_distribution(test, _finished(latest))
     base["most_missed"] = most_missed(base["items"])

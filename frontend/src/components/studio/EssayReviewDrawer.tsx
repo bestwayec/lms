@@ -49,7 +49,7 @@ function EssayReviewDrawerBody({ submissionId, onClose, onSaved }: Props) {
         for (const cid of CRITERIA) {
           const fromReview = source?.[String(cid)];
           const ai = d.ai_criteria.find((c) => c.criterion_id === cid)?.score;
-          preset[cid] = Number(fromReview ?? ai ?? 0);
+          if (d.rubric_scale !== 'rash' || fromReview != null) preset[cid] = Number(fromReview ?? ai ?? 0);
         }
         setScores(preset);
         setComments(d.existing_review?.teacher_comments ?? '');
@@ -86,9 +86,12 @@ function EssayReviewDrawerBody({ submissionId, onClose, onSaved }: Props) {
     setBusy(true);
     setErr(null);
     try {
-      const r = await TeacherEssays.submitReview(submissionId, { criteria_scores: payload, teacher_comments: comments });
+      const r = await TeacherEssays.submitReview(submissionId, {
+        criteria_scores: payload, teacher_comments: comments, expected_revision: data.review_revision,
+      });
       if (approveAi) setScores(payload);
       setSaved(r.final_score);
+      setData((current) => current ? { ...current, review_revision: r.review_revision } : current);
       onSaved?.(r.final_score);
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
@@ -152,10 +155,10 @@ function EssayReviewDrawerBody({ submissionId, onClose, onSaved }: Props) {
               <strong>
                 {t('tr_your_score')}: {total.toFixed(1)}/{maxTotal}
               </strong>
-              <span className="muted small">
+              {data.rubric_scale !== 'rash' && <span className="muted small">
                 {t('tr_ai_score')}: {data.submission.total_score}/{data.submission.max_score}
                 {overridden > 0 && ` · ${t('studio_essay_overridden').replace('{n}', String(overridden))}`}
-              </span>
+              </span>}
             </div>
 
             <ol className="studio-crit">
@@ -167,10 +170,10 @@ function EssayReviewDrawerBody({ submissionId, onClose, onSaved }: Props) {
                   <li key={cid} className={changed ? 'is-changed' : ''}>
                     <div className="studio-crit__name">
                       <b>{cid}.</b> {data.criterion_names[String(cid)] ?? ai?.name ?? '—'}
-                      <span className="muted small">
+                      {data.rubric_scale !== 'rash' && <span className="muted small">
                         {' '}
                         · {t('tr_ai_score')} {ai ? ai.score : '—'}/{max}
-                      </span>
+                      </span>}
                     </div>
                     {ai?.reason && <p className="studio-crit__reason">{ai.reason}</p>}
                     <div className="studio-seg" role="radiogroup" aria-label={`${t('tr_your_score')} ${cid}`}>
@@ -207,15 +210,17 @@ function EssayReviewDrawerBody({ submissionId, onClose, onSaved }: Props) {
 
         {data && (
           <footer className="studio-drawer__foot">
-            <button
+            {data.rubric_scale !== 'rash' && <button
               type="button"
               className="btn"
               disabled={busy || data.ai_criteria.length === 0}
               onClick={() => void submit(true)}
             >
               <CheckCheck size={16} aria-hidden="true" /> {t('studio_essay_approve_ai')}
-            </button>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void submit(false)}>
+            </button>}
+            <button type="button" className="btn primary"
+              disabled={busy || (data.rubric_scale === 'rash' && CRITERIA.some((cid) => scores[cid] == null))}
+              onClick={() => void submit(false)}>
               <Save size={16} aria-hidden="true" /> {busy ? t('studio_saving') : t('tr_save_review')}
             </button>
           </footer>

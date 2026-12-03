@@ -95,6 +95,7 @@ const TeacherAiConverter = lazyPage(() => import('./pages/TeacherAiConverter'));
 const TeacherFinanceDashboard = lazyPage(() => import('./pages/TeacherFinanceDashboard'));
 const TeacherVocabGenerator = lazyPage(() => import('./pages/TeacherVocabGenerator'));
 const EnglishExamInterface = lazyPage(() => import('./pages/tests/EnglishExamInterface'));
+const TmaRashResult = lazyPage(() => import('./pages/tma/RashResult'));
 const JoinGroup = lazyPage(() => import('./pages/JoinGroup'));
 const ReferralRedirect = lazyPage(() => import('./pages/ReferralRedirect'));
 const TeacherStudio = lazyPage(() => import('./pages/TeacherStudio'));
@@ -175,6 +176,8 @@ function AnimatedRoutes() {
           <Route path="/certificates/verify/:number" element={<VerifyCertificate />} />
 
         <Route element={<ProtectedRoute />}>
+          <Route path="/tma/exam/:attemptId" element={<EnglishExamInterface miniApp />} />
+          <Route path="/tma/results/:id" element={<TmaRashResult />} />
           {/* Authentic Cambridge CD-IELTS / BMB CBT Kiosk Mode (distraction-free 100vw x 100vh) */}
           <Route
             path="/english-exam/:attemptId"

@@ -62,7 +62,9 @@ def certificate_status(result, *, is_milliy: bool | None = None, profile=None) -
     """
     test = result.test
     if test.exam_type == "national_cert" and hasattr(test, "rash_package"):
-        return "calibration_pending"
+        from apps.certificates.services.rash import rash_certificate_status
+
+        return rash_certificate_status(result)
     if getattr(result, "grading_status", "graded") != "graded":
         return "pending_writing"
     milliy = exam_uses_milliy_rules(test) if is_milliy is None else is_milliy
@@ -100,6 +102,11 @@ def generate_certificate(
 
     from apps.results.models import Certificate
     from apps.results.services.pdf_service import generate_certificate_pdf
+
+    if result.scoring_version.startswith("rash:"):
+        from apps.certificates.services.rash import generate_rash_certificate
+
+        return generate_rash_certificate(result)
 
     status = certificate_status(result, is_milliy=is_milliy, profile=profile)
     if status != "eligible":

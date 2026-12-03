@@ -53,6 +53,7 @@ class Manifest(serializers.Serializer):
     title = serializers.CharField(max_length=255)
     editorial_issues = serializers.ListField(child=serializers.CharField(max_length=300), max_length=50, allow_empty=True)
     rights_confirmed = serializers.BooleanField(default=False)
+    classroom_rights_confirmed = serializers.BooleanField(default=False)
     review_confirmed = serializers.BooleanField(default=False)
     essay_title = serializers.CharField(max_length=250)
     essay_prompt = serializers.CharField(max_length=10000, trim_whitespace=False)
@@ -60,6 +61,8 @@ class Manifest(serializers.Serializer):
     questions = QuestionInput(many=True, min_length=44, max_length=44)
 
     def validate(self, data):
+        if data["classroom_rights_confirmed"] and not data["rights_confirmed"]:
+            raise serializers.ValidationError("Confirm distribution rights before allowing classroom assignment.")
         rows = data["questions"]
         if [row["number"] for row in rows] != list(range(1, 45)):
             raise serializers.ValidationError("Use one row for each question from 1 to 44 in order.")
@@ -161,6 +164,7 @@ def import_practice(data, digest, course, actor, *, full=False, supersede=False)
         mode=mode, supersedes=existing,
         manifest_digest=digest, attribution=data["attribution"], library_order=LIBRARY[data["identifier"]],
         editorial_issues=data["editorial_issues"], distribution_confirmed=data["rights_confirmed"],
+        classroom_distribution_confirmed=data["classroom_rights_confirmed"],
         review_confirmed=data["review_confirmed"], essay_topic=essay,
     )
     section = ExamSection.objects.create(test=test, name="Ona tili va adabiyot", code=ExamSection.LANGUAGE)

@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
@@ -11,7 +12,8 @@ from reportlab.pdfgen.canvas import Canvas
 from rest_framework.test import APIClient
 
 from apps.accounts.models import AdministrativeAuditEvent, User
-from apps.certificates.services.generation import certificate_status
+from apps.certificates.services.generation import certificate_status, generate_certificate
+from apps.certificates.services.rash import revoke_rash_certificate
 from apps.courses.models import Homework, StudentGroup
 from apps.essays.models import EssaySubmission
 from apps.essays.services import can_review_submission
@@ -19,7 +21,9 @@ from apps.results.models import Certificate, Result
 from apps.tests.mock_service import _get_or_create_mock_course
 from apps.tests.models import ExamWrittenBridge, Question, RashExamPackage, Test
 from apps.tests.rash_import import Manifest, checked_manifest
+from apps.tests.rash_calibration import approve_calibration, read_calibration, store_calibration
 from apps.tests.rash_policy import combine_reviewed_scores, estimate_ability, normalize_short_answer, standardized_essay_score
+from apps.tests.rash_results import scale_mock_result, update_rash_result
 from apps.tests.services import SaveAnswerService, SubmitAttemptService
 
 
@@ -55,6 +59,15 @@ def source(tmp_path):
                                                      (24, 35, "B"), (24, 25, "C+"), (24, 17, "C"), (24, 16, "")])
 def test_proposed_scale_boundaries(essay, test, level):
     assert combine_reviewed_scores(test, essay)[1] == level
+
+
+def test_rash_applies_reference_scale_and_converts_each_reviewer_first():
+    calibration = SimpleNamespace(difficulties={"left": -1, "right": 1}, mean=Decimal("0"), standard_deviation=Decimal("1"))
+    result = scale_mock_result({"left": True, "right": False}, calibration, [0, 24])
+    assert result == {"objective_standardized": Decimal("50.00"), "essay_standardized": Decimal("37.50"),
+                      "score": Decimal("43.75"), "level": ""}
+    with pytest.raises(ValueError):
+        scale_mock_result({"left": True}, calibration, [24])
 
 
 def test_scale_pending_punctuation_and_ability():
@@ -137,6 +150,7 @@ def test_rash_import_access_and_grading_keep_each_subpart_independent(source):
     body = student_api.get(attempt_url).data
     assert len(body["questions"]) == 49
     assert not any("correct_text" in question or "is_correct" in question for question in body["questions"])
+    assert student_api.get(attempt_url + "details/").status_code == 403
     foreign_api.force_authenticate(outsider)
     assert foreign_api.get(attempt_url).status_code == 404
 
@@ -189,7 +203,9 @@ def test_rash_unresolved_draft_can_be_superseded_without_losing_provenance(sourc
 
 
 @pytest.mark.django_db
-def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(source):
+def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(
+    source, django_capture_on_commit_callbacks, settings, tmp_path,
+):
     pdf, path = source
     path.write_text(json.dumps(manuscript(pdf)))
     teacher = User.objects.create_user(email="full-teacher@example.test", role="teacher")
@@ -252,10 +268,156 @@ def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(so
     online_result = Result.objects.get(attempt_id=online_id)
     assert online_result.total_questions == 49
     assert client.get(f"/api/results/{online_result.pk}/pdf/").status_code == 409
+    from apps.notifications.models import OutboxMessage
+    from apps.notifications.outbox import render
+    from rest_framework_simplejwt.tokens import AccessToken
 
+    queued = OutboxMessage.objects.get(event=OutboxMessage.Event.RASH_REVIEW, recipient=teacher,
+                                       payload__result_id=online_result.pk)
+    assert "RASH" in render(queued).text
+    queued.recipient = unrelated
+    assert render(queued) is None
+    mini_student = User.objects.create_user(email="mini-rash@example.test", role="student")
+    group.students.add(mini_student)
+    mini = APIClient()
+    mini.credentials(HTTP_AUTHORIZATION=f"Bearer {AccessToken.for_user(mini_student)}")
+    start_path = f"/tma/api/tests/{package.test_id}/start/?runner=structured"
+    started = mini.post(start_path)
+    assert started.status_code == 200, started.json()
+    assert started.json()["structured_exam"] and "questions" not in started.json()
+    assert mini.post(start_path).json()["attempt_id"] == started.json()["attempt_id"]
+    assert mini.get(f"/api/tests/attempts/{started.json()['attempt_id']}/").status_code == 200
+    SubmitAttemptService.execute(started.json()["attempt_id"], mini_student)
+
+    from apps.notifications.rash_cards import render_group_summary
+
+    group.telegram_chat_id = -10101
+    group.telegram_check_status = "connected"
+    group.save(update_fields=["telegram_chat_id", "telegram_check_status"])
+    assignment = Homework.objects.get(group=group, test=package.test)
+    group_api = f"/api/tests/rash/assignments/{assignment.pk}/telegram-summary/"
+    client.force_authenticate(unrelated)
+    assert client.post(group_api).status_code == 404
+    client.force_authenticate(teacher)
+    assert client.post(group_api).data["queued"] is True
+    assert client.post(group_api).data["queued"] is False
+    summary = OutboxMessage.objects.get(event=OutboxMessage.Event.RASH_GROUP_SUMMARY)
+    chat_id, card = render_group_summary(summary, "en")
+    assert chat_id == group.telegram_chat_id and "Completed: 3/3" in card.text
+    assert student.email not in card.text
+    group.telegram_chat_id = -22222
+    group.save(update_fields=["telegram_chat_id"])
+    assert render_group_summary(summary, "en") is None
+    review_url = f"/api/v1/essays/teacher/{submission.pk}/review/"
+    client.force_authenticate(unrelated)
+    assert client.post(review_url, {"criteria_scores": {str(i): 2 for i in range(1, 13)}}, format="json").status_code == 403
+    client.force_authenticate(teacher)
+    for index, score in enumerate((2, 1.5)):
+        form = {"criteria_scores": {str(i): score for i in range(1, 13)}, "expected_revision": index}
+        with django_capture_on_commit_callbacks(execute=True):
+            reviewed = client.post(review_url, form, format="json")
+        assert reviewed.status_code == 200, reviewed.data
+        assert reviewed.data["final_score"] == 12 * score
+    assert client.post(review_url, form, format="json").status_code == 400
+    assert list(online_result.rash_revisions.exclude(essay_raw=None).values_list("essay_raw", flat=True)) == [18, 24]
+    assert online_result.rash_revisions.first().state == "calibration_pending"
+    assert not Certificate.objects.filter(result=online_result).exists()
+
+    labels = set(Question.objects.filter(test=package.test).exclude(pk=question.pk).values_list("config__rash_label", flat=True))
+    payload = {"version": "synthetic-fit", "reference": "Synthetic review fixture only", "synthetic": True,
+               "manifest_sha256": package.manifest_digest, "mean": -2, "standard_deviation": 2,
+               "difficulties": dict.fromkeys(labels, 0), "observations": [
+                   {"alias": label * 64, "items": dict.fromkeys(labels, outcome)}
+                   for label, outcome in (("a", True), ("b", False))
+               ]}
+    path.write_text(json.dumps(payload))
+    imported = read_calibration(path, package)
+    assert imported["eligible_count"] == 2 and not imported["diagnostics"]["warnings"]
+    assert imported["diagnostics"]["items"]["40a"]["correct"] == 1
+    calibration = store_calibration(package.pk, imported)
+    assert store_calibration(package.pk, imported).pk == calibration.pk
+    with pytest.raises(ValueError, match="real calibration"):
+        approve_calibration(calibration.pk, admin, "Synthetic approval must be rejected")
+    assert update_rash_result(online_id).state == "calibration_pending"
+    payload["observations"].append(payload["observations"][0])
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="unique opaque"):
+        read_calibration(path, package)
+
+    # An isolated fixture exercises the production approval path. The synthetic
+    # dataset above is tagged separately and never selected by that path.
+    payload["observations"].pop()
+    payload.update(version="approval-path-fixture", synthetic=False, mean=-8)
+    path.write_text(json.dumps(payload))
+    active = store_calibration(package.pk, read_calibration(path, package))
+    approve_calibration(active.pk, admin, "Isolated test for administrative approval")
+    finalized = update_rash_result(attempt_id)
+    assert finalized.state == "final" and finalized.level == "A+"
+    assert update_rash_result(attempt_id).pk == finalized.pk
+    assert generate_certificate(result) == (None, False)
+
+    settings.RASH_MOCK_CERTIFICATES_ENABLED = True
+    settings.MEDIA_ROOT = tmp_path / "private-media"
+    cert, issued = generate_certificate(result)
+    assert issued and cert.file.name.startswith("certificates/private/")
+    first_number = cert.certificate_number
+    assert generate_certificate(result)[1] is False
+    client.force_authenticate(user=None)
+    verify_url = f"/api/certificates/verify/{first_number}/"
+    verified = client.get(verify_url)
+    assert verified.status_code == 200 and verified.data["kind"] == "grandec_mock"
+    assert "student_name" not in verified.data
+    client.force_authenticate(unrelated)
+    assert client.get(f"/api/certificates/{cert.pk}/download/").status_code == 403
+    client.force_authenticate(student)
+    downloaded = client.get(f"/api/certificates/{cert.pk}/download/")
+    assert downloaded.status_code == 200 and downloaded["Cache-Control"].startswith("private")
+    downloaded.close()
+    client.force_authenticate(teacher)
+    revised = client.post(url, {**approval, "score": "22", "revision": 2}, format="json")
+    assert revised.status_code == 200
+    assert client.get(verify_url).data["status"] == "superseded"
+    replacement, renewed = generate_certificate(result)
+    assert renewed and replacement.certificate_number != first_number
+    assert client.get(verify_url).data["status"] == "superseded"
+    revoke_rash_certificate(replacement.certificate_number, admin, "Review concluded certificate should be revoked")
+    assert client.get(f"/api/certificates/verify/{replacement.certificate_number}/").data["status"] == "revoked"
+    assert generate_certificate(result) == (None, False)
+
+    path.write_text(json.dumps(manuscript(pdf)))
     call_command("import_rash_practice", str(path), str(pdf), apply=True, course=course.pk, owner=teacher.pk)
     practice = RashExamPackage.objects.get(identifier=package.identifier, mode=RashExamPackage.Mode.PRACTICE)
     assert practice.test_id != package.test_id and practice.test.questions.count() == 49
     call_command("publish_rash_practice", package.identifier, **options)
     practice.refresh_from_db()
     assert practice.is_released
+
+
+@pytest.mark.django_db
+def test_only_licensed_premium_can_be_assigned_to_another_teachers_classroom(source):
+    pdf, path = source
+    data = manuscript(pdf)
+    data["classroom_rights_confirmed"] = True
+    path.write_text(json.dumps(data))
+    owner = User.objects.create_user(email="rash-licensor@example.test", role="teacher")
+    teacher = User.objects.create_user(email="rash-class-owner@example.test", role="teacher")
+    admin = User.objects.create_superuser(email="rash-release@example.test", password="Synthetic-only")
+    group = StudentGroup.objects.create(teacher=teacher, name="Licensed group")
+    other = StudentGroup.objects.create(teacher=owner, name="Not this teacher's group")
+    course = _get_or_create_mock_course(owner)
+    call_command("import_rash_practice", str(path), str(pdf), apply=True, course=course.pk, owner=owner.pk)
+    package = RashExamPackage.objects.get()
+    call_command("publish_rash_practice", package.identifier, manifest_sha256=package.manifest_digest,
+                 actor=admin.pk, reason="Synthetic classroom license")
+    client = APIClient()
+    client.force_authenticate(teacher)
+    library = client.get("/api/v1/teacher/studio/rash-library/").data
+    assert [row["id"] for row in library] == [package.test_id]
+    assign = f"/api/v1/teacher/studio/tests/{package.test_id}/assign/"
+    due = (timezone.now() + timedelta(days=2)).isoformat()
+    assert client.post(assign, {"group_id": other.pk, "due_at": due}, format="json").status_code == 400
+    response = client.post(assign, {"group_id": group.pk, "due_at": due}, format="json")
+    assert response.status_code == 201, response.data
+    package.test.refresh_from_db()
+    assert package.test.assigned_group_id is None
+    assert Homework.objects.filter(test_id=package.test_id, group=group, created_by=teacher).exists()

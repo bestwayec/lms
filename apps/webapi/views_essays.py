@@ -133,6 +133,9 @@ def teacher_submission_view(request, submission_id: int):
     elif rubric_scale == "multilevel":
         criterion_names = {"1": "Task 1.1 (Email)", "2": "Task 1.2 (Formal Response)", "3": "Task 2 (Essay/Blog)"}
         criterion_max = {"1": 5.0, "2": 5.0, "3": 6.0}
+    elif rubric_scale == "rash":
+        criterion_names = {str(k): v for k, v in EssayCriterionScore.CRITERION_NAMES.items()}
+        criterion_max = {str(cid): 2 for cid in range(1, 13)}
     else:
         criterion_names = {str(k): v for k, v in EssayCriterionScore.CRITERION_NAMES.items()}
         criterion_max = {str(cid): float(mx) for cid, mx in EssayCriterionScore.CRITERION_MAX_SCORES.items()}
@@ -148,6 +151,7 @@ def teacher_submission_view(request, submission_id: int):
             },
             "rubric_scale": rubric_scale,
             "display_max": display_max,
+            "review_revision": raw_res.get("rash_review_revision", 0) if rubric_scale == "rash" else 0,
             "ai_criteria": [
                 {
                     "criterion_id": c.criterion_id,
@@ -219,7 +223,7 @@ def teacher_submit_review_view(request, submission_id: int):
                 return Response(
                     {"detail": f"Mezon #{cid}: ball noto'g'ri format '{raw}'."}, status=400
                 )
-            max_s = float(EssayCriterionScore.CRITERION_MAX_SCORES.get(cid, 2.0))
+            max_s = 2.0 if rubric_scale == "rash" else float(EssayCriterionScore.CRITERION_MAX_SCORES.get(cid, 2.0))
             if not _math.isfinite(val) or val not in allowed_scores or val > max_s:
                 return Response(
                     {
@@ -239,6 +243,7 @@ def teacher_submit_review_view(request, submission_id: int):
             teacher_comments=sanitize_text_xss(
                 str(request.data.get("teacher_comments", ""))
             ),
+            expected_revision=request.data.get("expected_revision", 0),
         )
     except PermissionDenied as e:
         return Response({"detail": str(e)}, status=403)
@@ -249,6 +254,7 @@ def teacher_submit_review_view(request, submission_id: int):
         {
             "ok": True,
             "final_score": float(review.final_score),
+            "review_revision": request.data.get("expected_revision", 0) + 1 if rubric_scale == "rash" else 0,
             "reviewed_at": review.reviewed_at.isoformat(),
         }
     )

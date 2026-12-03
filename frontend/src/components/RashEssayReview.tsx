@@ -10,6 +10,7 @@ interface EssayReview {
   revision: number;
   can_review: boolean;
   has_online: boolean;
+  grading_state?: string;
 }
 
 const statusLabels: Record<EssayReview['status'], string> = {
@@ -72,7 +73,7 @@ export default function RashEssayReview({ attemptId }: { attemptId: number | str
 
   return <section className="card" style={{ marginBlock: '1rem', padding: '1rem' }}>
     <h3>{t('rash_essay_title')}</h3>
-    <p>{t('rash_calibration_pending')}</p>
+    {record.grading_state === 'calibration_pending' && <p>{t('rash_calibration_pending')}</p>}
     {record.has_online ? <p>{t('rash_essay_online')}</p> : <>
       <p role="status">{t(statusLabels[record.status])} {record.verified_score ?? record.claim ?? ''}</p>
       {record.comment && <p>{record.comment}</p>}

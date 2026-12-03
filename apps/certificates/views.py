@@ -30,8 +30,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStudent
+from apps.certificates.services.rash import rash_certificate_current
 from apps.results.access import can_access_certificate
-from apps.results.models import Certificate
+from apps.results.models import Certificate, RashCertificateHistory
 
 from .serializers import CertificateListSerializer
 
@@ -56,7 +57,7 @@ class MyCertificatesView(generics.ListAPIView):
     def get_queryset(self):
         return Certificate.objects.filter(
             student=self.request.user,
-        ).select_related("test", "course", "result")
+        ).select_related("test", "course", "result", "rash_revision")
 
 
 # -------------------------------------------------------------------
@@ -100,6 +101,13 @@ class CertificateDownloadView(APIView):
                 {"error": "Bu sertifikatni ko'rishga ruxsatingiz yo'q."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if certificate.rash_revision_id and not rash_certificate_current(certificate):
+            return Response({"status": "revoked" if certificate.status == Certificate.Status.REVOKED else "superseded"},
+                            status=status.HTTP_410_GONE)
+        if certificate.rash_revision_id:
+            from apps.core.private_files import private_file_response
+
+            return private_file_response(certificate.file, download_name=f"{certificate.certificate_number}.pdf", request=request)
 
         # PDF fayl mavjudmi?
         if not certificate.file:
@@ -177,6 +185,9 @@ class CertificateVerifyView(APIView):
                 "course",
             ).get(certificate_number=certificate_number)
         except Certificate.DoesNotExist:
+            if certificate_number.startswith("GRA-") and RashCertificateHistory.objects.filter(certificate_number=certificate_number).exists():
+                return Response({"valid": False, "certificate_number": certificate_number, "status": "superseded"},
+                                status=status.HTTP_422_UNPROCESSABLE_ENTITY)
             result = {
                 "valid": False,
                 "error": "Sertifikat topilmadi.",
@@ -187,6 +198,15 @@ class CertificateVerifyView(APIView):
         from apps.certificates.services.anti_fraud import verify_certificate_checksum
 
         fraud_check = verify_certificate_checksum(certificate)
+        if certificate.rash_revision_id:
+            current = rash_certificate_current(certificate)
+            valid = bool(current and fraud_check["valid"])
+            state = certificate.status if current or certificate.status == Certificate.Status.REVOKED else "superseded"
+            return Response(
+                {"valid": valid, "certificate_number": certificate_number, "status": state, "kind": "grandec_mock",
+                 "issued_at": certificate.issued_at, "level": certificate.rash_revision.level if valid else None},
+                status=status.HTTP_200_OK if valid else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
 
         result = {
             "valid": bool(
@@ -247,6 +267,15 @@ def certificate_verify_page_view(request, certificate_number: str):
             "course",
             "result",
         ).get(certificate_number=certificate_number)
+        if certificate.rash_revision_id:
+            public = CertificateVerifyView()._verify(certificate_number).data
+            valid = public["valid"]
+            label = escape(public.get("level") or str(public["status"]))
+            return HttpResponse(
+                f"<!doctype html><html lang='uz'><meta charset='utf-8'><title>GRANDEC</title>"
+                f"<h1>{escape(certificate_number)}</h1><p>GRANDEC sinov sertifikati · {label}</p></html>",
+                status=200 if valid else 422,
+            )
         from apps.certificates.services.anti_fraud import verify_certificate_checksum
 
         fraud_check = verify_certificate_checksum(certificate)

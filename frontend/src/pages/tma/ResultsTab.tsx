@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, type TmaResultItem } from './api';
@@ -50,8 +51,9 @@ export default function ResultsTab() {
         <p className="tma-empty">{t('tma_no_results')}</p>
       ) : (
         <div className="tma-list">
-          {results.map((result) => result.id && (
-            <TmaSiteLink className="tma-card tma-press tma-row" key={result.id} to={`/results/${result.id}`}>
+          {results.map((result) => {
+            if (!result.id) return null;
+            const contents = <>
               <div className="tma-grow">
                 <p className="tma-title">{result.test_title}</p>
                 {result.calculated_at && <time className="tma-sub" dateTime={result.calculated_at}>
@@ -59,8 +61,11 @@ export default function ResultsTab() {
                 </time>}
               </div>
               <strong>{Math.round(Number(result.percentage))}%</strong>
-            </TmaSiteLink>
-          ))}
+            </>;
+            return result.is_rash
+              ? <Link className="tma-card tma-press tma-row" key={result.id} to={`/tma/results/${result.id}`}>{contents}</Link>
+              : <TmaSiteLink className="tma-card tma-press tma-row" key={result.id} to={`/results/${result.id}`}>{contents}</TmaSiteLink>;
+          })}
         </div>
       )}
     </section>

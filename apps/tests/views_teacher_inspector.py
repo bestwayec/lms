@@ -43,7 +43,10 @@ def _can_inspect_test_or_attempt(user: Any, test: Test, attempt: TestAttempt | N
 
         if attempt:
             referee = assigned_essay_reviewer(attempt)
-            return attempt.student_id == user.pk or bool(referee and referee.pk == user.pk)
+            if attempt.student_id == user.pk:
+                return (test.show_results_immediately and attempt.voided_at is None and not attempt.is_preview
+                        and attempt.status in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT, TestAttempt.Status.PENDING_GRADING))
+            return bool(referee and referee.pk == user.pk and attempt.voided_at is None)
         return user.role == "teacher" and (
             test.created_by_id == user.pk or test.homework_assignments.filter(group__teacher=user).exists()
         )
@@ -112,6 +115,9 @@ class TeacherTestAnalyticsView(APIView):
             )
 
         questions = test.questions.all().order_by("position")
+        from apps.tests.rash_policy import package_for
+
+        managed_rash = package_for(test) is not None
         total_questions = questions.count()
 
         # Attempts on this test
@@ -119,10 +125,20 @@ class TeacherTestAnalyticsView(APIView):
             test=test,
             status__in=[TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT],
         )
-        if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package") and not is_platform_admin(request.user):
+        if managed_rash:
+            from django.db.models import Count, Q
+            from apps.tests.models import StudentAnswer
             from apps.tests.rash_policy import assigned_teacher_q
 
-            attempts = attempts.filter(assigned_teacher_q(request.user))
+            attempts = attempts.filter(is_preview=False, voided_at__isnull=True)
+            if not is_platform_admin(request.user):
+                attempts = attempts.filter(assigned_teacher_q(request.user))
+            per_item = {
+                row["question_id"]: (row["total"], row["correct"])
+                for row in StudentAnswer.objects.filter(attempt__in=attempts).values("question_id").annotate(
+                    total=Count("pk"), correct=Count("pk", filter=Q(is_correct=True)),
+                )
+            }
         total_attempts = attempts.count()
 
         question_stats = []
@@ -130,6 +146,8 @@ class TeacherTestAnalyticsView(APIView):
             q_num = q.position or idx
             tot = q.total_attempts
             cor = q.correct_attempts
+            if managed_rash:
+                tot, cor = per_item.get(q.pk, (0, 0))
             fail_count = max(0, tot - cor)
             accuracy_pct = round((cor / tot) * 100.0, 1) if tot > 0 else 100.0
             failure_pct = round(100.0 - accuracy_pct, 1)
@@ -140,7 +158,7 @@ class TeacherTestAnalyticsView(APIView):
                 "text": q.text[:120] + ("..." if len(q.text) > 120 else ""),
                 "question_type": q.question_type,
                 "points": q.points,
-                "rasch_weight": round(q.current_rasch_weight, 1),
+                "rasch_weight": 0 if managed_rash else round(q.current_rasch_weight, 1),
                 "total_attempts": tot,
                 "correct_attempts": cor,
                 "failure_count": fail_count,
@@ -208,6 +226,7 @@ class TeacherAttemptDetailsView(APIView):
                 {"error": "Ushbu o'quvchi xatoliklarini ko'rish uchun ruxsatingiz yo'q."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        managed_rash = hasattr(test, "rash_package")
 
         student = attempt.student
         student_name = student.get_full_name() or getattr(student, "username", student.email)
@@ -217,7 +236,7 @@ class TeacherAttemptDetailsView(APIView):
         answers_by_qid = {ans.question_id: ans for ans in attempt.answers.all()}
 
         # Fetch questions in order
-        all_questions = test.questions.all().prefetch_related("choices").order_by("position")
+        all_questions = test.questions.all().prefetch_related("choices").select_related("reading_passage").order_by("position")
 
         questions_detail = []
         correct_count = 0
@@ -264,14 +283,19 @@ class TeacherAttemptDetailsView(APIView):
                 "passage": q.passage or (q.reading_passage.content if q.reading_passage else ""),
                 "question_type": q.question_type,
                 "points": q.points,
-                "rasch_weight": round(q.current_rasch_weight, 1),
+                "rasch_weight": 0 if managed_rash else round(q.current_rasch_weight, 1),
                 "explanation": q.explanation or "",
                 "answered": answered,
                 "is_correct": is_correct,
                 "student_text_answer": student_text,
                 "correct_text": q.correct_text or "",
                 "choices": choices_data,
-                "ai_feedback": ai_feedback,
+                "ai_feedback": {} if managed_rash else ai_feedback,
+                **({
+                    "question_label": q.config.get("rash_label"),
+                    "topic": q.config.get("topic", ""),
+                    "fragment": q.config.get("rash_fragment", ""),
+                } if managed_rash else {}),
             })
 
         # Calculate time spent formatted
@@ -351,6 +375,8 @@ class TeacherUpdateAttemptScoreView(APIView):
                 {"error": "Ushbu urinish ballini tahrirlash uchun o'qituvchi yoki admin huquqi talab qilinadi."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if hasattr(test, "rash_package"):
+            return Response({"code": "rash_revision_required"}, status=status.HTTP_409_CONFLICT)
 
         data = request.data
         if not isinstance(data, dict):

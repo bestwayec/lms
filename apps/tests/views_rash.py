@@ -10,11 +10,12 @@ from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.tests.models import ExamWrittenBridge, RashExternalEssayScore, TestAttempt
 from apps.tests.rash_policy import assigned_essay_reviewer, essay_score, package_for
+from apps.tests.rash_results import update_rash_result
 
 Status = RashExternalEssayScore.Status
 
 
-def _public_state(record, *, can_review, has_online):
+def _public_state(record, *, can_review, has_online, grading_state=None):
     return {
         "status": record.status if record else "missing",
         "claim": format(record.claim, ".1f") if record and record.claim is not None else None,
@@ -23,7 +24,7 @@ def _public_state(record, *, can_review, has_online):
         "revision": record.revision if record else 0,
         "can_review": can_review,
         "has_online": has_online,
-        "grading_state": "calibration_pending",
+        "grading_state": grading_state or "calibration_pending",
     }
 
 
@@ -51,7 +52,10 @@ def external_essay_view(request, attempt_id):
     record = RashExternalEssayScore.objects.filter(attempt=attempt).first()
     has_online = ExamWrittenBridge.objects.filter(attempt=attempt, essay_submission__isnull=False).exists()
     if request.method == "GET":
-        return Response(_public_state(record, can_review=can_review, has_online=has_online))
+        result = getattr(attempt, "result", None)
+        latest = result.rash_revisions.first() if result else None
+        return Response(_public_state(record, can_review=can_review, has_online=has_online,
+                                      grading_state=latest.state if latest else None))
     if has_online:
         return Response({"code": "rash_online_essay_exists"}, status=409)
 
@@ -91,4 +95,23 @@ def external_essay_view(request, attempt_id):
                  "new_status": record.status, "new_score": str(record.verified_score) if record.verified_score is not None else None,
                  "revision": record.revision},
     )
-    return Response(_public_state(record, can_review=can_review, has_online=False))
+    latest = update_rash_result(attempt.pk)
+    return Response(_public_state(record, can_review=can_review, has_online=False,
+                                  grading_state=latest.state if latest else None))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def group_summary_view(request, assignment_id):
+    from apps.courses.models import Homework
+    from apps.notifications.rash_cards import enqueue_group_summary
+
+    if request.user.role != "teacher" or not Homework.objects.filter(
+        pk=assignment_id, group__teacher=request.user,
+    ).exists():
+        return Response(status=404)
+    try:
+        queued = enqueue_group_summary(assignment_id, request.user)
+    except ValueError:
+        return Response({"code": "rash_group_summary_unavailable"}, status=409)
+    return Response({"queued": queued is not None}, status=202)

@@ -63,6 +63,7 @@ urlpatterns = [
     path("subjects/uzbek/center/", views_learning.uzbek_center_view, name="uzbek-center"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
+    path("teacher/studio/rash-library/", views_studio.studio_rash_library_view, name="studio-rash-library"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),
     path("teacher/studio/tests/<int:test_id>/readiness/", views_studio.studio_readiness_view, name="studio-test-readiness"),
     path("teacher/studio/tests/<int:test_id>/profile-check/", views_studio.studio_profile_check_view, name="studio-test-profile-check"),

@@ -3,7 +3,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.http import JsonResponse
+from django.http import HttpResponseNotFound, JsonResponse
 from django.urls import include, path, re_path
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -84,4 +84,9 @@ urlpatterns = [
 # Serve media files in development (prepended: the SPA catch-all above
 # would otherwise swallow /media/ requests)
 if settings.DEBUG:
-    urlpatterns = static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT) + urlpatterns
+    urlpatterns = [
+        path(f"{settings.MEDIA_URL.strip('/')}/certificates/private/<path:resource>",
+             lambda request, resource: HttpResponseNotFound()),
+        *static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT),
+        *urlpatterns,
+    ]

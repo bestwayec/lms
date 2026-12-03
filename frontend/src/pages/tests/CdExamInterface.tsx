@@ -67,6 +67,7 @@ export interface CdAttempt {
   test_title: string;
   is_preview?: boolean;
   is_trial?: boolean;
+  rash_result_id?: number | null;
   session_token?: string;
   last_revision?: number;
   remaining_seconds: number | null;
@@ -135,10 +136,12 @@ function sectionDeadline(attemptId: number, section: CdSection): number | null {
  * bottom bar (previous / question palette / next) and answers that are queued and
  * retried when the connection drops.
  */
-export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
+export default function CdExamInterface({ attempt, miniApp = false }: { attempt: CdAttempt; miniApp?: boolean }) {
   const { t } = useLang();
   const navigate = useNavigate();
   const attemptId = String(attempt.id);
+  const backPath = miniApp ? '/tma/?tab=tests' : '/tests';
+  const resultsPath = miniApp ? '/tma/?tab=results' : '/results';
   const narrow = useIsNarrow();
   const keyboardOpen = useKeyboardOpen();
   useVisualViewport(true);
@@ -554,7 +557,8 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
 
   /* ---------------------------------------------------------- result view */
   if (result) {
-    if (attempt.is_trial && resultId) return <Navigate to={`/results/${resultId}`} replace />;
+    const reviewPath = miniApp ? `/tma/results/${resultId}` : `/results/${resultId}`;
+    if ((attempt.is_trial || miniApp) && resultId) return <Navigate to={reviewPath} replace />;
     return (
       <div className="cefr-result-page">
         <h1>{attempt.test_title}</h1>
@@ -572,10 +576,10 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
         )}
         <div className="error-boundary-actions">
           {resultId && (
-            <Link to={`/results/${resultId}`} className="btn primary">{t('cd_view_review')}</Link>
+            <Link to={reviewPath} className="btn primary">{t('cd_view_review')}</Link>
           )}
-          <Link to="/results" className="btn">{t('my_results')}</Link>
-          <Link to="/tests" className="btn">{t('error_boundary_back')}</Link>
+          <Link to={resultsPath} className="btn">{t('my_results')}</Link>
+          <Link to={backPath} className="btn">{t('error_boundary_back')}</Link>
         </div>
       </div>
     );
@@ -1425,7 +1429,7 @@ export default function CdExamInterface({ attempt }: { attempt: CdAttempt }) {
             <p>{t('cd_leave_text')}</p>
             <div className="error-boundary-actions">
               <button type="button" className="btn primary" onClick={() => setLeaveOpen(false)}>{t('cd_leave_stay')}</button>
-              <button type="button" className="btn" onClick={() => navigate('/tests')}>{t('cd_leave_exit')}</button>
+              <button type="button" className="btn" onClick={() => navigate(backPath)}>{t('cd_leave_exit')}</button>
             </div>
           </div>
         </div>

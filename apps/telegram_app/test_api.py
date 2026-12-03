@@ -82,6 +82,7 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
 
     from apps.payments.entitlements import QuotaDenied
     from apps.tests.models import Test, TestAttempt, Question
+    from apps.tests.rash_policy import package_for
     from apps.tests.services import (
         StartAttemptService,
         TestAccessDeniedError,
@@ -93,16 +94,17 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
     except Test.DoesNotExist:
         return JsonResponse({"error": "Test topilmadi"}, status=404)
 
-    # The legacy Mini App runner supports only choice and text-match questions.
+    structured_rash = package_for(test) and request.GET.get("runner") == "structured"
+    supported = (
+        Question.QuestionType.SINGLE_CHOICE,
+        Question.QuestionType.MULTIPLE_CHOICE,
+        Question.QuestionType.TEXT_MATCH,
+    )
     try:
         attempt = StartAttemptService.execute(
             test_id=test_id,
             student=user,
-            supported_question_types=(
-                Question.QuestionType.SINGLE_CHOICE,
-                Question.QuestionType.MULTIPLE_CHOICE,
-                Question.QuestionType.TEXT_MATCH,
-            ),
+            supported_question_types=None if structured_rash else supported,
         )
     except UnsupportedQuestionTypeError as exc:
         return JsonResponse({"error": str(exc), "code": "unsupported_question_type"}, status=400)
@@ -121,6 +123,11 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
         return JsonResponse({"error": str(exc), "detail": "ACCESS_DENIED"}, status=403)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+
+    if structured_rash:
+        result = getattr(attempt, "result", None)
+        return JsonResponse({"attempt_id": attempt.pk, "attempt_status": attempt.status, "structured_exam": True,
+                             "result_id": result.pk if result else None})
 
     # Get questions
     questions = (

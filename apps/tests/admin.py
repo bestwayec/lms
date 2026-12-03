@@ -19,6 +19,7 @@ from .models import (
     MatchingPrompt,
     MatchingResponse,
     Question,
+    RashCalibration,
     RashEditorialDecision,
     RashExamPackage,
     ReadingPassage,
@@ -46,7 +47,8 @@ class RashSuperuserAdmin(admin.ModelAdmin):
 class RashExamPackageAdmin(RashSuperuserAdmin):
     list_display = ("identifier", "mode", "revision", "review_confirmed", "distribution_confirmed", "published_at")
     fields = ("identifier", "mode", "test", "revision", "source_digest", "manifest_digest", "attribution",
-              "review_confirmed", "distribution_confirmed", "published_at", "supersedes", "superseded_at", "issue_review")
+              "review_confirmed", "distribution_confirmed", "classroom_distribution_confirmed",
+              "published_at", "supersedes", "superseded_at", "issue_review")
     readonly_fields = fields
 
     def has_add_permission(self, request):
@@ -89,6 +91,18 @@ class RashEditorialDecisionAdmin(RashSuperuserAdmin):
         obj.reviewer = request.user
         obj.manifest_digest = obj.package.manifest_digest
         super().save_model(request, obj, form, change)
+
+
+@admin.register(RashCalibration)
+class RashCalibrationAdmin(RashSuperuserAdmin):
+    list_display = ("package", "version", "eligible_count", "synthetic", "approved_at", "approved_by")
+    list_filter = ("synthetic", "approved_at")
+    fields = ("package", "version", "dataset_digest", "reference", "mean", "standard_deviation",
+              "eligible_count", "diagnostics", "difficulties", "synthetic", "approved_at", "approved_by")
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
 
 
 class ChoiceInline(admin.TabularInline):

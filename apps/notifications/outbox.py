@@ -195,6 +195,10 @@ _PREF_FIELD = {
     Event.HOMEWORK_REMINDER: "homework_deadline_alerts",
     Event.HOMEWORK_RESULT: "test_result_alerts",
     Event.RESULT_CORRECTED: "test_result_alerts",
+    Event.RASH_RESULT: "test_result_alerts",
+    Event.RASH_REVIEW: "teacher_homework_review",
+    Event.RASH_CERTIFICATE: "test_result_alerts",
+    Event.RASH_GROUP_SUMMARY: "test_result_alerts",
     Event.HOMEWORK_REVIEW: "teacher_homework_review",
     Event.JOIN_REQUEST_SUBMITTED: "teacher_homework_review",
     Event.JOIN_REQUEST_APPROVED: "homework_assigned_alerts",
@@ -264,6 +268,16 @@ def render(msg: OutboxMessage) -> Card | None:
 
     def _open_buttons(path: str) -> list[list[dict[str, str]]]:
         return _open_buttons_for(path, lang)
+
+    if msg.event in (Event.RASH_RESULT, Event.RASH_REVIEW, Event.RASH_CERTIFICATE):
+        from apps.notifications.rash_cards import render_rash_card
+
+        return render_rash_card(msg, lang, _open_buttons)
+    if msg.event == Event.RASH_GROUP_SUMMARY:
+        from apps.notifications.rash_cards import render_group_summary
+
+        summary = render_group_summary(msg, lang)
+        return summary[1] if summary else None
 
     if msg.event == Event.TEACHER_SUMMARY:
         from apps.courses.telegram_classroom import homework_summary
@@ -545,8 +559,16 @@ def deliver(msg_id: int, worker_id: str, sender: Sender = telegram_sender, now: 
     if not user.is_active or not pref.telegram_enabled or not getattr(pref, _PREF_FIELD.get(msg.event, "test_result_alerts"), True):
         _finish(msg.id, worker_id, status=OutboxMessage.Status.SUPPRESSED, last_error="preference")
         return OutboxMessage.Status.SUPPRESSED
-    chat_id = getattr(user, "telegram_chat_id", None)
-    if not chat_id:
+    group_delivery = None
+    if msg.event == Event.RASH_GROUP_SUMMARY:
+        from apps.notifications.rash_cards import render_group_summary
+
+        group_delivery = render_group_summary(msg, lang_of(user))
+        chat_id = group_delivery[0] if group_delivery else None
+    else:
+        chat_id = getattr(user, "telegram_chat_id", None)
+    if not chat_id or (msg.event in (Event.RASH_RESULT, Event.RASH_REVIEW, Event.RASH_CERTIFICATE)
+                       and (chat_id <= 0 or not user.telegram_identity_verified_at)):
         _finish(msg.id, worker_id, status=OutboxMessage.Status.SUPPRESSED, last_error="no_telegram")
         return OutboxMessage.Status.SUPPRESSED
 
@@ -558,7 +580,7 @@ def deliver(msg_id: int, worker_id: str, sender: Sender = telegram_sender, now: 
         _finish(msg.id, worker_id, status=OutboxMessage.Status.PENDING, next_attempt_at=now + timedelta(minutes=1))
         return "deferred_rate_limit"
 
-    card = render(msg)
+    card = group_delivery[1] if group_delivery else render(msg)
     if card is None:
         _finish(msg.id, worker_id, status=OutboxMessage.Status.SUPPRESSED, last_error="stale")
         return OutboxMessage.Status.SUPPRESSED

@@ -923,8 +923,13 @@ def can_review_submission(user, submission: EssaySubmission) -> bool:
 
 
 def detect_submission_rubric(submission: EssaySubmission) -> tuple[str, int]:
-    """Return canonical rubric scale ('ielts' | 'multilevel' | 'bmb') and display max."""
+    """Return the rubric scale and display maximum."""
     raw = getattr(submission, "raw_result", None) or {}
+    from apps.tests.rash_policy import RUBRIC_VERSION
+
+    if (getattr(submission, "source", None) == EssaySubmission.Source.EXAM
+            and isinstance(raw, dict) and raw.get("rash_rubric") == RUBRIC_VERSION):
+        return "rash", 24
     topic = getattr(submission, "topic", None)
     rubric_type = (
         (getattr(topic, "rubric_type", "") if topic else "")
@@ -1048,6 +1053,7 @@ class TeacherReviewService:
         teacher_comments: str = "",
         voice_file: Any | None = None,
         voice_duration_seconds: int = 0,
+        expected_revision: int = 0,
     ) -> TeacherReview:
         """
         Ustoz bahosini saqlash (12-mezon, 24 ball) va audio mulohaza biriktirish.
@@ -1059,16 +1065,17 @@ class TeacherReviewService:
         )
         if not can_review_submission(teacher, submission):
             raise PermissionDenied("Bu esseni tekshirishga ruxsatingiz yo'q.")
+        rubric_scale, _display_max = detect_submission_rubric(submission)
+        is_rash = rubric_scale == "rash"
         if submission.status not in (
             EssaySubmission.Status.GRADED,
             EssaySubmission.Status.AI_EVALUATED,
             EssaySubmission.Status.PENDING_TEACHER,
-        ):
+        ) and not (is_rash and submission.status == EssaySubmission.Status.TEACHER_REVIEWED):
             raise ValueError(
                 f"Faqat baholangan esselarni tekshirish mumkin. Hozirgi holat: {submission.status}"
             )
 
-        rubric_scale, _display_max = detect_submission_rubric(submission)
         is_english_ielts = rubric_scale == "ielts"
         is_multilevel = rubric_scale == "multilevel"
 
@@ -1102,6 +1109,29 @@ class TeacherReviewService:
                 total_score += score
                 validated_scores[str(cid)] = float(score)
             total_score = min(total_score, Decimal("75"))
+        elif is_rash:
+            from apps.tests.rash_policy import RUBRIC_VERSION, essay_score
+
+            raw_result = submission.raw_result
+            revision = raw_result.get("rash_review_revision", 0)
+            if type(expected_revision) is not int or expected_revision != revision:
+                raise ValueError("Essay review changed. Reload before saving a new revision.")
+            total_score = Decimal("0")
+            for cid in range(1, 13):
+                raw = criteria_scores.get(cid, criteria_scores.get(str(cid)))
+                score = essay_score(str(raw)) if not isinstance(raw, bool) else None
+                if score is None or score > 2:
+                    raise ValueError(f"Criterion {cid} requires a score from 0 to 2 in half-point steps.")
+                validated_scores[str(cid)] = float(score)
+                total_score += score
+            submission.raw_result = {**raw_result, "rash_review_revision": revision + 1}
+            from apps.accounts.models import AdministrativeAuditEvent
+
+            AdministrativeAuditEvent.objects.create(
+                actor_id=teacher.pk, subject_id=submission.pk, action="rash.online_review",
+                details={"criteria": validated_scores, "score": str(total_score), "revision": revision + 1,
+                         "rubric": RUBRIC_VERSION}, reason=teacher_comments[:500],
+            )
         else:
             VALID_SCORES = {0.0, 0.5, 1.0, 1.5, 2.0}
             total_score = Decimal("0")
@@ -1160,7 +1190,8 @@ class TeacherReviewService:
 
         # Update submission status — use transition guard so illegal jumps fail.
         try:
-            submission.transition_to(EssaySubmission.Status.TEACHER_REVIEWED)
+            if submission.status != EssaySubmission.Status.TEACHER_REVIEWED:
+                submission.transition_to(EssaySubmission.Status.TEACHER_REVIEWED)
         except ValueError as e:
             raise ValueError(str(e)) from e
         submission.final_score = total_score
@@ -1175,6 +1206,7 @@ class TeacherReviewService:
                 "appeal_status",
                 "appeal_resolved_at",
                 "updated_at",
+                *(["raw_result"] if is_rash else []),
             ]
         )
 
@@ -1223,7 +1255,19 @@ class TeacherReviewService:
 
         from apps.speaking.services import _try_finalize_linked_mock_attempts
 
-        _try_finalize_linked_mock_attempts(essay_submission_id=submission.pk)
+        if is_rash:
+            from apps.tests.models import ExamWrittenBridge
+            from apps.tests.rash_results import update_rash_result
+
+            def finalize_rash_review():
+                _try_finalize_linked_mock_attempts(essay_submission_id=submission.pk)
+                bridge = ExamWrittenBridge.objects.filter(essay_submission_id=submission.pk).first()
+                if bridge:
+                    update_rash_result(bridge.attempt_id)
+
+            _db_txn.on_commit(finalize_rash_review, robust=True)
+        else:
+            _try_finalize_linked_mock_attempts(essay_submission_id=submission.pk)
 
         logger.info(
             "Teacher review submitted: submission=%d, teacher=%d, score=%s/24, created=%s",

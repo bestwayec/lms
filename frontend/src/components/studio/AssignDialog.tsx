@@ -16,6 +16,7 @@ interface Props {
   testTitle: string;
   links: StudioLinks;
   assignments: StudioAssignment[];
+  rash?: boolean;
   onClose: () => void;
   onAssigned?: (a: StudioAssignment) => void;
 }
@@ -53,7 +54,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 /** One-click assignment of a published test to a group, plus the share links. */
-export default function AssignDialog({ testId, testTitle, links, assignments, onClose, onAssigned }: Props) {
+export default function AssignDialog({ testId, testTitle, links, assignments, rash = false, onClose, onAssigned }: Props) {
   const { t } = useLang();
   const [groups, setGroups] = useState<Group[] | null>(null);
   const [groupId, setGroupId] = useState<number | ''>('');
@@ -67,6 +68,8 @@ export default function AssignDialog({ testId, testTitle, links, assignments, on
   const [list, setList] = useState<StudioAssignment[]>(assignments);
   const [current, setCurrent] = useState<StudioLinks>(links);
   const [qrOpen, setQrOpen] = useState(false);
+  const [summaryPending, setSummaryPending] = useState<number | null>(null);
+  const [summariesSent, setSummariesSent] = useState<number[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [minDate] = useState(() => localInput(new Date()));
 
@@ -87,6 +90,19 @@ export default function AssignDialog({ testId, testTitle, links, assignments, on
     dialogRef.current?.focus();
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const queueSummary = async (id: number) => {
+    setSummaryPending(id);
+    setErr(null);
+    try {
+      await api.post(`/api/tests/rash/assignments/${id}/telegram-summary/`, {});
+      setSummariesSent((current) => [...current, id]);
+    } catch {
+      setErr(t('rash_group_summary_unavailable'));
+    } finally {
+      setSummaryPending(null);
+    }
+  };
 
   const assign = async () => {
     if (groupId === '') return;
@@ -169,6 +185,10 @@ export default function AssignDialog({ testId, testTitle, links, assignments, on
                   {t('studio_due_at').replace('{date}', new Date(a.due_at).toLocaleString())} ·{' '}
                   {t('studio_students_n').replace('{n}', String(a.student_count))}
                 </span>
+                {rash && a.group_id && <button className="btn sm" type="button"
+                  disabled={summaryPending !== null || summariesSent.includes(a.id)} onClick={() => void queueSummary(a.id)}>
+                  {t(summariesSent.includes(a.id) ? 'rash_group_summary_queued' : 'rash_group_summary')}
+                </button>}
               </li>
             ))}
           </ul>

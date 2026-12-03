@@ -19,6 +19,7 @@ app_name = "tests"
 
 urlpatterns = [
     path("attempts/<int:attempt_id>/rash-external-essay/", views_rash.external_essay_view, name="rash-external-essay"),
+    path("rash/assignments/<int:assignment_id>/telegram-summary/", views_rash.group_summary_view, name="rash-group-summary"),
     # -- Teacher Mistake Inspector & Analytics ---------------------------------
     path(
         "teacher/tests/<int:test_id>/analytics/",

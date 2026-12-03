@@ -106,6 +106,12 @@ class AntiFraudService:
             ),
             "LMS-PLATFORM-V2",
         ]
+        if certificate.rash_revision_id:
+            revision = certificate.rash_revision
+            parts.extend([
+                "GRANDEC-RASH-MOCK", str(revision.pk), revision.policy_version,
+                str(revision.calibration_id), str(revision.score), revision.level,
+            ])
         return "|".join(parts)
 
     @classmethod

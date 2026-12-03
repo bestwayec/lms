@@ -443,6 +443,47 @@ test('RASH jumps to a unique fragment and leaves ambiguous markers unlinked', as
   expect(errors).toEqual([]);
 });
 
+test('RASH Mini App opens the structured runner and restores its private result after reload', async ({ page }, testInfo) => {
+  const errors = await mockApp(page);
+  await page.setViewportSize({ width: 390, height: 860 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  await page.route('**/tma/api/tests/11/start/?runner=structured', (route) => route.fulfill({ json: {
+    attempt_id: 87, attempt_status: 'in_progress', structured_exam: true,
+  } }));
+  let completed = false;
+  await page.route('**/api/tests/attempts/87/', (route) => route.fulfill({ json: {
+    id: 87, test_title: 'RASH · Synthetic mock', remaining_seconds: null,
+    rash_result_id: completed ? 7 : null, status: completed ? 'completed' : 'in_progress',
+    structure: [{ section_id: 4, code: 'WRITING', name: 'Esse', duration_minutes: 0, parts: [{
+      id: 7, number: '1', title: 'Esse',
+      groups: [{ id: 9, title: 'Esse', instructions: '', answer_rule: '', passage_id: null, image_url: '', options_label: '' }],
+    }] }],
+    questions: [{ id: 2, group_id: 9, section_id: 4, question_type: 'WRITTEN', text: 'Synthetic essay prompt',
+      written_text: 'Draft from the server', config: { number: 45, rash_label: '45' }, choices: [] }],
+  } }));
+  await page.route('**/api/results/7/detail/', (route) => route.fulfill({ json: {
+    scoring_version: 'rash:fixture', test_title: 'RASH · Synthetic mock', attempt_id: 87,
+    correct_answers: 35, total_questions: 49, rash_assessment: { state: 'calibration_pending', level: '', score: null },
+  } }));
+  await page.route('**/api/tests/attempts/87/rash-external-essay/', (route) => route.fulfill({ json: {
+    status: 'missing', claim: null, verified_score: null, comment: '', revision: 0, can_review: false, has_online: true,
+    grading_state: 'calibration_pending',
+  } }));
+  await page.goto('/tma/?test=11');
+  await expect(page).toHaveURL(/\/tma\/exam\/87$/);
+  await expect(page.locator('textarea')).toHaveValue('Draft from the server');
+  const capture = testInfo.outputPath('rash-mini-app-390.png');
+  await page.screenshot({ path: capture, animations: 'disabled' });
+  await testInfo.attach('RASH Mini App at 390px', { path: capture, contentType: 'image/png' });
+  completed = true;
+  await page.reload();
+  await expect(page).toHaveURL(/\/tma\/results\/7$/);
+  await expect(page.getByText('35/49')).toBeVisible();
+  await expect(page.getByText('Onlayn esse yuborilgan.')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('private speaking audio is fetched with the Bearer header and played from a blob URL, never a /media/ URL', async ({ page }) => {
   const errors = await mockApp(page);
   const wav = Buffer.concat([Buffer.from('RIFF$\x00\x00\x00WAVEfmt ', 'binary'), Buffer.alloc(24)]);

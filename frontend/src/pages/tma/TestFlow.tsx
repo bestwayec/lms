@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { TmaApi, tmaErrorMessage } from './api';
@@ -114,6 +115,10 @@ export default function TestFlow({
       try {
         const data = await startOnce(testId);
         if (!alive) return;
+        if (data.structured_exam) {
+          setStart(data);
+          return;
+        }
         if (data.attempt_status && data.attempt_status !== 'in_progress') {
           const finalResult = await TmaApi.attemptResult(data.attempt_id);
           if (!alive) return;
@@ -297,6 +302,11 @@ export default function TestFlow({
         <div className="tma-skel" />
       </div>
     );
+  }
+
+  if (start.structured_exam) {
+    const destination = start.result_id ? `/tma/results/${start.result_id}` : `/tma/exam/${start.attempt_id}`;
+    return <Navigate to={destination} replace />;
   }
 
   if (phase === 'result' && result) {

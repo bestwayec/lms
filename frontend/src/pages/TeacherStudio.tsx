@@ -8,7 +8,7 @@ import {
   ASSESSMENT_CATEGORIES,
   STUDIO_SUBJECTS,
   StudioApi,
-  type StudioDetail,
+  type RashLibraryEntry,
   type StudioListItem,
 } from '../lib/studio';
 import AssignDialog from '../components/studio/AssignDialog';
@@ -22,7 +22,8 @@ export default function TeacherStudio() {
   const [essays, setEssays] = useState<TeacherEssayCard[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [assignFor, setAssignFor] = useState<StudioDetail | null>(null);
+  const [assignFor, setAssignFor] = useState<(RashLibraryEntry & { rash?: boolean }) | null>(null);
+  const [rashLibrary, setRashLibrary] = useState<RashLibraryEntry[]>([]);
   const [reviewId, setReviewId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [statusTab, setStatusTab] = useState<'all' | 'published' | 'draft'>('all');
@@ -53,10 +54,18 @@ export default function TeacherStudio() {
     loadTests();
     loadEssays();
   }, [loadTests, loadEssays]);
+  useEffect(() => {
+    let active = true;
+    StudioApi.rashLibrary().then((entries) => {
+      if (active && Array.isArray(entries)) setRashLibrary(entries);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const openAssign = async (id: number) => {
     try {
-      setAssignFor(await StudioApi.detail(id));
+      const { test, links, assignments } = await StudioApi.detail(id);
+      setAssignFor({ id: test.id, title: test.title, links, assignments });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     }
@@ -129,6 +138,21 @@ export default function TeacherStudio() {
           {notice}
         </div>
       )}
+
+      {rashLibrary.length > 0 && <section className="card" style={{ marginBottom: 16 }}>
+        <h2>{t('rash_premium_library')}</h2>
+        <ul className="studio-assigned">
+          {rashLibrary.map((entry) => <li key={entry.id}>
+            <strong>{entry.title}</strong>
+            <div className="error-boundary-actions">
+              <button type="button" className="btn sm primary" onClick={() => setAssignFor({ ...entry, rash: true })}>
+                {t('studio_assign')}
+              </button>
+              {!!entry.assignments.length && <Link className="btn sm" to={`/tests/${entry.id}/gradebook`}>{t('studio_results')}</Link>}
+            </div>
+          </li>)}
+        </ul>
+      </section>}
 
       {/* Test Bank Filter & Search Controls */}
       <section className="card studio-bank-bar" style={{ padding: '12px 16px', marginBottom: 16 }}>
@@ -340,10 +364,11 @@ export default function TeacherStudio() {
 
       {assignFor && (
         <AssignDialog
-          testId={assignFor.test.id}
-          testTitle={assignFor.test.title}
+          testId={assignFor.id}
+          testTitle={assignFor.title}
           links={assignFor.links}
           assignments={assignFor.assignments}
+          rash={assignFor.rash}
           onClose={() => setAssignFor(null)}
         />
       )}

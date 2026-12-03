@@ -462,6 +462,10 @@ class OutboxMessage(models.Model):
         ESSAY_REVIEWED = "essay_reviewed", _("Esse ustoz tomonidan tekshirildi")
         RESULT_CORRECTED = "result_corrected", _("Natija tuzatildi yoki bekor qilindi")
         TEACHER_SUMMARY = "teacher_summary", _("Vazifa yakuni (ustozga)")
+        RASH_RESULT = "rash_result", _("RASH sinov natijasi")
+        RASH_REVIEW = "rash_review", _("RASH essesi tekshiruvi")
+        RASH_CERTIFICATE = "rash_certificate", _("RASH sinov sertifikati")
+        RASH_GROUP_SUMMARY = "rash_group_summary", _("RASH sinov yakuni (guruh)")
 
     dedup_key = models.CharField(_("idempotentlik kaliti"), max_length=200, unique=True)
     recipient = models.ForeignKey(

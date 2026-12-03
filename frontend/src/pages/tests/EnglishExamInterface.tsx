@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { Tests as TestsApi } from '../../lib/api';
 import { useLang } from '../../i18n/LangContext';
 import CdExamInterface, { type CdAttempt } from './CdExamInterface';
@@ -10,7 +10,7 @@ import { withSyntheticStructure } from './cdAdapter';
  * runs on the CD engine: this component only loads the attempt and shows
  * loading / error / empty states around it.
  */
-export default function EnglishExamInterface() {
+export default function EnglishExamInterface({ miniApp = false }: { miniApp?: boolean }) {
   const { attemptId = '' } = useParams<{ attemptId: string }>();
   const { t, lang } = useLang();
   const [retry, setRetry] = useState(0);
@@ -20,6 +20,7 @@ export default function EnglishExamInterface() {
   const attempt = current?.attempt ?? null;
   const loading = !current;
   const err = current?.error ?? null;
+  const backPath = miniApp ? '/tma/?tab=tests' : '/tests';
 
   useEffect(() => {
     let active = true;
@@ -49,25 +50,28 @@ export default function EnglishExamInterface() {
             <button type="button" className="btn primary" onClick={() => setRetry((value) => value + 1)}>
               {t('error_retry')}
             </button>
-            <Link to="/tests" className="btn">{t('error_boundary_back')}</Link>
+            <Link to={backPath} className="btn">{t('error_boundary_back')}</Link>
           </div>
         </div>
       </div>
     );
   }
 
+  if (miniApp && attempt.rash_result_id) {
+    return <Navigate to={`/tma/results/${attempt.rash_result_id}`} replace />;
+  }
   if (!attempt.questions?.length) {
     return (
       <div className="error-boundary" role="alert">
         <div className="card error-boundary-card">
           <h2>{t('exam_no_questions')}</h2>
           <div className="error-boundary-actions">
-            <Link to="/tests" className="btn primary">{t('error_boundary_back')}</Link>
+            <Link to={backPath} className="btn primary">{t('error_boundary_back')}</Link>
           </div>
         </div>
       </div>
     );
   }
 
-  return <CdExamInterface attempt={withSyntheticStructure(attempt)} />;
+  return <CdExamInterface attempt={withSyntheticStructure(attempt)} miniApp={miniApp} />;
 }

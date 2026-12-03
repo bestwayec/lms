@@ -54,8 +54,8 @@ export default function EssayTeacherReview() {
           .sort((a, b) => a - b);
         const activeIds = criterionIds.length > 0 ? criterionIds : Array.from({ length: 12 }, (_, i) => i + 1);
         const preset: Record<number, number> = {};
-        for (const cid of activeIds) {
-          preset[cid] = 0;
+        if (d.rubric_scale !== 'rash') {
+          for (const cid of activeIds) preset[cid] = 0;
         }
         if (d.existing_review?.criteria_scores) {
           for (const [k, v] of Object.entries(d.existing_review.criteria_scores)) {
@@ -146,8 +146,10 @@ export default function EssayTeacherReview() {
       const r = await TeacherEssays.submitReview(id, {
         criteria_scores: sanitizedScores,
         teacher_comments: comments,
+        expected_revision: data?.review_revision,
       });
       setSaved(r.final_score);
+      setData((prev) => prev ? { ...prev, review_revision: r.review_revision } : prev);
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : 'Failed.');
     } finally {
@@ -231,7 +233,7 @@ export default function EssayTeacherReview() {
               <tr>
                 <th>#</th>
                 <th>{t('th_criterion')}</th>
-                <th>{t('tr_ai_score')}</th>
+                {data.rubric_scale !== 'rash' && <th>{t('tr_ai_score')}</th>}
                 <th>{t('tr_your_score')}</th>
               </tr>
             </thead>
@@ -240,20 +242,23 @@ export default function EssayTeacherReview() {
                 const ai = data.ai_criteria.find((c) => c.criterion_id === cid);
                 const max = data.criterion_max?.[String(cid)] ?? CRITERION_MAX[cid] ?? 2;
                 const steps = getScoreSteps(cid, data.criterion_max, data.rubric_scale);
-                const currentVal = isScoreMissing(scores[cid]) ? 0 : scores[cid];
+                const currentVal = scores[cid] ?? (data.rubric_scale === 'rash' ? '' : 0);
                 return (
                   <tr key={cid}>
                     <td>{cid}</td>
                     <td>{data.criterion_names[String(cid)] ?? ai?.name ?? '—'}</td>
-                    <td>{ai ? `${ai.score}/${max}` : `—/${max}`}</td>
+                    {data.rubric_scale !== 'rash' && <td>{ai ? `${ai.score}/${max}` : `—/${max}`}</td>}
                     <td>
                       <select
                         value={currentVal}
+                        aria-label={data.criterion_names[String(cid)]}
+                        required={data.rubric_scale === 'rash'}
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           setScores((s) => ({ ...s, [cid]: val }));
                         }}
                       >
+                        {data.rubric_scale === 'rash' && <option value="" disabled>—</option>}
                         {steps.map((v) => (
                           <option key={v} value={v}>
                             {v}

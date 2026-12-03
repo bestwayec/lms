@@ -755,6 +755,12 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
     structure = serializers.SerializerMethodField()
     is_trial = serializers.SerializerMethodField()
     server_time = serializers.SerializerMethodField()
+    rash_result_id = serializers.SerializerMethodField()
+
+    def get_rash_result_id(self, obj):
+        if obj.status == TestAttempt.Status.IN_PROGRESS or not hasattr(obj.test, "rash_package"):
+            return None
+        return getattr(getattr(obj, "result", None), "pk", None)
 
     def get_is_trial(self, obj: TestAttempt) -> bool:
         return bool(obj.trial_part_id)
@@ -780,6 +786,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "section_deadlines",
             "media_state",
             "server_time",
+            "rash_result_id",
             "is_preview",
             "is_trial",
             "structure",

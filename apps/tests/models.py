@@ -1679,6 +1679,7 @@ class RashExamPackage(models.Model):
     library_order = models.PositiveSmallIntegerField(default=0)
     editorial_issues = models.JSONField(default=list)
     distribution_confirmed = models.BooleanField(default=False)
+    classroom_distribution_confirmed = models.BooleanField(default=False)
     review_confirmed = models.BooleanField(default=False)
     published_at = models.DateTimeField(null=True, editable=False)
     superseded_at = models.DateTimeField(null=True, editable=False)
@@ -1750,3 +1751,60 @@ class RashEditorialDecision(models.Model):
 
     class Meta:
         ordering = ("-decided_at", "-pk")
+
+
+class RashCalibration(models.Model):
+    """Approved reference distribution and item parameters for one manifest."""
+
+    package = models.ForeignKey(RashExamPackage, on_delete=models.PROTECT, related_name="calibrations")
+    version = models.SlugField(max_length=45)
+    dataset_digest = models.CharField(max_length=64)
+    reference = models.CharField(max_length=500)
+    mean = models.DecimalField(max_digits=14, decimal_places=10)
+    standard_deviation = models.DecimalField(max_digits=14, decimal_places=10)
+    difficulties = models.JSONField()
+    diagnostics = models.JSONField()
+    eligible_count = models.PositiveIntegerField()
+    synthetic = models.BooleanField(default=False)
+    approved_at = models.DateTimeField(null=True, editable=False)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("package", "version"), name="unique_rash_calibration_version"),
+            models.CheckConstraint(condition=models.Q(standard_deviation__gt=0), name="rash_reference_positive_sd"),
+        ]
+
+    def __str__(self):
+        return f"{self.package} · {self.version}"
+
+
+class RashResultRevision(models.Model):
+    """A history of grading inputs and provisional or finalized mock scores."""
+
+    class State(models.TextChoices):
+        PRACTICE = "practice", "Objective practice"
+        PENDING_ESSAY = "pending_essay", "Essay score pending"
+        REJECTED_ESSAY = "rejected_essay", "External essay score rejected"
+        PENDING_CALIBRATION = "calibration_pending", "Calibration pending"
+        INVALID_SCALE = "scale_review_pending", "Score scale review pending"
+        FINAL = "final", "Calibrated mock grade"
+
+    result = models.ForeignKey("results.Result", on_delete=models.CASCADE, related_name="rash_revisions")
+    calibration = models.ForeignKey(RashCalibration, null=True, on_delete=models.PROTECT, related_name="result_revisions")
+    number = models.PositiveIntegerField()
+    policy_version = models.CharField(max_length=45)
+    state = models.CharField(max_length=25, choices=State.choices)
+    objective_raw = models.PositiveSmallIntegerField()
+    essay_raw = models.DecimalField(max_digits=4, decimal_places=1, null=True)
+    objective_standardized = models.DecimalField(max_digits=6, decimal_places=2, null=True)
+    essay_standardized = models.DecimalField(max_digits=6, decimal_places=2, null=True)
+    score = models.DecimalField(max_digits=6, decimal_places=2, null=True)
+    level = models.CharField(max_length=2, blank=True)
+    essay_revision = models.PositiveIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-number",)
+        constraints = [models.UniqueConstraint(fields=("result", "number"), name="unique_rash_result_revision")]

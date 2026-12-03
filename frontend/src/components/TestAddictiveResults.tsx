@@ -105,6 +105,7 @@ export interface AddictiveResultProps {
   /** Show the "estimate" banner (server flag SHOW_ESTIMATE_NOTICE, off by default). */
   showEstimateNotice?: boolean;
   calibrationPending?: boolean;
+  rashResult?: boolean;
   onRetest?: () => void;
   children?: React.ReactNode;
   subjectAnalysis?: SubjectAnalysisData | null;
@@ -131,6 +132,7 @@ export default function TestAddictiveResults({
   questions = [],
   showEstimateNotice = false,
   calibrationPending = false,
+  rashResult = false,
   onRetest,
   children,
   subjectAnalysis,
@@ -149,7 +151,7 @@ export default function TestAddictiveResults({
 
   // 1. Dopamine celebration burst on result page mount
   useEffect(() => {
-    if (calibrationPending) return;
+    if (rashResult) return;
     try {
       hapticNotify('success');
       hapticImpact('heavy');
@@ -182,7 +184,7 @@ export default function TestAddictiveResults({
     } catch {
       /* ignore */
     }
-  }, [pct, calibrationPending]);
+  }, [pct, rashResult]);
 
   const formatTime = (secs: number) => {
     if (!secs || secs <= 0) return '0 soniya';
@@ -302,7 +304,9 @@ export default function TestAddictiveResults({
     <div className="res" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {calibrationPending
         ? <p className="res-notice">{t('rash_calibration_pending')}</p>
-        : showEstimateNotice && <p className="res-notice">{t('cefr_result_estimate_note')}</p>}
+        : rashResult
+          ? <p className="res-notice">{t('rash_objective_raw')}</p>
+          : showEstimateNotice && <p className="res-notice">{t('cefr_result_estimate_note')}</p>}
 
       {/* 1. Eng Yuqori Qism — Mistake Replay (Qayta ishlash) Banneri */}
       {(wrongCount > 0 || unansweredCount > 0) && (
@@ -654,7 +658,7 @@ export default function TestAddictiveResults({
       {/* ========================================================================= */}
       {/* 2-VAZIFA: 1-KLIKDA NATIJANI ULASHISH KARTASI (VIRAL SHARE & MOBILE UX) */}
       {/* ========================================================================= */}
-      {!calibrationPending && <div
+      {!rashResult && <div
         style={{
           background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15) 0%, rgba(217, 119, 6, 0.08) 50%, rgba(15, 23, 42, 0.9) 100%)',
           border: '1.5px solid rgba(245, 158, 11, 0.4)',
@@ -786,7 +790,7 @@ export default function TestAddictiveResults({
               : `🔥 Xatolar ustida ishlash (${wrongCount + unansweredCount} ta)`}
           </button>
         )}
-        {!calibrationPending && <button type="button" className="ui-btn" onClick={() => setShowScoreCard(true)}>
+        {!rashResult && <button type="button" className="ui-btn" onClick={() => setShowScoreCard(true)}>
           {t('res_share_story')}
         </button>}
         <Link to="/tests" className="ui-btn">

@@ -161,6 +161,11 @@ def create_unified_homework(
             raise ValueError(
                 "Faqat e'lon qilingan (PUBLISHED) testlarni vazifa qilib berish mumkin."
             )
+        from apps.tests.rash_policy import package_for
+
+        package = package_for(test)
+        if package and not package.is_released:
+            raise PermissionError("This RASH package is pending editorial release.")
 
         # B. Ownership check: cannot attach another teacher's private test
         if not is_platform_admin(user):
@@ -175,7 +180,9 @@ def create_unified_homework(
                 getattr(test, "is_official", False)
                 or getattr(test, "access_type", "") == "PUBLIC"
             )
-            if not is_owner and not is_official:
+            classroom_rash = bool(package and package.classroom_distribution_confirmed and group
+                                  and group.teacher_id == user.pk)
+            if not is_owner and not is_official and not classroom_rash:
                 raise PermissionError(
                     "Boshqa o'qituvchining yopiq testini vazifa qilib biriktirish taqiqlanadi."
                 )

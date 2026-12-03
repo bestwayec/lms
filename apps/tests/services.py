@@ -1012,7 +1012,7 @@ class ExamBridgeService:
         exam_type = getattr(test, "exam_type", "")
         rash = getattr(test, "rash_package", None) if exam_type == Test.ExamType.NATIONAL_CERT else None
         if rash and rash.mode == rash.Mode.FULL:
-            from apps.tests.rash_policy import assigned_essay_reviewer
+            from apps.tests.rash_policy import RUBRIC_VERSION, assigned_essay_reviewer
 
             reviewer = assigned_essay_reviewer(attempt)
             submission = EssaySubmission.objects.create(
@@ -1021,9 +1021,11 @@ class ExamBridgeService:
                 assigned_reviewer=reviewer, teacher_review_requested=True, teacher_review_reason="GRANDEC RASH",
                 group_visibility=EssaySubmission.GroupVisibility.PRIVATE, source=EssaySubmission.Source.EXAM,
                 cache_scope=EssaySubmission.CacheScope.HIGH_STAKES, submitted_at=timezone.now(),
+                raw_result={"rash_rubric": RUBRIC_VERSION},
             )
             bridge.essay_submission = submission
-            bridge.save(update_fields=["essay_submission"])
+            bridge.rubric_version = RUBRIC_VERSION
+            bridge.save(update_fields=["essay_submission", "rubric_version"])
             return submission
         is_ielts = exam_type in (Test.ExamType.IELTS_ACADEMIC, Test.ExamType.IELTS_GENERAL)
         is_multilevel = exam_type == Test.ExamType.CEFR_MULTILEVEL
@@ -2061,6 +2063,11 @@ class SubmitAttemptService:
                     "weight": sec.weight,
                 },
             )
+
+        if rash:
+            from apps.tests.rash_results import update_rash_result
+
+            update_rash_result(attempt.pk)
 
         logger.info(
             "Attempt graded: id=%d, score=%s/%s, pct=%s%%, passed=%s, status=%s",

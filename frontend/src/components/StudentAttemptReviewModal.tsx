@@ -428,12 +428,14 @@ function QuestionInspectionCard({ question: q }: { question: AttemptQuestionDeta
           </span>
 
           <strong style={{ fontSize: 14, color: 'var(--ink)' }}>
-            #{q.question_number}-savol
+            #{q.question_label || q.question_number}-savol
           </strong>
         </div>
 
         <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700 }}>
-          ⭐️ Rasch: {q.rasch_weight} ball ({q.points} ball)
+          {q.question_label
+            ? [q.topic, q.fragment && `[${q.fragment}]`].filter(Boolean).join(' · ')
+            : `⭐️ Rasch: ${q.rasch_weight} ball (${q.points} ball)`}
         </span>
       </div>
 

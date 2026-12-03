@@ -40,6 +40,8 @@ def can_access_certificate(user, certificate) -> bool:
     if getattr(user, "role", None) == "student":
         return certificate.student_id == user.id
     if getattr(user, "role", None) == "teacher":
+        if certificate.rash_revision_id:
+            return result_queryset_for_user(user).filter(pk=certificate.result_id).exists()
         return certificate.course.teacher_id == user.id
     if getattr(user, "role", None) == "parent":
         return certificate.student.parent_links.filter(
