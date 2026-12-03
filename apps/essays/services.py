@@ -1118,6 +1118,9 @@ class TeacherReviewService:
                 sev = str(item.get("severity") or "note").strip().lower()
                 if sev not in ("note", "error", "praise", "suggestion"):
                     sev = "note"
+                kind = str(item.get("kind") or sev or "note").strip().lower()
+                if kind not in ("note", "grammar", "style", "structure", "praise", "error", "suggestion"):
+                    kind = "note"
                 clean_annotations.append({
                     "id": str(item.get("id") or f"ann-{idx}")[:32],
                     "start": start,
@@ -1125,6 +1128,7 @@ class TeacherReviewService:
                     "quote": quote,
                     "comment": comment,
                     "criterion_id": cid_val,
+                    "kind": kind,
                     "severity": sev,
                 })
 

@@ -126,12 +126,20 @@ def rash_builder_export_view(request, test_id: int):
 # ---------------------------------------------------------------------------
 
 
+MAX_IMPORT_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_KEY_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 def rash_import_preview_view(request):
     upload = request.FILES.get("file")
     key_upload = request.FILES.get("answer_key")
+    if upload and upload.size and upload.size > MAX_IMPORT_UPLOAD_BYTES:
+        return Response({"code": "file_too_large", "detail": "Fayl hajmi 25 MB dan oshmasligi kerak."}, status=400)
+    if key_upload and key_upload.size and key_upload.size > MAX_KEY_UPLOAD_BYTES:
+        return Response({"code": "key_too_large", "detail": "Javob kaliti fayli 2 MB dan oshmasligi kerak."}, status=400)
     json_payload = request.data.get("manifest") if isinstance(request.data.get("manifest"), dict) else None
     if isinstance(request.data.get("manifest"), str):
         try:
@@ -260,10 +268,14 @@ def panel_rash_package_calibrations_view(request, package_id: int):
     if request.method == "PATCH":
         # Update configurable/versioned scoring policy or record rubric approval
         updates: list[str] = []
-        if "scoring_policy" in request.data and isinstance(request.data["scoring_policy"], dict):
+        if "scoring_policy" in request.data:
+            if not isinstance(request.data["scoring_policy"], dict):
+                return Response({"code": "invalid_scoring_policy", "detail": "scoring_policy must be an object."}, status=400)
             package.scoring_policy = request.data["scoring_policy"]
-            # Validate immediately
-            resolve_scoring_policy(package)
+            try:
+                resolve_scoring_policy(package)
+            except ValueError as exc:
+                return Response({"code": "invalid_scoring_policy", "detail": str(exc)}, status=400)
             updates.append("scoring_policy")
         if request.data.get("approve_rubric") is True:
             ref = str(request.data.get("rubric_approval_reference") or "").strip()
@@ -335,12 +347,23 @@ def panel_rash_export_cohort_view(request, package_id: int):
     ).order_by("student_id", "completed_at", "pk")
 
     seen_students: set[int] = set()
-    observations = []
+    selected_attempts = []
     for att in attempts:
         if att.student_id in seen_students:
             continue
         seen_students.add(att.student_id)
-        answers = dict(StudentAnswer.objects.filter(attempt=att).values_list("question_id", "is_correct"))
+        selected_attempts.append(att)
+
+    answers_by_attempt: dict[int, dict[int, bool | None]] = {}
+    if selected_attempts:
+        for aid, qid, ok in StudentAnswer.objects.filter(
+            attempt_id__in=[a.pk for a in selected_attempts]
+        ).values_list("attempt_id", "question_id", "is_correct"):
+            answers_by_attempt.setdefault(aid, {})[qid] = ok
+
+    observations = []
+    for att in selected_attempts:
+        answers = answers_by_attempt.get(att.pk, {})
         items = {label: answers.get(qid) is True for qid, label in labels.items() if label}
         if set(items) == expected_labels:
             alias = hmac.new(key, f"rash-cohort:{package.pk}:{att.student_id}".encode(), hashlib.sha256).hexdigest()
@@ -578,9 +601,14 @@ def panel_rash_readiness_view(request):
 def rash_certificates_list_view(request):
     """List GRANDEC mock certificates scoped to student (own), teacher (assigned attempts), or admin (all)."""
     user = request.user
-    qs = Certificate.objects.filter(rash_revision__isnull=False).select_related(
-        "student", "test", "result", "rash_revision", "rash_revision__calibration",
-    ).order_by("-issued_at", "-pk")
+    qs = (
+        Certificate.objects.filter(rash_revision__isnull=False)
+        .select_related(
+            "student", "test", "result", "result__attempt", "rash_revision", "rash_revision__calibration",
+        )
+        .prefetch_related("result__rash_revisions__calibration")
+        .order_by("-issued_at", "-pk")
+    )
 
     if _require_superuser(user):
         pass
@@ -591,7 +619,24 @@ def rash_certificates_list_view(request):
 
     rows = []
     for cert in qs[:100]:
-        current = rash_certificate_current(cert)
+        revs = list(cert.result.rash_revisions.all())
+        latest = revs[0] if revs else None
+        qualifies = bool(
+            latest
+            and latest.state == "final"
+            and latest.level
+            and latest.calibration_id
+            and latest.calibration.approved_at
+            and not latest.calibration.synthetic
+        )
+        current = bool(
+            cert.status == Certificate.Status.GENERATED
+            and not cert.result.certificate_withheld
+            and qualifies
+            and latest.pk == cert.rash_revision_id
+            and cert.result.attempt_id is not None
+            and not cert.result.attempt.voided_at
+        )
         rows.append({
             "id": cert.pk,
             "certificate_number": cert.certificate_number,
@@ -659,7 +704,9 @@ def rash_teacher_workspace_view(request):
     user = request.user
     is_admin = _require_superuser(user)
 
-    my_exams_qs = Test.objects.filter(subject="uzbek")
+    my_exams_qs = Test.objects.filter(subject="uzbek").annotate(
+        annotated_questions_count=Count("questions", distinct=True),
+    )
     if not is_admin:
         my_exams_qs = my_exams_qs.filter(created_by=user)
     my_exams = [
@@ -669,7 +716,7 @@ def rash_teacher_workspace_view(request):
             "status": t.status,
             "mode": getattr(getattr(t, "rash_package", None), "mode", None),
             "revision": getattr(getattr(t, "rash_package", None), "revision", None),
-            "questions_count": t.questions.count(),
+            "questions_count": t.annotated_questions_count,
             "updated_at": t.updated_at.isoformat() if t.updated_at else None,
         }
         for t in my_exams_qs.select_related("rash_package").order_by("-updated_at")[:50]
@@ -692,7 +739,9 @@ def rash_teacher_workspace_view(request):
         for hw in hw_qs.order_by("-created_at")[:50]
     ]
 
-    groups_qs = StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE)
+    groups_qs = StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE).annotate(
+        active_student_count=Count("students", filter=Q(students__is_active=True), distinct=True),
+    )
     if not is_admin:
         groups_qs = groups_qs.filter(teacher=user)
     my_groups = [
@@ -700,7 +749,7 @@ def rash_teacher_workspace_view(request):
             "id": g.pk,
             "name": g.name,
             "subject": g.subject,
-            "student_count": g.students.filter(is_active=True).count(),
+            "student_count": g.active_student_count,
             "telegram_connected": bool(g.telegram_chat_id and g.telegram_chat_id < 0 and g.telegram_check_status == "connected"),
         }
         for g in groups_qs.order_by("name")[:50]

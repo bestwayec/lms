@@ -1,6 +1,6 @@
 """Scoring primitives for the proposed RASH scale and entry gates for managed packages."""
 
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
 import math
 import unicodedata
 
@@ -11,6 +11,10 @@ APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
 RUBRIC_VERSION = "grandec-rash-24-v1"
 POLICY_VERSION = "grandec-rash-t-mock-v1"
+ALLOWED_ROUNDING_MODES = {
+    "ROUND_HALF_UP": ROUND_HALF_UP,
+    "ROUND_HALF_EVEN": ROUND_HALF_EVEN,
+}
 DEFAULT_SCORING_POLICY = {
     "policy_version": POLICY_VERSION,
     "rubric_version": RUBRIC_VERSION,
@@ -26,6 +30,7 @@ EXCEPTIONAL_ESSAY_DECISIONS = (
     "word_limit",
     "plagiarism",
     "manual_exception",
+    "admin_override",
 )
 
 
@@ -36,17 +41,30 @@ def resolve_scoring_policy(package=None) -> dict:
     levels: list[tuple[Decimal, str]] = []
     for entry in raw_levels:
         if isinstance(entry, (list, tuple)) and len(entry) == 2:
-            levels.append((Decimal(str(entry[0])), str(entry[1])))
+            try:
+                threshold = Decimal(str(entry[0]))
+            except InvalidOperation:
+                raise ValueError(f"Invalid scoring threshold: {entry[0]!r}") from None
+            if not threshold.is_finite() or not 0 <= threshold <= 100:
+                raise ValueError(f"Scoring threshold out of range [0, 100]: {threshold}")
+            levels.append((threshold, str(entry[1]).strip()[:12]))
     if not levels:
         levels = [(Decimal(str(m)), name) for m, name in LEVELS]
     levels.sort(key=lambda pair: pair[0], reverse=True)
-    decimal_places = int(custom.get("decimal_places", 2))
+    try:
+        decimal_places = int(custom.get("decimal_places", 2))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("decimal_places must be an integer between 0 and 4.") from exc
     if not 0 <= decimal_places <= 4:
-        decimal_places = 2
+        raise ValueError("decimal_places must be between 0 and 4.")
+    rounding_name = str(custom.get("rounding") or "ROUND_HALF_UP").strip().upper()
+    if rounding_name not in ALLOWED_ROUNDING_MODES:
+        raise ValueError(f"Unsupported rounding mode '{rounding_name}'. Allowed: {sorted(ALLOWED_ROUNDING_MODES)}")
     return {
         "policy_version": str(custom.get("policy_version") or POLICY_VERSION)[:45],
         "rubric_version": str(custom.get("rubric_version") or RUBRIC_VERSION)[:45],
-        "rounding": str(custom.get("rounding") or "ROUND_HALF_UP"),
+        "rounding": rounding_name,
+        "rounding_mode": ALLOWED_ROUNDING_MODES[rounding_name],
         "decimal_places": decimal_places,
         "levels": levels,
     }
@@ -85,7 +103,8 @@ def combine_reviewed_scores(standardized_test, verified_essay, *, policy=None):
         raise ValueError("Invalid standardized test score.")
     exact = (test_score + standardized_essay_score(verified_essay)) / 2
     quant = Decimal("1").scaleb(-resolved["decimal_places"])
-    score = exact.quantize(quant, rounding=ROUND_HALF_UP)
+    rounding_mode = resolved.get("rounding_mode") or ALLOWED_ROUNDING_MODES.get(resolved.get("rounding", "ROUND_HALF_UP"), ROUND_HALF_UP)
+    score = exact.quantize(quant, rounding=rounding_mode)
     level = next((name for minimum, name in resolved["levels"] if exact >= minimum), "")
     return score, level
 

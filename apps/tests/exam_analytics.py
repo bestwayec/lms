@@ -395,7 +395,7 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         book = Workbook()
         sheet = book.active
         sheet.title = "Report"
-        sheet.append([title[:200]])
+        sheet.append(safe_row([title[:200]]))
         sheet.append(header)
         for row in rows:
             sheet.append(safe_row(row))
@@ -409,25 +409,32 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         book.save(out)
         return out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "pdf":
+        from xml.sax.saxutils import escape as xml_escape
+
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from apps.results.services.pdf_service import ensure_unicode_fonts
 
+        font_regular, font_bold = ensure_unicode_fonts()
         out = io.BytesIO()
         doc = SimpleDocTemplate(out, pagesize=landscape(A4), title=title[:200])
         styles = getSampleStyleSheet()
-        cell = styles["BodyText"]
-        cell.fontSize = 8
-        story = [Paragraph(title[:200].replace("&", "&amp;").replace("<", "&lt;"), styles["Heading2"]), Spacer(1, 8)]
-        table_rows = [header] + [
-            [Paragraph(str(v).replace("&", "&amp;").replace("<", "&lt;"), cell) for v in row] for row in rows
+        heading = ParagraphStyle("ReportHeading", parent=styles["Heading2"], fontName=font_bold)
+        cell = ParagraphStyle("ReportCell", parent=styles["BodyText"], fontName=font_regular, fontSize=8, leading=10)
+        head_cell = ParagraphStyle("ReportHeadCell", parent=styles["BodyText"], fontName=font_bold, fontSize=8, leading=10, textColor=colors.white)
+        story = [Paragraph(xml_escape(title[:200]), heading), Spacer(1, 8)]
+        table_rows = [[Paragraph(xml_escape(str(h)), head_cell) for h in header]] + [
+            [Paragraph(xml_escape(str(v)), cell) for v in row] for row in rows
         ]
         table = Table(table_rows, repeatRows=1)
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f3b2d")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("FONTNAME", (0, 0), (-1, 0), font_bold),
+            ("FONTNAME", (0, 1), (-1, -1), font_regular),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ]))

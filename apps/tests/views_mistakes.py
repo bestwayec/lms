@@ -213,7 +213,7 @@ class MistakeVaultView(APIView):
             is_preview=False,
             voided_at__isnull=True,
             test__show_results_immediately=True,
-        ).select_related("test").order_by("-completed_at", "-pk")
+        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(test__subject=subject)
         if raw_test_id.isdigit():
@@ -354,7 +354,7 @@ class MistakeVaultView(APIView):
             attempt__voided_at__isnull=True,
             attempt__test__show_results_immediately=True,
             is_correct=True,
-        )
+        ).exclude(attempt__access_source="revision")
         if subject:
             released_correct_qs = released_correct_qs.filter(attempt__test__subject=subject)
         correct_count = released_correct_qs.values("question_id").distinct().count()
@@ -405,7 +405,7 @@ class MistakeItemActionView(APIView):
             voided_at__isnull=True,
             test__show_results_immediately=True,
             test__questions__id=question_id,
-        ).select_related("test").first()
+        ).exclude(access_source="revision").select_related("test").first()
         if authorized_attempt is None:
             return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
 
@@ -466,7 +466,7 @@ class RetryMistakesView(APIView):
             is_preview=False,
             voided_at__isnull=True,
             test__show_results_immediately=True,
-        ).select_related("test").order_by("-completed_at", "-pk")
+        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(test__subject=subject)
         if test_id_filter:
