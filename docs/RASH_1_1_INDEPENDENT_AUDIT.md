@@ -20,7 +20,7 @@
 | Telegram Bot, Group Cards & Outbox Diagnostics | Hardcoded English lines on `uz`/`ru` group summaries; no Admin Outbox inspection/retry UI | Full `uz`/`ru`/`en` localization across all 4 pending review states; Admin Outbox list + safe retry UI | **PASS** |
 | Security, Permissions & Private Media | Unbounded uploads (F-02), XLSX injection (F-03) | 9-role × 14-op matrix verified; 26/26 Nginx private media checks pass; Bandit 0 High | **PASS** |
 | Performance & PostgreSQL 16 Scaling | N+1 queries on cohort export, certificate list, teacher workspace, calibration preview (F-08) | Constant O(1) SQL queries (`8`/`15`/`15`) across 10/50/100 students; 0 errors across 1,120 concurrent writes | **PASS** |
-| Visual QA (6 Viewports, Light & Dark) | Not audited post-1.1 changes; global Layout topbar overlap at 768px (F-14) | 33/33 Playwright specs pass; 0 horizontal overflow on all RASH pages; pre-existing global topbar overlap at 768px logged (F-14) | **PARTIAL** (F-14 global Layout) |
+| Visual QA (9 Viewports, Light & Dark) | Not audited post-1.1 changes; global Layout topbar overlap at 768px (F-14) | F-14 fixed; 35/35 Playwright specs pass; 0 overlap & 0 horizontal overflow across 360/390/767/768/769/820/1024/1366/1920px (student, teacher, admin, TMA) | **PASS** |
 | Production Content / Official Rubric / Real Calibration | Owner Premium 1/2/5/6 materials & official UZBMB policy intentionally out of scope | Infrastructure 100% ready; official rubric & production calibration explicitly gated until owner import | **BLOCKED (Owner Content)** |
 
 ---

@@ -22,11 +22,9 @@ All RASH 1.1 engineering infrastructure, security hardening, scoring/JMLE engine
 
 ---
 
-## 2. Recommended Follow-Up Engineering Backlog (Post-1.1)
+## 2. Recommended Follow-Up Operational & Engineering Notes (Post-1.1)
 
-1. **Fix `F-14` (P2 — Pre-existing Global App Shell Topbar at 768px):**
-   - In `frontend/src/components/Layout.tsx`, adjust the responsive breakpoint of the topbar subject switcher pills (e.g., collapse to a compact dropdown below `lg` / `1024px` instead of `md` / `768px`) so the topbar never overlaps the sidebar toggle or exam-goal selector at exact `768px` tablet width across all 5 subjects.
-2. **Real-Database Backfill for Historical Pre-1.1 Reviewed Full Mocks (`F-15`):**
+1. **Real-Database Backfill for Historical Pre-1.1 Reviewed Full Mocks (`F-15`):**
    - On production deploy, run a one-time idempotent sync calling `update_rash_result(attempt.pk)` on any historical `PENDING_GRADING` RASH attempts that already have a verified teacher essay review so those students immediately see their mistakes in Mistake Notebook 2.0.
-3. **Production OCR Provider Tuning:**
+2. **Production OCR Provider Tuning:**
    - If scanned-PDF imports are used frequently by teachers, configure and load-test the OCR provider behind `apps/tests/ai_converter.py::_scan_pdf` and monitor extraction latency.

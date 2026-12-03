@@ -427,7 +427,7 @@ export default function Layout() {
           onToggleSidebar={toggleSidebar}
         />
         {showSubjectSwitcher && (
-          <div className="tb-subject gx-subject-rail md:hidden">
+          <div className="tb-subject gx-subject-rail">
             <SubjectSwitcher variant="seg" />
           </div>
         )}

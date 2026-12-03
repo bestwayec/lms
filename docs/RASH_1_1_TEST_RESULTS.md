@@ -18,8 +18,8 @@ All verification commands below were executed directly on branch `feat/rash-1-1-
 | **Nginx Private Media Verification** | `bash deploy/scripts/verify_private_media_nginx.sh` | **PASS (26/26)** | `PRIVATE MEDIA NGINX CHECKS PASSED` (essays/certificates private paths, traversal guards, `Cache-Control: private, no-store`, upload caps) |
 | **Frontend Linter (oxlint)** | `npm --prefix frontend run lint` | **PASS** | `Found 0 warnings and 0 errors.` across 231 files (116 rules) |
 | **Frontend Unit Tests** | `npm --prefix frontend test -- --run` | **PASS (42/42)** | 42 passed, 0 failed across 4 suites (`node --test tests/*.test.ts`) |
-| **Frontend Production Build (Vite + TypeScript)** | `npm --prefix frontend run build` | **PASS** | Clean bundle built in `5.18s` |
-| **Playwright E2E & Visual QA (6 Viewports)** | `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome npx playwright test e2e/quality.spec.ts e2e/rash_1_1_qa.spec.ts e2e/rash_release.spec.ts` | **PASS (33/33)** | 31 quality + 1 RASH 1.1 QA + 1 RASH release spec; 7 screenshots captured & inspected |
+| **Frontend Production Build (Vite + TypeScript)** | `npm --prefix frontend run build` | **PASS** | Clean bundle built in `3.67s` |
+| **Playwright E2E & Visual QA (9 Viewports, Light & Dark)** | `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/google-chrome npx playwright test e2e/quality.spec.ts e2e/rash_1_1_qa.spec.ts e2e/rash_release.spec.ts` | **PASS (35/35)** | 31 quality + 3 RASH 1.1 QA (incl. 9-width light/dark F-14 geometric non-overlap across student/teacher/admin/TMA) + 1 RASH release spec; 16 screenshots inspected |
 | **Translation Parity (`uz`/`ru`/`en`)** | JSON key comparison on `frontend/src/i18n/translations.json` | **PASS** | Exact parity: `4,768` (`uz`) / `4,768` (`ru`) / `4,768` (`en`) |
 | **PostgreSQL 16 Concurrency Benchmark** | `scratch/rash_bench.py` (10 / 50 / 100 virtual students) | **PASS** | 1,120 write ops, **0 errors**, O(1) SQL queries (`8`/`15`/`15`) |
 

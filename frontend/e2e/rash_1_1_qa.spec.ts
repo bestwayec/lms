@@ -73,16 +73,14 @@ async function setupRole(page: Page, role: 'student' | 'teacher' | 'admin', dark
     localStorage.setItem('theme_v2', isDark ? 'dark' : 'light');
     sessionStorage.setItem('lms_access', 'local-rash-1-1-token');
   }, { isDark: dark });
-  if (dark) {
-    await page.emulateMedia({ colorScheme: 'dark' });
-  }
+  await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
 
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     const p = url.pathname;
     if (p === '/api/auth/me/') return route.fulfill({ json: user });
     if (p.endsWith('/billing/entitlement/')) return route.fulfill({ json: { tier: 'pro', is_admin: role === 'admin', is_unlimited: true, limits: {} } });
-    if (p.endsWith('/gamification/streak/')) return route.fulfill({ json: { current_streak: 4, week_days: [] } });
+    if (p.endsWith('/gamification/streak/')) return route.fulfill({ json: { current_streak: 4, xp_points: 1250, week_days: [] } });
     if (p === '/api/v1/rash/builder/scaffold/') return route.fulfill({ json: SYNTHETIC_SCAFFOLD });
     if (p === '/api/v1/rash/builder/inspect/') {
       return route.fulfill({
@@ -426,3 +424,252 @@ test('RASH 1.1 Visual QA & interactive workflows across all 6 viewports (360, 39
   }
   expect(studentErrors).toEqual([]);
 });
+
+const F14_WIDTHS = [360, 390, 767, 768, 769, 820, 1024, 1366, 1920] as const;
+
+async function assertCleanTopbarGeometry(
+  page: Page,
+  width: number,
+  expectSubjectSwitcher: boolean,
+  label: string,
+) {
+  await expect
+    .poll(
+      async () => {
+        const report = await page.evaluate(
+          ({ w, expectSwitcher }) => {
+            const issues: string[] = [];
+            const docOverflow = document.documentElement.scrollWidth - w;
+            if (docOverflow > 1) issues.push(`horizontal overflow ${docOverflow}px`);
+
+            const header = document.querySelector<HTMLElement>('header.app-topbar');
+            if (!header) return { issues: ['missing header.app-topbar'] };
+            const hr = header.getBoundingClientRect();
+            if (hr.width <= 0 || hr.height <= 0) issues.push('header not visible');
+            if (hr.right > w + 1) issues.push(`header right ${hr.right.toFixed(1)} > viewport ${w}`);
+
+            if (w >= 768) {
+              const sidebar = document.querySelector<HTMLElement>('aside.sidebar');
+              if (sidebar) {
+                const sr = sidebar.getBoundingClientRect();
+                if (sr.right > hr.left + 1) {
+                  issues.push(`sidebar (${sr.right.toFixed(1)}) overlaps topbar (${hr.left.toFixed(1)})`);
+                }
+              }
+            }
+
+            const inner = header.querySelector<HTMLElement>('.topbar-inner');
+            if (!inner) return { issues: [...issues, 'missing .topbar-inner'] };
+
+            const visibleSections = Array.from(inner.children)
+              .map((el) => ({ el: el as HTMLElement, rect: el.getBoundingClientRect() }))
+              .filter(({ el, rect }) => getComputedStyle(el).display !== 'none' && rect.width > 0 && rect.height > 0);
+
+            for (let i = 0; i < visibleSections.length; i++) {
+              const s = visibleSections[i];
+              if (s.rect.top < hr.top - 1 || s.rect.bottom > hr.bottom + 1) {
+                issues.push(
+                  `topbar section #${i} overflows vertically (${s.rect.top.toFixed(1)}..${s.rect.bottom.toFixed(1)} vs header ${hr.top.toFixed(1)}..${hr.bottom.toFixed(1)})`,
+                );
+              }
+              if (s.rect.left < hr.left - 1 || s.rect.right > hr.right + 1) {
+                issues.push(
+                  `topbar section #${i} overflows horizontally (${s.rect.left.toFixed(1)}..${s.rect.right.toFixed(1)} vs header ${hr.left.toFixed(1)}..${hr.right.toFixed(1)})`,
+                );
+              }
+              if (i > 0) {
+                const prev = visibleSections[i - 1];
+                if (prev.rect.right > s.rect.left + 1) {
+                  issues.push(
+                    `topbar section #${i - 1} right (${prev.rect.right.toFixed(1)}) overlaps section #${i} left (${s.rect.left.toFixed(1)})`,
+                  );
+                }
+              }
+            }
+
+            const visibleSwitchers = Array.from(document.querySelectorAll<HTMLElement>('.subject-switcher-scroll')).filter(
+              (el) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0;
+              },
+            );
+
+            if (expectSwitcher) {
+              if (visibleSwitchers.length !== 1) {
+                issues.push(`expected 1 visible subject switcher, found ${visibleSwitchers.length}`);
+              } else {
+                const sw = visibleSwitchers[0];
+                const root = sw.closest<HTMLElement>('.subject-switcher-root');
+                const goal = root?.querySelector<HTMLElement>('.subject-goal-control');
+                const swr = sw.getBoundingClientRect();
+
+                if (w < 1280) {
+                  const rail = sw.closest<HTMLElement>('.gx-subject-rail');
+                  if (!rail) {
+                    issues.push(`expected switcher inside .gx-subject-rail at ${w}px`);
+                  } else {
+                    const rr = rail.getBoundingClientRect();
+                    if (hr.bottom > rr.top + 1) {
+                      issues.push(`topbar bottom (${hr.bottom.toFixed(1)}) overlaps subject rail top (${rr.top.toFixed(1)})`);
+                    }
+                    if (rr.right > w + 1) {
+                      issues.push(`subject rail right (${rr.right.toFixed(1)}) exceeds viewport ${w}`);
+                    }
+                  }
+                } else {
+                  if (!header.contains(sw)) {
+                    issues.push(`expected inline switcher inside topbar at ${w}px`);
+                  }
+                  if (swr.top < hr.top - 1 || swr.bottom > hr.bottom + 1) {
+                    issues.push(
+                      `inline switcher overflows topbar vertically (${swr.top.toFixed(1)}..${swr.bottom.toFixed(1)} vs ${hr.top.toFixed(1)}..${hr.bottom.toFixed(1)})`,
+                    );
+                  }
+                }
+
+                if (goal) {
+                  const gr = goal.getBoundingClientRect();
+                  if (gr.width <= 0 || gr.height <= 0) {
+                    issues.push('exam goal selector not visible');
+                  } else {
+                    const horizOverlap = Math.min(swr.right, gr.right) - Math.max(swr.left, gr.left);
+                    const vertOverlap = Math.min(swr.bottom, gr.bottom) - Math.max(swr.top, gr.top);
+                    if (horizOverlap > 1 && vertOverlap > 1) {
+                      issues.push(
+                        `subject pills (${swr.left.toFixed(1)}..${swr.right.toFixed(1)}, ${swr.top.toFixed(1)}..${swr.bottom.toFixed(1)}) overlap exam goal (${gr.left.toFixed(1)}..${gr.right.toFixed(1)}, ${gr.top.toFixed(1)}..${gr.bottom.toFixed(1)})`,
+                      );
+                    }
+                    if (gr.right > w + 1) {
+                      issues.push(`exam goal right (${gr.right.toFixed(1)}) exceeds viewport ${w}`);
+                    }
+                  }
+                }
+              }
+            } else if (visibleSwitchers.length > 0) {
+              issues.push(`unexpected visible subject switcher (${visibleSwitchers.length}) on non-student workspace`);
+            }
+
+            return { issues };
+          },
+          { w: width, expectSwitcher: expectSubjectSwitcher },
+        );
+        return report.issues;
+      },
+      { message: `${label} @ ${width}px`, timeout: 2000 },
+    )
+    .toEqual([]);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`F-14 global Layout topbar has zero overlap across 9 viewports (${theme} theme: student, teacher, admin, TMA)`, async ({ browser }) => {
+    ensureQaDir();
+    const isDark = theme === 'dark';
+
+    // Student workspace (/uzbek — SubjectSwitcher active)
+    const studentCtx = await browser.newContext();
+    const studentPage = await studentCtx.newPage();
+    const studentErrors = await setupRole(studentPage, 'student', isDark);
+    await studentPage.setViewportSize({ width: 768, height: 900 });
+    await studentPage.goto('/uzbek');
+    await expect(studentPage.getByText(/RASH Imtihonlar Kutubxonasi/)).toBeVisible();
+    for (const width of F14_WIDTHS) {
+      await studentPage.setViewportSize({ width, height: 900 });
+      await assertCleanTopbarGeometry(studentPage, width, true, `student/${theme}`);
+      if (
+        (theme === 'light' && [768, 820, 1024, 1366, 1920].includes(width))
+        || (theme === 'dark' && [768, 1366].includes(width))
+      ) {
+        const suffix = isDark ? '-dark' : '';
+        const name = width === 768 && !isDark
+          ? 'student-uzbek-center-768.png'
+          : `f14-student-${width}${suffix}.png`;
+        await studentPage.screenshot({ path: path.join(QA_DIR, name), fullPage: false, animations: 'disabled' });
+      }
+    }
+    expect(studentErrors).toEqual([]);
+    await studentCtx.close();
+
+    // Teacher workspace (/teacher/rash — context title + workspace badge)
+    const teacherCtx = await browser.newContext();
+    const teacherPage = await teacherCtx.newPage();
+    const teacherErrors = await setupRole(teacherPage, 'teacher', isDark);
+    await teacherPage.setViewportSize({ width: 768, height: 900 });
+    await teacherPage.goto('/teacher/rash');
+    await expect(teacherPage.getByRole('heading', { name: /RASH Ustoz Kabineti/ })).toBeVisible();
+    for (const width of F14_WIDTHS) {
+      await teacherPage.setViewportSize({ width, height: 900 });
+      await assertCleanTopbarGeometry(teacherPage, width, false, `teacher/${theme}`);
+      if (width === 768 && isDark) {
+        await teacherPage.screenshot({ path: path.join(QA_DIR, 'f14-teacher-768-dark.png'), fullPage: false, animations: 'disabled' });
+      }
+    }
+    expect(teacherErrors).toEqual([]);
+    await teacherCtx.close();
+
+    // Admin workspace (/panel/rash — admin context title + workspace badge)
+    const adminCtx = await browser.newContext();
+    const adminPage = await adminCtx.newPage();
+    const adminErrors = await setupRole(adminPage, 'admin', isDark);
+    await adminPage.setViewportSize({ width: 768, height: 900 });
+    await adminPage.goto('/panel/rash');
+    await expect(adminPage.getByRole('tab', { name: /Telegram Outbox/ })).toBeVisible();
+    for (const width of F14_WIDTHS) {
+      await adminPage.setViewportSize({ width, height: 900 });
+      await assertCleanTopbarGeometry(adminPage, width, false, `admin/${theme}`);
+      if (width === 768 && !isDark) {
+        await adminPage.screenshot({ path: path.join(QA_DIR, 'f14-admin-768.png'), fullPage: false, animations: 'disabled' });
+      }
+    }
+    expect(adminErrors).toEqual([]);
+    await adminCtx.close();
+
+    // Telegram Mini App (/tma — standalone shell, zero regression at mobile widths)
+    const tmaCtx = await browser.newContext();
+    const tmaPage = await tmaCtx.newPage();
+    const tmaErrors = await setupRole(tmaPage, 'student', isDark);
+    await tmaPage.route('**/tma/api/tests/11/start/?runner=structured', (route) => route.fulfill({
+      json: { attempt_id: 87, attempt_status: 'in_progress', structured_exam: true },
+    }));
+    await tmaPage.route('**/api/tests/attempts/87/', (route) => route.fulfill({
+      json: {
+        id: 87,
+        test_title: 'RASH · Synthetic TMA Mock',
+        remaining_seconds: 5400,
+        status: 'in_progress',
+        structure: [{
+          section_id: 4,
+          code: 'WRITING',
+          name: 'Esse',
+          duration_minutes: 0,
+          parts: [{
+            id: 7,
+            number: '1',
+            title: 'Esse',
+            groups: [{ id: 9, title: 'Esse', instructions: '', answer_rule: '', passage_id: null, image_url: '', options_label: '' }],
+          }],
+        }],
+        questions: [{
+          id: 2,
+          group_id: 9,
+          section_id: 4,
+          question_type: 'WRITTEN',
+          text: 'Ma’naviyat va ilm-fan uyg‘unligi haqida mulohaza yozing.',
+          written_text: 'Ilm-fan insoniyat taraqqiyotining asosidir.',
+          config: { number: 45, rash_label: '45' },
+          choices: [],
+        }],
+      },
+    }));
+    for (const width of [360, 390]) {
+      await tmaPage.setViewportSize({ width, height: 844 });
+      await tmaPage.goto('/tma/?test=11');
+      await expect(tmaPage.locator('textarea')).toBeVisible();
+      expect(await tmaPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 2);
+      if (width === 390 && isDark) {
+        await tmaPage.screenshot({ path: path.join(QA_DIR, 'f14-tma-390-dark.png'), fullPage: false, animations: 'disabled' });
+      }
+    }
+    expect(tmaErrors).toEqual([]);
+    await tmaCtx.close();
+  });
+}
