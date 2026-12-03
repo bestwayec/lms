@@ -1,6 +1,10 @@
 """Admin configuration for tests app."""
 
 from django.contrib import admin
+from django import forms
+from django.urls import reverse
+from django.utils.html import format_html, format_html_join
+from django.utils.http import urlencode
 
 from .models import (
     AttemptSectionProgress,
@@ -15,11 +19,76 @@ from .models import (
     MatchingPrompt,
     MatchingResponse,
     Question,
+    RashEditorialDecision,
+    RashExamPackage,
     ReadingPassage,
     StudentAnswer,
     Test,
     TestAttempt,
 )
+
+
+class RashSuperuserAdmin(admin.ModelAdmin):
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RashExamPackage)
+class RashExamPackageAdmin(RashSuperuserAdmin):
+    list_display = ("identifier", "mode", "revision", "review_confirmed", "distribution_confirmed", "published_at")
+    fields = ("identifier", "mode", "test", "revision", "source_digest", "manifest_digest", "attribution",
+              "review_confirmed", "distribution_confirmed", "published_at", "supersedes", "superseded_at", "issue_review")
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="Editorial issues")
+    def issue_review(self, obj):
+        url = reverse("admin:tests_rasheditorialdecision_add")
+        return format_html_join(
+            "",
+            "<p>{} <a href='{}?package={}&amp;issue={}'>Record decision</a></p>",
+            ((issue, url, obj.pk, urlencode({"value": issue}).removeprefix("value="))
+             for issue in obj.editorial_issues),
+        )
+
+
+class RashEditorialDecisionForm(forms.ModelForm):
+    class Meta:
+        model = RashEditorialDecision
+        fields = ("package", "issue", "proposal", "decision", "reason")
+
+    def clean(self):
+        data = super().clean()
+        package = data.get("package")
+        if package and data.get("issue") not in package.editorial_issues:
+            self.add_error("issue", "Select an issue recorded in the current source manifest.")
+        return data
+
+
+@admin.register(RashEditorialDecision)
+class RashEditorialDecisionAdmin(RashSuperuserAdmin):
+    form = RashEditorialDecisionForm
+    list_display = ("package", "issue", "decision", "reviewer", "decided_at")
+    readonly_fields = ("reviewer", "manifest_digest", "decided_at")
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def save_model(self, request, obj, form, change):
+        obj.reviewer = request.user
+        obj.manifest_digest = obj.package.manifest_digest
+        super().save_model(request, obj, form, change)
 
 
 class ChoiceInline(admin.TabularInline):

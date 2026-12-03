@@ -1681,15 +1681,21 @@ class RashExamPackage(models.Model):
     distribution_confirmed = models.BooleanField(default=False)
     review_confirmed = models.BooleanField(default=False)
     published_at = models.DateTimeField(null=True, editable=False)
+    superseded_at = models.DateTimeField(null=True, editable=False)
+    supersedes = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="successor")
     essay_topic = models.ForeignKey("essays.EssayTopic", on_delete=models.PROTECT, related_name="rash_packages")
 
     class Meta:
         ordering = ("library_order", "pk")
-        constraints = [models.UniqueConstraint(fields=("identifier", "mode"), name="unique_rash_library_mode")]
+        constraints = [models.UniqueConstraint(fields=("identifier", "mode"), condition=models.Q(superseded_at__isnull=True),
+                                              name="unique_rash_active_library_mode")]
+
+    def __str__(self):
+        return f"{self.identifier} · {self.mode} · {self.revision}"
 
     @property
     def is_ready(self):
-        return self.distribution_confirmed and self.review_confirmed and not self.editorial_issues
+        return self.superseded_at is None and self.distribution_confirmed and self.review_confirmed and not self.editorial_issues
 
     @property
     def is_released(self):
@@ -1724,3 +1730,23 @@ class RashExternalEssayScore(models.Model):
                 name="rash_external_verification_consistency",
             ),
         ]
+
+
+class RashEditorialDecision(models.Model):
+    """Append-only review of a source issue on one immutable manifest."""
+
+    class Decision(models.TextChoices):
+        ACCEPT = "accept", "Approve proposed correction"
+        REJECT = "reject", "Request another correction"
+
+    package = models.ForeignKey(RashExamPackage, on_delete=models.PROTECT, related_name="editorial_decisions")
+    issue = models.CharField(max_length=300)
+    proposal = models.CharField(max_length=1000)
+    decision = models.CharField(max_length=10, choices=Decision.choices)
+    reason = models.CharField(max_length=500)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    manifest_digest = models.CharField(max_length=64, editable=False)
+    decided_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-decided_at", "-pk")

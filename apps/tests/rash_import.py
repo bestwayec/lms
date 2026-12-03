@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.essays.models import EssayTopic
@@ -28,15 +29,19 @@ class QuestionInput(serializers.Serializer):
     page = serializers.IntegerField(min_value=1, max_value=100)
     text = serializers.CharField(max_length=6000, trim_whitespace=False)
     topic = serializers.CharField(max_length=120)
-    options = serializers.ListField(child=serializers.CharField(max_length=1500, trim_whitespace=False), default=list, max_length=6)
+    options = serializers.ListField(child=serializers.CharField(max_length=1500, trim_whitespace=False, allow_blank=True), default=list, max_length=6)
     answers = serializers.ListField(
-        child=serializers.ListField(child=serializers.CharField(max_length=300), min_length=1, max_length=8),
+        child=serializers.ListField(child=serializers.CharField(max_length=300), max_length=8),
         min_length=1, max_length=2,
     )
-    subparts = serializers.ListField(child=serializers.CharField(max_length=3000, trim_whitespace=False), default=list, max_length=2)
+    subparts = serializers.ListField(child=serializers.CharField(max_length=3000, trim_whitespace=False, allow_blank=True), default=list, max_length=2)
     fragment = serializers.RegexField(r"^[1-9]\d{0,2}$", required=False)
     passage = serializers.SlugField(max_length=60, required=False)
     explanation = serializers.CharField(max_length=6000, default="", allow_blank=True, trim_whitespace=False)
+    extraction_status = serializers.CharField(max_length=50, required=False)
+    answer_status = serializers.CharField(max_length=50, required=False)
+    rich_content = serializers.ListField(child=serializers.CharField(max_length=100), max_length=16, required=False)
+    editorial_notes = serializers.ListField(child=serializers.CharField(max_length=200), max_length=12, default=list)
 
 
 class Manifest(serializers.Serializer):
@@ -61,7 +66,7 @@ class Manifest(serializers.Serializer):
         passages = {p["identifier"]: p for p in data["passages"]}
         if len(passages) != len(data["passages"]):
             raise serializers.ValidationError("Passage identifiers must be unique.")
-        issues = data["editorial_issues"]
+        issues = list(data["editorial_issues"])
         for row in rows:
             number = row["number"]
             if row["page"] > data["source_pages"]:
@@ -72,7 +77,17 @@ class Manifest(serializers.Serializer):
             choices = 4 if number <= 32 else 6 if number <= 35 else 0
             if len(row["options"]) != choices:
                 raise serializers.ValidationError(f"Question {number} must have {choices} options.")
-            if choices and (len(row["answers"][0]) != 1 or row["answers"][0][0].upper() not in tuple("ABCDEF"[:choices])):
+            if any(not segment.strip() for segment in row["options"] + row["subparts"]):
+                if data["review_confirmed"]:
+                    raise serializers.ValidationError(f"Question {number} has missing source text.")
+                issues.append(f"Question {number} has missing source text.")
+            issues.extend(f"Question {number}: {note}" for note in row["editorial_notes"])
+            if any(not accepted for accepted in row["answers"]):
+                if data["review_confirmed"]:
+                    raise serializers.ValidationError(f"Question {number} requires a verified answer before editorial approval.")
+                issues.append(f"Question {number} has an unverified or missing answer.")
+            key = row["answers"][0]
+            if choices and key and (len(key) != 1 or key[0].upper() not in tuple("ABCDEF"[:choices])):
                 raise serializers.ValidationError(f"Question {number} requires one option key from the supplied choices.")
             if any(any("|" in answer or not normalize_short_answer(answer) for answer in group)
                    or len("|".join(group)) > 500 for group in row["answers"]):
@@ -108,15 +123,29 @@ def checked_manifest(path, source):
 
 
 @transaction.atomic
-def import_practice(data, digest, course, actor, *, full=False):
+def import_practice(data, digest, course, actor, *, full=False, supersede=False):
     """Import a complete, reviewed or review-pending manuscript into a private draft."""
     type(course).objects.select_for_update().get(pk=course.pk)
     mode = RashExamPackage.Mode.FULL if full else RashExamPackage.Mode.PRACTICE
-    existing = RashExamPackage.objects.filter(identifier=data["identifier"], mode=mode).first()
+    existing = RashExamPackage.objects.select_for_update().filter(
+        identifier=data["identifier"], mode=mode, superseded_at__isnull=True,
+    ).first()
     if existing:
         if existing.manifest_digest == digest:
             return existing, False
-        raise ValueError("This library identifier and mode already exist. Preserve the original draft and reconcile its revision explicitly.")
+        if not supersede or existing.revision == data["revision"]:
+            raise ValueError("Use a new revision and explicitly supersede the existing unpublished draft.")
+        original = Test.objects.select_for_update().get(pk=existing.test_id)
+        from apps.courses.models import Homework
+        from apps.tests.models import TestAttempt
+
+        if (existing.published_at or original.status != Test.Status.DRAFT or original.course_id != course.pk
+                or TestAttempt.objects.filter(test=original).exists() or Homework.objects.filter(test=original).exists()):
+            raise ValueError("Only a private draft in this course with no attempts or assignments may be superseded.")
+        existing.superseded_at = timezone.now()
+        existing.save(update_fields=["superseded_at"])
+        original.status = Test.Status.ARCHIVED
+        original.save(update_fields=["status", "is_active"])
     mode_suffix = " · RASH to‘liq sinov" if full else " · RASH mashq"
     test = Test.objects.create(
         title=data["title"][:255 - len(mode_suffix)] + mode_suffix,
@@ -129,7 +158,7 @@ def import_practice(data, digest, course, actor, *, full=False):
     essay = EssayTopic.objects.create(title=data["essay_title"], description=data["essay_prompt"], created_by=actor, is_active=False)
     package = RashExamPackage.objects.create(
         identifier=data["identifier"], test=test, revision=data["revision"], source_digest=data["source_sha256"],
-        mode=mode,
+        mode=mode, supersedes=existing,
         manifest_digest=digest, attribution=data["attribution"], library_order=LIBRARY[data["identifier"]],
         editorial_issues=data["editorial_issues"], distribution_confirmed=data["rights_confirmed"],
         review_confirmed=data["review_confirmed"], essay_topic=essay,
@@ -160,11 +189,13 @@ def import_practice(data, digest, course, actor, *, full=False):
                 question_type=Question.QuestionType.SINGLE_CHOICE if row["options"] else Question.QuestionType.TEXT_MATCH,
                 correct_text="" if row["options"] else "|".join(accepted),
                 config={"number": row["number"], "rash_label": label, "rash_revision": package.revision,
-                        "source_page": row["page"], "rash_fragment": row.get("fragment", ""), "topic": row["topic"]},
+                        "source_page": row["page"], "rash_fragment": row.get("fragment", ""), "topic": row["topic"],
+                        **{key: row[key] for key in ("extraction_status", "answer_status", "rich_content", "editorial_notes") if key in row}},
             )
             if row["options"]:
                 Choice.objects.bulk_create([
-                    Choice(question=question, text=choice, position=index + 1, is_correct=accepted[0].upper() == "ABCDEF"[index])
+                    Choice(question=question, text=choice, position=index + 1,
+                           is_correct=bool(accepted) and accepted[0].upper() == "ABCDEF"[index])
                     for index, choice in enumerate(row["options"])
                 ])
     if full:

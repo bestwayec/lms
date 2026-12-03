@@ -11,3 +11,7 @@ Check manifests against their private source before any write. For each library 
 Pass `--full-draft` during import to create the full version. Use `--provisional-full` at release to select and explicitly allow the reviewed full mock with raw scores. Each library ID supports one practice draft and one full draft. Retain manuscript files, approvals and keys in private storage.
 
 This branch adds no Telegram webhook or certificate configuration. Production release depends on content and rights verification, approval of the assessment policy, and the remaining checks in the handoff report.
+
+### Reviewing a source revision
+
+A private draft may retain empty answer fields with publication blocked. Verify each candidate against its source before setting editorial approval. Open **Django admin → Tests → Rash exam packages** as a platform superuser to inspect issues. Each decision is kept against the original manifest fingerprint. To apply approved corrections, create a new manifest with a new revision, then run the importer with `--apply --supersede-unreleased --course COURSE_ID --owner USER_ID`. The original draft and its recorded decisions remain available in the archive. The command rejects replacement of published or used packages.

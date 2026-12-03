@@ -155,6 +155,40 @@ def test_rash_import_access_and_grading_keep_each_subpart_independent(source):
 
 
 @pytest.mark.django_db
+def test_rash_unresolved_draft_can_be_superseded_without_losing_provenance(source):
+    from apps.tests.admin import RashEditorialDecisionForm
+
+    pdf, path = source
+    data = manuscript(pdf)
+    data["review_confirmed"] = False
+    data["questions"][0]["answers"] = [[]]
+    data["questions"][0]["options"][0] = ""
+    path.write_text(json.dumps(data))
+    owner = User.objects.create_user(email="rash-editor@example.test", role="teacher")
+    course = _get_or_create_mock_course(owner)
+    options = {"apply": True, "course": course.pk, "owner": owner.pk}
+    call_command("import_rash_practice", str(path), str(pdf), **options)
+    draft = RashExamPackage.objects.get()
+    assert not draft.is_ready
+    assert draft.test.questions.count() == 49
+    assert not draft.test.questions.get(position=1).choices.filter(is_correct=True).exists()
+    review = {"package": draft.pk, "issue": draft.editorial_issues[0], "proposal": "Check the original scan",
+              "decision": "reject", "reason": "Needs a clear copy"}
+    assert RashEditorialDecisionForm(review).is_valid()
+    assert not RashEditorialDecisionForm({**review, "issue": "arbitrary issue"}).is_valid()
+    corrected = manuscript(pdf)
+    corrected["revision"] = "source-correction-v2"
+    path.write_text(json.dumps(corrected))
+    with pytest.raises(CommandError):
+        call_command("import_rash_practice", str(path), str(pdf), **options)
+    call_command("import_rash_practice", str(path), str(pdf), supersede_unreleased=True, **options)
+    draft.refresh_from_db()
+    assert draft.superseded_at and draft.test.status == Test.Status.ARCHIVED
+    assert draft.successor.revision == corrected["revision"]
+    assert draft.successor.is_ready
+
+
+@pytest.mark.django_db
 def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(source):
     pdf, path = source
     path.write_text(json.dumps(manuscript(pdf)))

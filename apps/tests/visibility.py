@@ -79,7 +79,7 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     managed = Q(rash_package__isnull=False)
     reviewed = Q(
         rash_package__review_confirmed=True, rash_package__distribution_confirmed=True,
-        rash_package__editorial_issues=[], rash_package__published_at__isnull=False,
+        rash_package__editorial_issues=[], rash_package__published_at__isnull=False, rash_package__superseded_at__isnull=True,
     )
     published_active = Q(is_active=True, status="published") & (~managed | reviewed)
     public_free = published_active & aud["PUBLIC_FREE"] & ~managed
