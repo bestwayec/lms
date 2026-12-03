@@ -139,97 +139,116 @@ export default function SubjectSwitcher({
   const isSeg = variant === 'seg';
 
   return (
-    <div>
-    <div
-      role="group"
-      aria-label={t('subject_label', 'Fan tanlash')}
-      className={`subject-switcher-scroll ${
-        isSeg
-          ? 'subject-seg flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-3 bg-slate-100/90 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-          : 'subject-switcher-container overflow-x-auto no-scrollbar bg-slate-100/90 border border-slate-200 text-slate-700 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-300'
-      } scroll-smooth transition-all duration-200 ${className}`}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: isSeg ? '8px' : '6px',
-        maxWidth: '100%',
-        width: isSeg ? '100%' : undefined,
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        scrollbarWidth: 'none',
-        msOverflowStyle: 'none',
-        scrollSnapType: isSeg ? 'x proximity' : undefined,
-        padding: isSeg ? '8px 12px' : '4px 5px',
-        borderRadius: 14,
-      }}
-    >
-      {SUBJECT_CONFIGS.map((s) => {
-        const isActive = currentSubject === s.id;
-        return (
-          <button
-            key={s.id}
-            type="button"
-            disabled={loading}
-            aria-pressed={isActive}
-            onClick={() => handleSelect(s.id)}
-            className={`subject-pill-btn transition-all duration-200 ${
-              isActive
-                ? 'is-active shadow-sm text-slate-900 dark:text-white'
-                : 'bg-white/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-            style={{
-              whiteSpace: 'nowrap',
-              flex: '0 0 auto',
-              flexShrink: 0,
-              minWidth: 'max-content',
-              overflow: 'visible',
-              scrollSnapAlign: isSeg ? 'start' : undefined,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: isSmall ? '5px 11px' : isSeg ? '6px 13px' : '6px 14px',
-              minHeight: isSeg ? 36 : undefined,
-              borderRadius: isSeg ? 999 : 10,
-              fontSize: isSmall ? 12 : 13,
-              fontWeight: isActive ? 700 : 600,
-              border: isActive
-                ? `1.5px solid ${s.borderColor}`
-                : '1px solid var(--border-subtle, rgba(148,163,184,0.3))',
-              background: isActive ? s.gradient : undefined,
-              boxShadow: isActive ? `0 2px 10px ${s.glowColor}` : undefined,
-              cursor: loading ? 'default' : 'pointer',
-              userSelect: 'none',
-              WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            <span style={{ fontSize: isSmall ? 13 : 15 }}>{s.icon}</span>
-            <span>{t(s.labelKey) || s.fallbackLabel}</span>
-            {isActive && (
-              <span
+    <div className={`subject-switcher-root min-w-0 max-w-full ${isSeg ? 'subject-switcher-root--seg w-full' : 'subject-switcher-root--pill'}`}>
+      <div className={`subject-switcher-row ${isSeg ? 'subject-switcher-row--seg' : 'subject-switcher-row--pill'}`}>
+        <div
+          role="group"
+          aria-label={t('subject_label', 'Fan tanlash')}
+          className={`subject-switcher-scroll ${
+            isSeg
+              ? 'subject-seg flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-3 bg-slate-100/90 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+              : 'subject-switcher-container overflow-x-auto no-scrollbar bg-slate-100/90 border border-slate-200 text-slate-700 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-300'
+          } scroll-smooth transition-all duration-200 ${className}`}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: isSeg ? '8px' : '6px',
+            minWidth: 0,
+            maxWidth: '100%',
+            flex: isSeg ? '1 1 520px' : '0 1 auto',
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+            scrollSnapType: isSeg ? 'x proximity' : undefined,
+            padding: isSeg ? '6px 10px' : '4px 5px',
+            borderRadius: 14,
+          }}
+        >
+          {SUBJECT_CONFIGS.map((s) => {
+            const isActive = currentSubject === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={loading}
+                aria-pressed={isActive}
+                onClick={() => handleSelect(s.id)}
+                className={`subject-pill-btn transition-all duration-200 ${
+                  isActive
+                    ? 'is-active shadow-sm text-slate-900 dark:text-white'
+                    : 'bg-white/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                }`}
                 style={{
-                  width: 5,
-                  height: 5,
-                  borderRadius: '50%',
-                  backgroundColor: s.borderColor,
-                  boxShadow: `0 0 6px ${s.borderColor}`,
-                  display: 'inline-block',
+                  whiteSpace: 'nowrap',
+                  flex: '0 0 auto',
+                  flexShrink: 0,
+                  minWidth: 'max-content',
+                  overflow: 'visible',
+                  scrollSnapAlign: isSeg ? 'start' : undefined,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: isSmall ? '5px 10px' : isSeg ? '6px 12px' : '6px 14px',
+                  minHeight: isSeg ? 36 : undefined,
+                  borderRadius: isSeg ? 999 : 10,
+                  fontSize: isSmall ? 12 : 13,
+                  fontWeight: isActive ? 700 : 600,
+                  border: isActive
+                    ? `1.5px solid ${s.borderColor}`
+                    : '1px solid var(--border-subtle, rgba(148,163,184,0.3))',
+                  background: isActive ? s.gradient : undefined,
+                  boxShadow: isActive ? `0 2px 10px ${s.glowColor}` : undefined,
+                  cursor: loading ? 'default' : 'pointer',
+                  userSelect: 'none',
+                  WebkitTapHighlightColor: 'transparent',
                 }}
-              />
-            )}
-          </button>
-        );
-      })}
-    </div>
-    {user && <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px', fontSize: 12 }}>
-      <span>{t('exam_goal_label', 'Imtihon maqsadi')}</span>
-      <select aria-label={t('exam_goal_label', 'Imtihon maqsadi')} disabled={loading}
-        value={examOptions.some(([value]) => value === user.exam_target) ? user.exam_target : ''}
-        onChange={(event) => handleSelect(currentSubject, event.target.value)}>
-        {!examOptions.some(([value]) => value === user.exam_target) && <option value="">{t('exam_goal_select', 'Maqsadni tanlang')}</option>}
-        {examOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
-    </label>}
-    {error && <p role="alert" style={{ color: 'var(--text-danger, #b91c1c)', fontSize: 12 }}>{error}</p>}
+              >
+                <span style={{ fontSize: isSmall ? 13 : 15 }}>{s.icon}</span>
+                <span>{t(s.labelKey) || s.fallbackLabel}</span>
+                {isActive && (
+                  <span
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: '50%',
+                      backgroundColor: s.borderColor,
+                      boxShadow: `0 0 6px ${s.borderColor}`,
+                      display: 'inline-block',
+                    }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {user && (
+          <label className={`subject-goal-control ${isSeg ? 'subject-goal-control--seg' : 'subject-goal-control--pill'}`}>
+            <span className={isSeg ? 'subject-goal-label' : 'subject-goal-label subject-goal-label--pill'}>
+              {t('exam_goal_label', 'Imtihon maqsadi')}
+            </span>
+            <select
+              className="subject-goal-select"
+              aria-label={t('exam_goal_label', 'Imtihon maqsadi')}
+              disabled={loading}
+              value={examOptions.some(([value]) => value === user.exam_target) ? user.exam_target : ''}
+              onChange={(event) => handleSelect(currentSubject, event.target.value)}
+            >
+              {!examOptions.some(([value]) => value === user.exam_target) && (
+                <option value="">{t('exam_goal_select', 'Maqsadni tanlang')}</option>
+              )}
+              {examOptions.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="subject-switcher-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

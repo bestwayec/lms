@@ -7,12 +7,14 @@ import {
   type CalibrationImpactPreview,
   type RashCertificateRow,
   type RashReadinessData,
+  type TelegramOutboxRow,
 } from '../lib/rash';
 
-type AdminTab = 'readiness' | 'calibration' | 'certificates' | 'imports';
+type AdminTab = 'readiness' | 'calibration' | 'certificates' | 'outbox' | 'imports';
 
 /**
- * Admin RASH Release Readiness & Calibration Control Center (/panel/rash).
+ * Admin RASH 1.1 Release Readiness, Calibration Engine 2.0, Certificate Governance,
+ * and Telegram Outbox Diagnostics Control Center (/panel/rash).
  * Separates verified engineering infrastructure from owner-dependent content,
  * calibration, rubric, certificate-flag, and Telegram activation gates.
  */
@@ -39,57 +41,120 @@ export default function PanelRashAdmin() {
   const [impactCalId, setImpactCalId] = useState<number | null>(null);
   const [recalcPreview, setRecalcPreview] = useState<(CalibrationImpactPreview & { dry_run: boolean; recalculated: number }) | null>(null);
 
-  // Import calibration JSON form
+  // Import calibration JSON form (supports full dataset JSON upload OR manual fields + exported cohort)
   const [calVersion, setCalVersion] = useState('v1.0-mock');
   const [calReference, setCalReference] = useState('GRANDEC internal mock calibration');
-  const [calMean, setCalMean] = useState('50');
-  const [calSd, setCalSd] = useState('10');
+  const [calMean, setCalMean] = useState('0');
+  const [calSd, setCalSd] = useState('1');
   const [calSynthetic, setCalSynthetic] = useState(false);
-  const [calItemsJson, setCalItemsJson] = useState('{\n  "1": 0.0\n}');
+  const [calManifestSha, setCalManifestSha] = useState('');
+  const [calDifficultiesJson, setCalDifficultiesJson] = useState('');
+  const [calObservationsJson, setCalObservationsJson] = useState('');
+  const [rubricRef, setRubricRef] = useState('');
   const [auditReason, setAuditReason] = useState('');
   const [revokeReason, setRevokeReason] = useState('');
+
+  // Telegram outbox diagnostics state
+  const [outboxRows, setOutboxRows] = useState<TelegramOutboxRow[]>([]);
+  const [outboxCounts, setOutboxCounts] = useState<Record<string, number>>({});
+  const [outboxStatusFilter, setOutboxStatusFilter] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const loadReadiness = useCallback(async () => {
-    setErr(null);
+  const refreshReadiness = useCallback(async () => {
     try {
       const [r, c] = await Promise.all([RashApi.readiness(), RashApi.certificates()]);
       setReadiness(r);
       setCerts(c.results || []);
       setCertsEnabled(Boolean(c.mock_certificates_enabled));
-      if (!selectedPkgId && r.content_readiness.packages.length > 0) {
-        setSelectedPkgId(r.content_readiness.packages[0].package_id);
-      }
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : t('err_retry_js'));
-    }
-  }, [selectedPkgId, t]);
-
-  useEffect(() => {
-    void loadReadiness();
-  }, [loadReadiness]);
-
-  const loadPackageCalibrations = useCallback(async (pkgId: number) => {
-    setErr(null);
-    setImpact(null);
-    setImpactCalId(null);
-    setRecalcPreview(null);
-    try {
-      const data = await RashApi.packageCalibrations(pkgId);
-      setCalibrations(data);
+      setSelectedPkgId((prev) => prev ?? (r.content_readiness.packages[0]?.package_id ?? null));
+      setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     }
   }, [t]);
 
   useEffect(() => {
-    if (tab === 'calibration' && selectedPkgId) {
-      void loadPackageCalibrations(selectedPkgId);
+    let active = true;
+    Promise.all([RashApi.readiness(), RashApi.certificates()])
+      .then(([r, c]) => {
+        if (!active) return;
+        setReadiness(r);
+        setCerts(c.results || []);
+        setCertsEnabled(Boolean(c.mock_certificates_enabled));
+        setSelectedPkgId((prev) => prev ?? (r.content_readiness.packages[0]?.package_id ?? null));
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  const refreshPackageCalibrations = useCallback(
+    async (pkgId: number) => {
+      try {
+        const data = await RashApi.packageCalibrations(pkgId);
+        setCalibrations(data);
+        setImpact(null);
+        setImpactCalId(null);
+        setRecalcPreview(null);
+        setErr(null);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      }
+    },
+    [t],
+  );
+
+  useEffect(() => {
+    if (tab !== 'calibration' || !selectedPkgId) return;
+    let active = true;
+    RashApi.packageCalibrations(selectedPkgId)
+      .then((data) => {
+        if (!active) return;
+        setCalibrations(data);
+        setImpact(null);
+        setImpactCalId(null);
+        setRecalcPreview(null);
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, selectedPkgId, t]);
+
+  const refreshOutbox = useCallback(async () => {
+    try {
+      const res = await RashApi.telegramOutbox({ status: outboxStatusFilter || undefined });
+      setOutboxCounts(res.counts_by_status || {});
+      setOutboxRows(res.results || []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
     }
-  }, [tab, selectedPkgId, loadPackageCalibrations]);
+  }, [outboxStatusFilter, t]);
+
+  useEffect(() => {
+    if (tab !== 'outbox') return;
+    let active = true;
+    RashApi.telegramOutbox({ status: outboxStatusFilter || undefined })
+      .then((res) => {
+        if (!active) return;
+        setOutboxCounts(res.counts_by_status || {});
+        setOutboxRows(res.results || []);
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, outboxStatusFilter, t]);
 
   const handleExportCohort = async () => {
     if (!selectedPkgId) return;
@@ -97,6 +162,8 @@ export default function PanelRashAdmin() {
     setErr(null);
     try {
       const data = await RashApi.exportCohort(selectedPkgId);
+      setCalManifestSha(data.manifest_sha256 || '');
+      setCalObservationsJson(JSON.stringify(data.observations || [], null, 2));
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -114,24 +181,101 @@ export default function PanelRashAdmin() {
     }
   };
 
+  const handleCalibrationFileUpload = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof parsed.version === 'string') setCalVersion(parsed.version);
+      if (typeof parsed.reference === 'string') setCalReference(parsed.reference);
+      if (parsed.mean !== undefined) setCalMean(String(parsed.mean));
+      if (parsed.standard_deviation !== undefined) setCalSd(String(parsed.standard_deviation));
+      if (typeof parsed.synthetic === 'boolean') setCalSynthetic(parsed.synthetic);
+      if (typeof parsed.manifest_sha256 === 'string') setCalManifestSha(parsed.manifest_sha256);
+      if (parsed.difficulties && typeof parsed.difficulties === 'object') {
+        setCalDifficultiesJson(JSON.stringify(parsed.difficulties, null, 2));
+      }
+      if (Array.isArray(parsed.observations)) {
+        setCalObservationsJson(JSON.stringify(parsed.observations, null, 2));
+      }
+      setNotice(t('rash_cal_file_loaded', 'Kalibratsiya JSON fayli formaga yuklandi.'));
+    } catch {
+      setErr(t('rash_invalid_json', 'JSON fayl formati noto‘g‘ri.'));
+    }
+  };
+
+  const handleEstimateJmle = async () => {
+    if (!selectedPkgId) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      let observations: unknown[] | undefined;
+      if (calObservationsJson.trim()) {
+        const parsed = JSON.parse(calObservationsJson);
+        if (Array.isArray(parsed) && parsed.length > 0) observations = parsed;
+      }
+      const created = await RashApi.estimateCalibration(selectedPkgId, {
+        version: calVersion.trim() || undefined,
+        reference: calReference.trim() || undefined,
+        synthetic: calSynthetic,
+        observations,
+      });
+      setNotice(
+        `${t('rash_jmle_estimated', '1PL Rasch (JMLE) qoralama kalibratsiyasi hisoblandi')}: ${created.version} (n=${created.eligible_count})`,
+      );
+      await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleImportCalibration = async () => {
     if (!selectedPkgId) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
     try {
-      const parsedItems = JSON.parse(calItemsJson) as Record<string, number>;
+      const parsedDifficulties = JSON.parse(calDifficultiesJson || '{}') as Record<string, number | string>;
+      const parsedObservations = JSON.parse(calObservationsJson || '[]') as unknown[];
       await RashApi.importCalibration(selectedPkgId, {
+        manifest_sha256: calManifestSha.trim(),
         version: calVersion.trim(),
         reference: calReference.trim(),
         mean: calMean.trim(),
         standard_deviation: calSd.trim(),
         synthetic: calSynthetic,
-        items: parsedItems,
+        difficulties: parsedDifficulties,
+        observations: parsedObservations,
       });
       setNotice(t('rash_cal_imported', 'Kalibratsiya profili yuklandi (tasdiqlash kutilmoqda).'));
-      await loadPackageCalibrations(selectedPkgId);
-      await loadReadiness();
+      await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApproveRubric = async () => {
+    if (!selectedPkgId) return;
+    if (rubricRef.trim().length < 12) {
+      setErr(t('rash_rubric_ref_min12', 'Rasmiy rubrika tasdig‘i uchun kamida 12 ta belgili hujjat raqami/izoh kiriting.'));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await RashApi.approveRubric(selectedPkgId, rubricRef.trim());
+      setNotice(t('rash_rubric_approved_ok', 'Rasmiy rubrika tasdig‘i qayd etildi.'));
+      setRubricRef('');
+      await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     } finally {
@@ -165,8 +309,8 @@ export default function PanelRashAdmin() {
       await RashApi.approveCalibration(calId, auditReason.trim());
       setNotice(t('rash_cal_approved', 'Kalibratsiya profili tasdiqlandi.'));
       setAuditReason('');
-      if (selectedPkgId) await loadPackageCalibrations(selectedPkgId);
-      await loadReadiness();
+      if (selectedPkgId) await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     } finally {
@@ -198,7 +342,7 @@ export default function PanelRashAdmin() {
       );
       if (!dryRun) {
         setAuditReason('');
-        await loadReadiness();
+        await refreshReadiness();
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
@@ -219,7 +363,38 @@ export default function PanelRashAdmin() {
       await RashApi.revokeCertificate(certNumber, reason);
       setNotice(`${t('rash_cert_revoked', 'Sertifikat bekor qilindi')}: ${certNumber}`);
       setRevokeReason('');
-      await loadReadiness();
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRegenerateCert = async (resultId: number) => {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await RashApi.regenerateCertificate(resultId);
+      setNotice(`${t('rash_cert_regenerated', 'Sertifikat qayta yaratildi')}: ${res.certificate_number}`);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetryOutbox = async (msgId: number) => {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await RashApi.retryTelegramOutbox(msgId, 'Manual admin panel retry');
+      setNotice(t('rash_outbox_requeued', 'Xabar qayta yuborish navbatiga qo‘shildi.'));
+      await refreshOutbox();
+      await refreshReadiness();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     } finally {
@@ -233,7 +408,7 @@ export default function PanelRashAdmin() {
     try {
       await RashApi.importRollback(recordId, 'Admin panel rollback');
       setNotice(t('rash_import_rolled_back', 'Import xavfsiz bekor qilindi.'));
-      await loadReadiness();
+      await refreshReadiness();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     } finally {
@@ -248,17 +423,17 @@ export default function PanelRashAdmin() {
           <p className="muted small" style={{ marginBottom: 4 }}>
             <Link to="/panel">← {t('tb_admin_panel', 'Admin Panel')}</Link>
           </p>
-          <h1 className="studio-h1">{t('rash_admin_title', 'RASH 1.0 Reliz va Kalibratsiya Boshqaruvi')}</h1>
+          <h1 className="studio-h1">{t('rash_admin_title', 'RASH 1.1 Reliz va Kalibratsiya Boshqaruvi')}</h1>
           <p className="muted">
             {t(
               'rash_admin_subtitle',
-              'Muhandislik tayyorgarligi, kontent tasdig‘i, Rasch kalibratsiyasi, mock sertifikatlar va Telegram holati',
+              'Muhandislik tayyorgarligi, kontent tasdig‘i, 1PL Rasch JMLE kalibratsiyasi, mock sertifikatlar va Telegram Outbox nazorati',
             )}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link to="/teacher/rash-builder" className="btn secondary sm">
-            {t('rash_builder_open', 'Smart RASH Builder 2.0')}
+            {t('rash_builder_open', 'Smart RASH Builder 2.1')}
           </Link>
           <Link to="/teacher/rash" className="btn secondary sm">
             {t('rash_workspace_open', 'Ustoz RASH Kabineti')}
@@ -267,7 +442,7 @@ export default function PanelRashAdmin() {
       </header>
 
       <nav className="tabs" role="tablist" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-        {(['readiness', 'calibration', 'certificates', 'imports'] as AdminTab[]).map((key) => (
+        {(['readiness', 'calibration', 'certificates', 'outbox', 'imports'] as AdminTab[]).map((key) => (
           <button
             key={key}
             type="button"
@@ -310,23 +485,25 @@ export default function PanelRashAdmin() {
               )}
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-              {Object.entries(readiness.engineering_readiness).map(([k, v]) => (
-                <div
-                  key={k}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border, #e5e7eb)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <span className="small">{k.replace(/_/g, ' ')}</span>
-                  <span className={`pt-status ${v ? 'is-published' : ''}`}>{String(v)}</span>
-                </div>
-              ))}
+              {Object.entries(readiness.engineering_readiness)
+                .filter(([, v]) => typeof v !== 'object')
+                .map(([k, v]) => (
+                  <div
+                    key={k}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border, #e5e7eb)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <span className="small">{k.replace(/_/g, ' ')}</span>
+                    <span className={`pt-status ${v ? 'is-published' : ''}`}>{String(v)}</span>
+                  </div>
+                ))}
             </div>
           </section>
 
@@ -420,14 +597,21 @@ export default function PanelRashAdmin() {
           </section>
 
           <section className="card">
-            <h3>{t('rash_tg_outbox_status', 'Telegram Outbox holati')}</h3>
-            <p className="muted small">
-              {Object.keys(readiness.telegram_readiness.rash_outbox_by_status).length === 0
-                ? t('rash_tg_no_messages', 'Hozircha RASH Telegram xabarlari yuborilmagan.')
-                : Object.entries(readiness.telegram_readiness.rash_outbox_by_status)
-                    .map(([s, n]) => `${s}: ${n}`)
-                    .join(' · ')}
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h3>{t('rash_tg_outbox_status', 'Telegram Outbox holati')}</h3>
+                <p className="muted small">
+                  {Object.keys(readiness.telegram_readiness.rash_outbox_by_status).length === 0
+                    ? t('rash_tg_no_messages', 'Hozircha RASH Telegram xabarlari yuborilmagan.')
+                    : Object.entries(readiness.telegram_readiness.rash_outbox_by_status)
+                        .map(([s, n]) => `${s}: ${n}`)
+                        .join(' · ')}
+                </p>
+              </div>
+              <button type="button" className="btn sm secondary" onClick={() => setTab('outbox')}>
+                {t('rash_open_outbox', 'Outbox diagnostikasi →')}
+              </button>
+            </div>
           </section>
         </div>
       )}
@@ -436,7 +620,7 @@ export default function PanelRashAdmin() {
         <div style={{ display: 'grid', gap: 16 }}>
           <section className="card">
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span>{t('rash_select_package', 'RASH paketini tanlang')}:</span>
                 <select
                   value={selectedPkgId ?? ''}
@@ -449,9 +633,14 @@ export default function PanelRashAdmin() {
                   ))}
                 </select>
               </label>
-              <button type="button" className="btn sm secondary" disabled={busy || !selectedPkgId} onClick={() => void handleExportCohort()}>
-                {t('rash_export_cohort', 'Anonim kohortni eksport qilish (JSON)')}
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn sm secondary" disabled={busy || !selectedPkgId} onClick={() => void handleExportCohort()}>
+                  {t('rash_export_cohort', 'Anonim kohortni eksport qilish (JSON)')}
+                </button>
+                <button type="button" className="btn sm primary" disabled={busy || !selectedPkgId} onClick={() => void handleEstimateJmle()}>
+                  {t('rash_estimate_jmle_btn', 'Kohortdan 1PL JMLE hisoblash')}
+                </button>
+              </div>
             </div>
 
             {calibrations && (
@@ -468,6 +657,20 @@ export default function PanelRashAdmin() {
                     'Eslatma: GRANDEC ichki mock kalibratsiyasi rasmiy davlat (UZBMB) imtihon ekvivalenti emas. Sintetik fiksturalar ishlab chiqarishda tasdiqlanmasligi shart.',
                   )}
                 </p>
+
+                {!calibrations.rubric_approved && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 4 }}>
+                    <input
+                      value={rubricRef}
+                      onChange={(e) => setRubricRef(e.target.value)}
+                      placeholder={t('rash_rubric_ref_placeholder', 'Rasmiy rubrika hujjati raqami/manbasi (min. 12 belgi)')}
+                      style={{ flex: 1, minWidth: 240 }}
+                    />
+                    <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleApproveRubric()}>
+                      {t('rash_approve_rubric_btn', 'Rubrikani tasdiqlash')}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -513,7 +716,7 @@ export default function PanelRashAdmin() {
                             </td>
                             <td>
                               {c.synthetic ? 'Synthetic Fixture (Test Only)' : 'GRANDEC Internal Mock'}
-                              {c.warnings_count > 0 && <div className="muted small">Warnings: {c.warnings_count}</div>}
+                              {c.warnings_count > 0 && <div className="muted small">Blocking warnings: {c.warnings_count}</div>}
                             </td>
                             <td>{c.is_approved ? `Approved (${c.approved_by || 'admin'})` : 'Draft'}</td>
                             <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -563,32 +766,68 @@ export default function PanelRashAdmin() {
               </section>
 
               <section className="card">
-                <h3>{t('rash_cal_import_title', 'Yangi kalibratsiya profilini import qilish')}</h3>
+                <h3>{t('rash_cal_import_title', 'Yangi kalibratsiya profilini import qilish (JSON)')}</h3>
+                <div style={{ marginBottom: 10 }}>
+                  <label className="small">
+                    {t('rash_cal_upload_json', 'Tayyor kalibratsiya JSON faylini yuklash')}:{' '}
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => void handleCalibrationFileUpload(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
                   <label className="form">
                     <span>{t('rash_revision', 'Versiya')}</span>
                     <input value={calVersion} onChange={(e) => setCalVersion(e.target.value)} />
                   </label>
                   <label className="form">
-                    <span>{t('rash_reference', 'Manba / Izoh')}</span>
+                    <span>{t('rash_reference', 'Manba / Izoh (12–500 belgi)')}</span>
                     <input value={calReference} onChange={(e) => setCalReference(e.target.value)} />
                   </label>
                   <label className="form">
-                    <span>Mean (θ → 50)</span>
+                    <span>Mean (θ)</span>
                     <input value={calMean} onChange={(e) => setCalMean(e.target.value)} />
                   </label>
                   <label className="form">
-                    <span>SD (θ → 10)</span>
+                    <span>SD (θ)</span>
                     <input value={calSd} onChange={(e) => setCalSd(e.target.value)} />
+                  </label>
+                  <label className="form">
+                    <span>Manifest SHA-256</span>
+                    <input
+                      value={calManifestSha}
+                      onChange={(e) => setCalManifestSha(e.target.value)}
+                      placeholder={t('rash_cal_manifest_hint', 'Kohort eksportidan olinadi')}
+                    />
                   </label>
                 </div>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
                   <input type="checkbox" checked={calSynthetic} onChange={(e) => setCalSynthetic(e.target.checked)} />
                   <span className="small">{t('rash_synthetic_flag', 'Sintetik test fiksturasi (ishlab chiqarishda ishlatilmaydi)')}</span>
                 </label>
-                <div className="form" style={{ marginTop: 10 }}>
-                  <label htmlFor="rash-cal-items">{t('rash_item_difficulties_json', 'Savol qiyinliklari (JSON: {"1": -0.5, "40a": 0.8})')}</label>
-                  <textarea id="rash-cal-items" rows={5} value={calItemsJson} onChange={(e) => setCalItemsJson(e.target.value)} />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10, marginTop: 10 }}>
+                  <div className="form">
+                    <label htmlFor="rash-cal-items">{t('rash_item_difficulties_json', '49 savol qiyinliklari (difficulties JSON)')}</label>
+                    <textarea
+                      id="rash-cal-items"
+                      rows={5}
+                      value={calDifficultiesJson}
+                      onChange={(e) => setCalDifficultiesJson(e.target.value)}
+                      placeholder='{"1": -0.5, "40a": 0.4, "40b": 0.8}'
+                    />
+                  </div>
+                  <div className="form">
+                    <label htmlFor="rash-cal-obs">{t('rash_cal_observations_json', 'Anonim kohort kuzatuvlari (observations JSON)')}</label>
+                    <textarea
+                      id="rash-cal-obs"
+                      rows={5}
+                      value={calObservationsJson}
+                      onChange={(e) => setCalObservationsJson(e.target.value)}
+                      placeholder='[{"alias": "...64 hex...", "items": {"1": true}}]'
+                    />
+                  </div>
                 </div>
                 <button type="button" className="btn primary sm" style={{ marginTop: 10 }} disabled={busy} onClick={() => void handleImportCalibration()}>
                   {t('rash_import_cal_btn', 'Kalibratsiya profilini saqlash')}
@@ -644,10 +883,83 @@ export default function PanelRashAdmin() {
                         {c.score ?? '—'} · <strong>{c.level || '—'}</strong>
                       </td>
                       <td>{c.status}</td>
-                      <td>
+                      <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {c.is_current && (
                           <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRevokeCert(c.certificate_number)}>
                             {t('rash_revoke', 'Bekor qilish')}
+                          </button>
+                        )}
+                        <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRegenerateCert(c.result_id)}>
+                          {t('rash_regenerate', 'Qayta yaratish')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {readiness && tab === 'outbox' && (
+        <section className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+            <div>
+              <h2>{t('rash_outbox_title', 'Telegram Outbox Diagnostikasi')}</h2>
+              <p className="muted small">
+                {Object.keys(outboxCounts).length === 0
+                  ? t('rash_tg_no_messages', 'Hozircha RASH Telegram xabarlari yuborilmagan.')
+                  : Object.entries(outboxCounts)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(' · ')}
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select value={outboxStatusFilter} onChange={(e) => setOutboxStatusFilter(e.target.value)}>
+                <option value="">{t('all', 'Barchasi')}</option>
+                <option value="pending">pending</option>
+                <option value="sent">sent</option>
+                <option value="suppressed">suppressed</option>
+                <option value="dead">dead</option>
+              </select>
+              <button type="button" className="btn sm secondary" onClick={() => void refreshOutbox()}>
+                ↻ {t('refresh', 'Yangilash')}
+              </button>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>{t('rash_outbox_event', 'Hodisa')}</th>
+                  <th>{t('rash_outbox_recipient', 'Qabul qiluvchi')}</th>
+                  <th>{t('status', 'Holat')}</th>
+                  <th>{t('attempts', 'Urinishlar')}</th>
+                  <th>{t('rash_outbox_error', 'Oxirgi xatolik')}</th>
+                  <th>{t('actions', 'Amal')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outboxRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="muted">{t('rash_tg_no_messages', 'Hozircha RASH Telegram xabarlari yuborilmagan.')}</td>
+                  </tr>
+                ) : (
+                  outboxRows.map((m) => (
+                    <tr key={m.id}>
+                      <td>#{m.id}</td>
+                      <td><code>{m.event}</code></td>
+                      <td>{m.recipient_email || `#${m.recipient_id}`}</td>
+                      <td><span className="pt-status">{m.status}</span></td>
+                      <td>{m.attempts}/{m.max_attempts}</td>
+                      <td className="small muted">{m.last_error || '—'}</td>
+                      <td>
+                        {m.can_retry && (
+                          <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRetryOutbox(m.id)}>
+                            {t('rash_retry_send', 'Qayta yuborish')}
                           </button>
                         )}
                       </td>

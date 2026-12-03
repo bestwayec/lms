@@ -180,6 +180,9 @@ class GenerateRetestView(APIView):
         return _practice_response(revision_attempt, weak_topics, status.HTTP_201_CREATED)
 
 
+SPACED_REVIEW_INTERVAL_DAYS: dict[int, int] = {1: 1, 2: 3, 3: 7, 4: 14, 5: 30}
+
+
 class MistakeVaultView(APIView):
     """
     GET /api/v1/tests/mistake-vault/
@@ -187,18 +190,21 @@ class MistakeVaultView(APIView):
 
     Student Mistake Notebook: collects incorrect and unanswered responses from
     authorized released results, supports filtering by topic, examination, date,
-    and status (unresolved/resolved/bookmarked), preserves independent RASH a/b
-    subparts, passage context, teacher feedback, and bookmark/resolved tracking.
+    and status (unresolved/resolved/bookmarked/due), preserves independent RASH
+    a/b subparts, passage context, teacher feedback, spaced-review scheduling,
+    and bookmark/resolved tracking.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
         from django.db.models import Q
+        from django.utils import timezone
         from django.utils.dateparse import parse_date
         from apps.tests.models import ReviewCard
 
         student = request.user
+        now = timezone.now()
         subject = request.query_params.get("subject", "").strip().lower()
         topic_filter = request.query_params.get("topic", "").strip().lower()
         status_filter = request.query_params.get("status", "all").strip().lower()
@@ -213,7 +219,7 @@ class MistakeVaultView(APIView):
             is_preview=False,
             voided_at__isnull=True,
             test__show_results_immediately=True,
-        ).select_related("test").order_by("-completed_at", "-pk")
+        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(test__subject=subject)
         if raw_test_id.isdigit():
@@ -271,6 +277,7 @@ class MistakeVaultView(APIView):
         seen_q: set[int] = set()
         resolved_count = 0
         bookmarked_count = 0
+        due_count = 0
 
         for att in attempts_list:
             for q in questions_by_test.get(att.test_id, []):
@@ -290,11 +297,17 @@ class MistakeVaultView(APIView):
                 card = cards_by_qid.get(q.pk)
                 is_bookmarked = bool(card and card.is_bookmarked)
                 is_resolved = bool(card and card.is_resolved)
+                box = int(card.box) if card else 1
+                interval_days = SPACED_REVIEW_INTERVAL_DAYS.get(box, 1)
+                is_due = (not is_resolved) and (card is None or card.due_at <= now)
+
                 if status_filter == "unresolved" and is_resolved:
                     continue
                 if status_filter == "resolved" and not is_resolved:
                     continue
                 if status_filter == "bookmarked" and not is_bookmarked:
+                    continue
+                if status_filter == "due" and not is_due:
                     continue
 
                 seen_q.add(q.pk)
@@ -304,6 +317,8 @@ class MistakeVaultView(APIView):
                     topic_counts[topic] = topic_counts.get(topic, 0) + 1
                 if is_bookmarked:
                     bookmarked_count += 1
+                if is_due:
+                    due_count += 1
 
                 ordered_choices = getattr(q, "ordered_choices", [])
                 correct_choices = [c.text for c in ordered_choices if c.is_correct]
@@ -338,6 +353,12 @@ class MistakeVaultView(APIView):
                         "is_resolved": is_resolved,
                         "resolved_at": card.resolved_at.isoformat() if (card and card.resolved_at) else None,
                         "note": card.note if card else "",
+                        "box": box,
+                        "interval_days": interval_days,
+                        "next_review_at": card.due_at.isoformat() if card else None,
+                        "is_due": is_due,
+                        "reviews": int(card.reviews) if card else 0,
+                        "lapses": int(card.lapses) if card else 0,
                         "date": (ans.answered_at if ans and ans.answered_at else att.completed_at),
                     }
                 )
@@ -354,7 +375,7 @@ class MistakeVaultView(APIView):
             attempt__voided_at__isnull=True,
             attempt__test__show_results_immediately=True,
             is_correct=True,
-        )
+        ).exclude(attempt__access_source="revision")
         if subject:
             released_correct_qs = released_correct_qs.filter(attempt__test__subject=subject)
         correct_count = released_correct_qs.values("question_id").distinct().count()
@@ -375,7 +396,9 @@ class MistakeVaultView(APIView):
                 "unresolved_count": max(0, len(seen_q) - resolved_count),
                 "resolved_count": resolved_count,
                 "bookmarked_count": bookmarked_count,
+                "due_count": due_count,
                 "mastered_count": correct_count,
+                "spaced_review_intervals_days": SPACED_REVIEW_INTERVAL_DAYS,
                 "weak_topics": weak_topics_list,
                 "available_exams": exams_seen,
                 "recent_mistakes": mistakes[:10],
@@ -383,6 +406,7 @@ class MistakeVaultView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
 
 class MistakeItemActionView(APIView):
@@ -405,7 +429,7 @@ class MistakeItemActionView(APIView):
             voided_at__isnull=True,
             test__show_results_immediately=True,
             test__questions__id=question_id,
-        ).select_related("test").first()
+        ).exclude(access_source="revision").select_related("test").first()
         if authorized_attempt is None:
             return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
 
@@ -438,6 +462,70 @@ class MistakeItemActionView(APIView):
         })
 
 
+class MistakeRecordReviewView(APIView):
+    """POST /api/v1/tests/mistake-vault/<question_id>/record-review/
+
+    Transparent Leitner spaced-review progression (boxes 1..5 -> 1/3/7/14/30 days).
+    Never mutates original examination results, RASH revisions, or certificates.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request: Request, question_id: int) -> Response:
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.tests.models import ReviewCard
+
+        student = request.user
+        authorized_attempt = TestAttempt.objects.filter(
+            student=student,
+            status__in=RELEASED_STATUSES,
+            result__isnull=False,
+            is_preview=False,
+            voided_at__isnull=True,
+            test__show_results_immediately=True,
+            test__questions__id=question_id,
+        ).exclude(access_source="revision").select_related("test").first()
+        if authorized_attempt is None:
+            return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
+
+        remembered = bool(request.data.get("remembered", True))
+        now = timezone.now()
+        question = Question.objects.get(pk=question_id)
+        card, _ = ReviewCard.objects.get_or_create(
+            student=student,
+            question=question,
+            defaults={"subject": authorized_attempt.test.subject or "uzbek", "due_at": now},
+        )
+        card.reviews = int(card.reviews or 0) + 1
+        card.last_reviewed_at = now
+        if remembered:
+            card.box = min(5, int(card.box or 1) + 1)
+        else:
+            card.box = 1
+            card.lapses = int(card.lapses or 0) + 1
+            card.is_resolved = False
+            card.resolved_at = None
+        interval_days = SPACED_REVIEW_INTERVAL_DAYS.get(card.box, 1)
+        card.due_at = now + timedelta(days=interval_days)
+        card.save(
+            update_fields=[
+                "box", "reviews", "lapses", "last_reviewed_at", "due_at", "is_resolved", "resolved_at",
+            ]
+        )
+        return Response({
+            "question_id": question_id,
+            "remembered": remembered,
+            "box": card.box,
+            "interval_days": interval_days,
+            "next_review_at": card.due_at.isoformat(),
+            "reviews": card.reviews,
+            "lapses": card.lapses,
+            "is_due": False,
+            "is_resolved": card.is_resolved,
+        })
+
+
 class RetryMistakesView(APIView):
     """POST /api/v1/tests/mistake-vault/retry/ — launch an isolated Retry Mistakes practice attempt.
 
@@ -466,7 +554,7 @@ class RetryMistakesView(APIView):
             is_preview=False,
             voided_at__isnull=True,
             test__show_results_immediately=True,
-        ).select_related("test").order_by("-completed_at", "-pk")
+        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(test__subject=subject)
         if test_id_filter:

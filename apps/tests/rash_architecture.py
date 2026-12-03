@@ -207,6 +207,30 @@ def convert_legacy_uzbek_test_to_rash(
     objective = [q for q in questions if q.question_type != Question.QuestionType.WRITTEN]
     written = [q for q in questions if q.question_type == Question.QuestionType.WRITTEN]
 
+    identifier = f"legacy-{legacy_test.pk}"
+    digest = _content_digest({
+        "legacy_test_id": legacy_test.pk,
+        "mode": mode,
+        "title": legacy_test.title,
+        "question_signatures": [
+            (q.pk, q.text, q.correct_text, [(c.text, c.is_correct) for c in q.choices.all()])
+            for q in questions
+        ],
+    })
+    previous = RashExamPackage.objects.select_related("test").filter(
+        identifier=identifier, mode=mode, superseded_at__isnull=True,
+    ).first()
+    if previous is not None and previous.source_digest == digest:
+        return {
+            "dry_run": False,
+            "created": False,
+            "reused": True,
+            "new_test_id": previous.test_id,
+            "package_id": previous.pk,
+            "revision": previous.revision,
+            **summary,
+        }
+
     mode_suffix = " · RASH to‘liq sinov" if mode == RashExamPackage.Mode.FULL else " · RASH mashq"
     new_title = legacy_test.title[: 255 - len(mode_suffix)] + mode_suffix
     new_test = Test.objects.create(
@@ -240,13 +264,8 @@ def convert_legacy_uzbek_test_to_rash(
         is_active=False,
     )
 
-    identifier = f"legacy-{legacy_test.pk}"
     existing_count = RashExamPackage.objects.filter(identifier=identifier, mode=mode).count()
     revision = f"legacy-v{existing_count + 1}"
-    # Supersede any prior unreleased draft from a previous conversion run for the same legacy test.
-    previous = RashExamPackage.objects.filter(
-        identifier=identifier, mode=mode, superseded_at__isnull=True,
-    ).first()
     if previous is not None:
         if previous.published_at or previous.test.attempts.filter(is_preview=False).exists():
             identifier = f"legacy-{legacy_test.pk}-{int(timezone.now().timestamp())}"
@@ -258,12 +277,6 @@ def convert_legacy_uzbek_test_to_rash(
             previous.test.is_active = False
             previous.test.save(update_fields=["status", "is_active"])
 
-    digest = _content_digest({
-        "legacy_test_id": legacy_test.pk,
-        "mode": mode,
-        "revision": revision,
-        "question_ids": [q.pk for q in questions],
-    })
     package = RashExamPackage.objects.create(
         identifier=identifier,
         test=new_test,

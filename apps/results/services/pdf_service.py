@@ -64,20 +64,72 @@ class CertificateColors:
 
 
 # ---------------------------------------------------------------------------
+# Unicode TrueType Font Registration (Uzbek Latin ʻ/ʼ/‘/’ & Cyrillic ў/қ/ғ/ҳ)
+# ---------------------------------------------------------------------------
+
+_UNICODE_FONTS_READY = False
+_FONT_REGULAR = "Helvetica"
+_FONT_BOLD = "Helvetica-Bold"
+
+
+def ensure_unicode_fonts() -> tuple[str, str]:
+    """Register DejaVuSans TTF fonts once for full Uzbek/Cyrillic PDF rendering."""
+    global _UNICODE_FONTS_READY, _FONT_REGULAR, _FONT_BOLD
+    if _UNICODE_FONTS_READY:
+        return _FONT_REGULAR, _FONT_BOLD
+    _UNICODE_FONTS_READY = True
+    try:
+        from pathlib import Path
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        candidates = [
+            (
+                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            ),
+            (
+                Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+                Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+            ),
+        ]
+        for reg_path, bold_path in candidates:
+            if reg_path.exists() and bold_path.exists():
+                pdfmetrics.registerFont(TTFont("GrandecSans", str(reg_path)))
+                pdfmetrics.registerFont(TTFont("GrandecSans-Bold", str(bold_path)))
+                pdfmetrics.registerFontFamily(
+                    "GrandecSans",
+                    normal="GrandecSans",
+                    bold="GrandecSans-Bold",
+                    italic="GrandecSans",
+                    boldItalic="GrandecSans-Bold",
+                )
+                _FONT_REGULAR = "GrandecSans"
+                _FONT_BOLD = "GrandecSans-Bold"
+                break
+    except Exception:
+        _FONT_REGULAR = "Helvetica"
+        _FONT_BOLD = "Helvetica-Bold"
+    return _FONT_REGULAR, _FONT_BOLD
+
+
+# ---------------------------------------------------------------------------
 # Styles
 # ---------------------------------------------------------------------------
 
 
 def _get_styles() -> dict[str, ParagraphStyle]:
     """Certificate uchun matn uslublari."""
+    font_regular, font_bold = ensure_unicode_fonts()
     styles = getSampleStyleSheet()
 
     return {
         "title": ParagraphStyle(
             "CertTitle",
             parent=styles["Title"],
-            fontSize=28,
-            leading=34,
+            fontName=font_bold,
+            fontSize=26,
+            leading=32,
             textColor=CertificateColors.PRIMARY,
             spaceAfter=6,
             alignment=1,  # CENTER
@@ -85,8 +137,9 @@ def _get_styles() -> dict[str, ParagraphStyle]:
         "subtitle": ParagraphStyle(
             "CertSubtitle",
             parent=styles["Normal"],
-            fontSize=14,
-            leading=18,
+            fontName=font_bold,
+            fontSize=12,
+            leading=16,
             textColor=CertificateColors.SECONDARY,
             spaceAfter=4,
             alignment=1,
@@ -94,17 +147,19 @@ def _get_styles() -> dict[str, ParagraphStyle]:
         "student_name": ParagraphStyle(
             "StudentName",
             parent=styles["Title"],
+            fontName=font_bold,
             fontSize=22,
             leading=28,
             textColor=CertificateColors.ACCENT,
-            spaceBefore=12,
-            spaceAfter=12,
+            spaceBefore=10,
+            spaceAfter=10,
             alignment=1,
         ),
         "body": ParagraphStyle(
             "CertBody",
             parent=styles["Normal"],
-            fontSize=12,
+            fontName=font_regular,
+            fontSize=11,
             leading=16,
             textColor=CertificateColors.TEXT_DARK,
             alignment=1,
@@ -112,24 +167,27 @@ def _get_styles() -> dict[str, ParagraphStyle]:
         "detail": ParagraphStyle(
             "CertDetail",
             parent=styles["Normal"],
-            fontSize=10,
-            leading=14,
+            fontName=font_regular,
+            fontSize=9.5,
+            leading=13,
             textColor=CertificateColors.TEXT_LIGHT,
             alignment=1,
         ),
         "footer": ParagraphStyle(
             "CertFooter",
             parent=styles["Normal"],
+            fontName=font_regular,
             fontSize=8,
-            leading=10,
+            leading=11,
             textColor=CertificateColors.TEXT_LIGHT,
             alignment=1,
         ),
         "score": ParagraphStyle(
             "CertScore",
             parent=styles["Title"],
-            fontSize=36,
-            leading=42,
+            fontName=font_bold,
+            fontSize=30,
+            leading=36,
             textColor=CertificateColors.SUCCESS,
             alignment=1,
         ),
@@ -226,22 +284,22 @@ def generate_certificate_pdf(
     # -- Header: "CERTIFICATE OF COMPLETION" --------------------------------
     elements.append(
         Paragraph(
-            "GRANDEC SINOV SERTIFIKATI" if rash_level else "SERTIFIKAT",
+            "GRANDEC MOCK SERTIFIKATI" if rash_level else "SERTIFIKAT",
             styles["title"],
         )
     )
     elements.append(
         Paragraph(
-            "UZBEK TILI VA ADABIYOTI" if rash_level else "O'QUVNI TAMOMLASH HAQIDA",
+            "O‘ZBEK TILI VA ADABIYOTI · ICHKI SINOV BAHOLASH" if rash_level else "O‘QUVNI TAMOMLASH HAQIDA",
             styles["subtitle"],
         )
     )
 
-    elements.append(Spacer(1, 0.8 * cm))
+    elements.append(Spacer(1, 0.7 * cm))
 
     # -- Decorative separator -----------------------------------------------
     separator_data = [["", "", ""]]
-    separator_table = Table(separator_data, colWidths=[6 * cm, 3 * cm, 6 * cm])
+    separator_table = Table(separator_data, colWidths=[6 * cm, 4 * cm, 6 * cm])
     separator_table.setStyle(
         TableStyle(
             [
@@ -252,17 +310,17 @@ def generate_certificate_pdf(
     )
     elements.append(separator_table)
 
-    elements.append(Spacer(1, 0.5 * cm))
+    elements.append(Spacer(1, 0.45 * cm))
 
     # -- Body text ----------------------------------------------------------
     elements.append(
         Paragraph(
-            "Ushbu sertifikat quyidagi o'quvchiga beriladi:",
+            "Ushbu sertifikat quyidagi o‘quvchiga beriladi:",
             styles["body"],
         )
     )
 
-    elements.append(Spacer(1, 0.3 * cm))
+    elements.append(Spacer(1, 0.25 * cm))
 
     # -- Student name (large, gold) -----------------------------------------
     elements.append(
@@ -272,55 +330,63 @@ def generate_certificate_pdf(
         )
     )
 
-    elements.append(Spacer(1, 0.3 * cm))
+    elements.append(Spacer(1, 0.25 * cm))
 
     # -- Course details -----------------------------------------------------
     elements.append(
         Paragraph(
-            "GRANDEC ichki sinov imtihoni" if rash_level else f'"{escape(course_title)}" kursini muvaffaqiyatli tamomladi',
+            "GRANDEC ichki RASH sinov imtihonini muvaffaqiyatli yakunladi"
+            if rash_level
+            else f'"{escape(course_title)}" kursini muvaffaqiyatli tamomladi',
             styles["body"],
         )
     )
     elements.append(
         Paragraph(
-            f"Test: {escape(test_title)}",
+            f"Imtihon: {escape(test_title)}",
             styles["body"],
         )
     )
 
-    elements.append(Spacer(1, 0.8 * cm))
+    elements.append(Spacer(1, 0.65 * cm))
 
-    # -- Score display ------------------------------------------------------
+    # -- Score display (centered) -------------------------------------------
     score_data = [
         [Paragraph(
             f"<b>{percentage:.2f} / 100 · {escape(rash_level)}</b>" if rash_level else f"<b>{percentage:.1f}%</b>",
             styles["score"],
-        ), ""],
-        ["Olingan ball", ""],
+        )],
+        [Paragraph(
+            "Kalibratsiyalangan mock ball va daraja" if rash_level else "Olingan ball",
+            styles["detail"],
+        )],
     ]
-    score_table = Table(score_data, colWidths=[8 * cm, 8 * cm])
+    score_table = Table(score_data, colWidths=[14 * cm])
     score_table.setStyle(
         TableStyle(
             [
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LINEBELOW", (0, 0), (0, 0), 1, CertificateColors.BORDER),
+                ("BACKGROUND", (0, 0), (-1, -1), CertificateColors.LIGHT_BG),
+                ("BOX", (0, 0), (-1, -1), 1, CertificateColors.BORDER),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
             ]
         )
     )
     elements.append(score_table)
 
-    elements.append(Spacer(1, 1 * cm))
+    elements.append(Spacer(1, 0.8 * cm))
 
     # -- Footer: certificate number + date + QR ----------------------------
     footer_data = [
         [
             Paragraph(
-                f"<b>Sertifikat raqami:</b><br/>{certificate_number}",
+                f"<b>Sertifikat raqami:</b><br/>{escape(certificate_number)}",
                 styles["detail"],
             ),
             Paragraph(
-                f"<b>Sana:</b><br/>{issued_at.strftime('%d.%m.%Y')}",
+                f"<b>Berilgan sana:</b><br/>{issued_at.strftime('%d.%m.%Y')}",
                 styles["detail"],
             ),
             _generate_qr_code(verify_url, size=80)
@@ -343,20 +409,28 @@ def generate_certificate_pdf(
     )
     elements.append(footer_table)
 
-    # -- Verification note --------------------------------------------------
-    elements.append(Spacer(1, 0.5 * cm))
+    # -- Verification note & explicit mock disclaimer -----------------------
+    elements.append(Spacer(1, 0.4 * cm))
     elements.append(
         Paragraph(
-            f"Sertifikatni tekshirish: {verify_url}",
+            f"Haqiqiylikni tekshirish: {escape(verify_url)}",
             styles["footer"],
         )
     )
-    elements.append(
-        Paragraph(
-            "Ona Tili & Adabiyot — Online Test & Learning Management System",
-            styles["footer"],
+    if rash_level:
+        elements.append(
+            Paragraph(
+                "ESLATMA: Ushbu hujjat GRANDEC ichki mock baholash sertifikati hisoblanadi va rasmiy davlat (UZBMB) sertifikati emas.",
+                styles["footer"],
+            )
         )
-    )
+    else:
+        elements.append(
+            Paragraph(
+                "GRANDEC — Online Test & Learning Management System",
+                styles["footer"],
+            )
+        )
 
     # -- Build PDF ----------------------------------------------------------
     doc.build(elements)

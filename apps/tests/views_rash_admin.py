@@ -25,7 +25,6 @@ from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.certificates.services.rash import (
     generate_rash_certificate,
-    rash_certificate_current,
     revoke_rash_certificate,
 )
 from apps.courses.models import StudentGroup
@@ -50,6 +49,7 @@ from apps.tests.rash_builder import (
 from apps.tests.rash_calibration import (
     approve_calibration,
     calibration_number,
+    estimate_rasch_calibration,
     item_diagnostics,
     objective_questions,
     store_calibration,
@@ -60,6 +60,7 @@ from apps.tests.rash_universal_import import (
     UniversalImportError,
     commit_universal_rash_import,
     export_rash_manifest,
+    inspect_rash_manifest,
     preview_universal_rash_import,
     rollback_universal_rash_import,
 )
@@ -126,12 +127,20 @@ def rash_builder_export_view(request, test_id: int):
 # ---------------------------------------------------------------------------
 
 
+MAX_IMPORT_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_KEY_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 def rash_import_preview_view(request):
     upload = request.FILES.get("file")
     key_upload = request.FILES.get("answer_key")
+    if upload and upload.size and upload.size > MAX_IMPORT_UPLOAD_BYTES:
+        return Response({"code": "file_too_large", "detail": "Fayl hajmi 25 MB dan oshmasligi kerak."}, status=400)
+    if key_upload and key_upload.size and key_upload.size > MAX_KEY_UPLOAD_BYTES:
+        return Response({"code": "key_too_large", "detail": "Javob kaliti fayli 2 MB dan oshmasligi kerak."}, status=400)
     json_payload = request.data.get("manifest") if isinstance(request.data.get("manifest"), dict) else None
     if isinstance(request.data.get("manifest"), str):
         try:
@@ -260,10 +269,14 @@ def panel_rash_package_calibrations_view(request, package_id: int):
     if request.method == "PATCH":
         # Update configurable/versioned scoring policy or record rubric approval
         updates: list[str] = []
-        if "scoring_policy" in request.data and isinstance(request.data["scoring_policy"], dict):
+        if "scoring_policy" in request.data:
+            if not isinstance(request.data["scoring_policy"], dict):
+                return Response({"code": "invalid_scoring_policy", "detail": "scoring_policy must be an object."}, status=400)
             package.scoring_policy = request.data["scoring_policy"]
-            # Validate immediately
-            resolve_scoring_policy(package)
+            try:
+                resolve_scoring_policy(package)
+            except ValueError as exc:
+                return Response({"code": "invalid_scoring_policy", "detail": str(exc)}, status=400)
             updates.append("scoring_policy")
         if request.data.get("approve_rubric") is True:
             ref = str(request.data.get("rubric_approval_reference") or "").strip()
@@ -335,12 +348,23 @@ def panel_rash_export_cohort_view(request, package_id: int):
     ).order_by("student_id", "completed_at", "pk")
 
     seen_students: set[int] = set()
-    observations = []
+    selected_attempts = []
     for att in attempts:
         if att.student_id in seen_students:
             continue
         seen_students.add(att.student_id)
-        answers = dict(StudentAnswer.objects.filter(attempt=att).values_list("question_id", "is_correct"))
+        selected_attempts.append(att)
+
+    answers_by_attempt: dict[int, dict[int, bool | None]] = {}
+    if selected_attempts:
+        for aid, qid, ok in StudentAnswer.objects.filter(
+            attempt_id__in=[a.pk for a in selected_attempts]
+        ).values_list("attempt_id", "question_id", "is_correct"):
+            answers_by_attempt.setdefault(aid, {})[qid] = ok
+
+    observations = []
+    for att in selected_attempts:
+        answers = answers_by_attempt.get(att.pk, {})
         items = {label: answers.get(qid) is True for qid, label in labels.items() if label}
         if set(items) == expected_labels:
             alias = hmac.new(key, f"rash-cohort:{package.pk}:{att.student_id}".encode(), hashlib.sha256).hexdigest()
@@ -578,9 +602,14 @@ def panel_rash_readiness_view(request):
 def rash_certificates_list_view(request):
     """List GRANDEC mock certificates scoped to student (own), teacher (assigned attempts), or admin (all)."""
     user = request.user
-    qs = Certificate.objects.filter(rash_revision__isnull=False).select_related(
-        "student", "test", "result", "rash_revision", "rash_revision__calibration",
-    ).order_by("-issued_at", "-pk")
+    qs = (
+        Certificate.objects.filter(rash_revision__isnull=False)
+        .select_related(
+            "student", "test", "result", "result__attempt", "rash_revision", "rash_revision__calibration",
+        )
+        .prefetch_related("result__rash_revisions__calibration")
+        .order_by("-issued_at", "-pk")
+    )
 
     if _require_superuser(user):
         pass
@@ -591,7 +620,24 @@ def rash_certificates_list_view(request):
 
     rows = []
     for cert in qs[:100]:
-        current = rash_certificate_current(cert)
+        revs = list(cert.result.rash_revisions.all())
+        latest = revs[0] if revs else None
+        qualifies = bool(
+            latest
+            and latest.state == "final"
+            and latest.level
+            and latest.calibration_id
+            and latest.calibration.approved_at
+            and not latest.calibration.synthetic
+        )
+        current = bool(
+            cert.status == Certificate.Status.GENERATED
+            and not cert.result.certificate_withheld
+            and qualifies
+            and latest.pk == cert.rash_revision_id
+            and cert.result.attempt_id is not None
+            and not cert.result.attempt.voided_at
+        )
         rows.append({
             "id": cert.pk,
             "certificate_number": cert.certificate_number,
@@ -659,7 +705,9 @@ def rash_teacher_workspace_view(request):
     user = request.user
     is_admin = _require_superuser(user)
 
-    my_exams_qs = Test.objects.filter(subject="uzbek")
+    my_exams_qs = Test.objects.filter(subject="uzbek").annotate(
+        annotated_questions_count=Count("questions", distinct=True),
+    )
     if not is_admin:
         my_exams_qs = my_exams_qs.filter(created_by=user)
     my_exams = [
@@ -669,7 +717,7 @@ def rash_teacher_workspace_view(request):
             "status": t.status,
             "mode": getattr(getattr(t, "rash_package", None), "mode", None),
             "revision": getattr(getattr(t, "rash_package", None), "revision", None),
-            "questions_count": t.questions.count(),
+            "questions_count": t.annotated_questions_count,
             "updated_at": t.updated_at.isoformat() if t.updated_at else None,
         }
         for t in my_exams_qs.select_related("rash_package").order_by("-updated_at")[:50]
@@ -692,7 +740,9 @@ def rash_teacher_workspace_view(request):
         for hw in hw_qs.order_by("-created_at")[:50]
     ]
 
-    groups_qs = StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE)
+    groups_qs = StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE).annotate(
+        active_student_count=Count("students", filter=Q(students__is_active=True), distinct=True),
+    )
     if not is_admin:
         groups_qs = groups_qs.filter(teacher=user)
     my_groups = [
@@ -700,7 +750,7 @@ def rash_teacher_workspace_view(request):
             "id": g.pk,
             "name": g.name,
             "subject": g.subject,
-            "student_count": g.students.filter(is_active=True).count(),
+            "student_count": g.active_student_count,
             "telegram_connected": bool(g.telegram_chat_id and g.telegram_chat_id < 0 and g.telegram_check_status == "connected"),
         }
         for g in groups_qs.order_by("name")[:50]
@@ -769,3 +819,294 @@ def rash_teacher_workspace_view(request):
         "pending_online_essays": pending_online_essays,
         "pending_external_claims": pending_external_claims,
     })
+
+
+# ---------------------------------------------------------------------------
+# Smart RASH Builder 2.1: Validation Inspector & Question Bank (§4)
+# ---------------------------------------------------------------------------
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def rash_builder_inspect_view(request):
+    """Run the structured Examination Validation Inspector on a builder manifest."""
+    data = request.data if isinstance(request.data, dict) else {}
+    manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else data
+    mode = str(data.get("mode") or manifest.get("mode") or "practice").strip().lower()
+    report = inspect_rash_manifest({**manifest, "mode": mode})
+    return Response(report)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def rash_builder_question_bank_view(request):
+    """Search teacher-authorized Uzbek RASH questions for insertion into Smart RASH Builder 2.1."""
+    q_query = str(request.query_params.get("q") or "").strip()
+    topic = str(request.query_params.get("topic") or "").strip().lower()
+    kind = str(request.query_params.get("kind") or "").strip().lower()
+    try:
+        limit = min(50, max(1, int(request.query_params.get("limit") or 25)))
+    except (TypeError, ValueError):
+        limit = 25
+
+    allowed_tests = studio_svc.teacher_tests(request.user).filter(subject="uzbek")
+    qs = (
+        Question.objects.filter(test__in=allowed_tests)
+        .select_related("test", "reading_passage")
+        .prefetch_related("choices")
+        .order_by("-test__updated_at", "position", "pk")
+    )
+    if q_query:
+        qs = qs.filter(Q(text__icontains=q_query) | Q(explanation__icontains=q_query) | Q(test__title__icontains=q_query))
+
+    items: list[dict[str, Any]] = []
+    for question in qs[:200]:
+        cfg = question.config or {}
+        q_topic = str(cfg.get("topic") or "").strip()
+        if topic and q_topic.lower() != topic:
+            continue
+        choices_list = list(question.choices.all())
+        if question.question_type == Question.QuestionType.TEXT_MATCH:
+            q_kind = "short_answer"
+        elif len(choices_list) == 6 or cfg.get("rash_kind") == "matching":
+            q_kind = "matching"
+        else:
+            q_kind = "single_choice"
+        if kind and q_kind != kind:
+            continue
+
+        correct_choice = next((c for c in choices_list if c.is_correct), None)
+        letters = "ABCDEF"
+        choice_labels = [
+            {"label": letters[i] if i < len(letters) else str(i + 1), "text": c.text}
+            for i, c in enumerate(choices_list[:6])
+        ]
+        correct_label = ""
+        if correct_choice is not None:
+            idx = choices_list.index(correct_choice)
+            correct_label = letters[idx] if idx < len(letters) else ""
+        accepted_answers = [
+            part.strip()
+            for part in (question.correct_text or "").split("|")
+            if part.strip()
+        ]
+        items.append({
+            "id": question.pk,
+            "test_id": question.test_id,
+            "test_title": question.test.title,
+            "rash_label": str(cfg.get("rash_label") or question.position),
+            "kind": q_kind,
+            "topic": q_topic,
+            "text": question.text,
+            "choices": choice_labels,
+            "correct_choice": correct_label,
+            "correct_answers": accepted_answers,
+            "explanation": question.explanation or "",
+            "passage_title": question.reading_passage.title if question.reading_passage_id else "",
+            "fragment": str(cfg.get("rash_fragment") or ""),
+        })
+        if len(items) >= limit:
+            break
+
+    return Response({"count": len(items), "results": items})
+
+
+# ---------------------------------------------------------------------------
+# Calibration Engine 2.0: 1PL Rasch JMLE Estimation from Cohort (§8)
+# ---------------------------------------------------------------------------
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_estimate_calibration_view(request, package_id: int):
+    """Estimate a draft 1PL Rasch JMLE calibration from a package's real cohort or supplied observations.
+
+    Stores the result as an UNAPPROVED draft RashCalibration; superuser review
+    and explicit approval remain mandatory before any student score is affected.
+    """
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    package = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+    data = request.data if isinstance(request.data, dict) else {}
+
+    version = str(data.get("version") or f"jmle-{timezone.now().strftime('%Y%m%d-%H%M')}").strip()
+    reference = str(
+        data.get("reference")
+        or f"GRANDEC 1PL JMLE cohort calibration for {package.identifier} r{package.revision}"
+    ).strip()
+    synthetic = bool(data.get("synthetic", False))
+
+    if not version or len(version) > 45 or not 12 <= len(reference) <= 500:
+        return Response(
+            {"code": "invalid_calibration", "detail": "Version (<=45 chars) and reference (12–500 chars) are required."},
+            status=400,
+        )
+
+    questions = list(objective_questions(package))
+    labels = [q.config.get("rash_label") for q in questions if q.config.get("rash_label")]
+    expected_labels = set(labels)
+    if len(expected_labels) != 49:
+        return Response(
+            {"code": "invalid_package_items", "detail": f"Expected 49 objective fields, found {len(expected_labels)}."},
+            status=400,
+        )
+
+    supplied_obs = data.get("observations")
+    rows: list[dict[str, bool]] = []
+    if isinstance(supplied_obs, list) and supplied_obs:
+        for rec in supplied_obs:
+            items = rec.get("items") if isinstance(rec, dict) and "items" in rec else rec
+            if not isinstance(items, dict) or set(items) != expected_labels or any(type(v) is not bool for v in items.values()):
+                return Response(
+                    {"code": "invalid_observations", "detail": "Each observation must provide boolean outcomes for all 49 fields."},
+                    status=400,
+                )
+            rows.append(items)
+    else:
+        attempts = TestAttempt.objects.filter(
+            test_id=package.test_id,
+            is_preview=False,
+            voided_at__isnull=True,
+            status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
+        ).order_by("student_id", "completed_at", "pk")
+        seen_students: set[int] = set()
+        selected_attempts = []
+        for att in attempts:
+            if att.student_id in seen_students:
+                continue
+            seen_students.add(att.student_id)
+            selected_attempts.append(att)
+
+        answers_by_attempt: dict[int, dict[int, bool | None]] = {}
+        if selected_attempts:
+            for aid, qid, ok in StudentAnswer.objects.filter(
+                attempt_id__in=[a.pk for a in selected_attempts]
+            ).values_list("attempt_id", "question_id", "is_correct"):
+                answers_by_attempt.setdefault(aid, {})[qid] = ok
+
+        qid_to_label = {q.pk: q.config["rash_label"] for q in questions if q.config.get("rash_label")}
+        for att in selected_attempts:
+            answers = answers_by_attempt.get(att.pk, {})
+            items = {label: answers.get(qid) is True for qid, label in qid_to_label.items()}
+            if set(items) == expected_labels:
+                rows.append(items)
+
+    try:
+        estimated = estimate_rasch_calibration(rows, labels)
+        digest = hashlib.sha256(
+            json.dumps(
+                {
+                    "package_id": package.pk,
+                    "manifest_sha256": package.manifest_digest,
+                    "version": version,
+                    "difficulties": estimated["difficulties"],
+                    "eligible_count": estimated["eligible_count"],
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        payload = {
+            "version": version,
+            "dataset_digest": digest,
+            "reference": reference,
+            "mean": calibration_number(estimated["mean"], minimum=-40, maximum=40),
+            "standard_deviation": calibration_number(
+                estimated["standard_deviation"], minimum=Decimal("0.0000000001"), maximum=80
+            ),
+            "difficulties": estimated["difficulties"],
+            "eligible_count": estimated["eligible_count"],
+            "synthetic": synthetic,
+            "diagnostics": estimated["diagnostics"],
+        }
+        calibration = store_calibration(package.pk, payload)
+    except ValueError as exc:
+        return Response({"code": "estimation_failed", "detail": str(exc)}, status=400)
+
+    return Response(_serialize_calibration(calibration), status=201)
+
+
+# ---------------------------------------------------------------------------
+# Telegram Outbox Diagnostics & Safe Admin Retry (§15)
+# ---------------------------------------------------------------------------
+
+
+RASH_OUTBOX_EVENTS = (
+    OutboxMessage.Event.RASH_RESULT,
+    OutboxMessage.Event.RASH_REVIEW,
+    OutboxMessage.Event.RASH_CERTIFICATE,
+    OutboxMessage.Event.RASH_GROUP_SUMMARY,
+)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def panel_rash_telegram_outbox_view(request):
+    """Admin diagnostics for RASH Telegram outbox delivery state, errors, and retry status."""
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    status_filter = str(request.query_params.get("status") or "").strip().lower()
+    event_filter = str(request.query_params.get("event") or "").strip().lower()
+
+    base = OutboxMessage.objects.filter(event__in=RASH_OUTBOX_EVENTS)
+    counts = dict(base.values_list("status").annotate(n=Count("pk")))
+
+    qs = base.select_related("recipient").order_by("-created_at", "-pk")
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+    if event_filter:
+        qs = qs.filter(event=event_filter)
+
+    rows = [
+        {
+            "id": m.pk,
+            "event": m.event,
+            "status": m.status,
+            "recipient_id": m.recipient_id,
+            "recipient_email": m.recipient.email if m.recipient_id else "",
+            "dedup_key": m.dedup_key,
+            "attempts": m.attempts,
+            "max_attempts": m.max_attempts,
+            "last_error": m.last_error,
+            "external_id": m.external_id,
+            "next_attempt_at": m.next_attempt_at.isoformat() if m.next_attempt_at else None,
+            "sent_at": m.sent_at.isoformat() if m.sent_at else None,
+            "created_at": m.created_at.isoformat() if m.created_at else None,
+            "can_retry": m.status in (OutboxMessage.Status.DEAD, OutboxMessage.Status.SUPPRESSED, OutboxMessage.Status.PENDING),
+        }
+        for m in qs[:100]
+    ]
+    return Response({"counts_by_status": counts, "results": rows})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
+    """Safely re-queue a failed/dead/suppressed RASH outbox message for worker delivery."""
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    msg = get_object_or_404(OutboxMessage, pk=msg_id, event__in=RASH_OUTBOX_EVENTS)
+    if msg.status == OutboxMessage.Status.SENT:
+        return Response({"code": "already_sent", "detail": "Xabar allaqachon yuborilgan."}, status=409)
+    now = timezone.now()
+    msg.status = OutboxMessage.Status.PENDING
+    msg.attempts = 0
+    msg.next_attempt_at = now
+    msg.lease_owner = ""
+    msg.lease_expires_at = None
+    msg.last_error = ""
+    msg.save(update_fields=["status", "attempts", "next_attempt_at", "lease_owner", "lease_expires_at", "last_error"])
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=msg.pk,
+        action="rash.telegram_outbox_retry",
+        reason=str(request.data.get("reason") or "Manual admin retry")[:500],
+        details={"event": msg.event, "dedup_key": msg.dedup_key},
+    )
+    return Response({
+        "id": msg.pk,
+        "status": msg.status,
+        "attempts": msg.attempts,
+        "next_attempt_at": msg.next_attempt_at.isoformat(),
+    })
+

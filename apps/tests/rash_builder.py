@@ -185,6 +185,12 @@ def save_rash_builder_draft(
         raw_id = f"teacher-{actor.pk}-rash-{int(timezone.now().timestamp())}"
     if raw_id in RESERVED_PREMIUM_IDS:
         raise RashBuilderError("reserved_identifier", "Premium 1/2/5/6 identifikatorlari faqat egasi manifesti uchun band.")
+    if test is None and RashExamPackage.objects.filter(identifier=raw_id, mode=mode, superseded_at__isnull=True).exists():
+        base_id = raw_id[:48]
+        suffix_n = 2
+        while RashExamPackage.objects.filter(identifier=f"{base_id}-{suffix_n}", mode=mode, superseded_at__isnull=True).exists():
+            suffix_n += 1
+        raw_id = f"{base_id}-{suffix_n}"
 
     normalized = {
         **payload,
@@ -319,7 +325,13 @@ def save_rash_builder_draft(
             field_index += 1
             suffix = "ab"[sub_idx] if subparts else ""
             label = f"{num}{suffix}"
-            text = "\n".join((row["text"], f"{suffix}) {subparts[sub_idx]}")) if suffix else row["text"]
+            if suffix:
+                raw_sub = str(subparts[sub_idx]).strip()
+                if len(raw_sub) >= 2 and raw_sub[0].lower() == suffix and raw_sub[1] in (")", ".", ":"):
+                    raw_sub = raw_sub[2:].strip()
+                text = "\n".join((row["text"], f"{suffix}) {raw_sub}"))
+            else:
+                text = row["text"]
             q_cfg = {
                 "number": num,
                 "rash_label": label,
@@ -368,12 +380,13 @@ def save_rash_builder_draft(
             config={"number": 45, "rash_label": "45", "rash_revision": existing_pkg.revision, "rubric_version": RUBRIC_VERSION},
         )
 
+    exported = export_rash_manifest(test)
     return {
         "test_id": test.pk,
         "package_id": existing_pkg.pk if existing_pkg else None,
         "status": test.status,
-        "manifest": export_rash_manifest(test),
-        "validation": validate_universal_manifest(export_rash_manifest(test), allow_reserved_premium=False, require_complete_44=True),
+        "manifest": exported,
+        "validation": validate_universal_manifest(exported, allow_reserved_premium=False, require_complete_44=True),
     }
 
 

@@ -29,6 +29,8 @@ ROUNDING = Decimal("0.01")
 
 def scale_mock_result(responses, calibration, essay_assessments, *, policy=None):
     """Evaluate a fixed-item response vector and independently converted essay grades."""
+    from apps.tests.rash_policy import ALLOWED_ROUNDING_MODES
+
     resolved = policy if isinstance(policy, dict) and "levels" in policy else resolve_scoring_policy(None)
     theta = estimate_ability(responses, calibration.difficulties)
     if theta is None or set(responses) != set(calibration.difficulties) or None in responses.values():
@@ -42,10 +44,11 @@ def scale_mock_result(responses, calibration, essay_assessments, *, policy=None)
     final = (objective + essay) / 2
     level = next((level for minimum, level in resolved["levels"] if final >= minimum), "")
     quant = Decimal("1").scaleb(-resolved["decimal_places"])
+    rounding_mode = resolved.get("rounding_mode") or ALLOWED_ROUNDING_MODES.get(resolved.get("rounding", "ROUND_HALF_UP"), ROUND_HALF_UP)
     return {
-        "objective_standardized": objective.quantize(quant, rounding=ROUND_HALF_UP),
-        "essay_standardized": essay.quantize(quant, rounding=ROUND_HALF_UP),
-        "score": final.quantize(quant, rounding=ROUND_HALF_UP),
+        "objective_standardized": objective.quantize(quant, rounding=rounding_mode),
+        "essay_standardized": essay.quantize(quant, rounding=rounding_mode),
+        "score": final.quantize(quant, rounding=rounding_mode),
         "level": level,
     }
 
@@ -113,6 +116,17 @@ def update_rash_result(attempt_id, *, calibration_override=None):
             except ValueError:
                 logger.warning("RASH scale needs review for attempt %s with calibration %s.", attempt.pk, calibration.pk)
                 values["state"] = State.INVALID_SCALE
+    if package.mode == package.Mode.FULL and values["state"] in (
+        State.FINAL,
+        State.PENDING_CALIBRATION,
+        State.INVALID_SCALE,
+    ):
+        if attempt.status == TestAttempt.Status.PENDING_GRADING:
+            attempt.status = TestAttempt.Status.COMPLETED
+            attempt.save(update_fields=["status"])
+        if result.grading_status == "pending_grading":
+            result.grading_status = "graded"
+            result.save(update_fields=["grading_status"])
     if previous and all(getattr(previous, key) == value for key, value in values.items()):
         return previous
     revision = RashResultRevision.objects.create(result=result, number=previous.number + 1 if previous else 1, **values)
@@ -127,16 +141,47 @@ def update_rash_result(attempt_id, *, calibration_override=None):
 
 
 def preview_calibration_impact(calibration_id: int) -> dict:
-    """Simulate score and band changes on completed attempts without mutating any data."""
+    """Simulate score and band changes on completed attempts without mutating any data (batched, no N+1)."""
     calibration = RashCalibration.objects.select_related("package", "package__test").get(pk=calibration_id)
     package = calibration.package
     policy = resolve_scoring_policy(package)
     obj_qs = list(objective_questions(package))
-    results = Result.objects.filter(
-        test_id=package.test_id,
-        attempt__is_preview=False,
-        attempt__voided_at__isnull=True,
-    ).select_related("attempt").order_by("pk")
+    results = list(
+        Result.objects.filter(
+            test_id=package.test_id,
+            attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
+        )
+        .select_related("attempt")
+        .prefetch_related("rash_revisions")
+        .order_by("pk")
+    )
+    attempt_ids = [r.attempt_id for r in results if r.attempt_id]
+
+    answers_by_attempt: dict[int, dict[int, bool | None]] = {}
+    if attempt_ids:
+        for aid, qid, ok in StudentAnswer.objects.filter(attempt_id__in=attempt_ids).values_list(
+            "attempt_id", "question_id", "is_correct",
+        ):
+            answers_by_attempt.setdefault(aid, {})[qid] = ok
+
+    bridges_by_attempt = {
+        b.attempt_id: b
+        for b in ExamWrittenBridge.objects.filter(
+            attempt_id__in=attempt_ids, essay_submission__isnull=False,
+        ).select_related("essay_submission", "essay_submission__teacher_review")
+    }
+    sub_ids = [b.essay_submission_id for b in bridges_by_attempt.values() if b.essay_submission_id]
+    multi_by_sub: dict[int, list[Decimal]] = {}
+    if sub_ids:
+        for sid, score in EssayReviewerAssessment.objects.filter(
+            submission_id__in=sub_ids, rubric_version=RUBRIC_VERSION,
+        ).values_list("submission_id", "final_score"):
+            multi_by_sub.setdefault(sid, []).append(essay_score(score))
+    ext_by_attempt = {
+        ext.attempt_id: ext
+        for ext in RashExternalEssayScore.objects.filter(attempt_id__in=attempt_ids)
+    }
 
     before_bands: Counter[str] = Counter()
     after_bands: Counter[str] = Counter()
@@ -146,17 +191,29 @@ def preview_calibration_impact(calibration_id: int) -> dict:
     samples = []
 
     for res in results:
-        prev = res.rash_revisions.first()
+        revs = list(res.rash_revisions.all())
+        prev = revs[0] if revs else None
         before_level = prev.level if prev else ""
         before_score = str(prev.score) if prev and prev.score is not None else None
         before_bands[before_level or "none"] += 1
 
-        _state, _essay_raw, _essay_rev, reviewer_scores = _verified_essay(res.attempt)
+        reviewer_scores: list[Decimal] = []
+        bridge = bridges_by_attempt.get(res.attempt_id)
+        if bridge:
+            sub = bridge.essay_submission
+            rev = getattr(sub, "teacher_review", None)
+            if sub.status == EssaySubmission.Status.TEACHER_REVIEWED and rev and bridge.rubric_version == RUBRIC_VERSION:
+                reviewer_scores = multi_by_sub.get(sub.pk) or [essay_score(rev.final_score)]
+        else:
+            ext = ext_by_attempt.get(res.attempt_id)
+            if ext and ext.status == RashExternalEssayScore.Status.APPROVED:
+                reviewer_scores = [essay_score(ext.verified_score)]
+
         if not reviewer_scores:
             pending_essay_count += 1
             after_bands["pending_essay"] += 1
             continue
-        answers = dict(StudentAnswer.objects.filter(attempt_id=res.attempt_id).values_list("question_id", "is_correct"))
+        answers = answers_by_attempt.get(res.attempt_id, {})
         responses = {q.config["rash_label"]: answers.get(q.pk) is True for q in obj_qs}
         try:
             outcome = scale_mock_result(responses, calibration, reviewer_scores, policy=policy)
@@ -182,7 +239,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
         "calibration_id": calibration.pk,
         "version": calibration.version,
         "synthetic": calibration.synthetic,
-        "eligible_results": results.count(),
+        "eligible_results": len(results),
         "changed_count": changed_count,
         "pending_essay_count": pending_essay_count,
         "invalid_scale_count": invalid_scale_count,

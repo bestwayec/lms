@@ -142,6 +142,127 @@ def history(student, limit: int = 12) -> list[dict[str, Any]]:
     return rows
 
 
+def _student_rash_workspace_sections(student) -> dict[str, Any]:
+    from apps.courses.models import Homework
+    from apps.results.models import Certificate
+    from apps.tests.models import RashExamPackage, RashResultRevision, TestAttempt
+    from apps.tests.visibility import visible_tests
+
+    assigned_ids = set(
+        Homework.objects.filter(
+            test__subject=SUBJECT,
+            status=Homework.Status.ACTIVE,
+        )
+        .filter(
+            models_q_for_student_homework(student)
+        )
+        .values_list("test_id", flat=True)
+    )
+
+    visible_uzbek = list(
+        visible_tests(Test.objects.filter(subject=SUBJECT, status=Test.Status.PUBLISHED, is_active=True), student)
+        .select_related("rash_package")
+        .annotate(q_count=Count("questions", distinct=True))
+        .order_by("-created_at")[:60]
+    )
+    attempted_ids = set(
+        TestAttempt.objects.filter(student=student, is_preview=False, voided_at__isnull=True)
+        .exclude(access_source="revision")
+        .values_list("test_id", flat=True)
+    )
+
+    def _card(t: Test) -> dict[str, Any]:
+        pkg = getattr(t, "rash_package", None)
+        return {
+            "id": t.pk,
+            "title": t.title,
+            "questions": getattr(t, "q_count", 0),
+            "time_limit_minutes": t.time_limit_minutes,
+            "mode": pkg.mode if pkg else ("full" if t.assessment_category == Test.AssessmentCategory.FULL_MOCK else "practice"),
+            "is_assigned": t.pk in assigned_ids,
+            "is_pro": bool(t.access_type == Test.AccessType.PRO_ONLY or (pkg and pkg.source_origin == RashExamPackage.SourceOrigin.MANIFEST)),
+            "attempted": t.pk in attempted_ids,
+        }
+
+    cards = [_card(t) for t in visible_uzbek]
+    active_attempts = [
+        {
+            "attempt_id": a.pk,
+            "test_id": a.test_id,
+            "title": a.test.title,
+            "started_at": a.started_at.isoformat() if a.started_at else None,
+        }
+        for a in TestAttempt.objects.filter(
+            student=student,
+            test__subject=SUBJECT,
+            status=TestAttempt.Status.IN_PROGRESS,
+            is_preview=False,
+            voided_at__isnull=True,
+        )
+        .exclude(access_source="revision")
+        .select_related("test")
+        .order_by("-started_at")[:10]
+    ]
+    pending_reviews = [
+        {
+            "result_id": rev.result_id,
+            "attempt_id": rev.result.attempt_id,
+            "title": rev.result.test.title,
+            "state": rev.state,
+            "objective_raw": rev.objective_raw,
+            "created_at": rev.created_at.isoformat() if rev.created_at else None,
+        }
+        for rev in RashResultRevision.objects.filter(
+            result__student=student,
+            state__in=(
+                RashResultRevision.State.PENDING_ESSAY,
+                RashResultRevision.State.REJECTED_ESSAY,
+                RashResultRevision.State.PENDING_CALIBRATION,
+            ),
+        )
+        .select_related("result__test")
+        .order_by("-created_at", "-pk")[:15]
+    ]
+    # Keep only latest revision per result in pending_reviews
+    seen_res: set[int] = set()
+    dedup_pending = []
+    for row in pending_reviews:
+        if row["result_id"] not in seen_res:
+            seen_res.add(row["result_id"])
+            dedup_pending.append(row)
+
+    certificates = [
+        {
+            "id": c.pk,
+            "certificate_number": c.certificate_number,
+            "test_title": c.test.title,
+            "score": str(c.rash_revision.score) if c.rash_revision and c.rash_revision.score is not None else None,
+            "level": c.rash_revision.level if c.rash_revision else "",
+            "status": c.status,
+            "verify_url": f"/verify/{c.certificate_number}",
+            "download_url": f"/api/certificates/{c.pk}/download/",
+        }
+        for c in Certificate.objects.filter(student=student, rash_revision__isnull=False)
+        .select_related("test", "rash_revision")
+        .order_by("-issued_at", "-pk")[:20]
+    ]
+    return {
+        "assigned_exams": [c for c in cards if c["is_assigned"]],
+        "pro_exams": [c for c in cards if c["is_pro"] and not c["is_assigned"]],
+        "practice_exams": [c for c in cards if c["mode"] == "practice"],
+        "full_mock_exams": [c for c in cards if c["mode"] == "full"],
+        "active_attempts": active_attempts,
+        "pending_reviews": dedup_pending,
+        "certificates": certificates,
+    }
+
+
+def models_q_for_student_homework(student):
+    from django.db.models import Q
+
+    return Q(student=student) | Q(group__students=student, group__status="active")
+
+
 def uzbek_center(student) -> dict[str, Any]:
     learning = learning_overview(student, SUBJECT)
     hist = history(student)
@@ -159,12 +280,14 @@ def uzbek_center(student) -> dict[str, Any]:
         }
         for row in learning.get("weak_topics", [])[:5]
     ]
+    sections = _student_rash_workspace_sections(student)
     return {
         "subject": SUBJECT,
         "learning": learning,
         "areas": area_progress(learning["topics"]),
         "topics": list(TOPICS_BY_SUBJECT[SUBJECT]),
         "tracks": catalogue(student),
+        **sections,
         "essays": essay_progress(student),
         "history": hist,
         "raw_practice_history": [h for h in hist if h["score_kind"] == "raw_practice"],

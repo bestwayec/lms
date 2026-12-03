@@ -6,6 +6,26 @@ import { api } from '../lib/api';
 import { RashApi, type MistakeVaultData } from '../lib/rash';
 
 type TestCard = { id: number; title: string; questions: number; time_limit_minutes: number; attempted: boolean };
+type RashLibraryCard = TestCard & { mode: string; is_assigned: boolean; is_pro: boolean };
+type ActiveAttemptRow = { attempt_id: number; test_id: number; title: string; started_at: string | null };
+type PendingReviewRow = {
+  result_id: number;
+  attempt_id: number | null;
+  title: string;
+  state: string;
+  objective_raw: number | null;
+  created_at: string | null;
+};
+type StudentCertRow = {
+  id: number;
+  certificate_number: string;
+  test_title: string;
+  score: string | null;
+  level: string;
+  status: string;
+  verify_url: string;
+  download_url: string;
+};
 type Track = { key: string; category: string; count: number; tests: TestCard[] };
 type Area = { area: string; correct: number; answered: number; accuracy: number };
 type HistoryRow = {
@@ -32,6 +52,13 @@ type Center = {
   };
   areas: Area[];
   tracks: Track[];
+  assigned_exams?: RashLibraryCard[];
+  pro_exams?: RashLibraryCard[];
+  practice_exams?: RashLibraryCard[];
+  full_mock_exams?: RashLibraryCard[];
+  active_attempts?: ActiveAttemptRow[];
+  pending_reviews?: PendingReviewRow[];
+  certificates?: StudentCertRow[];
   essays: {
     graded_count: number;
     criteria: { criterion: number; name: string; average: number; count: number; maximum: number }[];
@@ -47,6 +74,8 @@ type Center = {
   profiles: Record<string, { version: string; status: string; tasks: number; minutes: number }>;
 };
 
+type LibraryTab = 'assigned' | 'pro' | 'practice' | 'full_mock' | 'active' | 'pending' | 'certificates';
+
 const TOOLS = [
   { key: 'essay', to: '/essays/studio' },
   { key: 'omr', to: '/tests/scan-omr' },
@@ -55,27 +84,41 @@ const TOOLS = [
   { key: 'path', to: '/learning' },
 ];
 
-/** Ona tili va adabiyot RASH center: calibrated vs raw history, essay criteria, recommendations, and Mistake Notebook. */
+/** Ona tili va adabiyot RASH 1.1 Student Center: separated library, active/pending/certificates, calibrated vs raw history, and Mistake Notebook 2.0 with transparent spaced review. */
 export default function UzbekCenter() {
   const { t } = useLang();
   const navigate = useNavigate();
   const [data, setData] = useState<Center>();
   const [error, setError] = useState('');
 
-  // Mistake Notebook state
+  // Student RASH Library 2.0 state
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('assigned');
+  const [librarySearch, setLibrarySearch] = useState('');
+
+  // Mistake Notebook 2.0 state
   const [vault, setVault] = useState<MistakeVaultData | null>(null);
   const [topicFilter, setTopicFilter] = useState('');
   const [examFilter, setExamFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'unresolved' | 'bookmarked' | 'resolved' | 'all'>('unresolved');
+  const [statusFilter, setStatusFilter] = useState<'unresolved' | 'due' | 'bookmarked' | 'resolved' | 'all'>('unresolved');
   const [retryBusy, setRetryBusy] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
 
   useEffect(() => {
     let current = true;
     api<Center>('/api/v1/subjects/uzbek/center/')
-      .then((r) => { if (current) setData(r); })
-      .catch((e: unknown) => { if (current) setError(e instanceof Error ? e.message : t('error')); });
-    return () => { current = false; };
+      .then((r) => {
+        if (!current) return;
+        setData(r);
+        if ((r.assigned_exams?.length ?? 0) === 0 && (r.practice_exams?.length ?? 0) > 0) {
+          setLibraryTab('practice');
+        }
+      })
+      .catch((e: unknown) => {
+        if (current) setError(e instanceof Error ? e.message : t('error'));
+      });
+    return () => {
+      current = false;
+    };
   }, [t]);
 
   const loadMistakes = useCallback(() => {
@@ -96,6 +139,20 @@ export default function UzbekCenter() {
   const toggleMistakeFlag = async (questionId: number, patch: { is_bookmarked?: boolean; is_resolved?: boolean }) => {
     try {
       await RashApi.mistakeAction(questionId, patch);
+      loadMistakes();
+    } catch {
+      setVaultMsg(t('error_retry'));
+    }
+  };
+
+  const recordSpacedReview = async (questionId: number, remembered: boolean) => {
+    try {
+      const res = await RashApi.recordMistakeReview(questionId, remembered);
+      setVaultMsg(
+        remembered
+          ? `${t('rash_spaced_advanced', 'Takrorlash jadvali yangilandi')}: Box ${res.box} (${res.interval_days} ${t('days_short', 'kun')})`
+          : `${t('rash_spaced_reset', 'Qayta mashq qutisiga qaytarildi')}: Box 1 (1 ${t('days_short', 'kun')})`,
+      );
       loadMistakes();
     } catch {
       setVaultMsg(t('error_retry'));
@@ -129,6 +186,10 @@ export default function UzbekCenter() {
   const calibratedHistory = data?.calibrated_grade_history ?? [];
   const rawHistory = data?.raw_practice_history ?? data?.history ?? [];
 
+  const qLower = librarySearch.trim().toLowerCase();
+  const filterCards = (cards?: RashLibraryCard[]) =>
+    (cards ?? []).filter((c) => !qLower || c.title.toLowerCase().includes(qLower));
+
   return (
     <div className="uzc-page">
       <header className="uzc-head">
@@ -146,6 +207,125 @@ export default function UzbekCenter() {
       {!data && !error && <p role="status">{t('loading')}</p>}
 
       {data && <>
+        {/* Student RASH 2.0 Separated Library & Status Center */}
+        <section className="card" style={{ marginBottom: 16 }} aria-labelledby="uzc-rash-library">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+            <h2 id="uzc-rash-library">{t('rash_student_library', 'RASH Imtihonlar Kutubxonasi')}</h2>
+            <input
+              type="search"
+              value={librarySearch}
+              onChange={(e) => setLibrarySearch(e.target.value)}
+              placeholder={t('rash_search_exams', 'Imtihon qidirish...')}
+              style={{ minWidth: 210 }}
+            />
+          </div>
+          <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+            {(
+              [
+                ['assigned', data.assigned_exams?.length ?? 0, 'Biriktirilgan'],
+                ['pro', data.pro_exams?.length ?? 0, 'PRO'],
+                ['practice', data.practice_exams?.length ?? 0, 'RASH Mashq'],
+                ['full_mock', data.full_mock_exams?.length ?? 0, 'To‘liq RASH Sinov'],
+                ['active', data.active_attempts?.length ?? 0, 'Faol urinishlar'],
+                ['pending', data.pending_reviews?.length ?? 0, 'Tekshiruv kutilmoqda'],
+                ['certificates', data.certificates?.length ?? 0, 'Sertifikatlar'],
+              ] as [LibraryTab, number, string][]
+            ).map(([key, count, fallback]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={libraryTab === key}
+                className={`btn sm ${libraryTab === key ? 'primary' : 'secondary'}`}
+                onClick={() => setLibraryTab(key)}
+              >
+                {t(`rash_lib_tab_${key}`, fallback)} ({count})
+              </button>
+            ))}
+          </div>
+
+          {(libraryTab === 'assigned' || libraryTab === 'pro' || libraryTab === 'practice' || libraryTab === 'full_mock') && (() => {
+            const list =
+              libraryTab === 'assigned'
+                ? filterCards(data.assigned_exams)
+                : libraryTab === 'pro'
+                  ? filterCards(data.pro_exams)
+                  : libraryTab === 'practice'
+                    ? filterCards(data.practice_exams)
+                    : filterCards(data.full_mock_exams);
+            return list.length === 0 ? (
+              <p className="muted small">{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
+            ) : (
+              <ul className="uzc-tests">
+                {list.map((exam) => (
+                  <li key={exam.id}>
+                    <Link to={`/tests/${exam.id}`}>{exam.title}</Link>
+                    <span className="muted small">
+                      {exam.mode === 'full' ? t('rash_mode_full', 'To‘liq RASH') : t('rash_mode_practice', 'RASH Mashq')}
+                      {' · '}{exam.questions} {t('questions', 'savol')}
+                      {exam.time_limit_minutes > 0 && ` · ${exam.time_limit_minutes} ${t('minutes_short', 'min')}`}
+                      {exam.attempted && ` · ${t('uzc_attempted', 'taken')}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+
+          {libraryTab === 'active' && (
+            (data.active_attempts?.length ?? 0) === 0 ? (
+              <p className="muted small">{t('rash_no_active_attempts', 'Hozircha davom etayotgan urinishlar yo‘q.')}</p>
+            ) : (
+              <ul className="uzc-tests">
+                {data.active_attempts!.map((attRow) => (
+                  <li key={attRow.attempt_id}>
+                    <Link to={`/take/${attRow.attempt_id}`}><strong>{attRow.title}</strong></Link>
+                    <Link className="btn sm primary" to={`/take/${attRow.attempt_id}`}>
+                      {t('rash_resume_exam', 'Davom ettirish')} →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+
+          {libraryTab === 'pending' && (
+            (data.pending_reviews?.length ?? 0) === 0 ? (
+              <p className="muted small">{t('rash_no_pending_reviews', 'Tekshirilishini kutayotgan natijalar yo‘q.')}</p>
+            ) : (
+              <ul className="uzc-tests">
+                {data.pending_reviews!.map((pr) => (
+                  <li key={pr.result_id}>
+                    <Link to={`/results/${pr.result_id}`}>{pr.title}</Link>
+                    <span className="muted small">
+                      {pr.state} {pr.objective_raw !== null ? `· ${pr.objective_raw}/49` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+
+          {libraryTab === 'certificates' && (
+            (data.certificates?.length ?? 0) === 0 ? (
+              <p className="muted small">{t('rash_certs_empty', 'Hozircha tasdiqlangan GRANDEC mock sertifikatlari mavjud emas.')}</p>
+            ) : (
+              <ul className="uzc-tests">
+                {data.certificates!.map((c) => (
+                  <li key={c.id}>
+                    <div>
+                      <strong>{c.test_title}</strong> · <code>{c.certificate_number}</code> ({c.score ?? '—'} {c.level})
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <Link className="btn sm secondary" to={c.verify_url}>{t('verify', 'Tekshirish')}</Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+        </section>
+
         <section className="uzc-tracks" aria-label={t('uzc_tracks', 'Exam tracks')}>
           {data.tracks.map((track) => (
             <article key={track.key} className="card uzc-track">
@@ -307,15 +487,15 @@ export default function UzbekCenter() {
           </section>
         </div>
 
-        {/* Student Mistake Notebook (§10) */}
+        {/* Student Mistake Notebook 2.0 (Transparent Spaced Review + Isolated Retry) */}
         <section className="card" style={{ marginTop: 16 }} aria-labelledby="uzc-mistakes">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h2 id="uzc-mistakes">{t('rash_mistake_notebook', 'Xatolar Daftari (Mistake Notebook)')}</h2>
+              <h2 id="uzc-mistakes">{t('rash_mistake_notebook', 'Xatolar Daftari 2.0 (Mistake Notebook)')}</h2>
               <p className="muted small">
                 {t(
                   'rash_mistake_notebook_hint',
-                  'Noto‘g‘ri va javobsiz qolgan savollar avtomatik yig‘iladi. Qayta ishlash rejimi asl natija va sertifikat ballini o‘zgartirmaydi.',
+                  'Noto‘g‘ri va javobsiz qolgan savollar avtomatik yig‘iladi. Leitner oraliq takrorlash (1/3/7/14/30 kun) va qayta ishlash asl natija va sertifikat ballini o‘zgartirmaydi.',
                 )}
               </p>
             </div>
@@ -336,6 +516,7 @@ export default function UzbekCenter() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, marginBottom: 12 }}>
                 <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
                   <option value="unresolved">{t('rash_mistakes_unresolved', 'Hal qilinmagan')} ({vault.unresolved_count})</option>
+                  <option value="due">{t('rash_mistakes_due', 'Takrorlash vaqti kelgan')} ({vault.due_count ?? 0})</option>
                   <option value="bookmarked">{t('rash_mistakes_bookmarked', 'Saqlangan')} ({vault.bookmarked_count})</option>
                   <option value="resolved">{t('rash_mistakes_resolved', 'Hal qilingan')} ({vault.resolved_count})</option>
                   <option value="all">{t('all', 'Barchasi')}</option>
@@ -370,14 +551,33 @@ export default function UzbekCenter() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                         <strong className="small">
                           #{m.rash_label || m.question_number} · {m.test_title} · {m.topic}
+                          {m.box !== undefined && (
+                            <span className="muted">
+                              {' '}· Box {m.box} ({m.interval_days ?? 1}d{m.is_due ? ' · due' : ''})
+                            </span>
+                          )}
                         </strong>
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className={`btn sm ${m.is_bookmarked ? 'primary' : 'secondary'}`}
                             onClick={() => void toggleMistakeFlag(m.question_id, { is_bookmarked: !m.is_bookmarked })}
                           >
                             {m.is_bookmarked ? '★' : '☆'} {t('rash_bookmark', 'Saqlash')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm secondary"
+                            onClick={() => void recordSpacedReview(m.question_id, true)}
+                          >
+                            ✓ {t('rash_remembered_btn', 'Esladim')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm secondary"
+                            onClick={() => void recordSpacedReview(m.question_id, false)}
+                          >
+                            ↻ {t('rash_needs_practice_btn', 'Qayta mashq')}
                           </button>
                           <button
                             type="button"

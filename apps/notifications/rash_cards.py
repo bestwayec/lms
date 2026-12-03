@@ -75,8 +75,14 @@ def render_rash_card(msg, lang, open_buttons):
     lines.append(f"{tr('correct_answers', lang)}: {latest.objective_raw}/{result.total_questions}")
     if latest.essay_raw is not None:
         lines.append(f"{tr('rash_verified_essay', lang)}: {latest.essay_raw}/24")
+    elif latest.state in (RashResultRevision.State.PENDING_ESSAY, RashResultRevision.State.REJECTED_ESSAY):
+        lines.append(tr("rash_essay_pending_line", lang))
     if latest.state == RashResultRevision.State.FINAL:
         lines.append(f"{tr('final_score', lang)}: {latest.score} {latest.level}")
+        if student_recipient:
+            active_cert = Certificate.objects.filter(result=result, rash_revision=latest).first()
+            if active_cert and rash_certificate_current(active_cert):
+                lines.append(f"{tr('rash_cert_number_line', lang)}: {html.escape(active_cert.certificate_number)}")
     path = f"/results/{result.pk}" if student_recipient else f"/tests/{result.test_id}/gradebook"
     if msg.event == Event.RASH_REVIEW:
         bridge = ExamWrittenBridge.objects.filter(attempt=result.attempt, essay_submission__isnull=False).first()
@@ -115,8 +121,9 @@ def _group_summary_data(assignment_id, teacher_id):
         if res.student_id in latest:
             continue
         latest[res.student_id] = (float(res.score or 0), res.attempt_id)
-        rev = res.rash_revisions.first()
-        if rev and rev.state in ("pending_essay", "calibration_pending"):
+        revs = list(res.rash_revisions.all())
+        rev = revs[0] if revs else None
+        if rev and rev.state in ("pending_essay", "rejected_essay", "calibration_pending", "scale_review_pending"):
             pending_reviews += 1
     total, completed = members.count(), len(latest)
     # A score average for one or two readers discloses individual performance.
@@ -164,8 +171,8 @@ def render_group_summary(msg, lang):
     body = tr("rash_group_summary", lang, completed=completed, total=total, average=average)
     extra: list[str] = []
     if msg.payload.get("include_pending", True) and pending_reviews:
-        extra.append(f"Pending reviews: {pending_reviews}")
+        extra.append(tr("rash_pending_reviews", lang, count=pending_reviews))
     if msg.payload.get("include_topics", True) and top_topics:
-        extra.append("Commonly missed topics: " + ", ".join(html.escape(t) for t in top_topics))
+        extra.append(tr("rash_missed_topics", lang, topics=", ".join(html.escape(t) for t in top_topics)))
     suffix = ("\n" + "\n".join(extra)) if extra else ""
     return assignment.group.telegram_chat_id, Card(f"{title}\n{group}\n\n{body}{suffix}", [])

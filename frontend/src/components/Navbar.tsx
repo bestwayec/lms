@@ -74,15 +74,15 @@ export default function Navbar({
       }}
     >
       <div className="topbar-inner w-full flex items-center justify-between gap-2 md:gap-3 min-w-0">
-        {/* Left: Sidebar collapse (desktop) + mobile menu/brand. It may shrink so
-            a long page title truncates instead of pushing the theme/avatar
-            buttons off a 320–360px screen. */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-none">
+        {/* Left: Sidebar collapse (desktop) + mobile menu/brand + tablet/context title.
+            Keeps flex-1 min-w-0 whenever the inline SubjectSwitcher is not active so long
+            titles truncate cleanly instead of colliding with right-hand controls. */}
+        <div className={`flex items-center gap-2 min-w-0 gx-topbar-left ${showSubjectSwitcher ? 'gx-topbar-left--with-switcher' : 'flex-1'}`}>
           {onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+              className="hidden md:inline-flex shrink-0 items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
               aria-label={sidebarCollapsed ? 'Yon menyuni ochish' : 'Yon menyuni yig‘ish'}
               aria-expanded={!sidebarCollapsed}
               title={sidebarCollapsed ? 'Yon menyuni ochish' : 'Yon menyuni yig‘ish'}
@@ -95,7 +95,7 @@ export default function Navbar({
             <button
               type="button"
               onClick={onOpenMenu}
-              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+              className="md:hidden shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
               aria-label={t('nav_menu_label', 'Menyuni ochish')}
             >
               <Menu size={19} />
@@ -106,7 +106,7 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="md:hidden p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-800/50"
+              className="md:hidden shrink-0 p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-800/50"
               aria-label="Orqaga qaytish"
             >
               <ArrowLeft size={19} />
@@ -124,20 +124,23 @@ export default function Navbar({
             </span>
           </Link>
 
-          {/* Desktop context title when student SubjectSwitcher is intentionally hidden */}
-          {!showSubjectSwitcher && (
-            <div className="hidden md:flex items-center gap-2.5 min-w-0">
-              <span className="g-badge g-badge--info">{WORKSPACE_LABELS[workspace]}</span>
-              <span className="font-extrabold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
-                {pageTitle}
+          {/* Desktop/tablet context title: always visible on md+ when SubjectSwitcher is hidden,
+              and shown on 768..1279px tablets while SubjectSwitcher lives in the rail below */}
+          <div className={`gx-topbar-context ${showSubjectSwitcher ? 'gx-topbar-context--tablet' : 'gx-topbar-context--always'} items-center gap-2.5 min-w-0`}>
+            {!showSubjectSwitcher && (
+              <span className="gx-topbar-ws-badge shrink-0 whitespace-nowrap g-badge g-badge--info">
+                {WORKSPACE_LABELS[workspace]}
               </span>
-            </div>
-          )}
+            )}
+            <span className="font-extrabold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
+              {pageTitle}
+            </span>
+          </div>
         </div>
 
-        {/* Center: Student Subject Switcher ONLY in Student / subject study contexts */}
+        {/* Center: Student Subject Switcher inline only on wide desktop (>=1280px), where sidebar + controls leave sufficient room */}
         {showSubjectSwitcher && (
-          <div className="hidden md:flex items-center justify-center flex-1 min-w-0 max-w-xl mx-auto">
+          <div className="gx-topbar-switcher items-center justify-center flex-1 min-w-0 mx-auto">
             <SubjectSwitcher size="sm" variant="pill" />
           </div>
         )}

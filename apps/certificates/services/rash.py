@@ -78,7 +78,8 @@ def generate_rash_certificate(result):
     base_url = settings.SITE_URL.rstrip("/")
     verify_url = f"{base_url}/certificates/verify/{cert.certificate_number}/"
     pdf = generate_certificate_pdf(
-        certificate_number=cert.certificate_number, student_full_name=result.student.get_full_name(),
+        certificate_number=cert.certificate_number,
+        student_full_name=result.student.get_full_name() or result.student.email,
         course_title=result.course.title, test_title=result.test.title, percentage=float(revision.score),
         issued_at=cert.issued_at, verify_url=verify_url, rash_level=revision.level,
     )

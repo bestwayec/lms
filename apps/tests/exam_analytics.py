@@ -323,6 +323,102 @@ def _rash_group_summary(test: Test, status: dict[str, Any], finished: list[TestA
     }
 
 
+def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[TestAttempt]) -> dict[str, Any]:
+    """Student-by-question performance matrix supporting correct, incorrect, unanswered, and partial_multipart (40-44 a/b)."""
+    questions = list(
+        test.questions.exclude(question_type=Question.QuestionType.WRITTEN)
+        .select_related("section")
+        .order_by("position", "pk")
+    )
+    # Group questions by logical number (merging 40a + 40b into question 40 for multipart awareness)
+    grouped_nums: dict[str, list[Question]] = {}
+    num_order: list[str] = []
+    for idx, q in enumerate(questions, start=1):
+        cfg = q.config or {}
+        base_num = str(cfg.get("number") or idx)
+        if base_num not in grouped_nums:
+            grouped_nums[base_num] = []
+            num_order.append(base_num)
+        grouped_nums[base_num].append(q)
+
+    attempt_ids = [a.pk for a in finished]
+    ans_map: dict[tuple[int, int], tuple[bool | None, bool]] = {}
+    if attempt_ids:
+        for ans in StudentAnswer.objects.filter(attempt_id__in=attempt_ids).prefetch_related("selected_choices"):
+            has_val = bool(list(ans.selected_choices.all())) or bool((ans.text_answer or "").strip())
+            ans_map[(ans.attempt_id, ans.question_id)] = (ans.is_correct, has_val)
+
+    columns = [
+        {
+            "number": n,
+            "is_multipart": len(grouped_nums[n]) > 1,
+            "topic": (grouped_nums[n][0].config or {}).get("topic", ""),
+            "question_ids": [q.pk for q in grouped_nums[n]],
+        }
+        for n in num_order
+    ]
+
+    rows = []
+    support_students = []
+    for s in status["students"]:
+        aid = s.get("attempt_id")
+        if not aid or aid not in {a.pk for a in finished}:
+            continue
+        cells: dict[str, str] = {}
+        correct_total = 0
+        fields_total = len(questions)
+        for n in num_order:
+            qs = grouped_nums[n]
+            states = []
+            for q in qs:
+                ok, has_val = ans_map.get((aid, q.pk), (None, False))
+                if not has_val:
+                    states.append("unanswered")
+                elif ok is True:
+                    states.append("correct")
+                    correct_total += 1
+                else:
+                    states.append("incorrect")
+            if len(states) == 1:
+                cells[n] = states[0]
+            else:
+                if all(st == "correct" for st in states):
+                    cells[n] = "correct"
+                elif all(st == "unanswered" for st in states):
+                    cells[n] = "unanswered"
+                elif any(st == "correct" for st in states):
+                    cells[n] = "partial_multipart"
+                else:
+                    cells[n] = "incorrect"
+        pct = round(100.0 * correct_total / fields_total, 1) if fields_total else 0.0
+        rows.append({
+            "student_id": s["student_id"],
+            "student": s["student"],
+            "attempt_id": aid,
+            "correct": correct_total,
+            "total": fields_total,
+            "accuracy": pct,
+            "rash": s.get("rash"),
+            "cells": cells,
+        })
+        if pct < 60.0:
+            support_students.append({
+                "student_id": s["student_id"],
+                "student": s["student"],
+                "attempt_id": aid,
+                "accuracy": pct,
+                "correct": correct_total,
+                "total": fields_total,
+            })
+
+    support_students.sort(key=lambda item: item["accuracy"])
+    return {
+        "columns": columns,
+        "rows": rows,
+        "students_needing_support": support_students[:25],
+    }
+
+
 def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     from apps.tests.rash_policy import package_for
     from apps.tests.studio_service import item_analysis
@@ -336,6 +432,12 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     base["most_missed"] = most_missed(base["items"])
     if package_for(test) is not None:
         base["rash_summary"] = _rash_group_summary(test, status, finished)
+    matrix_data = _student_question_matrix(test, status, finished)
+    base["student_question_matrix"] = {
+        "columns": matrix_data["columns"],
+        "rows": matrix_data["rows"],
+    }
+    base["students_needing_support"] = matrix_data["students_needing_support"]
     return base
 
 
@@ -395,7 +497,7 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         book = Workbook()
         sheet = book.active
         sheet.title = "Report"
-        sheet.append([title[:200]])
+        sheet.append(safe_row([title[:200]]))
         sheet.append(header)
         for row in rows:
             sheet.append(safe_row(row))
@@ -409,25 +511,32 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         book.save(out)
         return out.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "pdf":
+        from xml.sax.saxutils import escape as xml_escape
+
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from apps.results.services.pdf_service import ensure_unicode_fonts
 
+        font_regular, font_bold = ensure_unicode_fonts()
         out = io.BytesIO()
         doc = SimpleDocTemplate(out, pagesize=landscape(A4), title=title[:200])
         styles = getSampleStyleSheet()
-        cell = styles["BodyText"]
-        cell.fontSize = 8
-        story = [Paragraph(title[:200].replace("&", "&amp;").replace("<", "&lt;"), styles["Heading2"]), Spacer(1, 8)]
-        table_rows = [header] + [
-            [Paragraph(str(v).replace("&", "&amp;").replace("<", "&lt;"), cell) for v in row] for row in rows
+        heading = ParagraphStyle("ReportHeading", parent=styles["Heading2"], fontName=font_bold)
+        cell = ParagraphStyle("ReportCell", parent=styles["BodyText"], fontName=font_regular, fontSize=8, leading=10)
+        head_cell = ParagraphStyle("ReportHeadCell", parent=styles["BodyText"], fontName=font_bold, fontSize=8, leading=10, textColor=colors.white)
+        story = [Paragraph(xml_escape(title[:200]), heading), Spacer(1, 8)]
+        table_rows = [[Paragraph(xml_escape(str(h)), head_cell) for h in header]] + [
+            [Paragraph(xml_escape(str(v)), cell) for v in row] for row in rows
         ]
         table = Table(table_rows, repeatRows=1)
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f3b2d")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+            ("FONTNAME", (0, 0), (-1, 0), font_bold),
+            ("FONTNAME", (0, 1), (-1, -1), font_regular),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ]))

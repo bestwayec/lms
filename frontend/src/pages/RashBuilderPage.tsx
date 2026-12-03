@@ -3,12 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import {
   RashApi,
+  type QuestionBankItem,
   type RashImportRecord,
   type RashManifest,
   type RashMode,
   type RashQuestionRow,
   type RashRevisionRow,
   type RashValidationReport,
+  type ValidationInspectorReport,
 } from '../lib/rash';
 import { TOPICS_BY_SUBJECT } from '../lib/studio';
 
@@ -23,6 +25,13 @@ export default function RashBuilderPage() {
   const [tab, setTab] = useState<'builder' | 'import' | 'revisions'>('builder');
   const [manifest, setManifest] = useState<RashManifest | null>(null);
   const [validation, setValidation] = useState<RashValidationReport | null>(null);
+  const [inspector, setInspector] = useState<ValidationInspectorReport | null>(null);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [showBankDrawer, setShowBankDrawer] = useState(false);
+  const [bankQuery, setBankQuery] = useState('');
+  const [bankTopic, setBankTopic] = useState('');
+  const [bankItems, setBankItems] = useState<QuestionBankItem[]>([]);
+  const [dragQNum, setDragQNum] = useState<number | null>(null);
   const [selectedQ, setSelectedQ] = useState<number>(1);
   const [revisions, setRevisions] = useState<RashRevisionRow[]>([]);
   const [imports, setImports] = useState<RashImportRecord[]>([]);
@@ -57,6 +66,15 @@ export default function RashBuilderPage() {
     import_record_id: number;
     source_format: string;
     ocr_required: boolean;
+    ocr_status?: 'not_needed' | 'ocr_extracted' | 'ocr_unavailable';
+    ocr_provider?: string;
+    key_reconciliation?: {
+      total_keys_supplied: number;
+      matched: number;
+      unmatched_keys: string[];
+      missing_keys: string[];
+    };
+    inspector?: ValidationInspectorReport;
     pages_preview: { page: number; chars: number; excerpt: string }[];
     manifest: RashManifest;
     validation: RashValidationReport;
@@ -228,6 +246,121 @@ export default function RashBuilderPage() {
     }));
   };
 
+  const handleInspect = async () => {
+    if (!manifest) return;
+    setBusy(true);
+    setError('');
+    try {
+      const report = await RashApi.builderInspect(manifest, manifest.mode);
+      setInspector(report);
+      setStatusMsg(
+        report.valid
+          ? t('rash_inspector_ok', 'Validatsiya tekshiruvi: barcha bloklovchi talablar bajarilgan.')
+          : `${t('rash_inspector_found', 'Tekshiruv topilmalari')}: ${report.blocking_count} bloklovchi · ${report.warning_count} ogohlantirish`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadQuestionBank = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await RashApi.builderQuestionBank({
+        q: bankQuery.trim() || undefined,
+        topic: bankTopic || undefined,
+        limit: 30,
+      });
+      setBankItems(res.results || []);
+      setShowBankDrawer(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const insertFromBank = (item: QuestionBankItem) => {
+    if (!currentQuestion) return;
+    const isMultipart = currentQuestion.number >= 40;
+    const isShort = currentQuestion.options.length === 0;
+    const nextPatch: Partial<RashQuestionRow> = {
+      text: item.text,
+      topic: item.topic || currentQuestion.topic,
+      explanation: item.explanation || currentQuestion.explanation,
+      fragment: item.fragment || currentQuestion.fragment,
+    };
+    if (!isShort && item.choices.length >= currentQuestion.options.length) {
+      nextPatch.options = item.choices.slice(0, currentQuestion.options.length).map((c) => c.text);
+      if (item.correct_choice) nextPatch.answers = [[item.correct_choice]];
+    } else if (isShort && !isMultipart && item.correct_answers.length > 0) {
+      nextPatch.answers = [item.correct_answers];
+    }
+    updateQuestion(currentQuestion.number, nextPatch);
+    setStatusMsg(`${t('rash_bank_inserted', 'Savollar bankidan qo‘shildi')} → #${currentQuestion.number}`);
+    setShowBankDrawer(false);
+  };
+
+  const swapQuestions = (numA: number, numB: number) => {
+    if (numA === numB) return;
+    pushManifest((prev) => {
+      const qa = prev.questions.find((q) => q.number === numA);
+      const qb = prev.questions.find((q) => q.number === numB);
+      if (!qa || !qb) return prev;
+      // Preserve RASH slot structure (only swap questions with compatible option/subpart structure)
+      if (qa.options.length !== qb.options.length || (qa.number >= 40) !== (qb.number >= 40)) {
+        setError(t('rash_swap_incompatible', 'Faqat bir xil turdagi savollarni o‘rin almashtirish mumkin (masalan, A–D bilan A–D).'));
+        return prev;
+      }
+      setError('');
+      return {
+        ...prev,
+        questions: prev.questions.map((q) => {
+          if (q.number === numA) return { ...qb, number: numA };
+          if (q.number === numB) return { ...qa, number: numB };
+          return q;
+        }),
+      };
+    });
+    setSelectedQ(numB);
+  };
+
+  const duplicateCurrentQuestion = () => {
+    if (!manifest || !currentQuestion) return;
+    const target = manifest.questions.find(
+      (q) =>
+        q.number > currentQuestion.number &&
+        q.options.length === currentQuestion.options.length &&
+        (q.number >= 40) === (currentQuestion.number >= 40),
+    );
+    if (!target) {
+      setError(t('rash_duplicate_no_slot', 'Nusxalash uchun keyingi mos savol uyasi topilmadi.'));
+      return;
+    }
+    updateQuestion(target.number, {
+      text: currentQuestion.text,
+      topic: currentQuestion.topic,
+      options: [...currentQuestion.options],
+      subparts: currentQuestion.subparts ? [...currentQuestion.subparts] : undefined,
+      answers: currentQuestion.answers.map((grp) => [...grp]),
+      passage: currentQuestion.passage,
+      fragment: currentQuestion.fragment,
+      explanation: currentQuestion.explanation,
+    });
+    setSelectedQ(target.number);
+    setStatusMsg(`#${currentQuestion.number} → #${target.number} ${t('rash_duplicated', 'nusxalandi')}`);
+  };
+
+  const appendSnippetToQuestion = (snippet: string) => {
+    if (!currentQuestion) return;
+    updateQuestion(currentQuestion.number, {
+      text: `${currentQuestion.text}${currentQuestion.text ? '\n' : ''}${snippet}`,
+    });
+  };
+
   const handleImportPreview = async () => {
     setBusy(true);
     setError('');
@@ -315,6 +448,15 @@ export default function RashBuilderPage() {
           </button>
           <button type="button" className="btn sm secondary" disabled={!future.length} onClick={redo}>
             ↪ {t('rash_redo', 'Oldinga')}
+          </button>
+          <button type="button" className="btn sm secondary" disabled={busy || !manifest} onClick={() => void handleInspect()}>
+            ✓ {t('rash_inspect_btn', 'Tekshirish')}
+          </button>
+          <button type="button" className="btn sm secondary" disabled={busy || !manifest} onClick={() => void loadQuestionBank()}>
+            📚 {t('rash_question_bank_btn', 'Savollar banki')}
+          </button>
+          <button type="button" className="btn sm secondary" disabled={!manifest} onClick={() => setShowPreviewModal((v) => !v)}>
+            👁 {t('rash_preview_btn', 'Ko‘rib chiqish')}
           </button>
           <button type="button" className="btn sm secondary" onClick={handleExportJson} disabled={!manifest}>
             ⬇ JSON
@@ -421,6 +563,158 @@ export default function RashBuilderPage() {
             </div>
           </section>
 
+          {/* Examination Validation Inspector (Smart Builder 2.1) */}
+          {inspector && (
+            <section
+              className="card"
+              style={{
+                padding: 14,
+                borderLeft: `4px solid ${inspector.blocking_count > 0 ? 'var(--danger, #dc2626)' : 'var(--green-border, #16a34a)'}`,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong>
+                  {t('rash_inspector_title', 'Imtihon Validatsiya Inspektori')} —{' '}
+                  {inspector.blocking_count} {t('rash_blocking', 'bloklovchi')} · {inspector.warning_count} {t('rash_warnings', 'ogohlantirish')}
+                </strong>
+                <button type="button" className="btn sm ghost" onClick={() => setInspector(null)}>
+                  × {t('close', 'Yopish')}
+                </button>
+              </div>
+              {inspector.items.length === 0 ? (
+                <p className="small muted" style={{ marginTop: 6 }}>
+                  {t('rash_inspector_clean', 'Muammolar topilmadi. Imtihon nashr qilishga tayyor.')}
+                </p>
+              ) : (
+                <ul className="small" style={{ marginTop: 8, display: 'grid', gap: 4, paddingLeft: 18 }}>
+                  {inspector.items.slice(0, 25).map((item, idx) => (
+                    <li
+                      key={`${item.category}-${idx}`}
+                      style={{ color: item.severity === 'blocking' ? 'var(--danger, #dc2626)' : undefined }}
+                    >
+                      <span>[{item.category}] {item.message}</span>
+                      {item.question_number && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            className="btn sm ghost"
+                            style={{ padding: '0 6px' }}
+                            onClick={() => setSelectedQ(item.question_number!)}
+                          >
+                            → #{item.question_number}
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* Question Bank Drawer (Smart Builder 2.1) */}
+          {showBankDrawer && (
+            <section className="card" style={{ padding: 14, borderLeft: '4px solid var(--accent, #2563eb)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                <strong>{t('rash_question_bank_title', 'O‘zbek tili RASH Savollar Banki')} → #{selectedQ}</strong>
+                <button type="button" className="btn sm ghost" onClick={() => setShowBankDrawer(false)}>
+                  × {t('close', 'Yopish')}
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                <input
+                  value={bankQuery}
+                  onChange={(e) => setBankQuery(e.target.value)}
+                  placeholder={t('rash_bank_search_ph', 'Savol matni bo‘yicha qidirish...')}
+                  style={{ flex: 1, minWidth: 200 }}
+                />
+                <select value={bankTopic} onChange={(e) => setBankTopic(e.target.value)}>
+                  <option value="">{t('rash_all_topics', 'Barcha mavzular')}</option>
+                  {UZBEK_TOPICS.map((tp) => <option key={tp} value={tp}>{tp}</option>)}
+                </select>
+                <button type="button" className="btn sm primary" disabled={busy} onClick={() => void loadQuestionBank()}>
+                  {t('search', 'Qidirish')}
+                </button>
+              </div>
+              {bankItems.length === 0 ? (
+                <p className="muted small">{t('rash_bank_empty', 'Mos savollar topilmadi.')}</p>
+              ) : (
+                <ul style={{ display: 'grid', gap: 8, listStyle: 'none', padding: 0, maxHeight: 260, overflowY: 'auto' }}>
+                  {bankItems.map((bi) => (
+                    <li
+                      key={bi.id}
+                      style={{
+                        border: '1px solid var(--border, #e5e7eb)',
+                        borderRadius: 8,
+                        padding: 8,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div className="small">
+                        <strong>#{bi.rash_label}</strong> ({bi.kind} · {bi.topic || '—'}) — {bi.text.slice(0, 120)}
+                        <div className="muted">{bi.test_title}</div>
+                      </div>
+                      <button type="button" className="btn sm secondary" onClick={() => insertFromBank(bi)}>
+                        + #{selectedQ}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* Live Student Preview Modal (Smart Builder 2.1) */}
+          {showPreviewModal && currentQuestion && (
+            <section className="card" style={{ padding: 16, border: '2px solid var(--accent, #2563eb)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <strong>
+                  {t('rash_student_preview_title', 'O‘quvchi ko‘rinishi (Live Preview)')} — {manifest.title} · #{currentQuestion.number}
+                </strong>
+                <button type="button" className="btn sm secondary" onClick={() => setShowPreviewModal(false)}>
+                  × {t('close', 'Yopish')}
+                </button>
+              </div>
+              {currentQuestion.passage && (() => {
+                const linked = manifest.passages.find((p) => p.identifier === currentQuestion.passage);
+                if (!linked) return null;
+                return (
+                  <div className="card" style={{ padding: 12, marginBottom: 10, background: 'var(--surface-2, #f8fafc)' }}>
+                    <strong>{linked.title}{currentQuestion.fragment ? ` [${currentQuestion.fragment}]` : ''}</strong>
+                    <p className="small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{linked.text}</p>
+                  </div>
+                );
+              })()}
+              <p style={{ whiteSpace: 'pre-wrap', fontWeight: 500 }}>
+                {currentQuestion.number}. {currentQuestion.text}
+              </p>
+              {currentQuestion.options.length > 0 ? (
+                <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 6, marginTop: 8 }}>
+                  {currentQuestion.options.map((opt, idx) => (
+                    <li key={idx} className="small" style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border, #e5e7eb)' }}>
+                      <strong>{'ABCDEF'[idx]})</strong> {opt}
+                    </li>
+                  ))}
+                </ul>
+              ) : currentQuestion.number >= 40 ? (
+                <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                  {['a', 'b'].map((letter, subIdx) => (
+                    <div key={letter} className="small">
+                      <strong>{currentQuestion.number}{letter})</strong> {currentQuestion.subparts?.[subIdx] || '—'}
+                      <div className="muted">[ ________ ]</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="muted small" style={{ marginTop: 8 }}>[ Qisqa yozma javob maydoni ]</div>
+              )}
+            </section>
+          )}
+
           {validation && (validation.blocking_errors.length > 0 || validation.editorial_issues.length > 0) && (
             <section className="card" style={{ padding: 14, borderLeft: '4px solid var(--danger, #dc2626)' }}>
               <strong>{t('rash_validation_issues', 'Nashrdan oldingi tekshiruv natijalari')}</strong>
@@ -445,6 +739,28 @@ export default function RashBuilderPage() {
                     }))}
                     style={{ width: '100%', marginBottom: 6, fontWeight: 600 }}
                   />
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      onClick={() => pushManifest((m) => ({
+                        ...m,
+                        passages: m.passages.map((row, i) => (i === idx ? { ...row, text: `${row.text}\n[1] ` } : row)),
+                      }))}
+                    >
+                      + [N]
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      onClick={() => pushManifest((m) => ({
+                        ...m,
+                        passages: m.passages.map((row, i) => (i === idx ? { ...row, text: `${row.text}\n| Ustun 1 | Ustun 2 |\n| --- | --- |\n| ... | ... |` } : row)),
+                      }))}
+                    >
+                      + {t('rash_insert_table', 'Jadval')}
+                    </button>
+                  </div>
                   <textarea
                     rows={5}
                     value={p.text}
@@ -460,9 +776,37 @@ export default function RashBuilderPage() {
             </div>
           </section>
 
-          {/* 44-Question Navigator + Active Question Editor */}
+          {/* 44-Question Navigator (Drag-and-Drop + Reorder + Duplicate) + Active Question Editor */}
           <section className="card" style={{ padding: 16 }}>
-            <h2 style={{ marginBottom: 8 }}>{t('rash_questions_palette', 'Savollar palitrasi (1–44 · 49 obyektiv maydon)')}</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <h2>{t('rash_questions_palette', 'Savollar palitrasi (1–44 · 49 obyektiv maydon)')}</h2>
+              {currentQuestion && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn sm secondary"
+                    disabled={currentQuestion.number <= 1}
+                    onClick={() => swapQuestions(currentQuestion.number, currentQuestion.number - 1)}
+                  >
+                    ↑ {t('rash_move_up', 'Oldinga')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm secondary"
+                    disabled={currentQuestion.number >= manifest.questions.length}
+                    onClick={() => swapQuestions(currentQuestion.number, currentQuestion.number + 1)}
+                  >
+                    ↓ {t('rash_move_down', 'Keyinga')}
+                  </button>
+                  <button type="button" className="btn sm secondary" onClick={duplicateCurrentQuestion}>
+                    ⧉ {t('rash_duplicate_q', 'Nusxalash')}
+                  </button>
+                </div>
+              )}
+            </div>
+            <p className="muted small" style={{ marginBottom: 8 }}>
+              {t('rash_dnd_hint', 'Bir xil turdagi savollarni sichqoncha bilan sudrab o‘rin almashtirish mumkin.')}
+            </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 16 }}>
               {manifest.questions.map((q) => {
                 const hasKeys = q.answers.every((grp) => grp.length > 0);
@@ -470,6 +814,15 @@ export default function RashBuilderPage() {
                   <button
                     key={q.number}
                     type="button"
+                    draggable
+                    onDragStart={() => setDragQNum(q.number)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragQNum !== null) {
+                        swapQuestions(dragQNum, q.number);
+                        setDragQNum(null);
+                      }
+                    }}
                     className={`btn sm ${selectedQ === q.number ? 'primary' : 'secondary'}`}
                     style={{ minWidth: 42, opacity: hasKeys ? 1 : 0.72 }}
                     onClick={() => setSelectedQ(q.number)}
@@ -513,6 +866,21 @@ export default function RashBuilderPage() {
                       style={{ width: '100%' }}
                     />
                   </label>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn sm ghost" onClick={() => appendSnippetToQuestion('**muhim so‘z**')}>
+                    B
+                  </button>
+                  <button type="button" className="btn sm ghost" onClick={() => appendSnippetToQuestion('_kursiv_')}>
+                    I
+                  </button>
+                  <button type="button" className="btn sm ghost" onClick={() => appendSnippetToQuestion('> Sheʼriy bayt misrasi\n> Ikkinchi misra')}>
+                    {t('rash_insert_poetry', 'Bayt / Sheʼr')}
+                  </button>
+                  <button type="button" className="btn sm ghost" onClick={() => appendSnippetToQuestion('| Ustun A | Ustun B |\n| --- | --- |\n| 1 | ... |')}>
+                    {t('rash_insert_table', 'Jadval')}
+                  </button>
                 </div>
 
                 <label>
@@ -692,8 +1060,24 @@ export default function RashBuilderPage() {
                 {t('rash_import_preview_heading', 'Import tahlili')}: {importPreview.source_format} ·{' '}
                 {importPreview.validation.summary.questions} / 44
               </h3>
+              {importPreview.ocr_status === 'ocr_extracted' && (
+                <p className="studio-alert" role="status">
+                  {t('rash_ocr_extracted_notice', 'OCR tahlili bajarildi')} ({importPreview.ocr_provider || 'OCR'}).{' '}
+                  {t('rash_ocr_proofread', 'Nashrdan oldin matn va javob kalitlarini qo‘lda tekshiring.')}
+                </p>
+              )}
               {importPreview.ocr_required && (
                 <p className="studio-alert is-bad">{t('rash_ocr_notice', 'Skanerlangan PDF aniqlandi: OCR yoki tasdiqlangan JSON manifest kerak.')}</p>
+              )}
+              {importPreview.key_reconciliation && importPreview.key_reconciliation.total_keys_supplied > 0 && (
+                <p className="small" style={{ marginTop: 6 }}>
+                  <strong>{t('rash_key_reconciliation', 'Kalit mosligi')}:</strong>{' '}
+                  {importPreview.key_reconciliation.matched}/{importPreview.key_reconciliation.total_keys_supplied}{' '}
+                  {importPreview.key_reconciliation.unmatched_keys.length > 0 &&
+                    `· ${t('rash_unmatched_keys', 'Mos kelmagan')}: ${importPreview.key_reconciliation.unmatched_keys.join(', ')}`}
+                  {importPreview.key_reconciliation.missing_keys.length > 0 &&
+                    ` · ${t('rash_missing_keys', 'Yetishmayotgan')}: ${importPreview.key_reconciliation.missing_keys.slice(0, 10).join(', ')}`}
+                </p>
               )}
               {importPreview.validation.blocking_errors.length > 0 && (
                 <ul className="small" style={{ color: 'var(--danger, #dc2626)' }}>

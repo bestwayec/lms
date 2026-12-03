@@ -38,12 +38,17 @@ def released_answers(student, subject: str = ""):
         attempt__voided_at__isnull=True,
         attempt__result__isnull=False,
         attempt__test__show_results_immediately=True,
-    )
+    ).exclude(attempt__access_source="revision")
     return qs.filter(attempt__test__subject=subject) if subject else qs
 
 
 def counted_results(student, subject: str = ""):
-    qs = Result.objects.filter(student=student, attempt__is_preview=False, grading_status="graded")
+    qs = Result.objects.filter(
+        student=student,
+        attempt__is_preview=False,
+        attempt__voided_at__isnull=True,
+        grading_status="graded",
+    ).exclude(attempt__access_source="revision")
     return qs.filter(test__subject=subject) if subject else qs
 
 

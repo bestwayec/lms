@@ -482,6 +482,172 @@ def validate_universal_manifest(
     }
 
 
+def inspect_rash_manifest(payload: dict[str, Any], *, allow_reserved_premium: bool = False) -> dict[str, Any]:
+    """Actionable Examination Validation Inspector for Smart RASH Builder 2.1.
+
+    Categorizes every structural, key, subpart, passage/fragment, and configuration
+    finding with exact question numbers so teachers can jump straight to each issue.
+    """
+    base = validate_universal_manifest(payload, allow_reserved_premium=allow_reserved_premium, require_complete_44=True)
+    categories: dict[str, list[dict[str, Any]]] = {
+        "missing_questions": [],
+        "incomplete_keys": [],
+        "duplicate_numbers": [],
+        "invalid_subparts": [],
+        "broken_references": [],
+        "missing_passages": [],
+        "invalid_config": [],
+    }
+    raw_questions = payload.get("questions") if isinstance(payload, dict) else []
+    raw_passages = payload.get("passages") if isinstance(payload, dict) else []
+    passages_by_id = {
+        str(p.get("identifier") or "").strip(): p
+        for p in (raw_passages if isinstance(raw_passages, list) else [])
+        if isinstance(p, dict) and str(p.get("identifier") or "").strip()
+    }
+    if len(passages_by_id) < 3:
+        categories["missing_passages"].append({
+            "question": None,
+            "message": f"Standart RASH uchun kamida 3 ta matn kerak (hozir: {len(passages_by_id)}).",
+        })
+    for pid, p in passages_by_id.items():
+        if not str(p.get("text") or "").strip():
+            categories["missing_passages"].append({
+                "question": None,
+                "message": f"'{pid}' matni bo‘sh.",
+            })
+
+    seen: set[int] = set()
+    for q in (raw_questions if isinstance(raw_questions, list) else []):
+        if not isinstance(q, dict):
+            continue
+        try:
+            num = int(q.get("number"))
+        except (TypeError, ValueError):
+            categories["invalid_config"].append({"question": None, "message": "Savol raqami noto‘g‘ri."})
+            continue
+        if num in seen:
+            categories["duplicate_numbers"].append({"question": num, "message": f"{num}-savol takrorlangan."})
+            continue
+        seen.add(num)
+        expected_fields = 2 if num >= 40 else 1
+        expected_choices = 4 if num <= 32 else (6 if num <= 35 else 0)
+        options = q.get("options") or []
+        subparts = q.get("subparts") or []
+        answers = q.get("answers") or ([[]] * expected_fields)
+        if len(options) != expected_choices:
+            categories["invalid_config"].append({
+                "question": num,
+                "message": f"{num}-savol uchun {expected_choices} ta variant kutiladi (hozir: {len(options)}).",
+            })
+        if expected_fields == 2 and (len(subparts) != 2 or any(not str(s or "").strip() for s in subparts)):
+            categories["invalid_subparts"].append({
+                "question": num,
+                "message": f"{num}-savolda ham a), ham b) kichik topshiriqlari to‘ldirilishi shart.",
+            })
+        for sub_idx, accepted in enumerate(answers[:expected_fields]):
+            label = f"{num}{'ab'[sub_idx] if expected_fields == 2 else ''}"
+            if not isinstance(accepted, list) or not accepted:
+                categories["incomplete_keys"].append({
+                    "question": num,
+                    "field": label,
+                    "message": f"{label}-maydon javob kaliti kiritilmagan.",
+                })
+        pid = q.get("passage")
+        if pid:
+            if pid not in passages_by_id:
+                categories["broken_references"].append({
+                    "question": num,
+                    "message": f"{num}-savol mavjud bo‘lmagan '{pid}' matniga bog‘langan.",
+                })
+            elif q.get("fragment"):
+                frag = str(q.get("fragment")).strip()
+                matches = FRAGMENT.findall(str(passages_by_id[pid].get("text") or ""))
+                if matches.count(frag) != 1:
+                    categories["broken_references"].append({
+                        "question": num,
+                        "message": f"{num}-savol '{pid}' matnidagi [{frag}] parchasiga aniq mos kelmadi.",
+                    })
+        elif 18 <= num <= 32 or q.get("fragment"):
+            categories["broken_references"].append({
+                "question": num,
+                "message": f"{num}-savol umumiy matnga bog‘lanishi kerak.",
+            })
+
+    missing_nums = [n for n in range(1, 45) if n not in seen]
+    for n in missing_nums:
+        categories["missing_questions"].append({"question": n, "message": f"{n}-savol mavjud emas."})
+
+    if not str(payload.get("title") or "").strip():
+        categories["invalid_config"].append({"question": None, "message": "Imtihon sarlavhasi kiritilmagan."})
+    if payload.get("mode") == RashExamPackage.Mode.FULL and not str(payload.get("essay_prompt") or "").strip():
+        categories["invalid_config"].append({"question": 45, "message": "To‘liq RASH sinov uchun 45-esse topshirig‘i shart."})
+
+    total_findings = sum(len(v) for v in categories.values())
+    blocking_cats = {"missing_questions", "incomplete_keys", "duplicate_numbers", "invalid_subparts", "broken_references", "invalid_config"}
+    flat_items: list[dict[str, Any]] = []
+    for cat, entries in categories.items():
+        sev = "blocking" if cat in blocking_cats else "warning"
+        for entry in entries:
+            flat_items.append({
+                "category": cat,
+                "severity": sev,
+                "question_number": entry.get("question"),
+                "message": entry.get("message", ""),
+            })
+    blocking_count = sum(1 for it in flat_items if it["severity"] == "blocking")
+    warning_count = sum(1 for it in flat_items if it["severity"] != "blocking")
+    return {
+        "valid": bool(base["valid"] and blocking_count == 0),
+        "publish_ready": bool(base["valid"] and not base["editorial_issues"] and total_findings == 0),
+        "blocking_count": blocking_count,
+        "warning_count": warning_count,
+        "total_findings": total_findings,
+        "summary": base["summary"],
+        "categories": categories,
+        "items": flat_items,
+        "validation": base,
+    }
+
+
+def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) -> dict[str, Any]:
+    """Compute transparent reconciliation stats between extracted questions and separate answer keys."""
+    if not key_map:
+        return {
+            "provided": False,
+            "total_keys_in_file": 0,
+            "total_keys_supplied": 0,
+            "matched_fields": 0,
+            "matched": 0,
+            "orphan_keys": [],
+            "unmatched_keys": [],
+            "unmatched_fields": [],
+            "missing_keys": [],
+        }
+    expected: set[str] = set()
+    for q in manifest.get("questions") or []:
+        num = q.get("number")
+        if isinstance(num, int):
+            if num >= 40:
+                expected.update((f"{num}a", f"{num}b"))
+            else:
+                expected.add(str(num))
+    matched = sorted(expected & set(key_map))
+    orphan = sorted(set(key_map) - expected)
+    unmatched = sorted(expected - set(key_map))
+    return {
+        "provided": True,
+        "total_keys_in_file": len(key_map),
+        "total_keys_supplied": len(key_map),
+        "matched_fields": len(matched),
+        "matched": len(matched),
+        "orphan_keys": orphan[:30],
+        "unmatched_keys": orphan[:30],
+        "unmatched_fields": unmatched[:30],
+        "missing_keys": unmatched[:30],
+    }
+
+
 def preview_universal_rash_import(
     actor,
     *,
@@ -501,6 +667,8 @@ def preview_universal_rash_import(
     source_format = "json"
     source_pages_preview: list[dict[str, Any]] = []
     ocr_required = False
+    ocr_status = "not_needed"
+    ocr_provider = ""
 
     if json_payload is not None:
         raw_bytes = json.dumps(json_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -563,11 +731,23 @@ def preview_universal_rash_import(
             except ImportError_ as exc:
                 if exc.code == "scanned_pdf":
                     source_format = "pdf_scan"
-                    ocr_required = True
-                    from pypdf import PdfReader
+                    # Attempt real OCR via GRANDEC's authorized OCR/AI Converter pipeline
+                    from apps.essays import ocr as ocr_mod
+                    from apps.tests.ai_converter import _scan_pdf, converter_ocr_provider
 
-                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                    pages = [""] * max(1, page_count)
+                    try:
+                        extracted = extract_pdf(raw, scan_pages=_scan_pdf)
+                        pages = extracted.page_text or [extracted.text]
+                        ocr_status = "ocr_extracted"
+                        ocr_provider = converter_ocr_provider()
+                        ocr_required = False
+                    except (ImportError_, ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                        ocr_required = True
+                        ocr_status = "ocr_unavailable"
+                        from pypdf import PdfReader
+
+                        page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                        pages = [""] * max(1, page_count)
                 else:
                     raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
         elif kind == "docx":
@@ -591,9 +771,13 @@ def preview_universal_rash_import(
             source_digest=source_digest,
         )
         manifest["mode"] = mode
-        if ocr_required:
+        if ocr_status == "ocr_extracted":
             manifest["editorial_issues"].append(
-                "Scanned PDF detected (no selectable text layer). Route through AI Converter OCR or supply reviewed JSON manifest."
+                f"OCR extraction ({ocr_provider}) was applied to scanned PDF pages; manual proofreading of all extracted text and keys is mandatory before publication."
+            )
+        elif ocr_required:
+            manifest["editorial_issues"].append(
+                "Scanned PDF detected (no selectable text layer) and OCR backend is unavailable in this environment. Configure OCR/Vision or supply a reviewed JSON manifest."
             )
 
     require_complete = source_format == "json"
@@ -602,6 +786,8 @@ def preview_universal_rash_import(
         allow_reserved_premium=allow_reserved_premium,
         require_complete_44=require_complete,
     )
+    key_reconciliation = _reconcile_key_map(manifest, key_map)
+    inspection = inspect_rash_manifest(manifest, allow_reserved_premium=allow_reserved_premium)
 
     record = RashImportRecord.objects.create(
         actor=actor,
@@ -612,7 +798,13 @@ def preview_universal_rash_import(
         mode=mode,
         dry_run=True,
         status=RashImportRecord.Status.PREVIEWED,
-        summary={**validation["summary"], "ocr_required": ocr_required},
+        summary={
+            **validation["summary"],
+            "ocr_required": ocr_required,
+            "ocr_status": ocr_status,
+            "ocr_provider": ocr_provider,
+            "key_reconciliation": key_reconciliation,
+        },
         issues=validation["blocking_errors"] + validation["editorial_issues"],
     )
 
@@ -620,9 +812,13 @@ def preview_universal_rash_import(
         "import_record_id": record.pk,
         "source_format": source_format,
         "ocr_required": ocr_required,
+        "ocr_status": ocr_status,
+        "ocr_provider": ocr_provider,
+        "key_reconciliation": key_reconciliation,
         "pages_preview": source_pages_preview,
         "manifest": manifest,
         "validation": validation,
+        "inspection": inspection,
     }
 
 

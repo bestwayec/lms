@@ -236,6 +236,11 @@ urlpatterns = [
         views_mistakes.MistakeItemActionView.as_view(),
         name="mistake-vault-item-action",
     ),
+    path(
+        "mistake-vault/<int:question_id>/record-review/",
+        views_mistakes.MistakeRecordReviewView.as_view(),
+        name="mistake-vault-record-review",
+    ),
     # -- English IELTS & CEFR Evidence & Writing Evaluator --------------------
     path(
         "writing/evaluate/",

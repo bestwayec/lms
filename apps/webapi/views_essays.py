@@ -277,6 +277,8 @@ def teacher_submit_review_view(request, submission_id: int):
 
     from apps.core.validators import sanitize_text_xss
 
+    raw_expected = request.data.get("expected_revision", 0)
+    expected_rev = 0 if raw_expected is None else raw_expected
     try:
         review = TeacherReviewService.submit_review(
             submission=submission,
@@ -285,7 +287,7 @@ def teacher_submit_review_view(request, submission_id: int):
             teacher_comments=sanitize_text_xss(
                 str(request.data.get("teacher_comments", ""))
             ),
-            expected_revision=request.data.get("expected_revision", 0),
+            expected_revision=expected_rev,
             criterion_feedback=request.data.get("criterion_feedback"),
             annotations=request.data.get("annotations"),
             exceptional_decision=str(request.data.get("exceptional_decision") or ""),
@@ -294,13 +296,18 @@ def teacher_submit_review_view(request, submission_id: int):
     except PermissionDenied as e:
         return Response({"detail": str(e)}, status=403)
     except ValueError as e:
-        return Response({"detail": str(e)}, status=400)
+        msg = str(e)
+        if "Essay review changed" in msg:
+            return Response({"code": "essay_stale_review", "detail": msg}, status=400)
+        return Response({"detail": msg}, status=400)
 
+    submission.refresh_from_db(fields=["raw_result"])
+    persisted_rev = (submission.raw_result or {}).get("rash_review_revision", 0) if rubric_scale == "rash" else 0
     return Response(
         {
             "ok": True,
             "final_score": float(review.final_score),
-            "review_revision": request.data.get("expected_revision", 0) + 1 if rubric_scale == "rash" else 0,
+            "review_revision": persisted_rev,
             "reviewed_at": review.reviewed_at.isoformat(),
             "criterion_feedback": review.criterion_feedback or {},
             "annotations": review.annotations or [],

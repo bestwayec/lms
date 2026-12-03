@@ -49,6 +49,8 @@ app_name = "webapi"
 urlpatterns = [
     # -- RASH Complete 1.0: Smart Builder 2.0, Universal Import, Calibration, Readiness, Certificates --
     path("rash/builder/scaffold/", views_rash_admin.rash_builder_scaffold_view, name="rash-builder-scaffold"),
+    path("rash/builder/inspect/", views_rash_admin.rash_builder_inspect_view, name="rash-builder-inspect"),
+    path("rash/builder/question-bank/", views_rash_admin.rash_builder_question_bank_view, name="rash-builder-question-bank"),
     path("rash/builder/save/", views_rash_admin.rash_builder_save_view, name="rash-builder-create"),
     path("rash/builder/<int:test_id>/save/", views_rash_admin.rash_builder_save_view, name="rash-builder-update"),
     path("rash/builder/<int:test_id>/publish/", views_rash_admin.rash_builder_publish_view, name="rash-builder-publish"),
@@ -59,8 +61,11 @@ urlpatterns = [
     path("rash/imports/<int:record_id>/rollback/", views_rash_admin.rash_import_rollback_view, name="rash-import-rollback"),
     path("rash/certificates/", views_rash_admin.rash_certificates_list_view, name="rash-certificates-list"),
     path("panel/rash/readiness/", views_rash_admin.panel_rash_readiness_view, name="panel-rash-readiness"),
+    path("panel/rash/telegram-outbox/", views_rash_admin.panel_rash_telegram_outbox_view, name="panel-rash-telegram-outbox"),
+    path("panel/rash/telegram-outbox/<int:msg_id>/retry/", views_rash_admin.panel_rash_telegram_outbox_retry_view, name="panel-rash-telegram-outbox-retry"),
     path("panel/rash/packages/<int:package_id>/calibrations/", views_rash_admin.panel_rash_package_calibrations_view, name="panel-rash-calibrations"),
     path("panel/rash/packages/<int:package_id>/calibrations/export-cohort/", views_rash_admin.panel_rash_export_cohort_view, name="panel-rash-export-cohort"),
+    path("panel/rash/packages/<int:package_id>/calibrations/estimate/", views_rash_admin.panel_rash_estimate_calibration_view, name="panel-rash-estimate-calibration"),
     path("panel/rash/packages/<int:package_id>/calibrations/import/", views_rash_admin.panel_rash_import_calibration_view, name="panel-rash-import-calibration"),
     path("panel/rash/packages/<int:package_id>/recalculate/", views_rash_admin.panel_rash_recalculate_view, name="panel-rash-recalculate"),
     path("panel/rash/calibrations/<int:calibration_id>/impact/", views_rash_admin.panel_rash_calibration_impact_view, name="panel-rash-calibration-impact"),
@@ -246,6 +251,11 @@ urlpatterns = [
         "tests/mistake-vault/<int:question_id>/",
         views_mistakes.MistakeItemActionView.as_view(),
         name="webapi-tests-mistake-vault-item-action",
+    ),
+    path(
+        "tests/mistake-vault/<int:question_id>/record-review/",
+        views_mistakes.MistakeRecordReviewView.as_view(),
+        name="webapi-tests-mistake-vault-record-review",
     ),
     path(
         "rash/teacher/workspace/",
