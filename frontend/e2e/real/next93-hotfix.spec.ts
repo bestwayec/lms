@@ -32,6 +32,47 @@ async function authenticate(page: Page, tokens: Tokens, theme = 'light', lang = 
 
 const auth = (tokens: Tokens) => ({ Authorization: `Bearer ${tokens.access}` });
 
+test('superadmin reviews and permanently removes an eligible result on mobile', async ({ browser, request }) => {
+  const name = `Reviewed result fixture ${Date.now()}`;
+  const [result, attempt] = shell(
+    'from apps.accounts.models import User; from apps.tests.mock_service import _get_or_create_mock_course; '
+    + 'from apps.tests.models import Test, TestAttempt; from apps.tests.services import SubmitAttemptService; '
+    + 'from apps.results.models import Result; '
+    + 'admin=User.objects.get(email="e2e-platform-admin@example.test"); admin.is_superuser=True; admin.save(); '
+    + 'teacher=User.objects.get(email="e2e-teacher@example.test"); student=User.objects.get(email="e2e-student1@example.test"); '
+    + `exam=Test.objects.create(title="${name}",course=_get_or_create_mock_course(teacher),created_by=teacher); `
+    + 'attempt=TestAttempt.objects.create(test=exam,student=student); SubmitAttemptService.execute(attempt.pk,student); '
+    + 'print(Result.objects.get(attempt=attempt).pk, attempt.pk)',
+  ).split('\n').at(-1)!.split(' ');
+  const admin = await login(request, 'platform-admin');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, admin.tokens, 'dark');
+  await page.goto('/panel/resources');
+  await page.getByRole('button', { name: 'Search resources', exact: true }).click();
+  await page.getByRole('dialog').getByRole('searchbox').fill(name);
+  await expect(page.getByRole('dialog').getByRole('button', { name: new RegExp(name) }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  const results = page.getByRole('button', { name: /^Exam results/ });
+  await results.click();
+  await page.getByRole('searchbox').fill(name);
+  const row = page.locator('tr', { hasText: name });
+  await expect(row).toBeVisible();
+  await row.getByRole('button').last().click();
+  await page.getByRole('menuitem').filter({ hasText: /review deletion/i }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: 'Include eligible exam records' }).check();
+  await expect(dialog.getByText(`DELETE results ${result}`, { exact: false })).toBeVisible();
+  await dialog.locator('#rc-delete-reason').fill('Removing synthetic exam result through the mobile browser');
+  await dialog.locator('#rc-delete-confirm').fill(`DELETE results ${result}`);
+  await dialog.locator('#rc-delete-password').fill(password);
+  await expect(dialog.getByRole('button', { name: 'Permanently delete', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Permanently delete', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(shell('from apps.results.models import Result; from apps.tests.models import TestAttempt; '
+    + `print(Result.all_objects.filter(pk=${result}).exists(), bool(TestAttempt.objects.get(pk=${attempt}).voided_at))`)).toBe('False True');
+  await page.close();
+});
+
 test('converter imports a text PDF, stays draft until reviewed, then a student takes it', async ({ browser, request }) => {
   const teacher = await login(request, 'teacher');
   const student = await login(request, 'student1');
@@ -42,7 +83,7 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   const file = execFileSync(process.env.E2E_PYTHON || 'python', ['-c',
     'import django, sys; django.setup(); from tests.test_next93_document_converter import digital_pdf; sys.stdout.buffer.write(digital_pdf(1, 2))',
   ], { cwd: repo, env: { ...process.env, DJANGO_SETTINGS_MODULE: 'config.settings.e2e' } });
-  await page.locator('input[type=file]').setInputFiles({ name: `Converter fixture ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: file });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: `Converter fixture ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: file });
   await page.getByRole('button', { name: 'Import questions' }).click();
   await expect(page.locator('.gx-converter__counts')).toContainText('2');
   await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();

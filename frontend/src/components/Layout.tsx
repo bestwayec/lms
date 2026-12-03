@@ -94,6 +94,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/certificates', 'certificates'],
   ['/games', 'games'],
   ['/teacher/studio', 'studio_title'],
+  ['/teacher/ai-converter', 'nav_converter'],
   ['/teacher/essays', 'teacher_queue'],
   ['/teacher/finance', 'tuition_title'],
   ['/teacher', 'teacher_cabinet'],

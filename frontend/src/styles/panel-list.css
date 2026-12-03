@@ -252,7 +252,7 @@
   color: var(--text-secondary); font: inherit; font-size: 0.86rem; font-weight: 650; cursor: pointer;
 }
 .rc-types button b { font-size: 0.74rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.rc-types button.on { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--text-on-brand, #fff); }
+.rc-types button.on { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--brand-primary-text); }
 .rc-types button.on b { color: inherit; opacity: 0.85; }
 .rc-types button:focus-visible { outline: 2px solid var(--focus-ring, var(--brand-primary)); outline-offset: 2px; }
 .rc-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 
@@ -42,6 +43,7 @@ class Result(models.Model):
 
     objects = CountedResultManager()
     all_objects = models.Manager()
+    certificate_withheld = models.BooleanField(default=False, db_default=False, editable=False)
 
     attempt = models.OneToOneField(
         "tests.TestAttempt",
@@ -267,6 +269,40 @@ class ResultSectionScore(models.Model):
 # ---------------------------------------------------------------------------
 # Certificate
 # ---------------------------------------------------------------------------
+class ManualAssessmentResult(models.Model):
+    """Administrator-recorded external assessment, separate from platform attempts."""
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="manual_assessments")
+    test = models.ForeignKey("tests.Test", on_delete=models.SET_NULL, null=True, blank=True)
+    profile = models.ForeignKey("tests.ExamScoringProfile", on_delete=models.SET_NULL, null=True, blank=True)
+    assessment_label = models.CharField(max_length=255)
+    assessed_on = models.DateField()
+    source = models.CharField(max_length=200)
+    score = models.DecimalField(max_digits=9, decimal_places=2)
+    max_score = models.DecimalField(max_digits=9, decimal_places=2)
+    criteria = models.JSONField(default=list, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.assessed_on and self.assessed_on > timezone.localdate():
+            raise ValidationError({"assessed_on": "Assessment date must be today or earlier."})
+        if self.score is not None and self.max_score is not None and not 0 <= self.score <= self.max_score:
+            raise ValidationError({"score": "Enter a score between zero and the maximum."})
+        if self.max_score is not None and self.max_score <= 0:
+            raise ValidationError({"max_score": "Maximum score must be positive."})
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(score__gte=0, max_score__gt=0, score__lte=models.F("max_score")),
+                name="manual_assessment_score_range",
+            ),
+        ]
+
+
 class Certificate(models.Model):
     """
     PDF certificate issued when a student passes a test.

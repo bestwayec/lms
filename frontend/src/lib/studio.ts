@@ -23,6 +23,8 @@ export function toggleCorrectChoice(answer: string, choice: string): string {
 }
 
 export interface StudioQuestion {
+  source_page?: number;
+  source_document?: number;
   number: number;
   text: string;
   options: string[];
@@ -219,6 +221,7 @@ export interface FileImportResult {
   source?: {
     kind: 'text' | 'csv' | 'xlsx' | 'docx' | 'pdf' | 'pptx' | 'image';
     filename: string;
+    page_count?: number;
     /** PPTX: question number → slide it starts on. */
     question_slides?: Record<string, number>;
   };

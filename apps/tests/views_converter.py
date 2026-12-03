@@ -19,6 +19,7 @@ from apps.tests.ai_converter import (
     MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES, ConverterError, convert_document_to_test_data,
     converter_capabilities, save_converted_test,
 )
+from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES, answer_key, combine_converted
 from apps.tests.import_extract import ImportError_, MAX_PDF_PAGES
 from apps.tests.studio_service import StudioError
 
@@ -64,17 +65,21 @@ class AiConvertDocumentView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        upload_file = request.FILES.get("file")
-        if not upload_file:
-            return Response(
-                {"error": "Iltimos, test rasmi yoki PDF faylni yuklang."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if upload_file.size > MAX_UPLOAD_BYTES:
-            return Response(
-                {"error": "Fayl juda katta (15 MB gacha).", "code": "file_too_large"},
-                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            )
+        files = request.FILES.getlist("file")
+        key_file = request.FILES.get("answer_key")
+        pasted = request.data.get("text", "")
+        if not isinstance(pasted, str):
+            return Response({"code": "invalid_text"}, status=400)
+        if not files and not pasted.strip():
+            return Response({"error": "Upload a document or paste its questions."}, status=400)
+        if len(files) + bool(pasted.strip()) > MAX_SOURCES:
+            return Response({"code": "too_many_sources", "limit": MAX_SOURCES}, status=400)
+        text_bytes = pasted.encode("utf-8")
+        total = len(text_bytes) + sum(upload.size for upload in files)
+        if key_file:
+            total += key_file.size
+        if total > MAX_UPLOAD_BYTES or (key_file and key_file.size > MAX_KEY_BYTES):
+            return Response({"code": "file_too_large"}, status=413)
         allowed, limit = consume_feature_cap(request.user, "converter")
         if not allowed:
             return Response(
@@ -85,19 +90,16 @@ class AiConvertDocumentView(APIView):
         allowed_subjects = {"uzbek", "english", "biology", "chemistry", "law"}
         raw_subject = str(request.data.get("subject", "uzbek") or "").lower().strip()
         subject = raw_subject if raw_subject in allowed_subjects else "uzbek"
-        file_bytes = upload_file.read()
-        content_type = (
-            getattr(upload_file, "content_type", "") or "application/octet-stream"
-        )
-        filename = getattr(upload_file, "name", "test_doc")
-
+        mode = str(request.data.get("mode", "auto"))
         try:
-            parsed_data = convert_document_to_test_data(
-                file_bytes=file_bytes,
-                filename=filename,
-                content_type=content_type,
-                subject=subject,
-            )
+            key = answer_key(key_file.read(), key_file.name) if key_file else None
+            results = [convert_document_to_test_data(
+                file_bytes=upload.read(), filename=upload.name, content_type=upload.content_type,
+                subject=subject, mode=mode,
+            ) for upload in files]
+            if pasted.strip():
+                results.append(convert_document_to_test_data(text_bytes, "pasted-exam.txt", "text/plain", subject, mode=mode))
+            parsed_data = combine_converted(results, key=key) if len(results) > 1 or key else results[0]
             record_ai_success("converter")
             return Response(
                 {"success": True, "data": parsed_data}, status=status.HTTP_200_OK

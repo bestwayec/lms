@@ -44,14 +44,20 @@ def _int(value, default):
 @api_view(["GET"])
 @permission_classes([IsPanelAdmin])
 def resource_catalogue_view(request):
-    return Response({"resources": rc.catalogue()})
+    return Response({"resources": rc.catalogue(request.user)})
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def resource_search_view(request):
+    return Response({"results": rc.search_all(request.query_params.get("q", ""), request.user)})
 
 
 @api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
 def resource_list_view(request, resource: str):
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
             return Response(rc.list_resources(
                 spec, search=request.query_params.get("q", ""), state=request.query_params.get("state", ""),
@@ -69,10 +75,10 @@ def resource_list_view(request, resource: str):
 @permission_classes([IsPanelAdmin])
 def resource_detail_view(request, resource: str, pk: int):
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
             obj = get_object_or_404(spec.model._default_manager.select_related(*spec.select_related), pk=pk)
-            return Response(rc.serialize(spec, obj))
+            return Response({**rc.serialize(spec, obj), "audit": rc.audit_history(spec, obj)})
         reason = _admin_reason(request)
         with transaction.atomic():
             obj = rc.lock(spec, pk)
@@ -88,7 +94,7 @@ def resource_archive_view(request, resource: str, pk: int, action: str):
     if action not in ("archive", "restore"):
         return Response({"detail": "Not found."}, status=404)
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         reason = _admin_reason(request)
         with transaction.atomic():
             obj = rc.lock(spec, pk)
@@ -102,7 +108,7 @@ def resource_archive_view(request, resource: str, pk: int, action: str):
 @permission_classes([IsPanelAdmin])
 def resource_transfer_view(request, resource: str, pk: int):
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
             obj = get_object_or_404(spec.model, pk=pk)
             if not spec.owner_field:
@@ -129,16 +135,26 @@ def resource_transfer_view(request, resource: str, pk: int):
 def resource_delete_view(request, resource: str, pk: int):
     """GET: dependency review. POST {reason, confirmation, password}: permanent deletion."""
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
             obj = get_object_or_404(spec.model, pk=pk)
-            _collector, plan = rc.build_deletion_plan(spec, obj)
+            select_records = request.user.is_superuser and request.query_params.get("exam_records") == "1"
+            _collector, plan = rc.build_deletion_plan(
+                spec, obj, exam_records=select_records, assignments=request.query_params.get("remove_assignments") == "1",
+            )
+            plan["can_select_exam_records"] &= request.user.is_superuser
+            if spec.key == "certificates" and not request.user.is_superuser:
+                plan["eligible"] = False
             return Response(plan)
         reason, _password = _deletion_credentials(request, f"DELETE {spec.key} {pk}")
         with transaction.atomic():
             actor = _reauthenticate(request)
             obj = rc.lock(spec, pk)
-            plan = rc.delete(spec, obj, actor, reason=reason)
+            plan = rc.delete(
+                spec, obj, actor, reason=reason, exam_records=request.data.get("exam_records") is True,
+                assignments=request.data.get("remove_assignments") is True,
+                review_token=request.data.get("review_token", ""),
+            )
         return Response({"deleted": True, "plan": plan})
     except rc.ResourceError as exc:
         return _error(exc)
@@ -149,8 +165,9 @@ def resource_delete_view(request, resource: str, pk: int):
 def resource_bulk_review_view(request, resource: str):
     """POST {ids}: per-item dependency review (read only)."""
     try:
-        spec = rc.get_spec(resource)
-        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids"))))
+        spec = rc.get_spec(resource, request.user)
+        select_records = request.user.is_superuser and spec.key in {"attempts", "results"} and request.data.get("exam_records") is True
+        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids")), exam_records=select_records))
     except rc.ResourceError as exc:
         return _error(exc)
 
@@ -161,13 +178,16 @@ def resource_bulk_review_view(request, resource: str):
 def resource_bulk_delete_view(request, resource: str):
     """POST {ids, archived_only, reason, confirmation, password}."""
     try:
-        spec = rc.get_spec(resource)
+        spec = rc.get_spec(resource, request.user)
         ids = rc.validate_ids(request.data.get("ids"))
         reason, _password = _deletion_credentials(request, rc.bulk_phrase(spec, ids))
         archived_only = request.data.get("archived_only", True) is not False
         with transaction.atomic():
             actor = _reauthenticate(request)
-            outcome = rc.bulk_delete(spec, ids, actor, reason=reason, archived_only=archived_only)
+            outcome = rc.bulk_delete(
+                spec, ids, actor, reason=reason, archived_only=archived_only,
+                exam_records=request.data.get("exam_records") is True, review_tokens=request.data.get("review_tokens"),
+            )
         return Response(outcome)
     except rc.ResourceError as exc:
         return _error(exc)
@@ -175,14 +195,22 @@ def resource_bulk_delete_view(request, resource: str):
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
 def resource_action_view(request, resource: str, pk: int, name: str):
     """POST {reason}: a resource-specific, audited administrative action (e.g. unlink_telegram)."""
     try:
-        spec = rc.get_spec(resource)
-        reason = _admin_reason(request)
+        spec = rc.get_spec(resource, request.user)
+        phrase = rc.REAUTH_ACTIONS.get(name)
+        if phrase:
+            reason, _password = _deletion_credentials(request, f"{phrase} {pk}")
+        else:
+            reason = _admin_reason(request)
         with transaction.atomic():
+            actor = _reauthenticate(request) if phrase else request.user
+            if phrase and not actor.is_superuser:
+                raise rc.ResourceError("Platform superuser required.", status=403)
             obj = rc.lock(spec, pk)
-            outcome = rc.run_action(spec, obj, request.user, name, reason=reason)
+            outcome = rc.run_action(spec, obj, actor, name, reason=reason)
         return Response({"outcome": outcome, "row": rc.serialize(spec, obj)})
     except rc.ResourceError as exc:
         return _error(exc)

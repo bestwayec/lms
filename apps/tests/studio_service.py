@@ -1365,6 +1365,21 @@ def import_test_file(
     if len(blocks) > MAX_BLOCKS or question_count > MAX_QUESTIONS:
         raise StudioError("import_too_many_questions", limit=MAX_QUESTIONS)
     source: dict[str, Any] = {"kind": ex.kind, "filename": (filename or "")[:200]}
+    if ex.page_text:
+        from apps.tests.studio_parser import QUESTION_RE
+
+        question_pages = defaultdict(set)
+        for page, content in enumerate(ex.page_text, 1):
+            for line in content.splitlines():
+                match = QUESTION_RE.match(line)
+                if match:
+                    question_pages[int(match[1])].add(page)
+        for block in blocks:
+            for question in block["questions"]:
+                locations = question_pages[question["number"]]
+                if len(locations) == 1:
+                    question["source_page"] = next(iter(locations))
+        source["page_count"] = len(ex.page_text)
     if ex.kind == "pptx" and ex.slide_lines is not None and not ex.rows:
         from apps.tests.import_extract import slide_map
 

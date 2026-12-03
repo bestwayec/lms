@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
-from apps.results.models import Certificate, RashCertificateHistory
+from apps.results.models import Certificate, RashCertificateHistory, Result
 from apps.tests.models import RashResultRevision, TestAttempt
 from apps.tests.rash_policy import package_for
 
@@ -24,6 +24,8 @@ def qualifying_revision(result):
 
 
 def rash_certificate_status(result):
+    if result.certificate_withheld:
+        return "revoked"
     package = package_for(result.test)
     if not package or package.mode != package.Mode.FULL:
         return "calibration_pending"
@@ -42,6 +44,7 @@ def rash_certificate_current(certificate):
     revision = qualifying_revision(certificate.result)
     return (
         certificate.status == Certificate.Status.GENERATED
+        and not certificate.result.certificate_withheld
         and revision is not None and revision.pk == certificate.rash_revision_id
         and certificate.result.attempt_id is not None and not certificate.result.attempt.voided_at
     )
@@ -55,7 +58,8 @@ def generate_rash_certificate(result):
     if not result.attempt_id:
         return None, False
     attempt = TestAttempt.objects.select_for_update(of=("self",)).get(pk=result.attempt_id)
-    if attempt.voided_at or rash_certificate_status(result) != "eligible":
+    result = Result.objects.select_for_update().filter(pk=result.pk).first()
+    if result is None or attempt.voided_at or rash_certificate_status(result) != "eligible":
         return None, False
     revision = qualifying_revision(result)
     cert = Certificate.objects.select_for_update().filter(result=result).first()

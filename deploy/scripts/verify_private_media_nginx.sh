@@ -30,17 +30,24 @@ def block(start):
             if depth==0: return src[i:k+1]
         k+=1
 parts=[block("location ~ ^/media/(receipts|tuition/proofs|speaking/audio|essays/audio|lessons/attachments|certificates/private)/"),block("location /media/ {"),block("location /_private_media/")]
-body="\n".join(parts).replace("/app/media/",W+"/media/")
+parts.append(block("location /api/ {"))
+body="\n".join(parts).replace("/app/media/",W+"/media/").replace("web:8000","127.0.0.1:18081")
 open(W+"/nginx.conf","w").write(f"""worker_processes 1; pid {W}/nginx.pid; error_log {W}/logs/error.log;
 events {{ worker_connections 32; }}
 http {{ access_log off; client_body_temp_path {W}/t1; proxy_temp_path {W}/t2; fastcgi_temp_path {W}/t3; uwsgi_temp_path {W}/t4; scgi_temp_path {W}/t5;
+  map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
   server {{ listen 127.0.0.1:18080;
-{body}
-    location /api/ {{ proxy_pass http://127.0.0.1:18081; }} }} }}
+{body} }} }}
 """)
 open(W+"/stub.py","w").write('''
 from http.server import BaseHTTPRequestHandler, HTTPServer
 class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(size)
+        self.send_response(202)
+        self.end_headers()
+        self.wfile.write(str(size).encode())
     def do_GET(self):
         if "/essays/" in self.path:
             target = "/_private_media/essays/audio/2026/11/f.wav"
@@ -84,4 +91,11 @@ for auth_path in /api/v1/files/payment-receipts/1/ /api/classroom/essays/1/voice
   h=$(curl -s -D - -o /dev/null "http://127.0.0.1:18080${auth_path}" | tr -d '\r')
   echo "$h" | grep -qi '^cache-control: private, no-store' && echo "ok   $auth_path keeps Cache-Control: private, no-store" || { echo "FAIL private cache header lost on $auth_path"; fail=1; }
 done
+head -c 1500000 /dev/zero > "$W/upload"
+for route in /api/v1/tests/conversion-jobs/ /api/v1/tests/ai-convert-document/; do
+  code=$(curl -s -o "$W/body" -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080$route")
+  if [ "$code" = 202 ] && [ "$(cat "$W/body")" = 1500000 ]; then echo "ok   $code $route"; else echo "FAIL $code $route"; fail=1; fi
+done
+code=$(curl -s -o /dev/null -w '%{http_code}' --data-binary "@$W/upload" "http://127.0.0.1:18080/api/v1/tests/unrelated/")
+if [ "$code" = 413 ]; then echo "ok   $code unrelated upload"; else echo "FAIL $code unrelated upload"; fail=1; fi
 [ "$fail" = 0 ] && echo "PRIVATE MEDIA NGINX CHECKS PASSED" || { echo "PRIVATE MEDIA NGINX CHECKS FAILED"; exit 1; }

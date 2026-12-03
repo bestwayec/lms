@@ -213,7 +213,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
   const draggingRef = useRef(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   // Floating selection highlighter toolbar (fixed-position, near selection).
-  const [selBox, setSelBox] = useState<{ x: number; y: number } | null>(null);
+  const [selBox, setSelBox] = useState<{ x: number; y: number; passageId: number } | null>(null);
   const [flagged, setFlagged] = useState<Set<number>>(
     () => new Set((read(localStorage, `cd-flags:${attemptId}`) || read(sessionStorage, `cd-flags:${attemptId}`) || '').split(',').filter(Boolean).map(Number)),
   );
@@ -294,23 +294,28 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
   }, [highlights, saveHighlights, selectedText]);
 
   /** Capture the passage selection and float the toolbar right above it. */
-  const captureSelection = useCallback((passageId?: number) => {
+  const captureSelection = useCallback(() => {
     const selection = window.getSelection();
-    const sel = selection?.toString().trim() || '';
-    if (!sel || sel.length < 2 || sel.length > 500 || !selection || selection.rangeCount === 0) {
+    const text = selection?.toString().trim() || '';
+    const passage = (node: Node | null | undefined) => (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>('[data-exam-passage]');
+    const start = passage(selection?.anchorNode);
+    const end = passage(selection?.focusNode);
+    if (!selection || !selection.rangeCount || !start || start !== end || text.length < 2 || text.length > 500) {
       setSelBox(null);
+      setSelectedText('');
       return;
     }
-    setSelectedText(sel);
-    if (highlightActive && passageId) {
-      addHighlight(passageId, highlightColor, sel);
+    const passageId = Number(start.dataset.examPassage);
+    setSelectedText(text);
+    if (highlightActive) {
+      addHighlight(passageId, highlightColor, text);
       setSelBox(null);
       return;
     }
     const rect = selection.getRangeAt(0).getBoundingClientRect();
     const x = Math.min(Math.max(rect.left + rect.width / 2, 120), window.innerWidth - 120);
     const y = rect.top > 64 ? rect.top - 52 : rect.bottom + 10;
-    setSelBox({ x, y });
+    setSelBox({ x, y, passageId });
   }, [addHighlight, highlightActive, highlightColor]);
 
   // Hide the floating toolbar when the selection collapses or the page scrolls.
@@ -823,6 +828,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
                 : t('cd_unsaved', 'Unsaved');
 
   const currentPartQs = partObjective;
+  const rashPart = currentPartQs.some((question) => question.config.rash_label);
   const firstQNum = currentPartQs[0]?.config?.number ?? 1;
   const lastQNum = currentPartQs[currentPartQs.length - 1]?.config?.number ?? (currentPartQs.length || 1);
 
@@ -902,10 +908,11 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
           >
             <button
               type="button"
+              aria-pressed={highlightActive}
               onClick={() => {
                 setHighlightActive(!highlightActive);
-                if (selectedText && partPassages[0]?.id) {
-                  addHighlight(partPassages[0].id, highlightColor);
+                if (selectedText && selBox) {
+                  addHighlight(selBox.passageId, highlightColor);
                 }
               }}
               style={{
@@ -922,7 +929,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
                 cursor: 'pointer',
               }}
             >
-              <Highlighter size={14} /> Highlight
+              <Highlighter size={14} aria-hidden /> {t('next10_highlight')}
             </button>
             <button
               type="button"
@@ -1153,15 +1160,16 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
             className="cd-passage"
             tabIndex={0}
             aria-label={t('cd_text')}
-            onMouseUp={() => captureSelection(partPassages[0]?.id)}
-            onTouchEnd={() => window.setTimeout(() => captureSelection(partPassages[0]?.id), 30)}
+            onMouseUp={captureSelection}
+            onTouchEnd={() => window.setTimeout(captureSelection, 30)}
+            onKeyUp={(event) => { if (event.shiftKey) captureSelection(); }}
           >
             {/* Floating highlighter toolbar right above the selected words */}
-            {selBox && selectedText && partPassages[0]?.id && (
+            {selBox && selectedText && (
               <div
                 className="cd-sel-toolbar"
                 role="toolbar"
-                aria-label="Belgilash asboblari"
+                aria-label={t('next92_reading_tools')}
                 style={{ left: selBox.x, top: selBox.y }}
                 onMouseDown={(e) => e.preventDefault()}
               >
@@ -1169,28 +1177,28 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
                   type="button"
                   className="cd-sel-toolbar__btn is-yellow"
                   onClick={() => {
-                    addHighlight(partPassages[0].id, 'yellow');
+                    addHighlight(selBox.passageId, 'yellow');
                     setSelBox(null);
                   }}
                 >
-                  🖍 Sariq
+                  {t('next10_highlight_yellow')}
                 </button>
                 <button
                   type="button"
                   className="cd-sel-toolbar__btn is-green"
                   onClick={() => {
-                    addHighlight(partPassages[0].id, 'green');
+                    addHighlight(selBox.passageId, 'green');
                     setSelBox(null);
                   }}
                 >
-                  🖍 Yashil
+                  {t('next10_highlight_green')}
                 </button>
                 <button
                   type="button"
                   className="cd-sel-toolbar__btn is-clear"
-                  onClick={() => removeHighlight(partPassages[0].id)}
+                  onClick={() => removeHighlight(selBox.passageId)}
                 >
-                  🗑 O‘chirish
+                  {t('next10_highlight_clear')}
                 </button>
               </div>
             )}
@@ -1217,12 +1225,12 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
                     </button>
                   )}
                 </div>
-                <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{p.content.split(/(\[\d{1,3}\])/).map((text, index) => {
+                <p data-exam-passage={p.id} style={{ whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{rashPart ? p.content.split(/(\[\d{1,3}\])/).map((text, index) => {
                   const marker = text.match(/^\[(\d{1,3})\]$/)?.[1];
                   return marker && p.content.split(text).length === 2
                     ? <strong key={index} tabIndex={-1} id={fragmentId(p.id, marker)} className="cd-fragment-marker">{text}</strong>
                     : <span key={index}>{renderTextWithHighlights(text, p.id)}</span>;
-                })}</p>
+                }) : renderTextWithHighlights(p.content, p.id)}</p>
                 {(notes[p.id] || []).length > 0 && (
                   <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--bg-elevated)', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
                     <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning-text)' }}>📝 Yozilgan izohlar:</span>

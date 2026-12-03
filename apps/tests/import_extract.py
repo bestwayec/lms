@@ -31,6 +31,7 @@ MAX_ZIP_ENTRIES = 2000
 MAX_ZIP_EXPANDED_BYTES = 60 * 1024 * 1024
 MAX_PDF_PAGES = 60
 MAX_SHEET_ROWS = 2000
+MAX_SHEET_COLUMNS = 64
 MIN_TEXT_CHARS_PER_PAGE = 25
 
 EXT_KIND = {
@@ -79,6 +80,7 @@ class Extracted:
     rows: list[list[str]] | None = None
     warnings: list[dict[str, Any]] = field(default_factory=list)
     slide_lines: list[int] | None = None
+    page_text: list[str] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +156,17 @@ def _csv_rows(text: str) -> list[list[str]]:
         delimiter = dialect.delimiter
     except csv.Error:
         delimiter = ";" if sample.count(";") > sample.count(",") else ","
-    return [row for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+    rows = []
+    try:
+        for row in csv.reader(io.StringIO(text), delimiter=delimiter):
+            if len(rows) >= MAX_SHEET_ROWS:
+                raise ImportError_("table_too_many_rows", limit=MAX_SHEET_ROWS)
+            if len(row) > MAX_SHEET_COLUMNS:
+                raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+            rows.append(row)
+    except csv.Error:
+        raise ImportError_("file_corrupt") from None
+    return rows
 
 
 def _docx_paragraph_text(p: ET.Element) -> str:
@@ -358,10 +370,18 @@ def extract_xlsx(data: bytes) -> Extracted:
         raise ImportError_("file_corrupt") from None
     try:
         ws = wb.worksheets[0]
+        if ws.max_column and ws.max_column > MAX_SHEET_COLUMNS:
+            raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+        columns = ws.max_column or MAX_SHEET_COLUMNS + 1
+        warnings = [{"code": "xlsx_first_sheet_only"}] if len(wb.worksheets) > 1 else []
         rows: list[list[str]] = []
-        for i, row in enumerate(ws.iter_rows(values_only=True)):
+        for i, row in enumerate(ws.iter_rows(values_only=True, max_col=columns)):
             if i >= MAX_SHEET_ROWS:
-                break
+                raise ImportError_("table_too_many_rows", limit=MAX_SHEET_ROWS)
+            if columns > MAX_SHEET_COLUMNS:
+                if row[-1] is not None:
+                    raise ImportError_("table_too_many_columns", limit=MAX_SHEET_COLUMNS)
+                row = row[:-1]
             cells = ["" if v is None else str(v).strip() for v in row]
             if any(cells):
                 rows.append(cells)
@@ -369,10 +389,10 @@ def extract_xlsx(data: bytes) -> Extracted:
         wb.close()
     if not rows:
         raise ImportError_("file_empty")
-    return Extracted(kind="xlsx", rows=rows)
+    return Extracted(kind="xlsx", rows=rows, warnings=warnings)
 
 
-def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
+def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
     from pypdf import PdfReader
 
     try:
@@ -382,24 +402,32 @@ def extract_pdf(data: bytes, *, scan_pages=None) -> Extracted:
         pages = reader.pages
         if len(pages) > MAX_PDF_PAGES:
             raise ImportError_("pdf_too_many_pages", limit=MAX_PDF_PAGES)
-        texts = [(p.extract_text() or "") for p in pages]
-        scanned = [
-            i for i, (page, content) in enumerate(zip(pages, texts))
-            if scan_pages and len(content.strip()) < MIN_TEXT_CHARS_PER_PAGE and page.get_contents() is not None
+        return [
+            (page.extract_text(extraction_mode="layout" if layout else "plain") or "", page.get_contents() is not None)
+            for page in pages
         ]
     except ImportError_:
         raise
     except Exception:
         raise ImportError_("file_corrupt") from None
+
+
+def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
+    pages = read_pdf_pages(data)
+    texts = [text for text, _ in pages]
+    scanned = [
+        index for index, (text, has_content) in enumerate(pages)
+        if scan_pages and has_content and (force_scan or len(text.strip()) < MIN_TEXT_CHARS_PER_PAGE)
+    ]
     if scanned:
         scanned_texts = scan_pages(data, scanned)
         for index, transcript in zip(scanned, scanned_texts, strict=True):
             texts[index] = transcript
-        return Extracted(kind="pdf", text="\n".join(texts), warnings=[{"code": "ocr_review"}])
+        return Extracted(kind="pdf", text="\n".join(texts), page_text=texts, warnings=[{"code": "ocr_review"}])
     chars = sum(len(t.strip()) for t in texts)
     if not pages or chars < MIN_TEXT_CHARS_PER_PAGE * len(pages):
         raise ImportError_("scanned_pdf")
-    return Extracted(kind="pdf", text="\n".join(texts))
+    return Extracted(kind="pdf", text="\n".join(texts), page_text=texts)
 
 
 def _looks_tabular(rows: list[list[str]]) -> bool:
@@ -413,9 +441,10 @@ def _looks_tabular(rows: list[list[str]]) -> bool:
 
 def extract(data: bytes, filename: str = "", **options) -> Extracted:
     scan_pages = options.pop("scan_pages", None)
+    force_scan = options.pop("force_scan", False)
     kind = sniff(data, filename, **options)
     if kind == "pdf":
-        return extract_pdf(data, scan_pages=scan_pages)
+        return extract_pdf(data, scan_pages=scan_pages, force_scan=force_scan)
     if kind == "docx":
         return extract_docx(data)
     if kind == "xlsx":
