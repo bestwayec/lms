@@ -681,6 +681,8 @@ export const RashApi = {
     mode?: string;
     profile_key?: string;
     identifier?: string;
+    confirm_review?: boolean;
+    confirm_distribution?: boolean;
   }) =>
     api<{
       package_id: number;

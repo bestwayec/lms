@@ -24,7 +24,7 @@ Calculates:
    - rasch_score: Sum of W_i for all correctly answered questions.
    - max_rasch_score: Sum of W_i for all questions in the test.
    - rasch_percentage: (rasch_score / max_rasch_score) * 100.
-   - rasch_grade: Official BMB grade (A+, A, B+, B, C+, C, Fail).
+   - rasch_grade: Legacy practice band when the profile uses internal band labels.
    - rasch_explanation: Personalized feedback explaining which questions earned high dynamic weights.
 """
 
@@ -256,6 +256,7 @@ class RaschEngine:
         }
 
     @classmethod
+    @transaction.atomic
     def evaluate_attempt_rasch(
         cls,
         attempt: Any,
@@ -272,6 +273,7 @@ class RaschEngine:
         official or a practice result lives in ``mode`` (never in the code).
         """
         from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.models import Question
         from apps.tests.rash_policy import package_for
 
         test = getattr(attempt, "test", None)
@@ -284,21 +286,25 @@ class RaschEngine:
                 mode="",
             )
 
-        if test is not None and test.exam_type == "national_cert" and package_for(test) is not None:
+        package = package_for(test)
+        if package and package.is_released:
             return RaschOutcome(
                 score=Decimal("0"), max_score=Decimal("0"), grade="",
                 explanation="Kalibratsiya kutilmoqda. Xom to‘g‘ri javoblar alohida ko‘rsatiladi.", mode=MODE_UNCALIBRATED,
             )
 
-        # Step 1: Evaluate this attempt strictly using FROZEN pre-attempt difficulty parameters
-        # so the student's own submission never alters the parameters used to score that submission.
+        # Legacy practice uses the committed counters before this submission.
         questions_to_update: list[Any] = []
         correct_questions: list[tuple[int, float, float]] = []
         earned_rasch = 0.0
         max_rasch = 0.0
-        is_preview = bool(getattr(attempt, "is_preview", False))
-        is_voided = bool(getattr(attempt, "voided_at", None))
-        is_revision = getattr(attempt, "access_source", "") == "revision"
+        update_counters = not (getattr(attempt, "is_preview", False) or getattr(attempt, "voided_at", None)
+                               or getattr(attempt, "access_source", "") == "revision")
+        if update_counters:
+            # Lock in the same order for every attempt. A no-key lock is compatible with answer foreign keys.
+            locked = {q.pk: q for q in Question.objects.select_for_update(no_key=True)
+                      .filter(pk__in=[item.pk for item in all_questions]).order_by("pk")}
+            all_questions = [locked[item.pk] for item in all_questions]
 
         for q in all_questions:
             student_ans = answers_by_qid.get(q.id)
@@ -320,7 +326,7 @@ class RaschEngine:
                 earned_rasch += weight_i
                 correct_questions.append((q.position, weight_i, logit_i))
 
-            if not (is_preview or is_voided or is_revision):
+            if update_counters:
                 new_total = frozen_total + 1
                 new_correct = frozen_correct + (1 if is_correct else 0)
                 new_p = cls.calculate_probability(new_correct, new_total)
@@ -333,8 +339,6 @@ class RaschEngine:
                 questions_to_update.append(q)
 
         # Step 2: Persist counter updates for FUTURE attempts only.
-        from apps.tests.models import Question
-
         if questions_to_update:
             Question.objects.bulk_update(
                 questions_to_update,

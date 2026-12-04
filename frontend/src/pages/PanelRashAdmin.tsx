@@ -27,8 +27,9 @@ export default function PanelRashAdmin() {
   const [certsEnabled, setCertsEnabled] = useState(false);
   const [selectedPkgId, setSelectedPkgId] = useState<number | null>(null);
   const [regTestId, setRegTestId] = useState('');
-  const [regMode, setRegMode] = useState<'full_mock' | 'practice'>('practice');
+  const [regMode, setRegMode] = useState<'full' | 'practice'>('practice');
   const [regProfileKey, setRegProfileKey] = useState('');
+  const [regReviewed, setRegReviewed] = useState(false);
   const [calibrations, setCalibrations] = useState<{
     package_id: number;
     identifier: string;
@@ -321,10 +322,13 @@ export default function PanelRashAdmin() {
         test_id: tid,
         mode: regMode,
         profile_key: regProfileKey.trim() || undefined,
+        confirm_review: regReviewed,
+        confirm_distribution: regReviewed,
       });
       setNotice(`${t('rash_pkg_registered', 'RASH paketi ro‘yxatga olindi')}: ${res.identifier}`);
       setRegTestId('');
       setRegProfileKey('');
+      setRegReviewed(false);
       setSelectedPkgId(res.package_id);
       await refreshReadiness();
     } catch (e) {
@@ -682,14 +686,18 @@ export default function PanelRashAdmin() {
               </label>
               <label>
                 <span className="small muted">{t('rash_mode', 'Rejim')}</span>
-                <select value={regMode} onChange={(e) => setRegMode(e.target.value as 'full_mock' | 'practice')}>
-                  <option value="practice">practice</option>
-                  <option value="full_mock">full_mock</option>
+                <select value={regMode} onChange={(e) => setRegMode(e.target.value as 'full' | 'practice')}>
+                  <option value="practice">{t('rash_mode_practice')}</option>
+                  <option value="full">{t('rash_mode_full')}</option>
                 </select>
               </label>
               <label>
                 <span className="small muted">{t('rash_profile_key', 'Profil kaliti')}</span>
                 <input type="text" value={regProfileKey} onChange={(e) => setRegProfileKey(e.target.value)} placeholder="chem_rash_practice" />
+              </label>
+              <label className="small">
+                <input type="checkbox" checked={regReviewed} onChange={(e) => setRegReviewed(e.target.checked)} />
+                {' '}{t('rash2_studio_confirm_review')}
               </label>
               <button type="button" className="btn sm primary" disabled={busy || !regTestId.trim()} onClick={() => void handleRegisterPackage()}>
                 {t('rash_register_package', 'Paketni ro‘yxatga olish')}

@@ -471,7 +471,7 @@ def check_mock_publish_readiness(test: Test) -> list[dict[str, Any]]:
             "option": None,
             "code": "keyless_template_cannot_publish",
         })
-    questions = list(test.questions.prefetch_related("choices", "gap_blanks", "matching_prompts__correct_pairs"))
+    questions = list(test.questions.prefetch_related("choices", "gap_blanks", "matching_prompts__correct_pair"))
     if not questions:
         issues.append({"block": -1, "number": None, "option": None, "code": "empty_test"})
         return issues

@@ -266,7 +266,7 @@ class StartAttemptService:
             )
             raise ValueError("Test topilmadi yoki faol emas.")
 
-        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode
+        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode, is_english_assessment
 
         try:
             enforce_uzbek_attempt_mode(test)
@@ -414,6 +414,12 @@ class StartAttemptService:
         # translate IntegrityError into the friendly active-attempt error.
         from django.db import IntegrityError
 
+        from apps.tests.rash_policy import package_for, scoring_policy_snapshot
+
+        package = package_for(test)
+        media_state = {}
+        if package and not is_english_assessment(test):
+            media_state["rash_scoring_policy"] = scoring_policy_snapshot(package)
         try:
             selected_mode = mode if mode in ["strict", "practice"] else "strict"
             attempt = TestAttempt.objects.create(
@@ -423,6 +429,7 @@ class StartAttemptService:
                 mode=selected_mode,
                 study_mode=selected_mode,
                 session_token=uuid.uuid4().hex,
+                media_state=media_state,
                 content_version=getattr(test, "content_version", 1) or 1,
                 # Teachers/admins only preview: kept out of stats and ratings;
                 # a free trial of one part is never a real result either.
@@ -568,7 +575,7 @@ class SaveAnswerService:
         try:
             attempt = (
                 TestAttempt.objects.select_related("test")
-                .select_for_update()
+                .select_for_update(of=("self",))
                 .get(
                     id=attempt_id,
                     student=student,
@@ -1886,6 +1893,8 @@ class SubmitAttemptService:
 
         english_assessment = is_english_assessment(test)
         rash = None if english_assessment else package_for(test)
+        if rash and not rash.is_released:
+            rash = None
         if english_assessment:
             rasch_score, max_rasch_score, rasch_grade, rasch_explanation = Decimal("0.00"), Decimal("0.00"), "", ""
             rasch_mode = ""

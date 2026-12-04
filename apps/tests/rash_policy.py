@@ -34,9 +34,9 @@ EXCEPTIONAL_ESSAY_DECISIONS = (
 )
 
 
-def resolve_scoring_policy(package=None) -> dict:
+def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
     """Return validated, versioned scoring policy (thresholds + rounding) for a package."""
-    custom = (getattr(package, "scoring_policy", None) or {}) if package is not None else {}
+    custom = snapshot if snapshot is not None else (getattr(package, "scoring_policy", None) or {})
     raw_levels = custom.get("levels") or DEFAULT_SCORING_POLICY["levels"]
     levels: list[tuple[Decimal, str]] = []
     for entry in raw_levels:
@@ -68,6 +68,13 @@ def resolve_scoring_policy(package=None) -> dict:
         "decimal_places": decimal_places,
         "levels": levels,
     }
+
+
+def scoring_policy_snapshot(package) -> dict:
+    policy = resolve_scoring_policy(package)
+    policy.pop("rounding_mode")
+    policy["levels"] = [[str(threshold), level] for threshold, level in policy["levels"]]
+    return policy
 
 
 def normalize_short_answer(text):

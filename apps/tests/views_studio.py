@@ -59,13 +59,13 @@ def _report_test(request, test_id):
 
 
 def _reviewable_attempts(request, test, group=None):
-    attempts = TestAttempt.objects.select_related("student").filter(test=test, is_preview=False)
-    if package_for(test):
-        attempts = attempts.filter(voided_at__isnull=True).exclude(status=TestAttempt.Status.CANCELLED)
-        if not is_platform_admin(request.user):
-            attempts = attempts.filter(assigned_teacher_q(request.user))
-        if group is not None:
-            attempts = attempts.filter(classroom_assignment__group=group)
+    attempts = TestAttempt.objects.select_related("student").filter(
+        test=test, is_preview=False, voided_at__isnull=True,
+    ).exclude(status=TestAttempt.Status.CANCELLED)
+    if package_for(test) and not is_platform_admin(request.user):
+        attempts = attempts.filter(assigned_teacher_q(request.user))
+    if group is not None:
+        attempts = attempts.filter(classroom_assignment__group=group)
     return attempts
 
 
@@ -248,7 +248,7 @@ def studio_import_file_view(request):
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_publish_view(request, test_id: int):
     test = _own_test(request, test_id)
-    ok, issues = svc.publish_test(test)
+    ok, issues = svc.publish_test(test, actor=request.user)
     if not ok:
         return Response({"code": "invalid", "issues": issues}, status=400)
     test.refresh_from_db()
@@ -448,7 +448,7 @@ def studio_student_review_view(request, test_id: int, attempt_id: int):
 
     test = _report_test(request, test_id)
     attempt = get_object_or_404(_reviewable_attempts(request, test), pk=attempt_id)
-    if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+    if attempt.status == TestAttempt.Status.IN_PROGRESS:
         return Response({"code": "rash_attempt_in_progress"}, status=409)
     return Response(student_review(test, attempt))
 
@@ -473,7 +473,7 @@ def studio_exam_export_view(request, test_id: int):
             attempt = _reviewable_attempts(request, test, group).get(pk=int(attempt_id))
         except (TypeError, ValueError, TestAttempt.DoesNotExist):
             return Response({"code": "attempt_not_found"}, status=404)
-        if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+        if attempt.status == TestAttempt.Status.IN_PROGRESS:
             return Response({"code": "rash_attempt_in_progress"}, status=409)
         review = student_review(test, attempt)
         content, ctype, ext = export("student", fmt, f"{test.title} — {review['student']}", review)

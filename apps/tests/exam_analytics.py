@@ -17,7 +17,9 @@ import io
 from collections import Counter, defaultdict
 from typing import Any
 
-from apps.tests.models import Question, StudentAnswer, Test, TestAttempt
+from django.db.models import Exists, OuterRef
+
+from apps.tests.models import GapResponse, MatchingResponse, Question, StudentAnswer, Test, TestAttempt
 from apps.tests.question_review import LETTERS
 
 STATUS_ORDER = ("completed", "pending_grading", "expired", "in_progress", "not_started")
@@ -154,6 +156,9 @@ def _answer_text(question: Question, answer: StudentAnswer | None) -> str:
     gaps = [g.response_text for g in answer.gap_responses.all() if g.response_text]
     if gaps:
         return " | ".join(gaps)
+    matches = [f"{m.prompt.text} → {m.selected_option.text}" for m in answer.matching_responses.all() if m.selected_option_id]
+    if matches:
+        return " | ".join(matches)
     return (answer.text_answer or answer.written_text or "").strip()
 
 
@@ -164,32 +169,33 @@ def _key_text(question: Question) -> str:
         return ", ".join(correct)
     if question.correct_text:
         return question.correct_text.replace("|", " / ")
+    pairs = [f"{prompt.text} → {pair.correct_option.text}" for prompt in question.matching_prompts.all()
+             if (pair := getattr(prompt, "correct_pair", None))]
+    if pairs:
+        return " | ".join(pairs)
     return " / ".join(b.answer_text for b in question.gap_blanks.all() if b.answer_text)
 
 
 def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
     """Every question with the student's answer and the key (teacher view)."""
-    from apps.tests.models import RashCalibration
+    from apps.tests.rash_calibration import question_rash_label
     from apps.tests.rash_policy import package_for
     from apps.tests.rash_results import assessment_payload
 
     pkg = package_for(test)
-    active_cal = (
-        RashCalibration.objects.filter(package=pkg, approved_at__isnull=False, synthetic=False)
-        .order_by("-approved_at", "-pk")
-        .first()
-        if pkg is not None
-        else None
-    )
-    difficulties = (active_cal.difficulties or {}) if active_cal else {}
+    result = getattr(attempt, "result", None)
+    latest_rev = result.rash_revisions.select_related("calibration").first() if result and pkg else None
+    difficulties = (latest_rev.calibration.difficulties or {}) if latest_rev and latest_rev.calibration_id else {}
 
     answers = {
         a.question_id: a
-        for a in StudentAnswer.objects.filter(attempt=attempt).prefetch_related("selected_choices", "gap_responses")
+        for a in StudentAnswer.objects.filter(attempt=attempt).prefetch_related(
+            "selected_choices", "gap_responses", "matching_responses__prompt", "matching_responses__selected_option",
+        )
     }
     rows = []
     questions = (
-        test.questions.prefetch_related("choices", "gap_blanks")
+        test.questions.prefetch_related("choices", "gap_blanks", "matching_prompts__correct_pair__correct_option")
         .select_related("section", "reading_passage")
         .order_by("position")
     )
@@ -203,7 +209,10 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
         else:
             state = "correct" if answer and answer.is_correct else "incorrect"
         cfg = q.config or {}
-        label = str(cfg.get("rash_label") or cfg.get("number") or index)
+        label = question_rash_label(q)
+        feedback = answer.ai_feedback if answer else ""
+        if isinstance(feedback, dict):
+            feedback = feedback.get("full_explanation") or ""
         rows.append({
             "question_id": q.pk,
             "number": cfg.get("rash_label") or cfg.get("number") or index,
@@ -218,12 +227,10 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             "state": state,
             "answer": given[:500],
             "key": _key_text(q)[:500],
-            "teacher_feedback": (answer.ai_feedback if answer and answer.ai_feedback else "")[:500],
+            "teacher_feedback": feedback[:500] if isinstance(feedback, str) else "",
             "explanation": (q.explanation or "")[:1000],
         })
     counts = Counter(r["state"] for r in rows)
-    result = getattr(attempt, "result", None)
-    latest_rev = result.rash_revisions.first() if result and pkg else None
     return {
         "attempt_id": attempt.pk,
         "student": attempt.student.get_full_name() or attempt.student.email,
@@ -341,11 +348,16 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
             num_order.append(base_num)
         grouped_nums[base_num].append(q)
 
-    attempt_ids = [a.pk for a in finished]
+    attempt_ids = {a.pk for a in finished}
     ans_map: dict[tuple[int, int], tuple[bool | None, bool]] = {}
     if attempt_ids:
-        for ans in StudentAnswer.objects.filter(attempt_id__in=attempt_ids).prefetch_related("selected_choices"):
-            has_val = bool(list(ans.selected_choices.all())) or bool((ans.text_answer or "").strip())
+        answers = StudentAnswer.objects.filter(attempt_id__in=attempt_ids).annotate(
+            has_choice=Exists(StudentAnswer.selected_choices.through.objects.filter(studentanswer_id=OuterRef("pk"))),
+            has_gap=Exists(GapResponse.objects.filter(answer_id=OuterRef("pk")).exclude(response_text="")),
+            has_match=Exists(MatchingResponse.objects.filter(answer_id=OuterRef("pk"), selected_option__isnull=False)),
+        )
+        for ans in answers:
+            has_val = ans.has_choice or ans.has_gap or ans.has_match or bool(ans.text_answer.strip())
             ans_map[(ans.attempt_id, ans.question_id)] = (ans.is_correct, has_val)
 
     columns = [
@@ -362,7 +374,7 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
     support_students = []
     for s in status["students"]:
         aid = s.get("attempt_id")
-        if not aid or aid not in {a.pk for a in finished}:
+        if aid not in attempt_ids:
             continue
         cells: dict[str, str] = {}
         correct_total = 0

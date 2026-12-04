@@ -643,6 +643,7 @@ def panel_rash_readiness_view(request):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def panel_rash_register_package_view(request):
     """Register an existing non-English subject test as a RASH-governed exam package."""
     if not _require_superuser(request.user):
@@ -651,7 +652,7 @@ def panel_rash_register_package_view(request):
     test_id = data.get("test_id")
     if not str(test_id or "").isdigit():
         return Response({"code": "test_id_required", "detail": "Valid test_id is required."}, status=400)
-    test = get_object_or_404(Test, pk=int(test_id))
+    test = get_object_or_404(Test.objects.select_for_update(), pk=int(test_id))
     if is_english_assessment(test):
         return Response(
             {
@@ -667,8 +668,22 @@ def panel_rash_register_package_view(request):
             {"code": "unsupported_subject", "detail": f"Subject '{subj}' does not use a Rasch calibration package."},
             status=400,
         )
-    existing = RashExamPackage.objects.filter(test=test, superseded_at__isnull=True).first()
+    studio_subject = subj != "uzbek"
+    confirmed = data.get("confirm_review") is True and data.get("confirm_distribution") is True
+    existing = RashExamPackage.objects.select_for_update().filter(test=test, superseded_at__isnull=True).first()
     if existing:
+        if studio_subject and confirmed and existing.source_origin == RashExamPackage.SourceOrigin.STUDIO_PACKAGE and not existing.published_at:
+            digest = studio_svc.studio_package_digest(test, studio_svc.load_blocks(test))
+            if digest != existing.manifest_digest and existing.calibrations.exists():
+                return Response({"code": "rash_studio_calibration_revision_required"}, status=409)
+            existing.review_confirmed = existing.distribution_confirmed = existing.classroom_distribution_confirmed = True
+            existing.manifest_digest = digest
+            existing.save(update_fields=["review_confirmed", "distribution_confirmed", "classroom_distribution_confirmed", "manifest_digest"])
+            AdministrativeAuditEvent.objects.create(
+                actor_id=request.user.pk, subject_id=existing.pk, action="rash.studio_review_confirmed",
+                reason="Confirmed the saved Studio assessment and its distribution",
+                details={"test_id": test.pk, "content_sha256": digest},
+            )
         return Response(
             {
                 "created": False,
@@ -680,6 +695,8 @@ def panel_rash_register_package_view(request):
             },
             status=200,
         )
+    if studio_subject and test.attempts.filter(is_preview=False).exists():
+        return Response({"code": "rash_studio_new_version_required"}, status=409)
 
     obj_qs = list(
         test.questions.exclude(
@@ -697,7 +714,7 @@ def panel_rash_register_package_view(request):
         mode = RashExamPackage.Mode.FULL
     profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
     identifier = str(data.get("identifier") or f"{subj}-test-{test.pk}").strip().lower()[:64]
-    confirm_review = bool(data.get("confirm_review", True))
+    confirm_review = confirmed if studio_subject else bool(data.get("confirm_review", True))
 
     digest = hashlib.sha256(
         json.dumps(
@@ -710,6 +727,7 @@ def panel_rash_register_package_view(request):
             sort_keys=True,
         ).encode("utf-8")
     ).hexdigest()
+    manifest_digest = studio_svc.studio_package_digest(test, studio_svc.load_blocks(test)) if studio_subject else digest
 
     pkg = RashExamPackage.objects.create(
         identifier=identifier,
@@ -720,10 +738,10 @@ def panel_rash_register_package_view(request):
         source_origin=RashExamPackage.SourceOrigin.STUDIO_PACKAGE,
         revision="1.0",
         source_digest=digest,
-        manifest_digest=digest,
+        manifest_digest=manifest_digest,
         review_confirmed=confirm_review,
-        distribution_confirmed=True,
-        classroom_distribution_confirmed=True,
+        distribution_confirmed=confirmed if studio_subject else True,
+        classroom_distribution_confirmed=confirmed if studio_subject else True,
         essay_topic=None,
     )
     AdministrativeAuditEvent.objects.create(
@@ -731,7 +749,8 @@ def panel_rash_register_package_view(request):
         subject_id=pkg.pk,
         action="rash.package_registered",
         reason=str(data.get("reason") or f"Registered {subj} test #{test.pk} for 1PL Rasch governance")[:500],
-        details={"test_id": test.pk, "subject": subj, "profile_key": profile_key, "mode": mode},
+        details={"test_id": test.pk, "subject": subj, "profile_key": profile_key, "mode": mode,
+                 "review_confirmed": confirm_review, "content_sha256": manifest_digest},
     )
     return Response(
         {

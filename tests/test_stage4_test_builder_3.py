@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.courses.models import Homework, StudentGroup
 from apps.tests import studio_service as svc
-from apps.tests.models import Test, TestAttempt
+from apps.tests.models import GapResponse, StudentAnswer, Test, TestAttempt
 from apps.tests.studio_parser import parse_smart_paste
 
 
@@ -46,6 +46,32 @@ def student():
 
 @pytest.mark.django_db
 class TestTestBuilder3Backend:
+    def test_report_preserves_gap_responses_and_regular_exam_release_boundary(self, api, teacher, student):
+        api.force_authenticate(user=teacher)
+        created = api.post("/api/v1/teacher/studio/tests/", {
+            "title": "Chemistry practice", "subject": "chemistry", "time_limit_minutes": 10,
+            "blocks": [{"type": "gap", "section": "GENERAL", "gap_text": "Water is [1:H₂O]."}],
+        }, format="json")
+        assert created.status_code == 201
+        test = Test.objects.get(pk=created.data["test"]["id"])
+        attempt = TestAttempt.objects.create(test=test, student=student, status=TestAttempt.Status.IN_PROGRESS)
+        answer = StudentAnswer.objects.create(
+            attempt=attempt, question=test.questions.get(), is_correct=True,
+            ai_feedback={"full_explanation": "The molecular formula is correct."},
+        )
+        GapResponse.objects.create(answer=answer, blank_position=0, response_text="H₂O")
+        report_url = f"/api/v1/teacher/studio/tests/{test.pk}/report/"
+        detail_url = f"{report_url}students/{attempt.pk}/"
+        assert api.get(detail_url).status_code == 409
+
+        TestAttempt.objects.filter(pk=attempt.pk).update(status=TestAttempt.Status.COMPLETED)
+        review = api.get(detail_url).data["questions"][0]
+        assert review["answer"] == "H₂O" and review["state"] == "correct"
+        assert review["teacher_feedback"] == "The molecular formula is correct."
+        assert api.get(report_url).data["student_question_matrix"]["rows"][0]["cells"] == {"1": "correct"}
+        TestAttempt.objects.filter(pk=attempt.pk).update(voided_at=timezone.now())
+        assert api.get(detail_url).status_code == 404
+
     def test_smart_paste_parses_single_answer_line(self):
         text = """
 Q1. What is the capital of Uzbekistan?

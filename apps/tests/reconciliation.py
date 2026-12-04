@@ -114,6 +114,8 @@ def reconcile_academic_change(
     # 1. Recompute Question difficulty counters from non-preview, non-voided finished answers
     questions_recomputed = 0
     if tids:
+        q_objs = list(Question.objects.select_for_update(no_key=True).filter(test_id__in=tids)
+                      .only("pk", "total_attempts", "correct_attempts").order_by("pk"))
         agg_rows = {
             row["question_id"]: (row["total"], row["correct"])
             for row in StudentAnswer.objects.filter(
@@ -128,7 +130,6 @@ def reconcile_academic_change(
                 correct=Count("id", filter=Q(is_correct=True)),
             )
         }
-        q_objs = list(Question.objects.filter(test_id__in=tids).only("pk", "total_attempts", "correct_attempts"))
         to_update: list[Question] = []
         for q in q_objs:
             new_tot, new_cor = agg_rows.get(q.pk, (0, 0))

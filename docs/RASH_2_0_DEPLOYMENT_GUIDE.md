@@ -1,0 +1,9 @@
+# RASH 2.0 deployment and rollback
+
+This branch is for draft review. Preserve a database and media backup before a staging rehearsal. Migrate a disposable copy of v5.6.0 and verify historical attempt counts, result revisions, certificates, retained records and task queues. The initial RASH 2.0 commits add `tests.0041`, `results.0013` and `weekly_reports.0004`. The subject backfill in `tests.0041` has a no-op reverse. Restoring the earlier field values requires the backup or a separately reviewed corrective migration.
+
+Run fresh and upgrade rehearsals separately. Verify application and Celery worker compatibility, PostgreSQL migrations and private media on staging. The converter returns owner-scoped review data and uses existing stored source retention. Check package locks and approved calibration availability with synthetic exams before evaluating any live rollout.
+
+The local SQLite upgrade applied all three migrations to a v5.6.0 fixture. The IELTS Test subject, Result identity and percentage, and StudentAnswer were unchanged. The fixture's legacy Chemistry package and its already-approved calibration acquired the correct subject and status.
+
+Production execution, merge and deployment require the owner review requested in the release brief.

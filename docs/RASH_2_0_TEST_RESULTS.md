@@ -1,0 +1,15 @@
+# RASH 2.0 test results
+
+| Scope | Evidence |
+| --- | --- |
+| A/B takeover checkpoint | 51 focused Pytest cases passed. A separate scoring, release and finalization run passed 36. |
+| Converter | 26 Pytest cases passed. The mobile real-Django Chromium fixture persisted an edit through reload and Studio, then assigned and completed the exam. |
+| CBT save and submit | The real-Django Chromium test held the final save request open while the student confirmed submission. The assignment still graded 2/2. |
+| Learning, subject and admin regressions | 47 focused Pytest cases passed. The real-Django mobile Chromium subject switch and Learning Path test passed. |
+| Full local SQLite | 2,359 passed, 15 skipped and 283 subtests passed before the final publication and PostgreSQL locking follow-up. |
+| Django test runner | 1,319 ran with 3 skipped prior to the scoring follow-up. |
+| Frontend | 42 unit tests passed at the converter checkpoint. Lint, TypeScript and production build succeeded at intermediate checkpoints. |
+| Standard Chromium browser suite | 35 tests passed, including the existing topbar overlap checks, private listening and speaking playback contracts, and the browser Mini App. |
+| Visual QA | 396 measured subject-center and Mini App cases. See [Visual QA](RASH_2_0_VISUAL_QA.md). |
+
+A PostgreSQL run overlapped frontend edits and hit one translation parity failure after loading the previous locale dictionaries. The verification run on a fixed revision supersedes that mixed-file run. Hosted results are tied to their commit on draft [PR #161](https://github.com/bestwayec/lms/pull/161/checks).

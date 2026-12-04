@@ -15,6 +15,8 @@ as the imported mocks. Assignment reuses ``courses.Homework``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import secrets
 import statistics
@@ -29,6 +31,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.access import is_platform_admin
+from apps.accounts.models import AdministrativeAuditEvent
 from apps.tests.models import (
     Choice,
     ExamPart,
@@ -36,6 +39,7 @@ from apps.tests.models import (
     GapBlank,
     Question,
     QuestionGroup,
+    RashExamPackage,
     ReadingPassage,
     StudentAnswer,
     Test,
@@ -630,15 +634,34 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     return test
 
 
+def studio_package_digest(test: Test, blocks: list[dict[str, Any]]) -> str:
+    payload = {
+        "test": test.pk, "title": test.title, "subject": test.subject, "exam_type": test.exam_type,
+        "category": test.assessment_category, "minutes": test.time_limit_minutes,
+        "blocks": [{k: v for k, v in block.items() if k not in ("audio_url", "image_url")} for block in blocks],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 @transaction.atomic
-def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
+def publish_test(test: Test, *, actor=None) -> tuple[bool, list[dict[str, Any]]]:
     """Publish when the saved content validates; otherwise return the issues."""
     from apps.tests.package_service import check_mock_publish_readiness
+    from apps.tests.rash_architecture import RASCH_ELIGIBLE_SUBJECTS, is_english_assessment
 
     test = Test.objects.select_for_update().get(pk=test.pk)
-    if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+    package = RashExamPackage.objects.select_for_update().filter(test=test).first()
+    studio_rasch = bool(package and package.source_origin == RashExamPackage.SourceOrigin.STUDIO_PACKAGE
+                        and test.subject in RASCH_ELIGIBLE_SUBJECTS - {"uzbek"} and not is_english_assessment(test))
+    if test.exam_type == Test.ExamType.NATIONAL_CERT and package and not studio_rasch:
         return False, [{"code": "rash_manifest_required"}]
-    issues = validate_blocks(load_blocks(test))
+    if studio_rasch and not package.published_at and (test.status != Test.Status.DRAFT or test.attempts.filter(is_preview=False).exists()):
+        return False, [{"code": "rash_studio_new_version_required"}]
+    blocks = load_blocks(test)
+    if studio_rasch and (not package.is_ready or not package.classroom_distribution_confirmed
+                         or package.subject != test.subject or package.manifest_digest != studio_package_digest(test, blocks)):
+        return False, [{"code": "rash_studio_review_required"}]
+    issues = validate_blocks(blocks)
     issues.extend(check_mock_publish_readiness(test))
     if issues:
         return False, issues
@@ -648,6 +671,14 @@ def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
         test.mock_code = generate_unique_mock_code()
     test.status = Test.Status.PUBLISHED
     test.save()
+    if studio_rasch and not package.published_at:
+        package.published_at = timezone.now()
+        package.save(update_fields=["published_at"])
+        if actor:
+            AdministrativeAuditEvent.objects.create(
+                actor_id=actor.pk, subject_id=package.pk, action="rash.studio_published",
+                reason="Published the reviewed Studio assessment", details={"test_id": test.pk, "mode": package.mode},
+            )
     return True, []
 
 

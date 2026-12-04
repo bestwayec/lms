@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.essays.models import EssayReviewerAssessment, EssaySubmission
@@ -119,7 +120,7 @@ def update_rash_result(attempt_id, *, calibration_override=None):
     result = Result.objects.filter(attempt=attempt).first()
     if result is None:
         return None
-    policy = resolve_scoring_policy(package)
+    policy = resolve_scoring_policy(package, snapshot=attempt.media_state.get("rash_scoring_policy"))
     previous = result.rash_revisions.first()
     requires_essay = requires_written_essay(attempt.test.subject, package.mode)
     values = {
@@ -149,12 +150,13 @@ def update_rash_result(attempt_id, *, calibration_override=None):
             calibration = calibration_override
         else:
             pinned = result.rash_revisions.filter(calibration__isnull=False).select_related("calibration").first()
+            # A replacement approved during an attempt applies only to later starts.
             calibration = pinned.calibration if pinned else RashCalibration.objects.filter(
+                Q(status=RashCalibration.Status.APPROVED)
+                | Q(status=RashCalibration.Status.SUPERSEDED, superseded_at__gt=attempt.started_at),
                 package=package,
-                approved_at__isnull=False,
+                approved_at__lte=attempt.started_at,
                 synthetic=False,
-            ).exclude(
-                status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED),
             ).order_by("-approved_at", "-pk").first()
         if calibration and (not requires_essay or reviewer_scores):
             values["calibration_id"] = calibration.pk
@@ -281,11 +283,13 @@ def preview_calibration_impact(calibration_id: int) -> dict:
         answers = answers_by_attempt.get(res.attempt_id, {})
         responses = {question_rash_label(q): answers.get(q.pk) is True for q in obj_qs}
         try:
+            snapshot = res.attempt.media_state.get("rash_scoring_policy") if res.attempt_id else None
+            attempt_policy = resolve_scoring_policy(package, snapshot=snapshot) if snapshot else policy
             outcome = scale_mock_result(
                 responses,
                 calibration,
                 reviewer_scores,
-                policy=policy,
+                policy=attempt_policy,
                 requires_essay=requires_essay,
             )
             after_level = outcome["level"]

@@ -124,9 +124,9 @@ def _pcm_category_probs(theta: float, step_diffs: Sequence[float]) -> list[float
     acc = 0.0
     for delta_k in step_diffs:
         acc += float(theta) - float(delta_k)
-        # Clamp exponent difference softly to stay overflow-safe under extreme logits
-        log_num.append(max(-80.0, min(80.0, acc)))
+        log_num.append(acc)
     max_log = max(log_num)
+    # Shifting by the maximum keeps exponents nonpositive without flattening high categories.
     weights = [math.exp(val - max_log) for val in log_num]
     total = sum(weights)
     return [w / total for w in weights]
@@ -150,7 +150,7 @@ def estimate_pcm_ability(
         if key not in step_difficulties:
             return None
         diffs = step_difficulties[key]
-        if max_steps < 1 or len(diffs) != max_steps or not 0 <= earned <= max_steps:
+        if type(earned) is not int or type(max_steps) is not int or max_steps < 1 or len(diffs) != max_steps or not 0 <= earned <= max_steps:
             return None
         if any(not math.isfinite(float(d)) or abs(float(d)) > 20.0 for d in diffs):
             return None

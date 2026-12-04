@@ -32,7 +32,8 @@ from apps.tests.models import (
     TestAttempt,
 )
 from apps.tests.reconciliation import reconcile_academic_change
-from apps.tests.services import SubmitAttemptService
+from apps.tests.rash_results import update_rash_result
+from apps.tests.services import StartAttemptService, SubmitAttemptService
 from apps.weekly_reports.models import WeeklyGroupReport
 from apps.weekly_reports.services import previous_week_bounds
 
@@ -86,6 +87,99 @@ def _build_graded_attempt(teacher, student, *, subject="chemistry"):
     attempt.refresh_from_db()
     result = Result.objects.get(attempt=attempt)
     return course, test, q1, attempt, result
+
+
+def test_completed_mock_uses_calibration_available_at_attempt_start(superadmin, teacher, student):
+    course = Course.objects.create(title="Chemistry", slug="frozen-calibration", teacher=teacher)
+    test = Test.objects.create(title="Chemistry mock", course=course, status="published", subject="chemistry")
+    package = RashExamPackage.objects.create(
+        identifier="frozen-calibration", test=test, subject=test.subject, mode="full", revision="v1",
+        distribution_confirmed=True, review_confirmed=True, published_at=timezone.now(),
+        scoring_policy={"policy_version": "v1-policy"},
+    )
+    for number in (1, 2):
+        Question.objects.create(test=test, text=f"Question {number}", position=number)
+    started = timezone.now()
+    first = RashCalibration.objects.create(
+        package=package, subject=test.subject, version="initial", status=RashCalibration.Status.SUPERSEDED,
+        mean=0, standard_deviation=1, difficulties={"Q1": 0, "Q2": 0}, diagnostics={}, eligible_count=100,
+        approved_at=started - timedelta(minutes=10), approved_by=superadmin, superseded_at=started + timedelta(minutes=10),
+    )
+    replacement = RashCalibration.objects.create(
+        package=package, subject=test.subject, version="replacement", status=RashCalibration.Status.APPROVED,
+        mean=0, standard_deviation=1, difficulties={"Q1": 1, "Q2": 1}, diagnostics={}, eligible_count=100,
+        approved_at=first.superseded_at, approved_by=superadmin,
+    )
+    attempt = StartAttemptService.execute(test.pk, student)
+    assert attempt.media_state["rash_scoring_policy"]["policy_version"] == "v1-policy"
+    TestAttempt.objects.filter(pk=attempt.pk).update(started_at=started)
+    RashExamPackage.objects.filter(pk=package.pk).update(scoring_policy={"policy_version": "v2-policy"})
+    SubmitAttemptService.execute(attempt.pk, student)
+    revision = Result.objects.get(attempt=attempt).rash_revisions.first()
+    assert revision.state == RashResultRevision.State.FINAL
+    assert revision.calibration_id == first.pk
+    assert revision.policy_version == "v1-policy"
+    assert update_rash_result(attempt.pk).pk == revision.pk
+    regraded = update_rash_result(attempt.pk, calibration_override=replacement)
+    assert regraded.calibration_id == replacement.pk
+    assert regraded.policy_version == "v1-policy"
+    assert regraded.number > revision.number
+    assert not regraded.official_national_equivalence
+
+
+@pytest.mark.parametrize("subject", ["chemistry", "biology", "law"])
+def test_reviewed_subject_studio_draft_can_be_published_and_assigned(superadmin, teacher, student, subject):
+    from apps.tests.ai_converter import convert_document_to_test_data
+
+    converted = convert_document_to_test_data(
+        b"1. First question?\nA) One\nB) Two\nANSWER: A\n2. Second question?\nA) One\nB) Two\nANSWER: B",
+        "synthetic.txt", "text/plain", subject, mode="quick",
+    )
+    teacher_api = _client(teacher)
+    studio = "/api/v1/teacher/studio/tests/"
+    draft = {"title": f"{subject} mock", "subject": subject, "assessment_category": "full_mock",
+             "time_limit_minutes": 20, "blocks": converted["blocks"]}
+    created = teacher_api.post(studio, draft, format="json")
+    assert created.status_code == 201, created.data
+    test_id = created.data["test"]["id"]
+    publish_url = f"{studio}{test_id}/publish/"
+    register_url = "/api/v1/panel/rash/packages/register/"
+    owner = _client(superadmin)
+    assert teacher_api.post(register_url, {"test_id": test_id}, format="json").status_code == 403
+    registered = owner.post(register_url, {"test_id": test_id}, format="json")
+    assert registered.status_code == 201
+    assert teacher_api.post(publish_url).data["issues"][0]["code"] == "rash_studio_review_required"
+    approval = {"test_id": test_id, "confirm_review": True, "confirm_distribution": True}
+    assert owner.post(register_url, approval, format="json").status_code == 200
+    draft["blocks"][0]["questions"][0]["text"] = "Editorial correction."
+    assert teacher_api.put(f"{studio}{test_id}/", draft, format="json").status_code == 200
+    assert teacher_api.post(publish_url).data["issues"][0]["code"] == "rash_studio_review_required"
+    assert owner.post(register_url, approval, format="json").status_code == 200
+    published = teacher_api.post(publish_url)
+    assert published.status_code == 200, published.data
+    assert RashExamPackage.objects.get(test_id=test_id).is_released
+
+    group = StudentGroup.objects.create(name=f"{subject} classroom", teacher=teacher, subject=subject)
+    group.students.add(student)
+    assignment = teacher_api.post(f"{studio}{test_id}/assign/", {
+        "group_id": group.pk, "due_at": (timezone.now() + timedelta(days=1)).isoformat(),
+    }, format="json")
+    assert assignment.status_code == 201, assignment.data
+    learner = _client(student)
+    started = learner.post(f"/api/v1/school/student/homeworks/{assignment.data['assignment']['id']}/start/")
+    assert started.status_code == 200, started.data
+    attempt_id = started.data["attempt_id"]
+    question = Question.objects.filter(test_id=test_id).order_by("position").first()
+    answer = learner.post(f"/api/tests/attempts/{attempt_id}/save-answer/", {
+        "question_id": question.pk, "choice_ids": [question.choices.get(is_correct=True).pk],
+    }, format="json")
+    assert answer.status_code == 200
+    assert learner.post(f"/api/tests/attempts/{attempt_id}/submit/").status_code == 200
+    revision = Result.objects.get(attempt_id=attempt_id).rash_revisions.first()
+    assert revision.state == RashResultRevision.State.PENDING_CALIBRATION
+    assert revision.objective_raw == 1
+    assert not revision.official_national_equivalence
+    assert teacher_api.get(f"{studio}{test_id}/report/", {"group": group.pk}).status_code == 200
 
 
 def _issue_rash_cert(superadmin, student, course, test, result, number: str) -> Certificate:
