@@ -382,7 +382,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     } finally {
       setBusy(null);
     }
-  }, [id, recordId, meta, blocks, applyDetail, navigate, t, draftKey, detail?.test.updated_at]);
+  }, [id, recordId, meta, blocks, applyDetail, navigate, t, draftKey, detail]);
 
   async function showDraftHistory() {
     if (!recordId || historyLoading) return;

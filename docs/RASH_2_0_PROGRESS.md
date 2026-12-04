@@ -31,6 +31,7 @@
 
 - Hosted PostgreSQL and canonical coverage each caught an analytics compatibility regression involving a zero-valued partial count. Non-PCM drill-down responses retain the established keys. PCM attempts include the partial count.
 - Converter review covers a bounded Schema 1.0 subset, stable numbered two-column PDFs, stems continued across pages, adjacent merges, cursor-based splits, and optional reviewed image uploads. The current extraction caps remain unchanged.
+- The legacy exam runner now waits for autosaves already in progress and sends only changes still awaiting acknowledgement before submission.
 - Added Studio saved draft history with optimistic revision checks. Isolated Chromium exercised JSON → review split and merge → Smart Builder draft → reload → restore. The browser captured three screenshots at 390 px.
 
 ## Checkpoint A Scope

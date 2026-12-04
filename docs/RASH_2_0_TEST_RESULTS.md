@@ -6,7 +6,7 @@ The final-continuation targeted PostgreSQL run passed 99 tests after migration. 
 | --- | --- |
 | A/B takeover checkpoint | 51 focused Pytest cases passed. A separate scoring, release and finalization run passed 36. |
 | Converter | 26 Pytest cases passed. The mobile real-Django Chromium fixture persisted an edit through reload and Studio, then assigned and completed the exam. |
-| CBT save and submit | The real-Django Chromium test held the final save request open while the student confirmed submission. The assignment still graded 2/2. |
+| CBT save and submit | The real-Django Chromium test held the final save request open while the student confirmed submission. The assignment still graded 2/2. A subsequent legacy runner regression checks that the final answer is saved exactly once. |
 | Learning, subject and admin regressions | 47 focused Pytest cases passed. The real-Django mobile Chromium subject switch and Learning Path test passed. |
 | Full local SQLite | 2,359 passed, 15 skipped and 283 subtests passed before the final publication and PostgreSQL locking follow-up. |
 | Django test runner | 1,319 ran with 3 skipped prior to the scoring follow-up. |

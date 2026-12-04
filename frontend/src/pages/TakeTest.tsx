@@ -334,6 +334,8 @@ export default function TakeTest() {
   const activePartRef = useRef<Record<number, 'a' | 'b'>>({});
   const dualInputRefs = useRef<Record<number, Partial<Record<'a' | 'b', HTMLInputElement | null>>>>({});
   const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const saveTail = useRef<Promise<void>>(Promise.resolve());
+  const acknowledgedAnswers = useRef<Answers>({});
 
   // Track which questions the candidate has actually opened (for 4-state palette).
   useEffect(() => {
@@ -496,11 +498,15 @@ export default function TakeTest() {
       setSubmitting(true);
       setErr(null);
       try {
+        for (const timer of Object.values(timers.current)) clearTimeout(timer);
+        timers.current = {};
+        await saveTail.current;
         // Flush unsaved answers first (best effort, incl. retries).
         for (const q of attempt?.questions ?? []) {
           const a = answers[q.id];
-          if (!a) continue;
-          const dirty = !saved[q.id] || failed[q.id];
+          const acknowledged = acknowledgedAnswers.current[q.id];
+          if (!a || acknowledged === a) continue;
+          const dirty = Boolean(acknowledged) || !saved[q.id] || failed[q.id];
           if (dirty && entryHasContent(q, a)) {
             await TestsApi.saveAnswer(attemptId, {
               question_id: q.id,
@@ -509,6 +515,9 @@ export default function TakeTest() {
               gap_answers: a.gaps,
               matching: a.matching,
               written_text: a.written || undefined,
+            }).then(() => {
+              acknowledgedAnswers.current[q.id] = a;
+              setSaved((previous) => ({ ...previous, [q.id]: true }));
             }).catch((error: unknown) => {
               // A manual submission must not discard an answer that failed to save.
               // At timeout the server may already have closed the attempt, so still
@@ -600,6 +609,7 @@ export default function TakeTest() {
 
   const save = useCallback(
     async (q: Question, a?: AnswerEntry) => {
+      if (submittedRef.current) return;
       const cur = a ?? answers[q.id] ?? emptyEntry();
       // Empty answers cannot be saved for choice questions (backend requires
       // ≥1 choice); other types skip the round-trip when untouched.
@@ -617,48 +627,54 @@ export default function TakeTest() {
         written_text: cur.written,
       });
 
-      let lastErr: unknown = null;
-      // 3 martagacha avtomatik qayta urinish (retry)
-      for (let attemptNum = 1; attemptNum <= 3; attemptNum++) {
-        try {
-          const payload = {
-            test_id: attempt?.test,
-            question_id: q.id,
-            choice_ids: cur.choices,
-            selected_option_id: cur.choices.length === 1 ? cur.choices[0] : undefined,
-            selected_choice_id: cur.choices.length === 1 ? cur.choices[0] : undefined,
-            text_answer: cur.text,
-            gap_answers: cur.gaps,
-            matching: cur.matching,
-            written_text: q.question_type === 'written' ? cur.written : undefined,
-          };
-          const res = (await TestsApi.saveAnswer(attemptId, payload)) as unknown as {
-            remaining_seconds?: number | null;
-          };
-          setSaved((s) => ({ ...s, [q.id]: true }));
-          setFailed((f) => {
-            if (!(q.id in f)) return f;
-            const next = { ...f };
-            delete next[q.id];
-            return next;
-          });
-          if (typeof res?.remaining_seconds === 'number') {
-            setRemaining(res.remaining_seconds);
-          }
-          return; // Success!
-        } catch (e) {
-          lastErr = e;
-          if (attemptNum < 3) {
-            await new Promise((resolve) => setTimeout(resolve, attemptNum * 350));
+      const request = saveTail.current.then(async () => {
+        if (acknowledgedAnswers.current[q.id] === cur) return;
+        let lastErr: unknown = null;
+        // 3 martagacha avtomatik qayta urinish (retry)
+        for (let attemptNum = 1; attemptNum <= 3; attemptNum++) {
+          try {
+            const payload = {
+              test_id: attempt?.test,
+              question_id: q.id,
+              choice_ids: cur.choices,
+              selected_option_id: cur.choices.length === 1 ? cur.choices[0] : undefined,
+              selected_choice_id: cur.choices.length === 1 ? cur.choices[0] : undefined,
+              text_answer: cur.text,
+              gap_answers: cur.gaps,
+              matching: cur.matching,
+              written_text: q.question_type === 'written' ? cur.written : undefined,
+            };
+            const res = (await TestsApi.saveAnswer(attemptId, payload)) as unknown as {
+              remaining_seconds?: number | null;
+            };
+            acknowledgedAnswers.current[q.id] = cur;
+            setSaved((s) => ({ ...s, [q.id]: true }));
+            setFailed((f) => {
+              if (!(q.id in f)) return f;
+              const next = { ...f };
+              delete next[q.id];
+              return next;
+            });
+            if (typeof res?.remaining_seconds === 'number') {
+              setRemaining(res.remaining_seconds);
+            }
+            return; // Success!
+          } catch (e) {
+            lastErr = e;
+            if (attemptNum < 3) {
+              await new Promise((resolve) => setTimeout(resolve, attemptNum * 350));
+            }
           }
         }
-      }
 
-      setSaved((s) => ({ ...s, [q.id]: false }));
-      setFailed((f) => ({
-        ...f,
-        [q.id]: lastErr instanceof Error ? lastErr.message : t('take_save_failed'),
-      }));
+        setSaved((s) => ({ ...s, [q.id]: false }));
+        setFailed((f) => ({
+          ...f,
+          [q.id]: lastErr instanceof Error ? lastErr.message : t('take_save_failed'),
+        }));
+      });
+      saveTail.current = request;
+      await request;
     },
     [answers, attempt, attemptId, t],
   );

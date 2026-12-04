@@ -132,11 +132,17 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   await studentPage.getByRole('button', { name: 'Second option' }).click();
   await studentPage.getByRole('button', { name: 'Next question' }).click();
   await expect(studentPage.getByText('Sample examination question number 2?', { exact: false })).toBeVisible();
+  const attemptDetail = await (await request.get(`${api}/api/tests/attempts/${attempt}/`, { headers: S })).json();
+  const finalQuestionId = attemptDetail.questions[1].id;
+  let finalSaves = 0;
   let releaseSave = () => {};
   const delayedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
   const answerUrl = `**/api/tests/attempts/${attempt}/save-answer/`;
   await studentPage.route(answerUrl, async (route) => {
-    await delayedSave;
+    if (route.request().postDataJSON().question_id === finalQuestionId) {
+      finalSaves += 1;
+      await delayedSave;
+    }
     await route.continue();
   });
   await studentPage.getByRole('button', { name: 'Second option' }).click();
@@ -149,6 +155,7 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
     const match = list.results.find((entry: { id: number }) => entry.id === assignment);
     return match ? `${match.status} ${match.score_display}` : 'missing';
   }).toBe('graded 2.00/2.00');
+  expect(finalSaves).toBe(1);
   await studentPage.close();
 });
 
