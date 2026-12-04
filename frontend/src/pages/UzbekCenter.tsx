@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert, EmptyState } from '../components/ui';
+import SubjectCentersNav from '../components/SubjectCentersNav';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
 import { RashApi, type MistakeVaultData } from '../lib/rash';
+import type { Subject } from '../lib/useSubject';
 
 type TestCard = { id: number; title: string; questions: number; time_limit_minutes: number; attempted: boolean };
 type RashLibraryCard = TestCard & { mode: string; is_assigned: boolean; is_pro: boolean };
@@ -84,8 +86,8 @@ const TOOLS = [
   { key: 'path', to: '/learning' },
 ];
 
-/** Ona tili va adabiyot RASH 1.1 Student Center: separated library, active/pending/certificates, calibrated vs raw history, and Mistake Notebook 2.0 with transparent spaced review. */
-export default function UzbekCenter() {
+/** Shared student workspace for subjects with Rasch practice. */
+export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<Subject, 'english'> }) {
   const { t } = useLang();
   const navigate = useNavigate();
   const [data, setData] = useState<Center>();
@@ -105,7 +107,7 @@ export default function UzbekCenter() {
 
   useEffect(() => {
     let current = true;
-    api<Center>('/api/v1/subjects/uzbek/center/')
+    api<Center>(`/api/v1/subjects/${subject}/center/`)
       .then((r) => {
         if (!current) return;
         setData(r);
@@ -119,18 +121,18 @@ export default function UzbekCenter() {
     return () => {
       current = false;
     };
-  }, [t]);
+  }, [subject, t]);
 
   const loadMistakes = useCallback(() => {
     RashApi.mistakeVault({
-      subject: 'uzbek',
+      subject,
       topic: topicFilter || undefined,
       test_id: examFilter || undefined,
       status: statusFilter,
     })
       .then(setVault)
       .catch(() => {});
-  }, [topicFilter, examFilter, statusFilter]);
+  }, [subject, topicFilter, examFilter, statusFilter]);
 
   useEffect(() => {
     loadMistakes();
@@ -164,7 +166,7 @@ export default function UzbekCenter() {
     setVaultMsg('');
     try {
       const res = await RashApi.retryMistakes({
-        subject: 'uzbek',
+        subject,
         topic: overrideTopic ?? (topicFilter || undefined),
         test_id: examFilter ? Number(examFilter) : undefined,
         bookmarked_only: !overrideTopic && statusFilter === 'bookmarked',
@@ -181,7 +183,8 @@ export default function UzbekCenter() {
     }
   };
 
-  const ms = data?.profiles.ms_uzbek;
+  const isUzbek = subject === 'uzbek';
+  const ms = isUzbek ? data?.profiles.ms_uzbek : undefined;
   const att = data?.profiles.attestation_general;
   const calibratedHistory = data?.calibrated_grade_history ?? [];
   const rawHistory = data?.raw_practice_history ?? data?.history ?? [];
@@ -192,14 +195,18 @@ export default function UzbekCenter() {
 
   return (
     <div className="uzc-page">
+      <SubjectCentersNav />
       <header className="uzc-head">
         <div>
-          <p className="uzc-eyebrow">{t('subject_uzbek', 'Ona tili va adabiyot')}</p>
-          <h1>{t('uzc_title', 'Uzbek language and literature center')}</h1>
-          <p className="muted">{t('uzc_subtitle', 'National Certificate and attestation practice, topic tests, essays and revision in one place.')}</p>
+          <h1>{isUzbek ? t('uzc_title') : t(`studio_subject_${subject}`)}</h1>
+          <p className="muted">{isUzbek ? t('uzc_subtitle') : t('rash2_subject_center_intro')}</p>
         </div>
         <nav className="uzc-tools" aria-label={t('uzc_tools', 'Tools')}>
-          {TOOLS.map((tool) => <Link key={tool.key} className="btn secondary sm" to={tool.to}>{t(`uzc_tool_${tool.key}`, tool.key)}</Link>)}
+          {TOOLS.filter((tool) => isUzbek || !['essay', 'omr'].includes(tool.key)).map((tool) => (
+            <Link key={tool.key} className="btn secondary sm" to={tool.to === '/learning' ? `${tool.to}?subject=${subject}` : tool.to}>
+              {t(`uzc_tool_${tool.key}`, tool.key)}
+            </Link>
+          ))}
         </nav>
       </header>
 
@@ -330,7 +337,8 @@ export default function UzbekCenter() {
           {data.tracks.map((track) => (
             <article key={track.key} className="card uzc-track">
               <header>
-                <h2>{t(`uzc_track_${track.key}`, track.key)}</h2>
+                <h2>{subject === 'law' && track.key === 'national_certificate'
+                  ? t('rash2_law_practice') : t(`uzc_track_${track.key}`, track.key)}</h2>
                 <span className="muted small">{t('uzc_n_tests', '{n} tests').replace('{n}', String(track.count))}</span>
               </header>
               {track.key === 'national_certificate' && ms && (
@@ -353,7 +361,7 @@ export default function UzbekCenter() {
                     </li>
                   ))}
                 </ul>}
-              <Link className="btn sm" to="/tests">{t('uzc_open_catalogue', 'Open catalogue')}</Link>
+              <Link className="btn sm" to={`/tests?subject=${subject}`}>{t('uzc_open_catalogue', 'Open catalogue')}</Link>
             </article>
           ))}
         </section>
@@ -417,7 +425,7 @@ export default function UzbekCenter() {
             </div>
           </section>
 
-          <section className="card uzc-section" aria-labelledby="uzc-essays">
+          {(isUzbek || data.essays.assignments.length > 0 || data.essays.graded_count > 0) && <section className="card uzc-section" aria-labelledby="uzc-essays">
             <h2 id="uzc-essays">{t('uzc_essays', 'Essay progress')}</h2>
             {data.essays.assignments.length > 0 && (
               <ul className="uzc-tests">
@@ -451,7 +459,7 @@ export default function UzbekCenter() {
                 {s.teacher_verified && <span className="pt-status is-published">{t('uzc_teacher', 'teacher')}</span>}
               </p>
             ))}
-          </section>
+          </section>}
 
           <section className="card uzc-section" aria-labelledby="uzc-history">
             <h2 id="uzc-history">{t('uzc_history', 'Exam history')}</h2>
@@ -472,7 +480,7 @@ export default function UzbekCenter() {
             )}
             <p className="small"><strong>{t('rash_raw_practice_history', 'Amaliyot (xom foiz) natijalari')}</strong></p>
             {rawHistory.length === 0
-              ? <p className="muted small">{t('uzc_history_empty', 'Your graded Uzbek results will appear here.')}</p>
+              ? <p className="muted small">{t('rash2_subject_history_empty')}</p>
               : <ul className="uzc-tests">
                 {rawHistory.map((h) => (
                   <li key={h.result_id}>

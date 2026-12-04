@@ -8,6 +8,7 @@ import { TmaApi } from './tma/api';
 import type { TmaProfile } from './tma/api';
 import { hasTelegramLaunch, tg } from './tma/telegram';
 import { useKeyboardOpen, useVisualViewport } from '../lib/useVisualViewport';
+import { isValidSubject, type Subject } from '../lib/useSubject';
 import Home from './tma/Home';
 
 import './tma/Tma.css';
@@ -47,8 +48,10 @@ export default function Tma() {
     return 'home';
   });
   const [joinCode, setJoinCode] = useState('');
-  const [uzbekOpen, setUzbekOpen] = useState(() => destination === 'uzbek');
-  const closeUzbek = useCallback(() => setUzbekOpen(false), []);
+  const [subjectCenter, setSubjectCenter] = useState<Exclude<Subject, 'english'> | null>(() => (
+    isValidSubject(destination) && destination !== 'english' ? destination : null
+  ));
+  const closeSubjectCenter = useCallback(() => setSubjectCenter(null), []);
   const [activeTestId, setActiveTestId] = useState<number | null>(() => {
     const id = Number(params.get('test') || (legacyRoute?.[1] === 'tests' && legacyRoute[2]));
     return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -110,7 +113,7 @@ export default function Tma() {
 
   const switchTab = useCallback((next: Tab) => {
     setActiveTestId(null);
-    setUzbekOpen(false);
+    setSubjectCenter(null);
     setTab(next);
     window.scrollTo({ top: 0 });
     refreshProfile(false);
@@ -249,9 +252,10 @@ export default function Tma() {
           <Suspense fallback={<div className="tma-spin" style={{ margin: '48px auto' }} />}>
             {inFlow ? (
               <TestFlow testId={activeTestId} onExit={exitFlow} setBackHandler={setBackHandler} />
-            ) : tab === 'home' && uzbekOpen ? (
-              <UzbekPanel onOpenTest={openTest} onOpenClassroom={() => switchTab('classroom')}
-                onOpenResults={() => switchTab('results')} setBackHandler={setBackHandler} onBack={closeUzbek} />
+            ) : tab === 'home' && subjectCenter ? (
+              <UzbekPanel key={subjectCenter} subject={subjectCenter} onPickSubject={setSubjectCenter}
+                onOpenTest={openTest} onOpenClassroom={() => switchTab('classroom')}
+                onOpenResults={() => switchTab('results')} setBackHandler={setBackHandler} onBack={closeSubjectCenter} />
             ) : tab === 'home' ? (
               <>
               <h1 className="tma-greet">{firstName ? `${t('tma_greeting')}, ${firstName}!` : t('dashboard')}</h1>
@@ -261,7 +265,7 @@ export default function Tma() {
                 onProfileLoaded={setProfile}
                 onOpenTest={openTest}
                 onNavigateClassroom={() => switchTab('classroom')}
-                onNavigateUzbek={roleKind === 'student' ? () => setUzbekOpen(true) : undefined}
+                onNavigateSubjects={roleKind === 'student' ? () => setSubjectCenter('uzbek') : undefined}
               />
               </>
             ) : tab === 'tests' ? (

@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
@@ -68,6 +69,17 @@ def is_english_assessment(test_or_subject: Any, *, exam_type: str | None = None)
     if norm_exam in ENGLISH_EXAM_TYPES:
         return True
     return norm_subj == "english"
+
+
+def assessment_subject(test: Test) -> str:
+    return "english" if is_english_assessment(test) else test.subject
+
+
+def assessment_subject_filter(subject: str, prefix: str = "") -> Q:
+    """Query equivalent of the explicit English profile precedence."""
+    matching_subject = Q(**{f"{prefix}subject": subject})
+    english_profile = Q(**{f"{prefix}exam_type__in": ENGLISH_EXAM_TYPES})
+    return matching_subject | english_profile if subject == "english" else matching_subject & ~english_profile
 
 
 def resolve_uzbek_rash_mode(

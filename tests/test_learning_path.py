@@ -105,3 +105,27 @@ def test_cards_are_private(student, setup):
     other = User.objects.create_user(email="path-other@example.test", role="student")
     card_id = _client(student).get("/api/v1/learning/review/", {"subject": "biology"}).json()["results"][0]["id"]
     assert _client(other).post(f"/api/v1/learning/review/{card_id}/answer/", {"choice_ids": []}, format="json").status_code == 404
+
+
+def test_historical_english_profile_takes_precedence_over_stored_subject(student, setup):
+    client = _client(student)
+    question = setup["released"][1][0]
+    test = question.test
+    ReviewCard.objects.create(student=student, question=question, subject="uzbek", due_at=timezone.now())
+    Test.objects.filter(pk=test.pk).update(subject="uzbek", exam_type=Test.ExamType.IELTS_ACADEMIC)
+
+    uzbek = client.get("/api/v1/subjects/uzbek/center/").json()
+    assert uzbek["history"] == []
+    assert not any(row["id"] == test.pk for row in uzbek["practice_exams"])
+    assert uzbek["learning"]["review_due"] == 0
+    english = client.get("/api/v1/learning/overview/", {"subject": "english"}).json()
+    assert english["progress"]["results_total"] == 1
+    assert english["review_due"] == 2
+    reviewed = client.get("/api/v1/learning/review/", {"subject": "english"}).json()["results"]
+    assert {card["subject"] for card in reviewed} == {"english"}
+    retry = client.post("/api/v1/tests/mistake-vault/retry/", {"subject": "english"}, format="json").json()
+    retest = Test.objects.get(pk=retry["retest_test_id"])
+    assert retest.subject == "english"
+    assert retest.exam_type == Test.ExamType.GENERAL
+    test.refresh_from_db()
+    assert test.subject == "uzbek"

@@ -11,11 +11,12 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, OuterRef, Q, Subquery
 
 from apps.tests.exam_profiles import PROFILES
 from apps.tests.learning_service import counted_results, learning_overview, released_answers
 from apps.tests.models import Question, ReviewCard, Test, TestAttempt
+from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter
 from apps.tests.studio_service import TOPIC_AREAS, TOPICS_BY_SUBJECT
 
 SUBJECT = "uzbek"
@@ -51,7 +52,7 @@ def catalogue(student, subject: str = SUBJECT) -> list[dict[str, Any]]:
     from apps.tests.visibility import visible_tests
 
     base = visible_tests(
-        Test.objects.filter(status=Test.Status.PUBLISHED, is_active=True, subject=subject), student,
+        Test.objects.filter(assessment_subject_filter(subject), status=Test.Status.PUBLISHED, is_active=True), student,
     ).annotate(n_questions=Count("questions"))
     done = set(TestAttempt.objects.filter(student=student, is_preview=False, test__subject=subject)
                .values_list("test_id", flat=True))
@@ -123,7 +124,7 @@ def history(student, subject: str = SUBJECT, limit: int = 12) -> list[dict[str, 
     for r in results:
         is_rash = r.scoring_version.startswith("rash:")
         rev = r.rash_revisions.first() if is_rash else None
-        is_calibrated = bool(rev and rev.state == "final" and rev.score is not None)
+        is_calibrated = bool(rev and rev.state == "final" and rev.score is not None and rev.calibration_id)
         rows.append({
             "result_id": r.pk,
             "test_id": r.test_id,
@@ -159,7 +160,7 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
     )
 
     visible_subject = list(
-        visible_tests(Test.objects.filter(subject=subject, status=Test.Status.PUBLISHED, is_active=True), student)
+        visible_tests(Test.objects.filter(assessment_subject_filter(subject), status=Test.Status.PUBLISHED, is_active=True), student)
         .select_related("rash_package")
         .annotate(q_count=Count("questions", distinct=True))
         .order_by("-created_at")[:60]
@@ -193,8 +194,8 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
             "started_at": a.started_at.isoformat() if a.started_at else None,
         }
         for a in TestAttempt.objects.filter(
+            assessment_subject_filter(subject, "test__"),
             student=student,
-            test__subject=subject,
             status=TestAttempt.Status.IN_PROGRESS,
             is_preview=False,
             voided_at__isnull=True,
@@ -203,6 +204,7 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
         .select_related("test")
         .order_by("-started_at")[:10]
     ]
+    latest_revision = RashResultRevision.objects.filter(result_id=OuterRef("result_id")).values("pk")[:1]
     pending_reviews = [
         {
             "result_id": rev.result_id,
@@ -213,8 +215,11 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
             "created_at": rev.created_at.isoformat() if rev.created_at else None,
         }
         for rev in RashResultRevision.objects.filter(
+            assessment_subject_filter(subject, "result__test__"),
+            pk=Subquery(latest_revision),
             result__student=student,
-            result__test__subject=subject,
+            result__attempt__is_preview=False,
+            result__attempt__voided_at__isnull=True,
             state__in=(
                 RashResultRevision.State.PENDING_ESSAY,
                 RashResultRevision.State.REJECTED_ESSAY,
@@ -224,13 +229,6 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
         .select_related("result__test")
         .order_by("-created_at", "-pk")[:15]
     ]
-    # Keep only latest revision per result in pending_reviews
-    seen_res: set[int] = set()
-    dedup_pending = []
-    for row in pending_reviews:
-        if row["result_id"] not in seen_res:
-            seen_res.add(row["result_id"])
-            dedup_pending.append(row)
 
     certificates = [
         {
@@ -244,8 +242,8 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
             "download_url": f"/api/certificates/{c.pk}/download/",
         }
         for c in Certificate.objects.filter(
+            assessment_subject_filter(subject, "test__"),
             student=student,
-            test__subject=subject,
             rash_revision__isnull=False,
             revoked_at__isnull=True,
         )
@@ -258,7 +256,7 @@ def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[st
         "practice_exams": [c for c in cards if c["mode"] == "practice"],
         "full_mock_exams": [c for c in cards if c["mode"] == "full"],
         "active_attempts": active_attempts,
-        "pending_reviews": dedup_pending,
+        "pending_reviews": pending_reviews,
         "certificates": certificates,
     }
 
@@ -342,5 +340,5 @@ def bookmark_question(student, question_id: int) -> tuple[ReviewCard, bool]:
     question = Question.objects.get(pk=question_id)
     return ReviewCard.objects.get_or_create(
         student=student, question=question,
-        defaults={"subject": answered.attempt.test.subject, "due_at": timezone.now()},
+        defaults={"subject": assessment_subject(answered.attempt.test), "due_at": timezone.now()},
     )

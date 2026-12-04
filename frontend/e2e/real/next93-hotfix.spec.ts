@@ -152,6 +152,31 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   await studentPage.close();
 });
 
+test('student can switch subject centers on the website and Mini App', async ({ browser, request }) => {
+  const student = await login(request, 'student1');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  await authenticate(page, student.tokens);
+  await page.goto('/uzbek');
+  const centers = page.getByRole('navigation', { name: 'Subject centers' });
+  for (const [subject, title] of [['chemistry', 'Chemistry'], ['biology', 'Biology'], ['law', 'Law']]) {
+    const loaded = page.waitForResponse((response) => response.url().endsWith(`/subjects/${subject}/center/`));
+    await centers.getByRole('link', { name: title, exact: true }).click();
+    expect((await loaded).ok()).toBe(true);
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('heading', { name: 'Law practice tests' })).toBeVisible();
+  await page.getByRole('link', { name: 'Learning Path', exact: true }).last().click();
+  await expect(page).toHaveURL(/\/learning\?subject=law$/);
+  await expect(page.locator('main select').first()).toHaveValue('law');
+  await page.goto('/tma/?tab=chemistry');
+  const miniCenters = page.getByRole('navigation', { name: 'Subject centers' });
+  await expect(page.getByRole('heading', { name: 'Chemistry', exact: true })).toBeVisible();
+  await miniCenters.getByRole('button', { name: 'Biology', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Biology', exact: true })).toBeVisible();
+  await expect(miniCenters.getByRole('link', { name: 'English', exact: true })).toHaveAttribute('href', '/english');
+  await page.close();
+});
+
 test('account preview reports Arena history, and mobile account actions delete only an unused synthetic account', async ({ browser, request }) => {
   const stamp = Date.now();
   const result = shell('from apps.accounts.models import User; from apps.arena.services import create_bot_room; '

@@ -301,6 +301,8 @@
 .uzc-eyebrow { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-primary); }
 .uzc-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .uzc-tools .btn { min-height: 40px; }
+.uzc-subjects .btn { min-height: 44px; }
+.uzc-subjects .btn[aria-current="page"] { color: var(--brand-primary); border-color: currentColor; }
 .uzc-tracks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .uzc-track { display: grid; gap: 8px; align-content: start; padding: 16px; }
 .uzc-track header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }

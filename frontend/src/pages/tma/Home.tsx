@@ -19,14 +19,14 @@ export default function Home({
   onProfileLoaded,
   onOpenTest,
   onNavigateClassroom,
-  onNavigateUzbek,
+  onNavigateSubjects,
 }: {
   profile: TmaProfile | null;
   role?: 'admin' | 'teacher' | 'student';
   onProfileLoaded: (p: TmaProfile) => void;
   onOpenTest: (testId: number) => void;
   onNavigateClassroom?: () => void;
-  onNavigateUzbek?: () => void;
+  onNavigateSubjects?: () => void;
 }) {
   const { t } = useLang();
   const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
@@ -109,12 +109,12 @@ export default function Home({
         </button>
       )}
 
-      {onNavigateUzbek && (
-        <button type="button" onClick={onNavigateUzbek} className="tma-card tma-press tma-uzbek-entry">
+      {onNavigateSubjects && (
+        <button type="button" onClick={onNavigateSubjects} className="tma-card tma-press tma-uzbek-entry">
           <span className="tma-uzbek-entry__icon" aria-hidden="true">📘</span>
           <span className="tma-uzbek-entry__text">
-            <b>{t('studio_subject_uzbek', 'Ona tili va adabiyot')}</b>
-            <span>{t('tma_uz_entry_sub', 'National Certificate, attestation, topic tests, essays, revision')}</span>
+            <b>{t('rash2_subject_centers')}</b>
+            <span>{t('rash2_subject_center_intro')}</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>

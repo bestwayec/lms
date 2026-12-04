@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.results.models import Result
 from apps.tests.models import Choice, LearningGoal, Question, ReviewCard, StudentAnswer, Test, TestAttempt
+from apps.tests.rash_architecture import ENGLISH_EXAM_TYPES, assessment_subject, assessment_subject_filter
 
 RELEASED = (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
 REVIEWABLE_TYPES = (
@@ -39,7 +40,7 @@ def released_answers(student, subject: str = ""):
         attempt__result__isnull=False,
         attempt__test__show_results_immediately=True,
     ).exclude(attempt__access_source="revision")
-    return qs.filter(attempt__test__subject=subject) if subject else qs
+    return qs.filter(assessment_subject_filter(subject, "attempt__test__")) if subject else qs
 
 
 def counted_results(student, subject: str = ""):
@@ -49,7 +50,7 @@ def counted_results(student, subject: str = ""):
         attempt__voided_at__isnull=True,
         grading_status="graded",
     ).exclude(attempt__access_source="revision")
-    return qs.filter(test__subject=subject) if subject else qs
+    return qs.filter(assessment_subject_filter(subject, "test__")) if subject else qs
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +86,7 @@ def topic_stats(student, subject: str, days: int = 90) -> list[dict[str, Any]]:
     for answer in answers:
         if answer.question_id is None or answer.is_correct is None:
             continue
-        topic = _topic_of(answer.question, answer.attempt.test.subject)
+        topic = _topic_of(answer.question, assessment_subject(answer.attempt.test))
         bucket = stats.setdefault(topic, [0, 0])
         bucket[0] += int(bool(answer.is_correct))
         bucket[1] += 1
@@ -118,7 +119,7 @@ def recommended_tests(student, subject: str, difficulty: str, limit: int = 3) ->
 
     done = TestAttempt.objects.filter(student=student, is_preview=False).values("test_id")
     base = visible_tests(
-        Test.objects.filter(status=Test.Status.PUBLISHED, is_active=True, subject=subject), student,
+        Test.objects.filter(assessment_subject_filter(subject), status=Test.Status.PUBLISHED, is_active=True), student,
     ).exclude(pk__in=done)
     picks = list(base.filter(difficulty=difficulty).order_by("-created_at")[:limit])
     if len(picks) < limit:
@@ -136,7 +137,8 @@ def learning_overview(student, subject: str) -> dict[str, Any]:
     total = counted_results(student, subject).count()
     topics = topic_stats(student, subject)
     weak = [t for t in topics if t["answered"] >= 3 and t["accuracy"] < 60][:5]
-    due = ReviewCard.objects.filter(student=student, subject=subject, due_at__lte=now).count()
+    review_cards = ReviewCard.objects.filter(assessment_subject_filter(subject, "question__test__"), student=student)
+    due = review_cards.filter(due_at__lte=now).count()
     difficulty = _next_difficulty(recent)
     recommendations: list[dict[str, Any]] = []
     if due:
@@ -165,7 +167,7 @@ def learning_overview(student, subject: str) -> dict[str, Any]:
         "topics": topics[:12],
         "weak_topics": weak,
         "review_due": due,
-        "review_total": ReviewCard.objects.filter(student=student, subject=subject).count(),
+        "review_total": review_cards.count(),
         "next_difficulty": difficulty,
         "recommendations": recommendations,
     }
@@ -178,25 +180,25 @@ def sync_review_cards(student, subject: str = "") -> int:
     """Create cards for released mistakes that are not in the deck yet."""
     wrong = released_answers(student, subject).filter(
         is_correct=False, question__question_type__in=REVIEWABLE_TYPES,
-    ).values_list("question_id", "attempt__test__subject").distinct()[:500]
+    ).values_list("question_id", "attempt__test__subject", "attempt__test__exam_type").distinct()[:500]
     existing = set(ReviewCard.objects.filter(student=student).values_list("question_id", flat=True))
     now = timezone.now()
-    cards = [ReviewCard(student=student, question_id=qid, subject=subj, due_at=now)
-             for qid, subj in wrong if qid and qid not in existing]
+    cards = [ReviewCard(student=student, question_id=qid, subject="english" if exam in ENGLISH_EXAM_TYPES else subj, due_at=now)
+             for qid, subj, exam in wrong if qid and qid not in existing]
     ReviewCard.objects.bulk_create(cards, ignore_conflicts=True)
     return len(cards)
 
 
 def due_cards(student, subject: str = "", limit: int = 10) -> list[dict[str, Any]]:
-    qs = ReviewCard.objects.filter(student=student, due_at__lte=timezone.now()).select_related("question")
+    qs = ReviewCard.objects.filter(student=student, due_at__lte=timezone.now()).select_related("question__test")
     if subject:
-        qs = qs.filter(subject=subject)
+        qs = qs.filter(assessment_subject_filter(subject, "question__test__"))
     cards = list(qs.order_by("due_at", "box")[:limit])
     choices: dict[int, list[Choice]] = {}
     for c in Choice.objects.filter(question_id__in=[card.question_id for card in cards]).order_by("position", "pk"):
         choices.setdefault(c.question_id, []).append(c)
     return [{
-        "id": card.pk, "box": card.box, "subject": card.subject,
+        "id": card.pk, "box": card.box, "subject": assessment_subject(card.question.test),
         "question": {
             "text": card.question.text, "type": card.question.question_type,
             "passage": (card.question.passage or "")[:1500],

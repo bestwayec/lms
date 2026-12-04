@@ -9,7 +9,7 @@ import { Billing, DashboardApi, MockTests, type ApiError, type BillingEntitlemen
 import { listTestsPage, type TestListItem } from '../lib/testing';
 import { paywallSubject, type PaywallSubject } from '../lib/paywall';
 import { listState } from '../lib/listState';
-import { useSubject } from '../lib/useSubject';
+import { isValidSubject, useSubject } from '../lib/useSubject';
 import { useVisualViewport } from '../lib/useVisualViewport';
 
 const PAGE_SIZE = 20;
@@ -88,7 +88,9 @@ export default function Tests() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const subject = useSubject();
+  const activeSubject = useSubject();
+  const selectedSubject = searchParams.get('subject');
+  const subject = isValidSubject(selectedSubject) ? selectedSubject : activeSubject;
 
   const practiceSkill = searchParams.get('skill') || '';
   const practiceType = searchParams.get('type') || '';
@@ -353,7 +355,7 @@ export default function Tests() {
           <button
             type="button"
             className="ui-btn ui-btn--sm"
-            onClick={() => setSearchParams({})}
+            onClick={() => setSearchParams(selectedSubject && isValidSubject(selectedSubject) ? { subject: selectedSubject } : {})}
             style={{
               borderColor: '#C8922A',
               fontWeight: 800,
