@@ -1935,11 +1935,12 @@ export const Resources = {
   ),
   remove: (key: string, id: number, payload: DestructivePayload) =>
     api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
-  bulkReview: (key: string, ids: number[], examRecords = false) => api<{
+  bulkReview: (key: string, ids: number[], examRecords = false, removeAssignments = false) => api<{
     selected: number; eligible: number[]; confirmation: string; exam_records?: boolean; review_tokens?: Record<string, string>;
+    remove_assignments?: boolean;
     reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers' | 'effects'>)[];
     retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
-  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords })),
+  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords, remove_assignments: removeAssignments })),
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
     api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
   bulkAction: (key: string, payload: { ids: number[]; action: 'archive' | 'restore' | 'transfer'; owner_id?: number; reason: string }) =>

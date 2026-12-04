@@ -166,8 +166,10 @@ def resource_bulk_review_view(request, resource: str):
     """POST {ids}: per-item dependency review (read only)."""
     try:
         spec = rc.get_spec(resource, request.user)
-        select_records = request.user.is_superuser and spec.key in {"attempts", "results"} and request.data.get("exam_records") is True
-        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids")), exam_records=select_records))
+        select_records = (request.user.is_superuser and spec.key in {"attempts", "results", *rc.ASSIGNMENT_RESOURCES}
+                          and request.data.get("exam_records") is True)
+        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids")), exam_records=select_records,
+                                       assignments=request.data.get("remove_assignments") is True))
     except rc.ResourceError as exc:
         return _error(exc)
 
@@ -187,6 +189,7 @@ def resource_bulk_delete_view(request, resource: str):
             outcome = rc.bulk_delete(
                 spec, ids, actor, reason=reason, archived_only=archived_only,
                 exam_records=request.data.get("exam_records") is True, review_tokens=request.data.get("review_tokens"),
+                assignments=request.data.get("remove_assignments") is True,
             )
         return Response(outcome)
     except rc.ResourceError as exc:

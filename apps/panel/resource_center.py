@@ -1118,10 +1118,11 @@ def bulk_phrase(spec: ResourceSpec, ids: list[int]) -> str:
     return f"DELETE {len(ids)} {spec.key}"
 
 
-def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> dict[str, Any]:
+def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False, assignments=False) -> dict[str, Any]:
+    assignments = bool(exam_records and assignments and spec.key in ASSIGNMENT_RESOURCES)
     items = []
     for obj in spec.model._default_manager.filter(pk__in=ids).order_by("pk"):
-        _collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records)
+        _collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records, assignments=assignments)
         items.append({"id": obj.pk, "title": plan["title"], "state": plan["state"], "eligible": plan["eligible"],
                       "review_token": plan.get("review_token"),
                       "dependencies": plan["dependencies"],
@@ -1134,15 +1135,16 @@ def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> di
         "retained": [i for i in items if not i["eligible"]],
         "confirmation": bulk_phrase(spec, ids),
         "exam_records": exam_records,
+        "remove_assignments": assignments,
         "review_tokens": {item["id"]: item["review_token"] for item in items if item["review_token"]},
         "reviews": items if exam_records else [],
     }
 
 
 def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archived_only: bool,
-                exam_records=False, review_tokens=None) -> dict[str, Any]:
+                exam_records=False, assignments=False, review_tokens=None) -> dict[str, Any]:
     if exam_records:
-        if not actor.is_superuser or spec.key not in {"attempts", "results"}:
+        if not actor.is_superuser or spec.key not in {"attempts", "results", *ASSIGNMENT_RESOURCES}:
             raise ResourceError("Platform superuser required for bulk assessment removal.", status=403)
         if not isinstance(review_tokens, dict) or set(review_tokens) != set(map(str, ids)):
             raise ResourceError("Review every eligible item before confirming.", code="review_changed", status=409)
@@ -1155,7 +1157,8 @@ def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archi
         if len(records) != len(ids):
             raise ResourceError("The selected records changed. Review them again.", code="review_changed", status=409)
         for obj in records:
-            delete(spec, obj, actor, reason=reason, exam_records=True, review_token=review_tokens[str(obj.pk)])
+            delete(spec, obj, actor, reason=reason, exam_records=True, assignments=assignments,
+                   review_token=review_tokens[str(obj.pk)])
         return {"deleted": len(ids), "deleted_ids": ids, "retained": []}
     deleted, retained = [], []
     for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):

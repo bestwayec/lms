@@ -501,6 +501,35 @@ def test_group_exam_removal_requires_explicit_termination(admin, teacher, studen
     assert Test.objects.filter(pk=exam.pk, assigned_group=None).exists()
 
 
+def test_bulk_reviewed_classroom_deletion_keeps_tests_and_accounts(admin, teacher, student):
+    client = _client(admin)
+    group_ids, test_ids, homework_ids = [], [], []
+    course = _get_or_create_mock_course(teacher)
+    for index in range(2):
+        group = StudentGroup.objects.create(teacher=teacher, name=f"Bulk classroom {index}")
+        group.students.add(student)
+        test = Test.objects.create(title=f"Bulk fixture {index}", course=course, assigned_group=group)
+        homework = Homework.objects.create(group=group, test=test, created_by=teacher, title=test.title, due_date=timezone.now())
+        group_ids.append(group.pk)
+        test_ids.append(test.pk)
+        homework_ids.append(homework.pk)
+    data = {"ids": group_ids, "exam_records": True, "remove_assignments": True}
+    review = client.post(f"{BASE}/groups/bulk-review/", data, format="json").data
+    assert review["eligible"] == group_ids
+    payload = {**data, "confirmation": review["confirmation"], "review_tokens": review["review_tokens"],
+               "reason": "Reviewed two synthetic classrooms", "password": PASSWORD}
+    stale = {**payload, "review_tokens": {**payload["review_tokens"], group_ids[-1]: "expired"}}
+    assert client.post(f"{BASE}/groups/bulk-delete/", stale, format="json").status_code == 409
+    assert StudentGroup.objects.filter(pk__in=group_ids).count() == 2
+    assert Homework.objects.filter(pk__in=homework_ids).count() == 2
+    response = client.post(f"{BASE}/groups/bulk-delete/", payload, format="json")
+    assert response.status_code == 200, response.data
+    assert Test.objects.filter(pk__in=test_ids, assigned_group=None).count() == 2
+    assert not StudentGroup.objects.filter(pk__in=group_ids).exists()
+    assert not Homework.objects.filter(pk__in=homework_ids).exists()
+    assert User.objects.filter(pk=student.pk).exists()
+
+
 def test_revoked_certificate_cannot_be_verified_or_generated_again(admin, teacher, student):
     from apps.certificates.services.generation import generate_certificate
     from apps.results.models import Certificate

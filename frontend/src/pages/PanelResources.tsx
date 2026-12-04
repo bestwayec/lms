@@ -587,7 +587,9 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
   const { t } = useLang();
   const { user } = useAuth();
   const [examRecords, setExamRecords] = useState(false);
-  const canSelectRecords = user?.is_superuser && ['attempts', 'results'].includes(resource);
+  const [removeAssignments, setRemoveAssignments] = useState(false);
+  const canSelectRecords = user?.is_superuser && ['attempts', 'results', 'tests', 'groups'].includes(resource);
+  const canSelectAssignments = canSelectRecords && ['tests', 'groups'].includes(resource);
   const [review, setReview] = useState<Awaited<ReturnType<typeof Resources.bulkReview>>>();
   const [archivedOnly, setArchivedOnly] = useState(true);
   const [reason, setReason] = useState('');
@@ -597,18 +599,21 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
   const { busy, error, run } = useSubmit();
   useEffect(() => {
     let active = true;
-    Resources.bulkReview(resource, ids, examRecords).then((next) => {
+    Resources.bulkReview(resource, ids, examRecords, removeAssignments).then((next) => {
       if (active) { setReview(next); setLoadError(''); }
     }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
     return () => { active = false; };
-  }, [resource, ids, t, examRecords]);
-  const ready = review && review.eligible.length > 0 && Boolean(review.exam_records) === examRecords && (!examRecords || review.eligible.length === ids.length) && confirmation === review.confirmation && password && reason.trim().length >= 10;
+  }, [resource, ids, t, examRecords, removeAssignments]);
+  const ready = review && review.eligible.length > 0 && Boolean(review.exam_records) === examRecords
+    && Boolean(review.remove_assignments) === removeAssignments && (!examRecords || review.eligible.length === ids.length)
+    && confirmation === review.confirmation && password && reason.trim().length >= 10;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     let deleted = 0;
     run(async () => {
-      const outcome = await Resources.bulkDelete(resource, { ids, archived_only: archivedOnly, reason: reason.trim(), confirmation, password, exam_records: examRecords, review_tokens: review.review_tokens });
+      const outcome = await Resources.bulkDelete(resource, { ids, archived_only: archivedOnly, reason: reason.trim(), confirmation,
+        password, exam_records: examRecords, remove_assignments: removeAssignments, review_tokens: review.review_tokens });
       deleted = outcome.deleted;
     }, () => onDone(deleted), t('error')).finally(() => setPassword(''));
   };
@@ -621,8 +626,16 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
     {!review && !loadError && <p role="status">{t('loading')}</p>}
     {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
     {canSelectRecords && <label className="rc-check">
-      <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => { setExamRecords(e.target.checked); setConfirmation(''); }} />
+      <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => {
+        setExamRecords(e.target.checked); setRemoveAssignments(false); setConfirmation('');
+      }} />
       {t('next10_exam_records')}
+    </label>}
+    {examRecords && canSelectAssignments && <label className="rc-check">
+      <input type="checkbox" checked={removeAssignments} disabled={busy} onChange={(e) => {
+        setRemoveAssignments(e.target.checked); setConfirmation('');
+      }} />
+      {t('next10_remove_assignments')}
     </label>}
     {review && <>
       <dl className="pt-preview">
