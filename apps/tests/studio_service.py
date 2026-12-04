@@ -1227,6 +1227,7 @@ def duplicate_test(user, test: Test) -> Test:
         mock_code=generate_unique_mock_code(),
     )
     _build_content(new_test, blocks)
+    _record_draft_revision(new_test, user, blocks)
     return new_test
 
 

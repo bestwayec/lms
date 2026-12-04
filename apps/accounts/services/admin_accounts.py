@@ -230,7 +230,9 @@ def account_removal_review(target):
             return None, impact, "retained_history"
     collector.fast_deletes = fast_deletes
     for (field, value), batches in list(collector.field_updates.items()):
-        if field.model._meta.label_lower == "token_blacklist.outstandingtoken":
+        if field.model._meta.label_lower == "token_blacklist.outstandingtoken" or (
+            field.model._meta.label_lower == "tests.studiodraftrevision" and field.name == "saved_by" and value is None
+        ):
             continue
         if any(batch.exists() if isinstance(batch, QuerySet) else bool(batch) for batch in batches):
             return None, impact, "retained_history"

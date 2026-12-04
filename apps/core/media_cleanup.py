@@ -41,6 +41,8 @@ TEXT_REFERENCES: tuple[tuple[str, str], ...] = (
     ("tests.ReadingPassage", "content"),
     ("tests.Question", "config"),
     ("tests.Question", "text"),
+    ("tests.StudioDraftRevision", "snapshot"),
+    ("tests.ConversionJob", "review_draft"),
     ("courses.Lesson", "content_url"),
     ("courses.Lesson", "content_body"),
     ("essays.EssayTopic", "stimulus_data"),

@@ -138,3 +138,23 @@ def test_report_endpoint_is_admin_only_and_read_only(media):
     data = client.get("/api/v1/panel/media-cleanup/").json()
     assert data["dry_run"] is True and data["eligible"] == 1
     assert (media / "exams/audio/orphan.mp3").exists()
+
+
+def test_saved_draft_and_conversion_review_keep_their_media(media, teacher):
+    from uuid import uuid4
+
+    from apps.tests.models import ConversionJob, StudioDraftRevision
+
+    historical = "exams/images/history.png"
+    review = "exams/images/review.png"
+    paths = [put(media, name) for name in (historical, review)]
+    test = Test.objects.create(title="Stored draft", course=_get_or_create_mock_course(teacher), created_by=teacher)
+    StudioDraftRevision.objects.create(test=test, saved_by=teacher, snapshot={"blocks": [{"image_path": historical}]})
+    ConversionJob.objects.create(
+        owner=teacher, request_key=uuid4(), subject="biology", mode="quick", total_sources=1,
+        review_draft={"blocks": [{"image_path": review}]},
+    )
+
+    report = mc.scan(dry_run=False)
+    assert set(report.uncertain) >= {historical, review}
+    assert all(path.exists() for path in paths)

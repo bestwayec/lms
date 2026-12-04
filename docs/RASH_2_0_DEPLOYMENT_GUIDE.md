@@ -4,6 +4,6 @@ This branch is for draft review. Preserve a database and media backup before a s
 
 Run fresh and upgrade rehearsals separately. Verify application and Celery worker compatibility, PostgreSQL migrations and private media on staging. The converter returns owner-scoped review data and uses existing stored source retention. Check package locks and approved calibration availability with synthetic exams before evaluating any live rollout.
 
-The local SQLite upgrade applied all three migrations to a v5.6.0 fixture. The IELTS Test subject, Result identity and percentage, and StudentAnswer were unchanged. The fixture's legacy Chemistry package and its already-approved calibration acquired the correct subject and status.
+The local SQLite upgrade applied all three migrations to a v5.6.0 fixture. The IELTS Test subject, Result identity and percentage, and StudentAnswer were unchanged. The fixture's legacy Chemistry package and its already-approved calibration acquired the correct subject and status. A separate PostgreSQL 16 rehearsal applied all five migrations from v5.6.0 and verified the same preserved IELTS identity, subject, score and answer as well as the Chemistry package and calibration backfill.
 
 Production execution, merge and deployment require the owner review requested in the release brief.

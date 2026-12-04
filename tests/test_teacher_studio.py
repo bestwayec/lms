@@ -491,3 +491,7 @@ def test_draft_history_restores_saved_content_and_detects_stale_updates(api):
     assert [revision["title"] for revision in api.get(history_url).data["revisions"]] == [
         "First version", "Second version", "First version",
     ]
+    assert api.delete(url).status_code == 200
+    from apps.tests.models import StudioDraftRevision
+
+    assert not StudioDraftRevision.objects.filter(pk=first["id"]).exists()
