@@ -626,6 +626,16 @@ class QuestionGroup(models.Model):
         return f"{self.part} · {self.title or self.order}"
 
 
+class StudioDraftRevision(models.Model):
+    test = models.ForeignKey(Test, on_delete=models.CASCADE, related_name="studio_draft_revisions")
+    saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["test", "-id"], name="tests_studio_revision_idx")]
+
+
 class Question(models.Model):
     """
     A single question inside a test.

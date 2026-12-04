@@ -123,3 +123,27 @@ def test_recognizes_printed_image_and_scan_without_a_network_provider(filename, 
     result = convert_document_to_test_data(output.getvalue(), filename, mime, "english")
     assert result["questions_count"] == result["detected_answers"] == 2
     assert all(q["answer"] == "B" for b in result["blocks"] for q in b["questions"])
+
+
+def test_pdf_numbered_columns_use_reading_order_and_continuation():
+    stream = io.BytesIO()
+    pdf = Canvas(stream)
+    left = ("21. What increases with heat?", "A) Temperature", "B) Distance", "ANSWER: A",
+            "22. Which tool measures time?", "A) Scale", "B) Clock", "ANSWER: B")
+    right = ("23. What is a closed circuit?", "A) A complete path", "B) An open path", "ANSWER: A",
+             "24. Which quantity is measured", "in seconds?")
+    for index, (a, b) in enumerate(zip(left, (*right, "", ""), strict=True)):
+        pdf.drawString(40, 750 - index * 20, a)
+        if b:
+            pdf.drawString(318, 750 - index * 20, b)
+    pdf.showPage()
+    for index, line in enumerate(("A) Mass", "B) Time", "ANSWER: B")):
+        pdf.drawString(40, 750 - index * 20, line)
+    pdf.save()
+    output = convert_document_to_test_data(stream.getvalue(), "columns.pdf", "application/pdf", mode="quick")
+    questions = [question for block in output["blocks"] for question in block["questions"]]
+    assert [(q["number"], q["answer"], q["source_page"]) for q in questions] == [
+        (21, "A", 1), (22, "B", 1), (23, "A", 1), (24, "B", 1),
+    ]
+    assert questions[-1]["options"] == ["Mass", "Time"]
+    assert questions[-1]["text"] == "Which quantity is measured\nin seconds?"

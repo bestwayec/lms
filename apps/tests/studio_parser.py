@@ -510,7 +510,11 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
             warnings.append({"code": "option_out_of_order", "line": lineno})
             continue
 
-        if line.endswith("?") and next_option and option_letter(next_option.group(2), 0) == "A":
+        continuing_stem = (
+            last_q is not None and not after_options and not last_q["options"]
+            and bool(line) and line[0].islower() and not re.search(r"[?.!:]$", last_q["text"])
+        )
+        if not continuing_stem and line.endswith("?") and next_option and option_letter(next_option.group(2), 0) == "A":
             last_number += 1
             last_q = {"number": last_number, "text": line, "options": [], "answer": ""}
             cur.questions.append(last_q)

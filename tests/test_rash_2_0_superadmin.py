@@ -188,7 +188,9 @@ def test_pcm_mock_grades_native_partial_credit_and_preserves_categories(superadm
     assert (x + 2 * x * x) / (1 + x + x * x) + x / (1 + x) == pytest.approx(1.125, abs=0.0001)
     assert revision.person_se > 0
     assert update_rash_result(attempt.pk).pk == revision.pk
-    assert student_review(test, attempt)["questions"][0]["state"] == "partial_multipart"
+    review = student_review(test, attempt)
+    assert review["questions"][0]["state"] == "partial_multipart"
+    assert review["counts"]["partial_multipart"] == 1
 
 
 @pytest.mark.parametrize("subject", ["chemistry", "biology", "law"])

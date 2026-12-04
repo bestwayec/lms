@@ -1394,7 +1394,7 @@ class SubmitAttemptService:
 
         profile = resolve_profile(test)
 
-        from apps.tests.scoring import QuestionScore
+        from apps.tests.scoring import QuestionScore, parse_matching_matrix
         from apps.tests.rash_architecture import is_english_assessment
         from apps.tests.rash_calibration import pcm_item_steps, question_rash_label
         from apps.tests.rash_policy import package_for, resolve_scoring_policy
@@ -1664,22 +1664,8 @@ class SubmitAttemptService:
                 student_text = (student_answer.text_answer or "").strip()
                 correct_text = (question.correct_text or "").strip()
 
-                def _parse_matrix_map(s: str) -> dict[str, str]:
-                    pairs = {}
-                    items = [it.strip() for it in s.replace("|", ",").split(",") if it.strip()]
-                    for idx, it in enumerate(items, 1):
-                        if "-" in it:
-                            k, v = it.split("-", 1)
-                            pairs[k.strip().lower()] = v.strip().upper()
-                        elif ":" in it:
-                            k, v = it.split(":", 1)
-                            pairs[k.strip().lower()] = v.strip().upper()
-                        else:
-                            pairs[str(idx)] = it.strip().upper()
-                    return pairs
-
-                stud_pairs = _parse_matrix_map(student_text)
-                corr_pairs = _parse_matrix_map(correct_text)
+                stud_pairs = parse_matching_matrix(student_text)
+                corr_pairs = parse_matching_matrix(correct_text)
 
                 if not corr_pairs:
                     is_correct = _evaluate_text_answer(student_text, [correct_text]) if correct_text else False
@@ -1689,6 +1675,8 @@ class SubmitAttemptService:
                     total_p = len(corr_pairs)
                     earned = (Decimal(str(matched)) / Decimal(str(total_p))) * qmax
                     is_correct = (matched == total_p)
+                    if pcm:
+                        category_scores[question.id] = matched
 
                 question_scores.append(
                     QuestionScore(

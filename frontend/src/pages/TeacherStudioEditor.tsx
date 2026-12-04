@@ -45,6 +45,7 @@ import {
   type FileImportResult,
   type StudioBlock,
   type StudioDetail,
+  type StudioDraftRevision,
   type StudioIssue,
   type ParseResult,
   type StudioAudience,
@@ -127,7 +128,10 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
   const [fileImportPreview, setFileImportPreview] = useState<FileImportResult | null>(null);
   const [fileImportError, setFileImportError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
-  const [busy, setBusy] = useState<'save' | 'publish' | 'parse' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'publish' | 'parse' | 'import' | 'restore' | null>(null);
+  const [draftHistory, setDraftHistory] = useState<StudioDraftRevision[]>();
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [revisionToRestore, setRevisionToRestore] = useState<StudioDraftRevision>();
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(justPublished ? t('studio_published') : null);
   const [dirty, setDirty] = useState(false);
@@ -358,7 +362,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     setBusy('save');
     setErr(null);
     try {
-      const payload = { ...meta, title: meta.title.trim(), blocks };
+      const payload = { ...meta, title: meta.title.trim(), blocks, expected_updated_at: detail?.test.updated_at ?? undefined };
       const d = recordId ? await StudioApi.update(recordId, payload) : await StudioApi.create(payload);
       try {
         localStorage.removeItem(draftKey);
@@ -367,6 +371,8 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
         /* ignore */
       }
       applyDetail(d);
+      setDraftHistory(undefined);
+      setRevisionToRestore(undefined);
       setNotice(t('studio_saved', 'O‘zgarishlar saqlandi!'));
       if (!id && navigateOnCreate) navigate(`/teacher/studio/${d.test.id}/edit`, { replace: true });
       return d;
@@ -376,7 +382,38 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     } finally {
       setBusy(null);
     }
-  }, [id, recordId, meta, blocks, applyDetail, navigate, t, draftKey]);
+  }, [id, recordId, meta, blocks, applyDetail, navigate, t, draftKey, detail?.test.updated_at]);
+
+  async function showDraftHistory() {
+    if (!recordId || historyLoading) return;
+    setHistoryLoading(true);
+    setErr(null);
+    try {
+      const { revisions } = await StudioApi.draftHistory(recordId);
+      setDraftHistory(revisions);
+    } catch (e) {
+      setErr(errText(e, t));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function restoreSavedRevision() {
+    if (!detail?.test.updated_at || !revisionToRestore || busy || dirty || recoverableDraft) return;
+    setBusy('restore');
+    setErr(null);
+    try {
+      const d = await StudioApi.restoreDraftRevision(detail.test.id, revisionToRestore.id, detail.test.updated_at);
+      applyDetail(d);
+      setDraftHistory(undefined);
+      setRevisionToRestore(undefined);
+      setNotice(t('studio_draft_revision_restored'));
+    } catch (e) {
+      setErr(errText(e, t));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   const publish = async () => {
     const saved = dirty || !detail ? await save(false) : detail;
@@ -714,6 +751,30 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
         <div className="studio-alert is-ok" role="status">
           <CheckCircle2 size={18} aria-hidden="true" /> {notice}
         </div>
+      )}
+
+      {detail?.test.status === 'draft' && detail.test.is_studio && (
+        <details className="card" style={{ padding: 12, marginBottom: 12 }} onToggle={(event) => {
+          if (event.currentTarget.open && !draftHistory) void showDraftHistory();
+        }}>
+          <summary>{t('studio_draft_history')}</summary>
+          {historyLoading && <p role="status">{t('loading')}</p>}
+          {draftHistory?.length === 0 && <p>{t('studio_draft_history_empty')}</p>}
+          {draftHistory && draftHistory.length > 0 && <ul className="studio-warnings">
+            {draftHistory.map((revision, index) => <li key={revision.id}>
+              <time dateTime={revision.created_at}>{new Date(revision.created_at).toLocaleString()}</time> · {revision.title}
+              {index > 0 && <button type="button" className="btn sm secondary" disabled={locked || Boolean(busy) || dirty || Boolean(recoverableDraft)}
+                onClick={() => setRevisionToRestore(revision)}>{t('studio_draft_restore_btn')}</button>}
+            </li>)}
+          </ul>}
+          {!draftHistory && !historyLoading && <button type="button" className="btn sm secondary" onClick={() => void showDraftHistory()}>{t('retry')}</button>}
+          {revisionToRestore && <div className="studio-alert is-warn">
+            <p>{t('studio_draft_restore_confirm')} <strong>{revisionToRestore.title}</strong></p>
+            <button type="button" className="btn sm primary" disabled={Boolean(busy) || dirty || Boolean(recoverableDraft)}
+              onClick={() => void restoreSavedRevision()}>{t('confirm')}</button>
+            <button type="button" className="btn sm ghost" disabled={Boolean(busy)} onClick={() => setRevisionToRestore(undefined)}>{t('cancel')}</button>
+          </div>}
+        </details>
       )}
 
       {recoverableDraft && (

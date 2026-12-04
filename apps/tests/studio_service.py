@@ -42,6 +42,7 @@ from apps.tests.models import (
     RashExamPackage,
     ReadingPassage,
     StudentAnswer,
+    StudioDraftRevision,
     Test,
     TestAttempt,
 )
@@ -61,6 +62,7 @@ from apps.tests.studio_parser import (
 
 MAX_BLOCKS = 60
 MAX_QUESTIONS = 300
+MAX_DRAFT_REVISIONS = 20
 MAX_OPTIONS = 12
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}  # no SVG: it can carry scripts
@@ -567,6 +569,25 @@ def _choices(question: Question, options: list[str], correct_indices: set[int]) 
     Choice.objects.bulk_create(rows)
 
 
+def _record_draft_revision(test, user, blocks):
+    snapshot = {
+        "title": test.title, "description": test.description, "subject": test.subject,
+        "exam_type": test.exam_type, "assessment_category": test.assessment_category,
+        "time_limit_minutes": test.time_limit_minutes, "audience": studio_audience(test),
+        "available_from": test.available_from.isoformat() if test.available_from else None,
+        "available_until": test.available_until.isoformat() if test.available_until else None,
+        "blocks": blocks,
+    }
+    revisions = test.studio_draft_revisions.order_by("-pk")
+    latest = revisions.first()
+    if latest and latest.snapshot == snapshot:
+        return
+    StudioDraftRevision.objects.create(test=test, saved_by=user, snapshot=snapshot)
+    obsolete = list(revisions.values_list("pk", flat=True)[MAX_DRAFT_REVISIONS:])
+    if obsolete:
+        StudioDraftRevision.objects.filter(pk__in=obsolete).delete()
+
+
 @transaction.atomic
 def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     """Create or rebuild a Studio test as a DRAFT (publish is a separate step)."""
@@ -586,6 +607,10 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
 
     if test is not None:
         test = Test.objects.select_for_update().get(pk=test.pk)
+        if not owns_test(user, test):
+            raise StudioConflict("draft_conflict")
+        if "expected_updated_at" in payload and payload["expected_updated_at"] != test.updated_at.isoformat():
+            raise StudioConflict("draft_conflict")
         if not is_studio_test(test):
             # Legacy / imported tests hold types the Studio cannot rebuild.
             raise StudioConflict("not_studio")
@@ -595,6 +620,9 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             # Rebuilding would silently turn assigned homework into a DRAFT
             # with different questions; duplicate the test instead.
             raise StudioConflict("has_assignments")
+        if test.status == Test.Status.DRAFT and not test.studio_draft_revisions.exists():
+            previous = [{k: v for k, v in block.items() if k not in ("audio_url", "image_url")} for block in load_blocks(test)]
+            _record_draft_revision(test, user, previous)
         _clear_content(test)
         test.title = meta.title
         test.subject = meta.subject
@@ -631,7 +659,19 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             audience_mode=STUDIO_AUDIENCES[meta.audience or DEFAULT_STUDIO_AUDIENCE][1],
         )
     _build_content(test, blocks)
+    _record_draft_revision(test, user, blocks)
     return test
+
+
+@transaction.atomic
+def restore_draft_revision(user, test, revision_id, expected_updated_at):
+    draft = Test.objects.select_for_update().get(pk=test.pk)
+    if draft.status != Test.Status.DRAFT:
+        raise StudioConflict("draft_conflict")
+    revision = draft.studio_draft_revisions.filter(pk=revision_id).first()
+    if not revision:
+        raise StudioError("draft_revision_missing")
+    return save_test(user, {**revision.snapshot, "expected_updated_at": expected_updated_at}, test=draft)
 
 
 def studio_package_digest(test: Test, blocks: list[dict[str, Any]]) -> str:
@@ -1409,7 +1449,11 @@ def import_test_file(
         ex = extracted if extracted is not None else extract(data, filename, **extract_options)
     except ImportError_ as e:
         raise StudioError(e.code, **e.extra) from None
-    if ex.rows:
+    if ex.kind == "json":
+        from apps.tests.converter_json import review_exam_json
+
+        result = review_exam_json(data)
+    elif ex.rows:
         result = parse_table_rows(ex.rows, default_section)
     else:
         if len(ex.text) > MAX_TEXT_CHARS:

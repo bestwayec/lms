@@ -8,7 +8,7 @@ import { ASSESSMENT_CATEGORIES, STUDIO_SUBJECTS, StudioApi, type AssessmentCateg
 import { Conversion, TestsApi, type ConversionJob, type ConversionMode } from '../lib/testing';
 import '../styles/converter.css';
 
-const ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx,.jpg,.jpeg,.png,.webp';
+const ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx,.json,.jpg,.jpeg,.png,.webp';
 const KEY_ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx';
 const MODES: ConversionMode[] = ['auto', 'quick', 'ocr', 'vision'];
 const MB = 1024 * 1024;
@@ -263,6 +263,9 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
   const [bitmap, setBitmap] = useState('');
   const [sourceError, setSourceError] = useState(false);
   const [confirmPage, setConfirmPage] = useState(false);
+  const [splitAt, setSplitAt] = useState<{ block: number; question: number; offset: number }>();
+  const [uploading, setUploading] = useState<number>();
+  const [mediaError, setMediaError] = useState(false);
   const file = job.sources?.[source];
   const document = output.sources?.[source] || (source === 0 ? output.source : undefined);
   const canPreview = Boolean(file && /\.(pdf|jpe?g|png|webp)$/i.test(file.filename));
@@ -274,8 +277,8 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
   const missing = blocks.flatMap((block) => block.questions.filter((q) => block.type !== 'written' && !q.answer)).length;
 
   useEffect(() => {
-    onPending(pending || Boolean(saveState));
-  }, [onPending, pending, saveState]);
+    onPending(pending || Boolean(saveState) || uploading !== undefined);
+  }, [onPending, pending, saveState, uploading]);
 
   useEffect(() => {
     if (!pending && saveState !== 'saving') return;
@@ -332,10 +335,12 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
   }
 
   function edit(blockIndex: number, questionIndex: number, patch: Partial<StudioBlock['questions'][number]>) {
+    setSplitAt(undefined);
     updateQuestions(blockIndex, blocks[blockIndex].questions.map((question, index) => index === questionIndex ? { ...question, ...patch } : question));
   }
 
   function moveQuestion(blockIndex: number, questionIndex: number, offset: number) {
+    setSplitAt(undefined);
     const next = [...blocks[blockIndex].questions];
     const otherIndex = questionIndex + offset;
     const question = next[questionIndex];
@@ -345,7 +350,60 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
     updateQuestions(blockIndex, next);
   }
 
+  const nextNumber = Math.max(0, ...questions.map((q) => q.number)) + 1;
+
+  function splitQuestion(blockIndex: number, questionIndex: number, offset: number) {
+    const rows = blocks[blockIndex].questions;
+    const question = rows[questionIndex];
+    const first = question.text.slice(0, offset).trim();
+    const second = question.text.slice(offset).trim();
+    if (!first || !second || questions.length >= 300 || nextNumber > 999) return;
+    setSplitAt(undefined);
+    updateQuestions(blockIndex, [
+      ...rows.slice(0, questionIndex), { ...question, text: first },
+      { ...question, number: nextNumber, source_number: question.source_number ?? question.number,
+        text: second, answer: '', options: [], explanation: '' },
+      ...rows.slice(questionIndex + 1),
+    ]);
+  }
+
+  function canMerge(blockIndex: number, questionIndex: number) {
+    const rows = blocks[blockIndex].questions;
+    const question = rows[questionIndex];
+    const next = rows[questionIndex + 1];
+    return Boolean(next && question.source_document === next.source_document &&
+      !next.options.some((option) => option.trim()) && !next.answer.trim() && !next.explanation?.trim() &&
+      question.text.length + next.text.length < 3000);
+  }
+
+  function mergeNext(blockIndex: number, questionIndex: number) {
+    if (!canMerge(blockIndex, questionIndex)) return;
+    const rows = blocks[blockIndex].questions;
+    setSplitAt(undefined);
+    updateQuestions(blockIndex, [
+      ...rows.slice(0, questionIndex), { ...rows[questionIndex], text: `${rows[questionIndex].text.trimEnd()}
+${rows[questionIndex + 1].text.trimStart()}` },
+      ...rows.slice(questionIndex + 2),
+    ]);
+  }
+
+  async function attachImage(blockIndex: number, file?: File) {
+    if (!file || uploading !== undefined) return;
+    setUploading(blockIndex);
+    setMediaError(false);
+    try {
+      const image = await StudioApi.uploadMedia(file, 'image');
+      update({ ...review, blocks: blocks.map((block, index) => index === blockIndex
+        ? { ...block, image_path: image.path, image_url: image.url } : block) });
+    } catch {
+      setMediaError(true);
+    } finally {
+      setUploading(undefined);
+    }
+  }
+
   async function loadSavedReview() {
+    setSplitAt(undefined);
     setSaveState('saving');
     try {
       const current = await Conversion.detail(job.id);
@@ -364,7 +422,8 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
     }
   }
 
-  const locked = busy || pending || Boolean(saveState);
+  const editingLocked = busy || uploading !== undefined;
+  const locked = editingLocked || pending || Boolean(saveState);
 
   return <section className="gx-converter__card gx-converter__review">
     <header><h2>{t('converter_review')}</h2><p>{output.test_title}</p></header>
@@ -375,7 +434,7 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
     <p role="status">{t(saveState === 'error' ? 'rash2_review_save_error' : saveState === 'conflict' ? 'rash2_review_conflict'
       : pending || saveState === 'saving' ? 'rash2_review_saving' : 'rash2_review_saved')}</p>
     {saveState === 'error' && <button type="button" className="btn secondary sm" onClick={() => setSaveState(undefined)}>{t('retry')}</button>}
-    {(saveState === 'conflict' || saveState === 'error') && <button type="button" className="btn secondary sm"
+    {(saveState === 'conflict' || saveState === 'error') && <button type="button" className="btn secondary sm" disabled={editingLocked}
       onClick={() => void loadSavedReview()}>{t('rash2_review_load_saved')}</button>}
     {review.based_on_retry < job.retries && <Alert tone="warning">
       <p>{t('rash2_review_reprocessed')}</p>
@@ -419,29 +478,55 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
       </div>
       <div className="gx-converter__extracted">
         <div className="gx-converter__tools">
-          <button type="button" className="btn secondary sm" disabled={!cursor} onClick={() => setCursor(cursor - 1)}>{t('next10_undo')}</button>
-          <button type="button" className="btn secondary sm" disabled={cursor === history.length - 1} onClick={() => setCursor(cursor + 1)}>{t('next10_redo')}</button>
+          <button type="button" className="btn secondary sm" disabled={editingLocked || !cursor} onClick={() => { setSplitAt(undefined); setCursor(cursor - 1); }}>{t('next10_undo')}</button>
+          <button type="button" className="btn secondary sm" disabled={editingLocked || cursor === history.length - 1} onClick={() => { setSplitAt(undefined); setCursor(cursor + 1); }}>{t('next10_redo')}</button>
         </div>
-        {blocks.map((block, bi) => block.questions.map((q, qi) => <details key={`${bi}:${q.number}:${qi}`}>
+        {mediaError && <p role="alert">{t('err_retry_js')}</p>}
+        {blocks.map((block, bi) => block.questions.map((q, qi) => {
+          const offset = splitAt?.block === bi && splitAt.question === qi ? splitAt.offset : 0;
+          return <details key={`${bi}:${q.number}:${qi}`}>
           <summary>#{q.number} {q.text}</summary>
           <div className="gx-converter__review-fields">
             {q.source_number !== undefined && q.source_number !== q.number && <small>{t('rash2_review_source_number')} {q.source_number}</small>}
             {q.source_page && <button type="button" className="btn secondary sm" onClick={() => pick((q.source_document ?? 1) - 1, q.source_page)}>
               {t('next10_source_page')} {q.source_page}</button>}
+            {qi === 0 && <div className="gx-converter__tools">
+              <label className="gx-converter__subject">{t(uploading === bi ? 'studio_uploading' : 'studio_image_upload')}
+                <input type="file" accept=".png,.jpg,.jpeg,.webp" disabled={editingLocked} onChange={(event) => {
+                  void attachImage(bi, event.currentTarget.files?.[0]);
+                  event.currentTarget.value = '';
+                }} />
+              </label>
+              {block.image_path && <button type="button" disabled={editingLocked} className="btn secondary sm"
+                onClick={() => update({ ...review, blocks: blocks.map((item, index) => index === bi
+                  ? { ...item, image_path: '', image_url: '' } : item) })}>
+                {t('studio_remove_media')}
+              </button>}
+            </div>}
             {block.type !== 'gap' && <label className="gx-converter__subject">{t('studio_q_text')}<textarea value={q.text} rows={3} maxLength={3000}
-              disabled={busy} onChange={(event) => edit(bi, qi, { text: event.target.value })} /></label>}
+              disabled={editingLocked}
+              onSelect={(event) => setSplitAt({ block: bi, question: qi, offset: event.currentTarget.selectionStart })}
+              onChange={(event) => edit(bi, qi, { text: event.target.value })} /></label>}
             {q.options.length > 0 && <ol type="A">{q.options.map((option, i) => <li key={i}>
-              <input aria-label={`${t('studio_option')} ${String.fromCharCode(65 + i)}`} value={option} maxLength={500} disabled={busy}
+              <input aria-label={`${t('studio_option')} ${String.fromCharCode(65 + i)}`} value={option} maxLength={500} disabled={editingLocked}
                 onChange={(event) => edit(bi, qi, { options: q.options.map((item, index) => index === i ? event.target.value : item) })} />
             </li>)}</ol>}
+            {block.type === 'mcq' && q.options.length < 12 && <button className="btn secondary sm" type="button"
+              disabled={editingLocked} onClick={() => edit(bi, qi, { options: [...q.options, ''] })}>{t('studio_add_option')}</button>}
             {block.type !== 'written' && <label className="gx-converter__subject">{t('studio_correct')}
-              <input value={q.answer} maxLength={500} disabled={busy} onChange={(event) => edit(bi, qi, { answer: event.target.value })} /></label>}
-            {block.type !== 'gap' && block.questions.length > 1 && <div className="gx-converter__tools">
-              <button className="btn secondary sm" type="button" disabled={busy || qi === 0} onClick={() => moveQuestion(bi, qi, -1)}>{t('rash2_review_move_up')}</button>
-              <button className="btn secondary sm" type="button" disabled={busy || qi === block.questions.length - 1} onClick={() => moveQuestion(bi, qi, 1)}>{t('rash2_review_move_down')}</button>
+              <input value={q.answer} maxLength={500} disabled={editingLocked} onChange={(event) => edit(bi, qi, { answer: event.target.value })} /></label>}
+            {block.type !== 'gap' && <div className="gx-converter__tools">
+              <button className="btn secondary sm" type="button" disabled={editingLocked || qi === 0} onClick={() => moveQuestion(bi, qi, -1)}>{t('rash2_review_move_up')}</button>
+              <button className="btn secondary sm" type="button" disabled={editingLocked || qi === block.questions.length - 1} onClick={() => moveQuestion(bi, qi, 1)}>{t('rash2_review_move_down')}</button>
+              <button className="btn secondary sm" type="button" disabled={editingLocked || !canMerge(bi, qi)} onClick={() => mergeNext(bi, qi)}>{t('rash2_review_merge_next')}</button>
+              <button className="btn secondary sm" type="button" aria-describedby={`split-hint-${bi}-${qi}`}
+                disabled={editingLocked || !offset || offset >= q.text.length || questions.length >= 300 || nextNumber > 999}
+                onClick={() => splitQuestion(bi, qi, offset)}>{t('rash2_review_split')}</button>
+              <small id={`split-hint-${bi}-${qi}`}>{t('rash2_review_split_hint')}</small>
             </div>}
           </div>
-        </details>))}
+        </details>;
+        }))}
       </div>
     </div>
     <p>{t('converter_review_hint')}</p>

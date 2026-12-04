@@ -23,6 +23,7 @@ from apps.tests.rasch_core import (
 )
 from apps.tests.rash_architecture import is_english_assessment
 from apps.tests.rash_policy import resolve_scoring_policy
+from apps.tests.scoring import parse_matching_matrix
 
 
 def calibration_number(value, *, minimum, maximum):
@@ -55,6 +56,8 @@ def item_diagnostics(rows, difficulties, *, subject: str = "uzbek"):
 
 
 def pcm_item_steps(question, *, gap_count=0, pair_count=0):
+    if question.question_type == Question.QuestionType.MATCHING_MATRIX:
+        return max(1, len(parse_matching_matrix(question.correct_text or "")))
     if question.question_type == Question.QuestionType.DUAL_OPEN_CALC:
         return 2
     if question.question_type in (Question.QuestionType.GAP_FILL, Question.QuestionType.INLINE_GAP_FILL):

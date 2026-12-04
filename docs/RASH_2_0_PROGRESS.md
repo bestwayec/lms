@@ -8,7 +8,7 @@
 
 | Workstream | Status | Verification Summary |
 | --- | --- | --- |
-| **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production PCM grading and official format and rubric approval remain open. |
+| **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production scoring code supports explicitly configured and calibrated PCM across four subjects. Genuine authorized cohorts and official equivalents remain open. |
 | **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `PARTIAL` | Existing backend checks cover void, XP, homework, certificates, weekly reports, calibration, manual results, media cleanup and teacher resources. Real Chromium verified selected group, individual result and account removals. Complete per-resource lifecycle acceptance remains open. |
 | **C. Universal Import 3.0 & Smart Builder 3.0** | `PARTIAL` | Owner-scoped review autosave, revision checks, retained drafts after OCR, option editing, question reordering and spreadsheet provenance. The targeted backend suite passed 26 tests. A real Django and Chromium journey passed from PDF import through teacher edit, refresh, Smart Builder draft, publication, classroom assignment and student submission. |
 | **D. Exam Reliability 5.0 & Universal CBT 5.0** | `PARTIAL` | The shared CBT submit path waits for an in-flight answer save. Pending writes retain session identity and their revision after refresh. The Mini App retries queued answers on reconnect. Real Django Chromium verifies the delayed-save submission path. Native client and full Listening, Writing and Speaking device coverage remain open. |
@@ -28,6 +28,10 @@
 - Resumed draft PR #161 from `3677faf36bbd834f810033efcfa142f7452569aa`. The worktree was clean. Restored workspace access by dropping temporary browser and build copies after the volume filled. Preserved the screenshots, converter measurements and PostgreSQL benchmark evidence.
 - The protected grading regression reproduced 58 statements. SQL capture showed a redundant `SAVEPOINT` and `RELEASE SAVEPOINT`. The query count returned to 56 after removing the nested savepoint while preserving the outer grading transaction and ordered row locks.
 - PCM profiles now freeze their model at attempt start, validate calibrated step thresholds against administered items and retain earned categories. Synthetic scoring tests cover native multipart answers, missing responses and PCM review in Uzbek, Chemistry, Biology and Law. Authorized external threshold calibration and official releases remain separate.
+
+- Hosted PostgreSQL and canonical coverage each caught an analytics compatibility regression involving a zero-valued partial count. Non-PCM drill-down responses retain the established keys. PCM attempts include the partial count.
+- Converter review covers a bounded Schema 1.0 subset, stable numbered two-column PDFs, stems continued across pages, adjacent merges, cursor-based splits, and optional reviewed image uploads. The current extraction caps remain unchanged.
+- Added Studio saved draft history with optimistic revision checks. Isolated Chromium exercised JSON → review split and merge → Smart Builder draft → reload → restore. The browser captured three screenshots at 390 px.
 
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).

@@ -255,3 +255,62 @@ test('teacher, user, converter and Mini App layouts fit eight widths in all loca
   }
   expect(failures).toEqual([]);
 });
+
+test('teacher splits a JSON review and restores a saved Studio draft on mobile', async ({ browser, request }) => {
+  const teacher = await login(request, 'teacher');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, teacher.tokens);
+  const title = `JSON classroom review ${Date.now()}`;
+  const content = {
+    schemaVersion: '1.0',
+    title,
+    sections: [{ code: 'GENERAL', parts: [{ groups: [{ questions: [{
+      number: 27, type: 'MCQ', text: 'First stem? Second stem?', options: ['One', 'Two'], answer: 'B',
+    }] }] }] }],
+  };
+  await page.goto('/teacher/ai-converter');
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'review.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(content)),
+  });
+  await page.getByRole('button', { name: 'Import questions' }).click();
+  await expect(page.getByRole('heading', { name: 'Review in Smart Builder' })).toBeVisible();
+  const extracted = page.locator('.gx-converter__extracted');
+  await extracted.locator('summary').first().click();
+  const stem = extracted.locator('textarea').first();
+  await expect(stem).toHaveValue('First stem? Second stem?');
+  const screenshotDir = process.env.RASH_QA_SCREENSHOTS;
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'json-before-split-390.png'), fullPage: true });
+  await stem.focus();
+  await stem.press('Home');
+  for (let i = 0; i < 'First stem? '.length; i += 1) await stem.press('ArrowRight');
+  await extracted.getByRole('button', { name: 'Split question' }).click();
+  await expect(extracted.locator('summary')).toHaveText(['#27 First stem?', '#28 Second stem?']);
+  await expect(page.getByText('Review draft is saved on the server', { exact: true })).toBeVisible();
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'json-after-split-390.png'), fullPage: true });
+  await extracted.getByRole('button', { name: 'Merge with next question' }).click();
+  await expect(extracted.locator('summary')).toHaveCount(1);
+  await expect(page.getByText('Review draft is saved on the server', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();
+  await expect(page).toHaveURL(/\/teacher\/studio\/\d+\/edit$/);
+
+  const id = page.url().split('/').at(-2)!;
+  const headers = auth(teacher.tokens);
+  const detailUrl = `${api}/api/v1/teacher/studio/tests/${id}/`;
+  const draft = await (await request.get(detailUrl, { headers })).json();
+  const updated = await request.put(detailUrl, { headers, data: {
+    title: 'A second title', subject: draft.test.subject, time_limit_minutes: draft.test.time_limit_minutes,
+    expected_updated_at: draft.test.updated_at, blocks: draft.blocks,
+  } });
+  expect(updated.status(), await updated.text()).toBe(200);
+  await page.reload();
+  await page.getByText('Draft history', { exact: true }).click();
+  await expect(page.getByText(title, { exact: false }).last()).toBeVisible();
+  await page.getByRole('button', { name: 'Restore draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('The draft version was restored.', { exact: true })).toBeVisible();
+  const restored = await (await request.get(detailUrl, { headers })).json();
+  expect(restored.test.title).toBe(title);
+  expect(restored.blocks[0].questions[0].answer).toBe('B');
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'studio-restored-draft-390.png'), fullPage: true });
+  await page.close();
+});

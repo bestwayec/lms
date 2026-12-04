@@ -19,7 +19,11 @@ Identical fixture bytes were generated once and read by the baseline `6995325` a
 
 The same getrusage measurement reported 143,780 and 143,364 KiB for the largest child process. That includes process-start inheritance effects and does not isolate Tesseract steady-state memory. Zero hosted provider calls or charges were incurred. Timings reflect one shared-host run and do not establish a speedup. Correction counts measure differences against the fixtures, and no teacher time was sampled.
 
-The existing ceilings remain 60 digital PDF pages, 8 scanned pages, 300 questions and 15 MiB. Production concurrency, mixed multi-column accuracy, actual teacher correction time and diagram extraction have open acceptance work.
+The follow-up on the same 468-question corpus retained 468 unambiguous printed numbers, 465 exact stems, 468 exact option lists, 468 exact supplied keys and three review corrections. One pass took 2,398 ms with 143,700 KiB peak RSS. Automatic diagram association remained 0/1.
+
+A separate synthetic capacity run used one local worker with no hosted calls. It recognized all 300 questions and keys across 60 digital pages in 0.143 s, and all eight questions and keys across eight scanned pages in 3.810 s. Python peak RSS was 151,368 KiB. Largest child peak RSS was 150,344 KiB. The converter explicitly rejected 61 and 200 digital pages, nine and 100 scanned pages, 301 and 1,000 CSV questions, and an upload one byte over 15 MiB. The current limits remain in place. Earlier checkpoint tests verified page retry and recovery; these capacity measurements used one worker.
+
+The follow-up regression includes a stable two-column digital layout and a question whose choices begin on the next page. Richer layouts, automated diagram association, production concurrency and teacher correction time are still open.
 
 Local recognition is the verified mode in this run. The online adapters are still configurable. Image inputs and capability depend on the selected provider model. No hosted model enrollment or credentials were exercised. [OpenRouter multimodal documentation](https://openrouter.ai/docs/guides/overview/multimodal/overview) · [Gemini image understanding](https://ai.google.dev/gemini-api/docs/image-understanding) · [Groq vision](https://console.groq.com/docs/vision)
 

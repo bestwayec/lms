@@ -191,6 +191,28 @@ def studio_test_detail_view(request, test_id: int):
     return Response(_detail(test))
 
 
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_draft_history_view(request, test_id: int):
+    test = _own_test(request, test_id)
+    if request.method == "POST":
+        revision_id = request.data.get("revision_id")
+        expected = request.data.get("expected_updated_at")
+        if type(revision_id) is not int or revision_id < 1 or not isinstance(expected, str):
+            return Response({"code": "invalid_draft_revision"}, status=400)
+        try:
+            restored = svc.restore_draft_revision(request.user, test, revision_id, expected)
+        except svc.StudioError as exc:
+            return _err(exc)
+        return Response(_detail(restored))
+
+    history = test.studio_draft_revisions.order_by("-pk").values("id", "created_at", "snapshot__title")[:svc.MAX_DRAFT_REVISIONS]
+    return Response({"revisions": [
+        {"id": entry["id"], "created_at": entry["created_at"], "title": entry["snapshot__title"]}
+        for entry in history
+    ]})
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_duplicate_view(request, test_id: int):

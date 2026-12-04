@@ -339,7 +339,7 @@ export default function ScanOMR() {
                           <input
                             className="omr-input omr-text"
                             value={value}
-                            placeholder={t('omr_text_placeholder')}
+                            placeholder={t(item.kind === 'dual' ? 'omr_dual_placeholder' : 'omr_text_placeholder')}
                             aria-label={t('omr_question_n').replace('{n}', item.key)}
                             onChange={(e) => setAnswer(item, e.target.value)}
                           />

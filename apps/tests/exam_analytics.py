@@ -243,7 +243,10 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
         "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
         "teacher_comment": (attempt.teacher_comment or "")[:500],
         "rash_assessment": assessment_payload(latest_rev),
-        "counts": {k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written", "partial_multipart")},
+        "counts": {
+            **{k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
+            **({"partial_multipart": counts.get("partial_multipart", 0)} if attempt.rash_objective_categories else {}),
+        },
         "questions": rows,
         "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered", "partial_multipart")],
     }

@@ -251,6 +251,13 @@ export interface TestPayload {
   description?: string;
   audience?: StudioAudience;
   blocks: StudioBlock[];
+  expected_updated_at?: string;
+}
+
+export interface StudioDraftRevision {
+  id: number;
+  created_at: string;
+  title: string;
 }
 
 const BASE = '/api/v1/teacher/studio';
@@ -273,6 +280,9 @@ export const StudioApi = {
     return api.get<StudioListItem[]>(`${BASE}/tests/${qs ? `?${qs}` : ''}`);
   },
   detail: (id: number | string) => api.get<StudioDetail>(`${BASE}/tests/${id}/`),
+  draftHistory: (id: number | string) => api.get<{ revisions: StudioDraftRevision[] }>(`${BASE}/tests/${id}/draft-history/`),
+  restoreDraftRevision: (id: number | string, revisionId: number, expectedUpdatedAt: string) =>
+    api.post<StudioDetail>(`${BASE}/tests/${id}/draft-history/`, { revision_id: revisionId, expected_updated_at: expectedUpdatedAt }),
   duplicate: (id: number | string) => api.post<StudioDetail>(`${BASE}/tests/${id}/duplicate/`),
   delete: (id: number | string) => api<{ deleted: boolean }>(`${BASE}/tests/${id}/`, { method: 'DELETE' }),
   parse: (text: string, section: SectionCode = 'GENERAL') =>

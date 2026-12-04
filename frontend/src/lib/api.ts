@@ -3458,7 +3458,7 @@ export interface OmrReviewItem {
   key: string; // "L1" … "R35" for CEFR, "1" … "N" otherwise
   number: number;
   section_code: string;
-  kind: 'choice' | 'text';
+  kind: 'choice' | 'text' | 'dual';
   options: string[];
   status: OmrMarkStatus;
   value: string;

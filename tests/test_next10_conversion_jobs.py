@@ -209,3 +209,59 @@ def test_pdf_retry_checkpoints_and_reprocesses_only_the_selected_page():
         client.force_authenticate(other)
         assert client.get(url).status_code == 404
         assert client.put(review_url, replacement, format="json").status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+def test_schema_json_runs_through_durable_teacher_review_and_preserves_keys():
+    import json
+
+    cache.clear()
+    owner = User.objects.create_user(email="schema-json-owner@example.test", role="teacher")
+    client = APIClient()
+    client.force_authenticate(owner)
+    payload = {
+        "schemaVersion": "1.0",
+        "title": "Practice from JSON",
+        "sections": [{"code": "READING", "parts": [{"groups": [{
+            "passage": {"content": "Cells carry out biological processes."},
+            "questions": [
+                {"number": 17, "text": "Choose two.", "type": "MCQ", "options": ["One", "Two", "Three"], "answer": "A,C"},
+                {"number": 18, "text": "Why?", "type": "SHORT", "acceptedAnswers": ["Because", "Since"], "points": 2},
+                {"number": 19, "text": "Choose one.", "type": "SINGLE", "options": ["First", "Second"]},
+                {"number": 20, "text": "Explain the experiment.", "type": "WRITTEN", "minWords": 20},
+            ],
+        }]}]}],
+    }
+    data = json.dumps(payload).encode()
+
+    def check(output):
+        assert output["test_title"] == payload["title"]
+        assert output["report"]["missing_answers"] == 1
+        assert [b["type"] for b in output["blocks"]] == ["mcq", "short", "mcq", "written"]
+        questions = [q for b in output["blocks"] for q in b["questions"]]
+        assert [(q["source_number"], q["answer"]) for q in questions] == [(17, "A,C"), (18, "Because|Since"), (19, ""), (20, "")]
+        assert questions[1]["points"] == 2
+        assert questions[3]["min_words"] == 20
+        assert all(b["passage"] == "Cells carry out biological processes." for b in output["blocks"])
+
+    check(convert_document_to_test_data(data, "exam.json", "application/json", "biology"))
+    with (
+        patch("apps.tests.views_conversion_jobs.consume_feature_cap", return_value=(True, None)),
+        patch("apps.tests.views_conversion_jobs.enqueue_conversion"),
+        patch("apps.tests.tasks.enqueue_conversion"),
+    ):
+        created = client.post(URL, {"request_key": str(uuid.uuid4()), "mode": "quick",
+                                    "file": SimpleUploadedFile("exam.json", data)}, format="multipart")
+        assert created.status_code == 202
+        job_id = created.data["id"]
+        process_conversion_source(job_id)
+        process_conversion_source(job_id)
+    result = client.get(f"{URL}{job_id}/").data
+    assert result["status"] == "complete"
+    check(result["output"])
+
+    payload["sections"][0]["parts"][0]["groups"][0]["imagePath"] = "exams/images/private.png"
+    from apps.tests.studio_service import StudioError
+
+    with pytest.raises(StudioError, match="json_studio_layout_unsupported"):
+        convert_document_to_test_data(json.dumps(payload).encode(), "exam.json", "application/json")
