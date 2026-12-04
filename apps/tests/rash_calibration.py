@@ -1,10 +1,9 @@
 """Validate fixed-item Rasch calibrations and retain aggregate fit diagnostics."""
 
 import hashlib
+import hmac
 import json
-import math
 import re
-from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -12,8 +11,16 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
-from apps.tests.models import Question, RashCalibration, RashExamPackage
-from apps.tests.rash_policy import estimate_ability
+from apps.tests.models import Question, RashCalibration, RashExamPackage, StudentAnswer, TestAttempt
+from apps.tests.rasch_core import (
+    MODEL_RASCH_1PL,
+    compute_item_diagnostics,
+    estimate_1pl_ability as estimate_ability,  # noqa: F401
+    estimate_1pl_jmle,
+    is_connected_bipartite as _is_connected_bipartite,  # noqa: F401
+    logistic as _logistic,  # noqa: F401
+)
+from apps.tests.rash_architecture import is_english_assessment
 
 
 def calibration_number(value, *, minimum, maximum):
@@ -29,258 +36,122 @@ def calibration_number(value, *, minimum, maximum):
 
 
 def objective_questions(package):
-    return package.test.questions.exclude(question_type=Question.QuestionType.WRITTEN)
+    return package.test.questions.exclude(
+        question_type__in=(Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT)
+    )
 
 
-def _logistic(x: float) -> float:
-    """Numerically stable 1 / (1 + exp(-x)) for any finite float."""
-    if x >= 0:
-        z = math.exp(-x)
-        return 1.0 / (1.0 + z)
-    z = math.exp(x)
-    return z / (1.0 + z)
+def question_rash_label(question) -> str:
+    cfg = question.config or {}
+    if cfg.get("rash_label"):
+        return str(cfg["rash_label"])
+    return f"Q{question.position or question.pk}"
 
 
-def _is_connected_bipartite(rows: list[dict[str, bool]], labels: list[str]) -> bool:
-    """Check whether non-extreme persons and non-extreme items form a single connected component."""
-    if not rows or not labels:
-        return False
-    n_persons = len(rows)
-    n_items = len(labels)
-    active_persons = [i for i, r in enumerate(rows) if 0 < sum(1 for lb in labels if r.get(lb)) < n_items]
-    active_items = [
-        j for j, lb in enumerate(labels)
-        if 0 < sum(1 for r in rows if r.get(lb)) < n_persons
-    ]
-    if not active_persons or not active_items:
-        return False
-    # In a complete (no-missing) response matrix of active persons x active items,
-    # bipartite connectivity holds iff both sets are non-empty and at least one
-    # shared correct and incorrect edge links items through persons.
-    active_item_set = set(active_items)
-    adj_p: dict[int, list[int]] = {p: [] for p in active_persons}
-    adj_i: dict[int, list[int]] = {j: [] for j in active_items}
-    for p in active_persons:
-        row = rows[p]
-        for j in active_items:
-            if row.get(labels[j]) is not None:
-                adj_p[p].append(j)
-                adj_i[j].append(p)
-    visited_p: set[int] = set()
-    visited_i: set[int] = set()
-    stack: list[tuple[str, int]] = [("p", active_persons[0])]
-    while stack:
-        kind, node = stack.pop()
-        if kind == "p":
-            if node in visited_p:
-                continue
-            visited_p.add(node)
-            for nb in adj_p[node]:
-                if nb not in visited_i:
-                    stack.append(("i", nb))
-        else:
-            if node in visited_i:
-                continue
-            visited_i.add(node)
-            for nb in adj_i[node]:
-                if nb not in visited_p:
-                    stack.append(("p", nb))
-    return visited_i == active_item_set and len(visited_p) == len(active_persons)
-
-
-def item_diagnostics(rows, difficulties):
-    labels = sorted(difficulties)
-    score_abilities = {}
-    count = len(rows)
-    correct, variance, residual, outfit, totals = (Counter() for _ in range(5))
-    for row in rows:
-        raw = sum(1 for lb in labels if row.get(lb) is True)
-        totals[raw] += 1
-        if raw not in score_abilities:
-            score_abilities[raw] = estimate_ability(row, difficulties)
-        theta = score_abilities[raw]
-        if theta is None:
-            continue
-        for label in labels:
-            logit = float(difficulties[label])
-            p = _logistic(theta - logit)
-            information = max(p * (1.0 - p), 1e-12)
-            outcome = 1.0 if row.get(label) else 0.0
-            error = (outcome - p) ** 2
-            correct[label] += int(outcome)
-            variance[label] += information
-            residual[label] += error
-            outfit[label] += error / information
-
-    warnings: list[str] = []
-    advisory_warnings: list[str] = []
-    connected = _is_connected_bipartite(rows, labels)
-    if not connected:
-        advisory_warnings.append("Response matrix is disconnected (no connected non-extreme person-item graph).")
-    if count < 30:
-        advisory_warnings.append(f"Small calibration sample size (n={count}; recommended n>=100 for stable Rasch logits).")
-    elif count < 100:
-        advisory_warnings.append(f"Moderate calibration sample size (n={count}; n>=100 recommended for production stability).")
-    advisory_warnings.append("Internal GRANDEC mock scale is not linked to official national UZBMB item parameters.")
-
-    items = {}
-    extreme_items = 0
-    misfit_items = 0
-    high_se_items = 0
-    for label in labels:
-        prop = correct[label] / count if count else 0.0
-        var_i = max(variance[label], 1e-12)
-        infit = round(residual[label] / var_i, 4)
-        outfit_val = round(outfit[label] / max(count, 1), 4)
-        se = round(1.0 / math.sqrt(var_i), 4)
-        if correct[label] in (0, count):
-            warnings.append(f"Item {label} has no observed response variation.")
-        elif prop < 0.05 or prop > 0.95:
-            extreme_items += 1
-        if infit < 0.5 or infit > 1.5 or outfit_val < 0.5 or outfit_val > 1.5:
-            misfit_items += 1
-        if se > 0.5:
-            high_se_items += 1
-        items[label] = {
-            "correct": correct[label],
-            "incorrect": count - correct[label],
-            "observed_accuracy": round(prop, 4),
-            "infit": infit,
-            "outfit": outfit_val,
-            "conditional_standard_error": se,
-        }
-    if extreme_items:
-        advisory_warnings.append(f"{extreme_items} item(s) have extreme observed accuracy (<5% or >95%).")
-    if misfit_items:
-        advisory_warnings.append(f"{misfit_items} item(s) show infit/outfit outside [0.5, 1.5].")
-    if high_se_items:
-        advisory_warnings.append(f"{high_se_items} item(s) have high conditional standard error (SE > 0.50).")
-
-    return {
-        "items": items,
-        "raw_score_distribution": {str(k): v for k, v in sorted(totals.items())},
-        "connected": connected,
-        "sample_size": count,
-        "warnings": warnings,
-        "advisory_warnings": advisory_warnings,
-        "official_national_equivalence": False,
-        "estimation": "fixed-item-1pl-with-extreme-score-correction",
-    }
+def item_diagnostics(rows, difficulties, *, subject: str = "uzbek"):
+    return compute_item_diagnostics(rows, difficulties, subject=subject)
 
 
 def estimate_rasch_calibration(
     observations: list[dict],
     labels: list[str],
     *,
+    subject: str = "uzbek",
     max_iter: int = 40,
     tol: float = 1e-5,
 ) -> dict:
-    """Statistically estimate 1PL Rasch item difficulties (JMLE, mean-centered) from real cohort responses.
+    """Statistically estimate 1PL Rasch item difficulties (JMLE, mean-centered) from real cohort responses."""
+    return estimate_1pl_jmle(
+        observations,
+        labels,
+        subject=subject,
+        max_iter=max_iter,
+        tol=tol,
+    )
 
-    Produces a draft calibration payload (never auto-approved) with full psychometric diagnostics.
+
+def build_eligible_cohort(
+    package_id: int,
+    *,
+    hmac_secret: bytes | None = None,
+    limit: int = 10000,
+) -> tuple[list[dict], dict[str, int]]:
+    """Build pseudonymized first-attempt cohort rows and explicit exclusion statistics.
+
+    Excludes previews, voided attempts/results, revision practice runs, incomplete attempts,
+    and duplicate learner retakes (keeping only each learner's earliest completed valid attempt).
     """
-    sorted_labels = sorted(labels)
-    if len(sorted_labels) < 2:
-        raise ValueError("At least 2 objective fields are required for Rasch estimation.")
-    if not isinstance(observations, list) or len(observations) < 2:
-        raise ValueError("At least 2 deduplicated cohort observations are required for Rasch estimation.")
+    package = RashExamPackage.objects.select_related("test").get(pk=package_id)
+    if is_english_assessment(package.test):
+        raise ValueError("English assessments are excluded from Rasch cohort estimation.")
 
-    rows = [
-        rec["items"] if isinstance(rec, dict) and isinstance(rec.get("items"), dict) else rec
-        for rec in observations
-    ]
-    n_persons = len(rows)
-    n_items = len(sorted_labels)
-    matrix = [[1 if row.get(lb) is True else 0 for lb in sorted_labels] for row in rows]
+    q_list = list(objective_questions(package).order_by("position", "pk"))
+    labels_by_qid = {q.pk: question_rash_label(q) for q in q_list}
+    ordered_labels = [labels_by_qid[q.pk] for q in q_list]
 
-    # PROX initialization with continuity correction for extreme scores
-    item_totals = [sum(matrix[p][j] for p in range(n_persons)) for j in range(n_items)]
-    person_totals = [sum(matrix[p]) for p in range(n_persons)]
-
-    b = [
-        max(-6.0, min(6.0, math.log((n_persons - t + 0.5) / (t + 0.5))))
-        for t in item_totals
-    ]
-    mean_b = sum(b) / n_items
-    b = [val - mean_b for val in b]
-
-    theta = [
-        max(-6.0, min(6.0, math.log((r + 0.5) / (n_items - r + 0.5))))
-        for r in person_totals
-    ]
-
-    converged = False
-    iterations = 0
-    for it in range(1, max_iter + 1):
-        iterations = it
-        max_delta = 0.0
-        # Update person abilities (Newton-Raphson with continuity-adjusted target)
-        for p in range(n_persons):
-            target = n_items * (person_totals[p] + 0.5) / (n_items + 1.0)
-            exp_sum = 0.0
-            info_sum = 0.0
-            tp = theta[p]
-            for j in range(n_items):
-                pr = _logistic(tp - b[j])
-                exp_sum += pr
-                info_sum += pr * (1.0 - pr)
-            step = (target - exp_sum) / max(info_sum, 1e-6)
-            step = max(-1.0, min(1.0, step))
-            new_t = max(-8.0, min(8.0, tp + step))
-            max_delta = max(max_delta, abs(new_t - tp))
-            theta[p] = new_t
-
-        # Update item difficulties (Newton-Raphson with continuity-adjusted target)
-        for j in range(n_items):
-            target = n_persons * (item_totals[j] + 0.5) / (n_persons + 1.0)
-            exp_sum = 0.0
-            info_sum = 0.0
-            bj = b[j]
-            for p in range(n_persons):
-                pr = _logistic(theta[p] - bj)
-                exp_sum += pr
-                info_sum += pr * (1.0 - pr)
-            # d(sum p)/db_j = -sum p(1-p), so delta_b = -(target - exp_sum)/info = (exp_sum - target)/info
-            step = (exp_sum - target) / max(info_sum, 1e-6)
-            step = max(-1.0, min(1.0, step))
-            new_b = max(-8.0, min(8.0, bj + step))
-            max_delta = max(max_delta, abs(new_b - bj))
-            b[j] = new_b
-
-        # Re-center item difficulties to anchor scale origin at 0
-        mean_b = sum(b) / n_items
-        b = [val - mean_b for val in b]
-        if max_delta < tol:
-            converged = True
-            break
-
-    # Apply standard (L-1)/L JMLE bias correction factor
-    bias_factor = (n_items - 1.0) / n_items
-    b_corrected = [round(val * bias_factor, 4) for val in b]
-    difficulties = {lb: f"{val:.4f}" for lb, val in zip(sorted_labels, b_corrected)}
-
-    # Empirical reference ability distribution on finalized item difficulties
-    abilities = [a for a in (estimate_ability(r, difficulties) for r in rows) if a is not None]
-    ref_mean = sum(abilities) / len(abilities) if abilities else 0.0
-    variance_pop = sum((a - ref_mean) ** 2 for a in abilities) / max(len(abilities), 1)
-    ref_sd = math.sqrt(variance_pop) if variance_pop > 1e-8 else 1.0
-
-    diag = item_diagnostics(rows, difficulties)
-    diag["estimation"] = "jmle-1pl-bias-corrected"
-    diag["converged"] = converged
-    diag["iterations"] = iterations
-    if not converged:
-        diag["advisory_warnings"].append(f"JMLE did not fully converge within {max_iter} iterations; review item stability.")
-    if variance_pop <= 1e-8:
-        diag["warnings"].append("Zero variance in estimated learner abilities; reference standard deviation could not be estimated.")
-
-    return {
-        "difficulties": difficulties,
-        "mean": Decimal(f"{ref_mean:.4f}"),
-        "standard_deviation": Decimal(f"{ref_sd:.4f}"),
-        "eligible_count": n_persons,
-        "diagnostics": diag,
+    exclusion_stats = {
+        "preview": 0,
+        "voided": 0,
+        "revision_practice": 0,
+        "voided_result": 0,
+        "incomplete": 0,
+        "duplicate_retake": 0,
+        "eligible": 0,
     }
+    first_attempts: dict[int, int] = {}
+    attempts = (
+        TestAttempt.objects.filter(test_id=package.test_id)
+        .select_related("result")
+        .order_by("student_id", "completed_at", "pk")
+    )
+    for att in attempts.iterator(chunk_size=1000):
+        if att.is_preview:
+            exclusion_stats["preview"] += 1
+            continue
+        if att.voided_at is not None:
+            exclusion_stats["voided"] += 1
+            continue
+        if (att.access_source or "") == "revision":
+            exclusion_stats["revision_practice"] += 1
+            continue
+        res = getattr(att, "result", None)
+        if att.status not in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT) or res is None:
+            exclusion_stats["incomplete"] += 1
+            continue
+        if getattr(res, "voided_at", None) is not None:
+            exclusion_stats["voided_result"] += 1
+            continue
+        if att.student_id in first_attempts:
+            exclusion_stats["duplicate_retake"] += 1
+            continue
+        if len(first_attempts) >= limit:
+            continue
+        first_attempts[att.student_id] = att.pk
+
+    outcomes: dict[int, dict[str, bool]] = {}
+    if first_attempts and labels_by_qid:
+        for aid, qid, ok in StudentAnswer.objects.filter(
+            attempt_id__in=first_attempts.values(),
+            question_id__in=labels_by_qid,
+        ).values_list("attempt_id", "question_id", "is_correct").iterator(chunk_size=1000):
+            outcomes.setdefault(aid, {})[labels_by_qid[qid]] = ok is True
+
+    rows: list[dict] = []
+    for student_id, attempt_id in first_attempts.items():
+        msg = f"{package.manifest_digest}:{student_id}".encode()
+        if hmac_secret is not None:
+            alias = hmac.new(hmac_secret, msg, hashlib.sha256).hexdigest()
+        else:
+            alias = hashlib.sha256(msg).hexdigest()
+        rows.append(
+            {
+                "alias": alias,
+                "items": {lb: outcomes.get(attempt_id, {}).get(lb, False) for lb in ordered_labels},
+            }
+        )
+    rows.sort(key=lambda r: r["alias"])
+    exclusion_stats["eligible"] = len(rows)
+    return rows, exclusion_stats
 
 
 def read_calibration(path, package):
@@ -291,6 +162,8 @@ def read_calibration(path, package):
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("manifest_sha256") != package.manifest_digest:
         raise ValueError("Calibration must match the exact assessment manifest.")
+    if is_english_assessment(package.test):
+        raise ValueError("English assessments are excluded from Rasch calibration.")
     version, reference, synthetic = data.get("version"), data.get("reference"), data.get("synthetic")
     if (not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,45}", version)
             or not isinstance(reference, str) or not 12 <= len(reference.strip()) <= 500
@@ -298,10 +171,18 @@ def read_calibration(path, package):
         raise ValueError("Version, reference details, and explicit synthetic flag are required.")
     mean = calibration_number(data.get("mean"), minimum=-40, maximum=40)
     sd = calibration_number(data.get("standard_deviation"), minimum=Decimal("0.0000000001"), maximum=80)
-    labels = {question.config["rash_label"] for question in objective_questions(package)}
+    pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
+    labels = {question_rash_label(question) for question in objective_questions(package)}
     difficulty = data.get("difficulties")
-    if len(labels) != 49 or not isinstance(difficulty, dict) or set(difficulty) != labels:
+    strict_49 = (package.profile_key or "") == "ms_uzbek" or (
+        pkg_subject == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
+    )
+    if strict_49 and (len(labels) != 49 or not isinstance(difficulty, dict) or set(difficulty) != labels):
         raise ValueError("Provide one item logit for each of the 49 objective fields.")
+    if len(labels) < 2:
+        raise ValueError("At least 2 objective fields are required for Rasch calibration.")
+    if not isinstance(difficulty, dict) or set(difficulty) != labels:
+        raise ValueError("Provide one item logit for every objective field in this package.")
     difficulty = {label: str(calibration_number(value, minimum=-20, maximum=20)) for label, value in difficulty.items()}
     records = data.get("observations")
     if not isinstance(records, list) or not 2 <= len(records) <= 10000:
@@ -318,16 +199,39 @@ def read_calibration(path, package):
         aliases.add(alias)
         rows.append(items)
 
-    return {"version": version, "dataset_digest": hashlib.sha256(raw).hexdigest(), "reference": reference.strip(),
-            "mean": mean, "standard_deviation": sd, "difficulties": difficulty,
-            "eligible_count": len(rows), "synthetic": synthetic, "diagnostics": item_diagnostics(rows, difficulty)}
+    return {
+        "version": version,
+        "subject": pkg_subject,
+        "model_type": MODEL_RASCH_1PL,
+        "status": RashCalibration.Status.DRAFT,
+        "dataset_digest": hashlib.sha256(raw).hexdigest(),
+        "reference": reference.strip(),
+        "mean": mean,
+        "standard_deviation": sd,
+        "difficulties": difficulty,
+        "eligible_count": len(rows),
+        "synthetic": synthetic,
+        "diagnostics": item_diagnostics(rows, difficulty, subject=pkg_subject),
+    }
 
 
 @transaction.atomic
 def store_calibration(package_id, payload):
-    package = RashExamPackage.objects.select_for_update().get(pk=package_id)
+    package = RashExamPackage.objects.select_for_update().select_related("test").get(pk=package_id)
+    if is_english_assessment(package.test):
+        raise ValueError("English assessments cannot store Rasch calibrations.")
+    pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
+    test_subject = (package.test.subject or "uzbek").strip().lower()
+    if pkg_subject != test_subject:
+        raise ValueError("Package subject does not match the linked test subject.")
+    defaults = {
+        "subject": pkg_subject,
+        "model_type": MODEL_RASCH_1PL,
+        "status": RashCalibration.Status.DRAFT,
+        **payload,
+    }
     calibration, created = RashCalibration.objects.get_or_create(
-        package=package, version=payload["version"], defaults=payload,
+        package=package, version=payload["version"], defaults=defaults,
     )
     if not created and calibration.dataset_digest != payload["dataset_digest"]:
         raise ValueError("Use a new version for different calibration data.")
@@ -338,17 +242,96 @@ def store_calibration(package_id, payload):
 def approve_calibration(calibration_id, actor, reason):
     if not (actor.is_active and actor.is_superuser and 12 <= len(reason.strip()) <= 500):
         raise ValueError("An active superuser and an approval evidence reference are required.")
-    calibration = RashCalibration.objects.select_for_update(of=("self",)).select_related("package").get(pk=calibration_id)
+    calibration = (
+        RashCalibration.objects.select_for_update(of=("self",))
+        .select_related("package", "package__test")
+        .get(pk=calibration_id)
+    )
+    if is_english_assessment(calibration.package.test):
+        raise ValueError("English assessments cannot have approved Rasch calibrations.")
     if calibration.synthetic or not calibration.package.is_ready:
         raise ValueError("Approval requires an editorially verified package and real calibration data.")
+    if calibration.status == RashCalibration.Status.REJECTED:
+        raise ValueError("Rejected calibrations cannot be approved; estimate or import a new version.")
     if calibration.diagnostics.get("warnings"):
         raise ValueError("Resolve response-variation warnings before approving this calibration.")
-    if not calibration.approved_at:
-        calibration.approved_at = timezone.now()
+    if not calibration.approved_at or calibration.status != RashCalibration.Status.APPROVED:
+        now = timezone.now()
+        # Supersede any prior active approved calibrations for this package without mutating historical results
+        superseded_ids = list(
+            RashCalibration.objects.filter(
+                package=calibration.package,
+                status=RashCalibration.Status.APPROVED,
+            )
+            .exclude(pk=calibration.pk)
+            .values_list("pk", flat=True)
+        )
+        if superseded_ids:
+            RashCalibration.objects.filter(pk__in=superseded_ids).update(
+                status=RashCalibration.Status.SUPERSEDED,
+                superseded_at=now,
+                superseded_by=actor,
+            )
+        calibration.approved_at = now
         calibration.approved_by = actor
-        calibration.save(update_fields=["approved_at", "approved_by"])
+        calibration.status = RashCalibration.Status.APPROVED
+        calibration.save(update_fields=["approved_at", "approved_by", "status"])
         AdministrativeAuditEvent.objects.create(
-            actor_id=actor.pk, subject_id=calibration.pk, action="rash.calibration_approved", reason=reason.strip(),
-            details={"version": calibration.version, "dataset_sha256": calibration.dataset_digest},
+            actor_id=actor.pk,
+            subject_id=calibration.pk,
+            action="rash.calibration_approved",
+            reason=reason.strip(),
+            details={
+                "version": calibration.version,
+                "subject": calibration.subject,
+                "dataset_sha256": calibration.dataset_digest,
+                "superseded_calibration_ids": superseded_ids,
+            },
+        )
+    return calibration
+
+
+@transaction.atomic
+def reject_calibration(calibration_id, actor, reason):
+    if not (actor.is_active and actor.is_superuser and 12 <= len(reason.strip()) <= 500):
+        raise ValueError("An active superuser and a rejection reason (12–500 chars) are required.")
+    calibration = RashCalibration.objects.select_for_update(of=("self",)).get(pk=calibration_id)
+    if calibration.status == RashCalibration.Status.APPROVED or calibration.approved_at is not None:
+        raise ValueError("Approved calibrations must be superseded rather than rejected.")
+    if calibration.status != RashCalibration.Status.REJECTED:
+        now = timezone.now()
+        calibration.status = RashCalibration.Status.REJECTED
+        calibration.rejected_at = now
+        calibration.rejected_by = actor
+        calibration.rejection_reason = reason.strip()
+        calibration.save(update_fields=["status", "rejected_at", "rejected_by", "rejection_reason"])
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk,
+            subject_id=calibration.pk,
+            action="rash.calibration_rejected",
+            reason=reason.strip(),
+            details={"version": calibration.version, "subject": calibration.subject},
+        )
+    return calibration
+
+
+@transaction.atomic
+def supersede_calibration(calibration_id, actor, reason):
+    if not (actor.is_active and actor.is_superuser and 12 <= len(reason.strip()) <= 500):
+        raise ValueError("An active superuser and a supersede reason (12–500 chars) are required.")
+    calibration = RashCalibration.objects.select_for_update(of=("self",)).get(pk=calibration_id)
+    if calibration.status != RashCalibration.Status.SUPERSEDED:
+        now = timezone.now()
+        calibration.status = RashCalibration.Status.SUPERSEDED
+        calibration.superseded_at = now
+        calibration.superseded_by = actor
+        calibration.rejection_reason = reason.strip()
+        calibration.save(update_fields=["status", "superseded_at", "superseded_by", "rejection_reason"])
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk,
+            subject_id=calibration.pk,
+            action="rash.calibration_superseded",
+            reason=reason.strip(),
+            details={"version": calibration.version, "subject": calibration.subject},
         )
     return calibration

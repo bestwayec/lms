@@ -112,25 +112,12 @@ def combine_reviewed_scores(standardized_test, verified_essay, *, policy=None):
 def estimate_ability(responses, difficulties):
     """Bounded 1PL estimate on approved logits. Missing inputs yield no estimate.
 
-    The continuity adjustment gives finite values at both extreme scores. This
-    estimate is independent of any approved conversion to the reporting scale.
+    Delegates to :func:`apps.tests.rasch_core.estimate_1pl_ability` so all
+    subjects and calibration workflows share one verified 1PL mathematical core.
     """
-    pairs = [(answer, difficulties.get(key)) for key, answer in responses.items() if answer is not None]
-    if len(pairs) < 2 or any(type(answer) is not bool or difficulty is None for answer, difficulty in pairs):
-        return None
-    logits = [float(difficulty) for _, difficulty in pairs]
-    if any(not math.isfinite(logit) or abs(logit) > 20 for logit in logits):
-        return None
-    target = len(pairs) * (sum(answer for answer, _ in pairs) + 0.5) / (len(pairs) + 1)
-    low, high = -40.0, 40.0
-    for _ in range(64):
-        center = (low + high) / 2
-        expected = sum(1 / (1 + math.exp(logit - center)) for logit in logits)
-        if expected < target:
-            low = center
-        else:
-            high = center
-    return (low + high) / 2
+    from apps.tests.rasch_core import estimate_1pl_ability
+
+    return estimate_1pl_ability(responses, difficulties)
 
 
 def package_for(test):

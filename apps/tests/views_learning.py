@@ -62,6 +62,25 @@ def review_answer_view(request, card_id: int):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+def subject_center_view(request, subject: str = "uzbek"):
+    """Rasch subject center (uzbek, chemistry, biology, law) from the student's own released records."""
+    from apps.tests.subject_center import subject_center
+
+    subj = (subject or "uzbek").strip().lower()
+    if subj not in ("uzbek", "chemistry", "biology", "law"):
+        return Response(
+            {
+                "code": "unsupported_rasch_subject_center",
+                "detail": "Rasch subject centers support uzbek, chemistry, biology, and law. English uses its dedicated English Center.",
+            },
+            status=400,
+        )
+    svc.sync_review_cards(request.user, subj)
+    return Response(subject_center(request.user, subj))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def uzbek_center_view(request):
     """Ona tili va adabiyot subject center from the student's own released records."""
     from apps.tests.subject_center import uzbek_center

@@ -47,13 +47,13 @@ def area_progress(topics: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def catalogue(student) -> list[dict[str, Any]]:
+def catalogue(student, subject: str = SUBJECT) -> list[dict[str, Any]]:
     from apps.tests.visibility import visible_tests
 
     base = visible_tests(
-        Test.objects.filter(status=Test.Status.PUBLISHED, is_active=True, subject=SUBJECT), student,
+        Test.objects.filter(status=Test.Status.PUBLISHED, is_active=True, subject=subject), student,
     ).annotate(n_questions=Count("questions"))
-    done = set(TestAttempt.objects.filter(student=student, is_preview=False, test__subject=SUBJECT)
+    done = set(TestAttempt.objects.filter(student=student, is_preview=False, test__subject=subject)
                .values_list("test_id", flat=True))
     tracks = []
     for category, key in TRACKS:
@@ -71,12 +71,11 @@ def catalogue(student) -> list[dict[str, Any]]:
     return tracks
 
 
-def essay_progress(student) -> dict[str, Any]:
+def essay_progress(student, subject: str = SUBJECT) -> dict[str, Any]:
     from apps.essays.models import EssayAssignment, EssayCriterionScore, EssaySubmission
 
-    graded = EssaySubmission.objects.filter(student=student, status__in=GRADED_ESSAY).filter(
-        Q(topic__subject=SUBJECT) | Q(topic__isnull=True)
-    )
+    q_filter = Q(topic__subject=subject) | Q(topic__isnull=True) if subject == "uzbek" else Q(topic__subject=subject)
+    graded = EssaySubmission.objects.filter(student=student, status__in=GRADED_ESSAY).filter(q_filter)
     criteria = (
         EssayCriterionScore.objects.filter(submission__in=graded)
         .values("criterion_id", "name")
@@ -85,7 +84,7 @@ def essay_progress(student) -> dict[str, Any]:
     )
     recent = graded.order_by("-submitted_at", "-pk")[:5]
     assignments = EssayAssignment.objects.filter(
-        is_active=True, group__students=student, topic__subject=SUBJECT,
+        is_active=True, group__students=student, topic__subject=subject,
     ).select_related("topic").order_by("due_at")[:5]
     return {
         "graded_count": graded.count(),
@@ -113,9 +112,9 @@ def _score(submission):
     return float(value) if value is not None else None
 
 
-def history(student, limit: int = 12) -> list[dict[str, Any]]:
+def history(student, subject: str = SUBJECT, limit: int = 12) -> list[dict[str, Any]]:
     results = (
-        counted_results(student, SUBJECT)
+        counted_results(student, subject)
         .select_related("test")
         .prefetch_related("rash_revisions")
         .order_by("-calculated_at")[:limit]
@@ -142,7 +141,7 @@ def history(student, limit: int = 12) -> list[dict[str, Any]]:
     return rows
 
 
-def _student_rash_workspace_sections(student) -> dict[str, Any]:
+def _student_rash_workspace_sections(student, subject: str = SUBJECT) -> dict[str, Any]:
     from apps.courses.models import Homework
     from apps.results.models import Certificate
     from apps.tests.models import RashExamPackage, RashResultRevision, TestAttempt
@@ -150,7 +149,7 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
 
     assigned_ids = set(
         Homework.objects.filter(
-            test__subject=SUBJECT,
+            test__subject=subject,
             status=Homework.Status.ACTIVE,
         )
         .filter(
@@ -159,14 +158,14 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
         .values_list("test_id", flat=True)
     )
 
-    visible_uzbek = list(
-        visible_tests(Test.objects.filter(subject=SUBJECT, status=Test.Status.PUBLISHED, is_active=True), student)
+    visible_subject = list(
+        visible_tests(Test.objects.filter(subject=subject, status=Test.Status.PUBLISHED, is_active=True), student)
         .select_related("rash_package")
         .annotate(q_count=Count("questions", distinct=True))
         .order_by("-created_at")[:60]
     )
     attempted_ids = set(
-        TestAttempt.objects.filter(student=student, is_preview=False, voided_at__isnull=True)
+        TestAttempt.objects.filter(student=student, test__subject=subject, is_preview=False, voided_at__isnull=True)
         .exclude(access_source="revision")
         .values_list("test_id", flat=True)
     )
@@ -176,6 +175,7 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
         return {
             "id": t.pk,
             "title": t.title,
+            "subject": t.subject,
             "questions": getattr(t, "q_count", 0),
             "time_limit_minutes": t.time_limit_minutes,
             "mode": pkg.mode if pkg else ("full" if t.assessment_category == Test.AssessmentCategory.FULL_MOCK else "practice"),
@@ -184,7 +184,7 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
             "attempted": t.pk in attempted_ids,
         }
 
-    cards = [_card(t) for t in visible_uzbek]
+    cards = [_card(t) for t in visible_subject]
     active_attempts = [
         {
             "attempt_id": a.pk,
@@ -194,7 +194,7 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
         }
         for a in TestAttempt.objects.filter(
             student=student,
-            test__subject=SUBJECT,
+            test__subject=subject,
             status=TestAttempt.Status.IN_PROGRESS,
             is_preview=False,
             voided_at__isnull=True,
@@ -214,6 +214,7 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
         }
         for rev in RashResultRevision.objects.filter(
             result__student=student,
+            result__test__subject=subject,
             state__in=(
                 RashResultRevision.State.PENDING_ESSAY,
                 RashResultRevision.State.REJECTED_ESSAY,
@@ -242,7 +243,12 @@ def _student_rash_workspace_sections(student) -> dict[str, Any]:
             "verify_url": f"/verify/{c.certificate_number}",
             "download_url": f"/api/certificates/{c.pk}/download/",
         }
-        for c in Certificate.objects.filter(student=student, rash_revision__isnull=False)
+        for c in Certificate.objects.filter(
+            student=student,
+            test__subject=subject,
+            rash_revision__isnull=False,
+            revoked_at__isnull=True,
+        )
         .select_related("test", "rash_revision")
         .order_by("-issued_at", "-pk")[:20]
     ]
@@ -263,11 +269,14 @@ def models_q_for_student_homework(student):
     return Q(student=student) | Q(group__students=student, group__status="active")
 
 
-def uzbek_center(student) -> dict[str, Any]:
-    learning = learning_overview(student, SUBJECT)
-    hist = history(student)
+def subject_center(student, subject: str = SUBJECT) -> dict[str, Any]:
+    subj = (subject or SUBJECT).strip().lower()
+    if subj not in ("uzbek", "chemistry", "biology", "law"):
+        raise ValueError(f"Unsupported Rasch subject center: {subj}")
+    learning = learning_overview(student, subj)
+    hist = history(student, subject=subj)
     resolved_cards = (
-        ReviewCard.objects.filter(student=student, subject=SUBJECT, is_resolved=True)
+        ReviewCard.objects.filter(student=student, subject=subj, is_resolved=True)
         .select_related("question")
         .order_by("-resolved_at", "-pk")[:8]
     )
@@ -280,15 +289,16 @@ def uzbek_center(student) -> dict[str, Any]:
         }
         for row in learning.get("weak_topics", [])[:5]
     ]
-    sections = _student_rash_workspace_sections(student)
+    sections = _student_rash_workspace_sections(student, subject=subj)
+    profile_keys = [k for k in (f"ms_{subj}", "attestation_general") if k in PROFILES]
     return {
-        "subject": SUBJECT,
+        "subject": subj,
         "learning": learning,
         "areas": area_progress(learning["topics"]),
-        "topics": list(TOPICS_BY_SUBJECT[SUBJECT]),
-        "tracks": catalogue(student),
+        "topics": list(TOPICS_BY_SUBJECT.get(subj, [])),
+        "tracks": catalogue(student, subject=subj),
         **sections,
-        "essays": essay_progress(student),
+        "essays": essay_progress(student, subject=subj),
         "history": hist,
         "raw_practice_history": [h for h in hist if h["score_kind"] == "raw_practice"],
         "calibrated_grade_history": [h for h in hist if h["score_kind"] == "calibrated_rash"],
@@ -301,11 +311,21 @@ def uzbek_center(student) -> dict[str, Any]:
             for c in resolved_cards
         ],
         "recommendations": recommendations,
-        "bookmarks": ReviewCard.objects.filter(student=student, subject=SUBJECT).count(),
-        "profiles": {key: {"version": PROFILES[key].version, "status": PROFILES[key].status,
-                           "tasks": PROFILES[key].total_tasks, "minutes": PROFILES[key].time_minutes}
-                     for key in ("ms_uzbek", "attestation_general")},
+        "bookmarks": ReviewCard.objects.filter(student=student, subject=subj).count(),
+        "profiles": {
+            key: {
+                "version": PROFILES[key].version,
+                "status": PROFILES[key].status,
+                "tasks": PROFILES[key].total_tasks,
+                "minutes": PROFILES[key].time_minutes,
+            }
+            for key in profile_keys
+        },
     }
+
+
+def uzbek_center(student) -> dict[str, Any]:
+    return subject_center(student, "uzbek")
 
 
 def bookmark_question(student, question_id: int) -> tuple[ReviewCard, bool]:

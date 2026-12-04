@@ -31,12 +31,14 @@ from apps.tests.models import (
 from apps.tests.rash_policy import RUBRIC_VERSION, package_for
 
 UZBEK_SUBJECT = "uzbek"
+RASCH_ELIGIBLE_SUBJECTS = frozenset({"uzbek", "chemistry", "biology", "law"})
 UZBEK_RASH_MODES = (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL)
-FORBIDDEN_UZBEK_EXAM_TYPES = frozenset({
+ENGLISH_EXAM_TYPES = frozenset({
     Test.ExamType.IELTS_ACADEMIC,
     Test.ExamType.IELTS_GENERAL,
     Test.ExamType.CEFR_MULTILEVEL,
 })
+FORBIDDEN_UZBEK_EXAM_TYPES = ENGLISH_EXAM_TYPES
 
 
 class UzbekRashModeError(ValueError):
@@ -49,6 +51,23 @@ class UzbekRashModeError(ValueError):
 
 def is_uzbek_subject(subject: str | None) -> bool:
     return (subject or "").strip().lower() == UZBEK_SUBJECT
+
+
+def is_english_assessment(test_or_subject: Any, *, exam_type: str | None = None) -> bool:
+    """Identify English examinations even when historical Tests defaulted subject='uzbek'.
+
+    Never convert IELTS Academic, IELTS General, CEFR Multilevel, or English
+    assessments to Rasch automatically.
+    """
+    if isinstance(test_or_subject, str) or test_or_subject is None:
+        norm_subj = (test_or_subject or "").strip().lower()
+        norm_exam = (exam_type or "").strip().lower()
+    else:
+        norm_subj = (getattr(test_or_subject, "subject", "") or "").strip().lower()
+        norm_exam = (exam_type or getattr(test_or_subject, "exam_type", "") or "").strip().lower()
+    if norm_exam in ENGLISH_EXAM_TYPES:
+        return True
+    return norm_subj == "english"
 
 
 def resolve_uzbek_rash_mode(
@@ -110,24 +129,100 @@ def resolve_uzbek_rash_mode(
     return Test.ExamType.NATIONAL_CERT, resolved_cat, resolved_mode
 
 
-def enforce_uzbek_attempt_mode(test: Test) -> None:
-    """Enforce valid RASH mode at attempt start without breaking legacy English tests.
+def resolve_subject_rasch_profile(
+    subject: str | None,
+    *,
+    exam_type: str | None = None,
+    assessment_category: str | None = None,
+    rash_mode: str | None = None,
+) -> dict[str, Any]:
+    """Return subject-aware assessment configuration across all 5 GRANDEC subjects.
 
-    Note: ``Test.subject`` historically defaulted to ``"uzbek"``, so existing
-    IELTS/CEFR English mocks without a ``RashExamPackage`` may still carry the
-    default subject column. Creation endpoints (``resolve_uzbek_rash_mode``)
-    strictly block creating new Uzbek exams in foreign modes, while attempt
-    start enforces strict RASH invariants on every RASH-packaged examination.
+    - Uzbek: RASH Practice or Full Mock (with 24-pt essay).
+    - Chemistry, Biology, Law: configurable Rasch Practice / National Certificate Mock (NO Uzbek essay).
+    - Attestation: stays independently configurable (official rules unless Rasch practice requested).
+    - English: excluded from Rasch (`english_excluded=True`, rejects forced Rasch modes).
     """
+    norm_subj = (subject or "").strip().lower() or UZBEK_SUBJECT
+    norm_exam = (exam_type or "").strip().lower()
+    norm_cat = (assessment_category or "").strip().lower()
+    norm_mode = (rash_mode or "").strip().lower() or None
+
+    if is_english_assessment(norm_subj, exam_type=norm_exam):
+        if norm_mode in UZBEK_RASH_MODES:
+            raise UzbekRashModeError(
+                "english_excluded_from_rasch",
+                "Ingliz tili (IELTS / CEFR Multilevel) mustaqil baholash tizimiga ega va Rasch rejimiga o'tkazilmaydi.",
+            )
+        return {
+            "subject": "english" if norm_subj == "english" else norm_subj,
+            "english_excluded": True,
+            "rasch_eligible": False,
+            "profile_key": "ms_english" if norm_exam == Test.ExamType.CEFR_MULTILEVEL else norm_exam,
+            "requires_essay": False,
+            "official_national_equivalence": False,
+        }
+
+    if norm_cat == Test.AssessmentCategory.ATTESTATION:
+        return {
+            "subject": norm_subj,
+            "english_excluded": False,
+            "rasch_eligible": norm_subj in RASCH_ELIGIBLE_SUBJECTS and norm_mode in UZBEK_RASH_MODES,
+            "profile_key": "attestation_general",
+            "mode": norm_mode or "practice",
+            "requires_essay": False,
+            "scoring_note": "Attestation uses official configurable criteria; Rasch is enabled only for practice when explicitly requested.",
+            "official_national_equivalence": False,
+        }
+
+    from apps.tests.rash_subjects import requires_written_essay, spec_for_subject
+
+    spec = spec_for_subject(norm_subj)
+    if spec is None:
+        return {
+            "subject": norm_subj,
+            "english_excluded": False,
+            "rasch_eligible": False,
+            "profile_key": "",
+            "requires_essay": False,
+            "official_national_equivalence": False,
+        }
+
+    mode = RashExamPackage.Mode.FULL if (norm_mode == RashExamPackage.Mode.FULL or norm_cat == Test.AssessmentCategory.FULL_MOCK) else RashExamPackage.Mode.PRACTICE
+    return {
+        "subject": norm_subj,
+        "english_excluded": False,
+        "rasch_eligible": True,
+        "profile_key": spec.profile_key,
+        "mode": mode,
+        "requires_essay": requires_written_essay(norm_subj, mode),
+        "supports_partial_credit": spec.supports_partial_credit,
+        "default_time_minutes": spec.default_time_minutes,
+        "official_national_equivalence": False,
+    }
+
+
+def enforce_uzbek_attempt_mode(test: Test) -> None:
+    """Enforce valid RASH invariants on managed packages while never breaking English tests without packages."""
     from apps.tests.rash_policy import package_for
 
     pkg = package_for(test)
     if pkg is None:
         return
-    if test.exam_type != Test.ExamType.NATIONAL_CERT or pkg.mode not in UZBEK_RASH_MODES:
+    if test.subject == UZBEK_SUBJECT and (test.exam_type != Test.ExamType.NATIONAL_CERT or pkg.mode not in UZBEK_RASH_MODES):
         raise UzbekRashModeError(
             "uzbek_rash_mode_only",
             "Ona tili va adabiyot imtihoni noto'g'ri formatda sozlangan; faqat RASH rejimi ruxsat etiladi.",
+        )
+    if is_english_assessment(test):
+        raise UzbekRashModeError(
+            "english_excluded_from_rasch",
+            "Ingliz tili (IELTS / CEFR) imtihoniga Rasch paketi biriktirilishi mumkin emas.",
+        )
+    if pkg.mode not in UZBEK_RASH_MODES or test.subject not in RASCH_ELIGIBLE_SUBJECTS:
+        raise UzbekRashModeError(
+            "invalid_rash_package_subject",
+            "Rasch paketi faqat mos keluvchi fanlar va RASH rejimlari uchun qo'llaniladi.",
         )
 
 
@@ -511,6 +606,8 @@ def create_rash_revision(
     new_pkg = RashExamPackage.objects.create(
         identifier=source_pkg.identifier,
         test=new_test,
+        subject=source_pkg.subject,
+        profile_key=source_pkg.profile_key,
         mode=source_pkg.mode,
         source_origin=source_pkg.source_origin,
         revision=revision_label,

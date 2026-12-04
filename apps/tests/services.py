@@ -1743,21 +1743,39 @@ class SubmitAttemptService:
 
             # -- Grading logic (semantika o'zgarmagan) ----------------------
             if qtype in (Question.QuestionType.TEXT_MATCH, Question.QuestionType.SHORT_ANSWER):
+                q_cfg = question.config or {}
                 raw_keys = [
                     k.strip()
                     for k in (question.correct_text or "").split("|")
                     if k.strip()
                 ]
-                if (question.config or {}).get("rash_revision"):
+                if q_cfg.get("rash_revision"):
                     from apps.tests.rash_policy import normalize_short_answer
 
                     entered = normalize_short_answer(student_answer.text_answer or "")
                     is_correct = bool(entered and entered in {normalize_short_answer(key) for key in raw_keys})
+                elif (test.subject or "").strip().lower() in ("chemistry", "biology", "law") and (
+                    test.exam_type not in (Test.ExamType.IELTS_ACADEMIC, Test.ExamType.IELTS_GENERAL, Test.ExamType.CEFR_MULTILEVEL)
+                ):
+                    from apps.tests.rash_subjects import check_subject_short_answer
+
+                    tol_raw = q_cfg.get("numeric_tolerance")
+                    try:
+                        tol_val = float(tol_raw) if tol_raw is not None and tol_raw != "" else None
+                    except (TypeError, ValueError):
+                        tol_val = None
+                    is_correct = check_subject_short_answer(
+                        student_answer.text_answer,
+                        raw_keys,
+                        subject=(test.subject or "uzbek").strip().lower(),
+                        case_sensitive=bool(q_cfg.get("case_sensitive")),
+                        numeric_tolerance=tol_val,
+                    )
                 else:
                     is_correct = _evaluate_text_answer(
                         student_answer.text_answer,
                         raw_keys,
-                        word_limit_rule=(question.config or {}).get("word_limit_rule"),
+                        word_limit_rule=q_cfg.get("word_limit_rule"),
                     )
                 question_scores.append(
                     QuestionScore(
@@ -1860,15 +1878,21 @@ class SubmitAttemptService:
                 else TestAttempt.Status.COMPLETED
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
+        from apps.tests.rash_architecture import is_english_assessment
 
-        # -- Rasch 1PL continuous dynamic evaluation -----------------------
+        # -- Rasch 1PL continuous evaluation (English excluded) ------------
         from apps.tests.rasch_engine import RaschEngine
         from apps.tests.rash_policy import package_for
 
-        rash = package_for(test) if test.exam_type == Test.ExamType.NATIONAL_CERT else None
-        rasch_outcome = RaschEngine.evaluate_attempt_rasch(attempt, all_questions, answers_by_qid)
-        rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
-        rasch_mode = rasch_outcome.mode
+        english_assessment = is_english_assessment(test)
+        rash = None if english_assessment else package_for(test)
+        if english_assessment:
+            rasch_score, max_rasch_score, rasch_grade, rasch_explanation = Decimal("0.00"), Decimal("0.00"), "", ""
+            rasch_mode = ""
+        else:
+            rasch_outcome = RaschEngine.evaluate_attempt_rasch(attempt, all_questions, answers_by_qid)
+            rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
+            rasch_mode = rasch_outcome.mode
 
         extra_fields: dict[str, Any] = {}
         if rash:
@@ -1933,9 +1957,11 @@ class SubmitAttemptService:
             if band_val is None:
                 grading_status = "pending_grading"
                 new_status = TestAttempt.Status.PENDING_GRADING
-        else:
+        elif english_assessment:
             band_val = raw_to_ielts_band(correct_count, total_questions=total_questions)
             cefr_val, _ = raw_to_cefr_multilevel(correct_count, max_score=total_questions)
+        else:
+            band_val, cefr_val = None, ""
 
         TestAttempt.objects.filter(id=attempt.id).update(
             **extra_fields,
@@ -2051,6 +2077,11 @@ class SubmitAttemptService:
             scoring_profile=profile,
             scoring_version=version,
             rubric_version=ExamBridgeService._rubric_version(),
+            rasch_score=rasch_score,
+            max_rasch_score=max_rasch_score,
+            rasch_grade=rasch_grade,
+            rasch_mode=rasch_mode,
+            rasch_explanation=rasch_explanation,
         )
         # NOTE: no refresh_from_db() here — downstream code only needs
         # result.id, and callers/tests re-query for fresh values. Saves 1 query.

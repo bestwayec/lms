@@ -271,55 +271,80 @@ class RaschEngine:
         grade may be given) that fits the varchar(10) columns; whether it is an
         official or a practice result lives in ``mode`` (never in the code).
         """
+        from apps.tests.rash_architecture import is_english_assessment
         from apps.tests.rash_policy import package_for
 
-        if attempt.test.exam_type == "national_cert" and package_for(attempt.test) is not None:
+        test = getattr(attempt, "test", None)
+        if test is not None and is_english_assessment(test):
+            return RaschOutcome(
+                score=Decimal("0"),
+                max_score=Decimal("0"),
+                grade="",
+                explanation="",
+                mode="",
+            )
+
+        if test is not None and test.exam_type == "national_cert" and package_for(test) is not None:
             return RaschOutcome(
                 score=Decimal("0"), max_score=Decimal("0"), grade="",
                 explanation="Kalibratsiya kutilmoqda. Xom to‘g‘ri javoblar alohida ko‘rsatiladi.", mode=MODE_UNCALIBRATED,
             )
-        # Step 1: Update per-question counters incrementally for this attempt
+
+        # Step 1: Evaluate this attempt strictly using FROZEN pre-attempt difficulty parameters
+        # so the student's own submission never alters the parameters used to score that submission.
         questions_to_update: list[Any] = []
         correct_questions: list[tuple[int, float, float]] = []
         earned_rasch = 0.0
         max_rasch = 0.0
+        is_preview = bool(getattr(attempt, "is_preview", False))
+        is_voided = bool(getattr(attempt, "voided_at", None))
+        is_revision = getattr(attempt, "access_source", "") == "revision"
 
         for q in all_questions:
             student_ans = answers_by_qid.get(q.id)
             is_correct = bool(student_ans and student_ans.is_correct)
 
-            # Increment in-memory / DB counters
-            new_total = (q.total_attempts or 0) + 1
-            new_correct = (q.correct_attempts or 0) + (1 if is_correct else 0)
-
-            p_i = cls.calculate_probability(new_correct, new_total)
-            logit_i = cls.calculate_logit(p_i)
+            frozen_total = q.total_attempts or 0
+            frozen_correct = q.correct_attempts or 0
+            p_i = cls.calculate_probability(frozen_correct, frozen_total)
+            logit_i = float(q.difficulty_logit) if q.total_attempts else cls.calculate_logit(p_i)
             baseline = float(q.points) if q.points and q.points > 0 else cls.DEFAULT_BASELINE
-            weight_i = cls.calculate_dynamic_weight(logit_i, baseline=baseline)
-
-            q.total_attempts = new_total
-            q.correct_attempts = new_correct
-            q.difficulty_logit = round(logit_i, 4)
-            q.current_rasch_weight = weight_i
-            questions_to_update.append(q)
+            weight_i = (
+                float(q.current_rasch_weight)
+                if q.total_attempts and q.current_rasch_weight
+                else cls.calculate_dynamic_weight(logit_i, baseline=baseline)
+            )
 
             max_rasch += weight_i
             if is_correct:
                 earned_rasch += weight_i
                 correct_questions.append((q.position, weight_i, logit_i))
 
-        # Bulk update questions with new weights (previews never calibrate items)
+            if not (is_preview or is_voided or is_revision):
+                new_total = frozen_total + 1
+                new_correct = frozen_correct + (1 if is_correct else 0)
+                new_p = cls.calculate_probability(new_correct, new_total)
+                new_logit = cls.calculate_logit(new_p)
+                new_weight = cls.calculate_dynamic_weight(new_logit, baseline=baseline)
+                q.total_attempts = new_total
+                q.correct_attempts = new_correct
+                q.difficulty_logit = round(new_logit, 4)
+                q.current_rasch_weight = new_weight
+                questions_to_update.append(q)
+
+        # Step 2: Persist counter updates for FUTURE attempts only.
         from apps.tests.models import Question
 
-        Question.objects.bulk_update(
-            [] if getattr(attempt, "is_preview", False) else questions_to_update,
-            [
-                "total_attempts",
-                "correct_attempts",
-                "difficulty_logit",
-                "current_rasch_weight",
-            ],
-        )
+        if questions_to_update:
+            Question.objects.bulk_update(
+                questions_to_update,
+                [
+                    "total_attempts",
+                    "correct_attempts",
+                    "difficulty_logit",
+                    "current_rasch_weight",
+                ],
+            )
 
         earned_rasch = round(earned_rasch, 2)
         max_rasch = round(max_rasch, 2)
@@ -329,24 +354,15 @@ class RaschEngine:
             else 0.0
         )
 
-        test = getattr(attempt, "test", None)
         profile = getattr(test, "scoring_profile", None)
         is_verified = bool(profile and getattr(profile, "is_verified", False))
 
-        # Check calibration volume across items
-        total_sample = sum((q.total_attempts or 0) for q in all_questions)
-        has_adequate_sample = total_sample >= 30
-
+        # NEVER mark dynamic weighted practice as "official" just because profile.is_verified
+        # or total_sample >= 30. Official Rasch grades require an approved 1PL RashCalibration.
         if is_verified:
-            if has_adequate_sample:
-                grade = cls.grade_from_percentage(pct)
-                mode = MODE_OFFICIAL
-                exp_prefix = "Tasdiqlangan Rasch IRT tahlili: "
-            else:
-                # No grade is issued until the items are calibrated.
-                grade = ""
-                mode = MODE_UNCALIBRATED
-                exp_prefix = "Kalibratsiya talab qilinadi (yetarli ma'lumot to'planmagan). "
+            grade = ""
+            mode = MODE_UNCALIBRATED
+            exp_prefix = "Kalibratsiya talab qilinadi (tasdiqlangan 1PL kalibratsiya ma'lumotlari biriktirilmagan). "
         else:
             # Dynamic Weighted Practice mode (Practice only, clearly labeled via mode)
             grade = cls.grade_from_percentage(pct)
