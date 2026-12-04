@@ -125,7 +125,7 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   const started = await request.post(`${api}/api/v1/school/student/homeworks/${assignment}/start/`, { headers: S });
   expect(started.ok(), await started.text()).toBe(true);
   const attempt = (await started.json()).attempt_id;
-  const studentPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const studentPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await authenticate(studentPage, student.tokens);
   await studentPage.goto(`/take/${attempt}`);
   await expect(studentPage.getByText('Reviewed question from the source PDF?', { exact: false })).toBeVisible();
@@ -147,6 +147,7 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   });
   await studentPage.getByRole('button', { name: 'Second option' }).click();
   await expect(studentPage.getByText(/2\/2/).first()).toBeVisible();
+  await expect.poll(() => finalSaves).toBe(1);
   await studentPage.getByRole('button', { name: 'Finish test', exact: true }).click();
   await studentPage.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
   releaseSave();

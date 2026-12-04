@@ -34,6 +34,8 @@
 - The legacy exam runner now waits for autosaves already in progress and sends only changes still awaiting acknowledgement before submission.
 - Added Studio saved draft history with optimistic revision checks. Isolated Chromium exercised JSON → review split and merge → Smart Builder draft → reload → restore. The browser captured three screenshots at 390 px.
 
+- Verified the v5.6.0 PostgreSQL migration rehearsal, three HTTPS Telegram iframe scenarios, the mobile authoring and delayed-save journeys on Firefox and WebKit, and a service workload with up to 24 threads. The feature matrix tracks remaining implementation and release gates.
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.

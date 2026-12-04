@@ -17,3 +17,17 @@ The repeat completed 6,370 operations for 910 learners and recorded 910 results.
 The workload is reproducible with [benchmark_rash_2_0_concurrency.py](../tests/benchmark_rash_2_0_concurrency.py). Use a localhost PostgreSQL database named `lms_pg_rash2_load`, a dedicated localhost Redis instance and a Celery worker subscribed to the default queue. Disable eager Celery and notification delivery then apply migrations. Run `python -m tests.benchmark_rash_2_0_concurrency` using those settings.
 
 Timer-expiry contention, production-style CPU and queue telemetry, concurrent PCM scoring, hosted AI cost, teacher traffic and real Telegram delivery still need separate measurements. The converter capacity limits remain unchanged. [Converter benchmark](RASH_2_0_CONVERTER_BENCHMARK.md)
+
+## 24-thread continuation run
+
+The same service-layer cohorts completed 6,370 operations across 910 synthetic learner lifecycles with zero errors and deadlocks. The isolated workload used up to 24 client threads and two Celery processes. Sampling during the larger cohorts observed up to 23 active database sessions, 21 concurrent lock waits, 28 database sessions and 95 queued tasks. The app process used 138.97 user CPU seconds and 16.01 system CPU seconds across 284.02 seconds of wall time. Its peak RSS was 140,012 KiB. The converter completed in 9.66 seconds while the worker was starting.
+
+| Cohort | Save p50/p95/p99 (ms) | Submit including grading p50/p95/p99 (ms) |
+| ---: | ---: | ---: |
+| 10 | 199 / 398 / 482 | 1,241 / 2,135 / 2,135 |
+| 50 | 296 / 647 / 729 | 2,884 / 8,645 / 10,341 |
+| 100 | 268 / 509 / 618 | 1,892 / 16,610 / 18,459 |
+| 250 | 234 / 480 / 610 | 1,810 / 16,375 / 26,331 |
+| 500 | 262 / 467 / 695 | 2,418 / 15,605 / 23,729 |
+
+The 500-learner cohort completed in 160.94 seconds. Other isolated verification ran on the same host. The sample captures database concurrency and service latency. Simultaneous HTTP traffic, separate grading time, and production capacity remain unverified.

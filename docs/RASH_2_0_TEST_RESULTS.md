@@ -1,6 +1,6 @@
 # RASH 2.0 test results
 
-The final-continuation targeted PostgreSQL run passed 99 tests after migration. It covered the fixed 56-query budget, four-subject PCM, old report compatibility, JSON review, PDF columns, OMR parts and Studio history. A focused SQLite converter and OMR run passed 31. The new 390 px real-Django Chromium journey passed with screenshots. Additional hosted results are recorded on the exact revision linked from PR #161.
+The final-continuation targeted PostgreSQL run passed 99 tests after migration. It covered the fixed 56-query budget, four-subject PCM, old report compatibility, JSON review, PDF columns, OMR parts and Studio history. A focused SQLite converter and OMR run passed 31. The new 390 px real-Django Chromium journey passed with screenshots. The full local SQLite backend run, after the draft deletion fix, passed 2,372 tests with 15 skipped and 283 subtests passed. All three HTTPS Nginx Telegram tests passed. Chromium, Firefox and WebKit passed the focused delayed legacy autosave and mobile authoring workflows. Hosted results are tied to the exact revision linked from PR #161.
 
 | Scope | Evidence |
 | --- | --- |
