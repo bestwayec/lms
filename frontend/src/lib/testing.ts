@@ -6,7 +6,7 @@
  * 1v1-duel surface and is NOT used by the solo test-taking flow.
  */
 import { api, apiBlob, type Paginated } from './api';
-import type { FileImportResult } from './studio';
+import type { FileImportResult, StudioBlock } from './studio';
 import type { CefrScaleRule } from './paywall';
 
 export interface TestListItem {
@@ -149,6 +149,7 @@ export interface ConversionJob {
   sources?: { id: number; position: number; filename: string; is_key: boolean; size: number;
     total_pages: number; completed_pages: number; pending_page: number | null; can_reprocess: boolean }[];
   output?: ConvertedTestResult;
+  review?: { revision: number; based_on_retry: number; blocks: StudioBlock[] } | null;
   partial?: { position: number; questions_count: number }[];
 }
 
@@ -160,6 +161,10 @@ export const Conversion = {
   action: (id: number, action: 'cancel' | 'retry') => api.post<ConversionJob>(`${conversionPath}${id}/`, { action }),
   reprocess: (id: number, sourceId: number, page: number) =>
     api.post<ConversionJob>(`${conversionPath}${id}/`, { action: 'reprocess_page', source_id: sourceId, page }),
+  saveReview: (id: number, revision: number, extractionRetry: number, basedOnRetry: number, blocks: StudioBlock[]) =>
+    api<{ revision: number }>(`${conversionPath}${id}/review/`, {
+      method: 'PUT', body: JSON.stringify({ revision, extraction_retry: extractionRetry, based_on_retry: basedOnRetry, blocks }),
+    }),
   preview: (job: number, source: number, page: number) =>
     apiBlob(`${conversionPath}${job}/sources/${source}/pages/${page}/`),
   path: (job: number, source: number) => `${conversionPath}${job}/sources/${source}/`,

@@ -1,4 +1,5 @@
 import uuid
+from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -33,6 +34,18 @@ def test_pdf_page_mapping_and_separate_key():
     questions = [q for block in extracted["blocks"] for q in block["questions"]]
     assert [question["source_page"] for question in questions] == [1, 2, 3, 4]
     assert not combine_converted([extracted], key=answer_key(b"1,B\n", "answers.csv"))["report"]["missing_answers"]
+
+
+def test_spreadsheet_keeps_printed_numbers_and_missing_option_slots():
+    source = b"number,question,choice_a,choice_b,choice_c,correct\n27,Question?,First,,Third,\n"
+    extracted = convert_document_to_test_data(source, "questions.csv", "", mode="quick")
+    result = combine_converted([extracted], key=answer_key(b"27,B\n", "answers.csv"))
+    question = result["blocks"][0]["questions"][0]
+    assert question["number"] == 27
+    assert question["options"] == ["First", "", "Third"]
+    assert question["answer"] == ""
+    result = combine_converted([extracted], key=answer_key(b"27,C\n", "answers.csv"))
+    assert result["blocks"][0]["questions"][0]["answer"] == "C"
 
 
 def test_auto_recovers_locally_and_vision_requests_cool_down(settings):
@@ -165,12 +178,34 @@ def test_pdf_retry_checkpoints_and_reprocesses_only_the_selected_page():
         finished = client.get(url).data
         assert finished["status"] == "complete"
         assert finished["sources"][0]["completed_pages"] == 2
+        blocks = deepcopy(finished["output"]["blocks"])
+        blocks[0]["questions"][0]["text"] = "Editorial correction"
+        review = {"blocks": blocks, "revision": 0, "based_on_retry": 1, "extraction_retry": 1}
+        review_url = f"{url}review/"
+        assert client.put(review_url, review, format="json").data == {"revision": 1}
+        assert client.put(review_url, review, format="json").data == {"revision": 1}
+        conflicting = deepcopy(review)
+        conflicting["blocks"][0]["questions"][0]["text"] = "Stale correction"
+        assert client.put(review_url, conflicting, format="json").status_code == 409
+        malformed = {**review, "blocks": [{"questions": [{"options": []}]}]}
+        assert client.put(review_url, malformed, format="json").status_code == 400
+
         updated = client.post(url, {"action": "reprocess_page", "source_id": finished["sources"][0]["id"], "page": 1}, format="json")
         assert updated.status_code == 200 and updated.data["sources"][0]["completed_pages"] == 1
+        assert "review" not in updated.data
         for _ in range(3):
             process_conversion_source(job_id)
-        output = client.get(url).data["output"]
+        refreshed = client.get(url).data
+        output = refreshed["output"]
+        assert refreshed["review"] == {"blocks": blocks, "revision": 1, "based_on_retry": 1}
+        assert client.put(review_url, {**review, "revision": 1}, format="json").status_code == 409
+        replacement = {"blocks": output["blocks"], "revision": 1, "based_on_retry": 2, "extraction_retry": 2}
+        assert client.put(review_url, replacement, format="json").data == {"revision": 2}
         assert [call.args[1] for call in scan.call_args_list] == [[0], [1], [1], [0]]
         assert [(row["source_page"], row["text"]) for block in output["blocks"] for row in block["questions"]] == [
             (1, "Corrected OCR question?"), (2, "Second scan question?"),
         ]
+        other = User.objects.create_user(email="converter-review-other@example.test", role="teacher")
+        client.force_authenticate(other)
+        assert client.get(url).status_code == 404
+        assert client.put(review_url, replacement, format="json").status_code == 404

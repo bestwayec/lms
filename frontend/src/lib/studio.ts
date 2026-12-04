@@ -23,6 +23,7 @@ export function toggleCorrectChoice(answer: string, choice: string): string {
 }
 
 export interface StudioQuestion {
+  source_number?: number;
   source_page?: number;
   source_document?: number;
   number: number;

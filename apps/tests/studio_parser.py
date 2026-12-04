@@ -330,6 +330,8 @@ def apply_answer_key(
                 continue
             if block["type"] == "mcq":
                 answer = normalize_choices(raw, len(q["options"]), russian_order)
+                if answer and any(not q["options"][LETTERS.index(choice)].strip() for choice in answer.split(",")):
+                    answer = ""
             elif block["type"] == "matching":
                 answer = normalize_letter(raw, len(block["options"]))
             elif block["type"] == "tfng":

@@ -10,11 +10,17 @@
 | --- | --- | --- |
 | **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `VERIFIED` | `ruff check` (all checks passed), SQLite & PostgreSQL 16 migrations (`tests.0041`, `results.0013`, `weekly_reports.0004`) applied clean, `makemigrations --check --dry-run` clean, 9 regression test files (`157 passed, 1 skipped` — PostgreSQL row-lock skip under SQLite). |
 | **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `VERIFIED` | `ruff check` (all checks passed), 9 existing Workstream B regression suites (`199 passed`), `tests/test_rash_2_0_superadmin.py` (`5 passed` covering void/XP/homework/certificate/weekly-report reconciliation, cert revoke/verify/reinstate, calibration register/reject/supersede, manual results & reconcile, bulk archive/restore, orphan media cleanup, service account retirement & teacher reassignment), `oxlint` (`0 warnings, 0 errors`), `tsc --noEmit` (exit 0), `translations.json` (`4812/4812/4812` uz/ru/en parity). |
-| **C. Universal Import 3.0 & Smart Builder 3.0** | `PENDING` | — |
+| **C. Universal Import 3.0 & Smart Builder 3.0** | `PARTIAL` | Owner-scoped review autosave, revision checks, retained drafts after OCR, option editing, question reordering and spreadsheet provenance. The targeted backend suite passed 26 tests. A real Django and Chromium journey passed from PDF import through teacher edit, refresh, Smart Builder draft, publication, classroom assignment and student submission. |
 | **D. Exam Reliability 5.0 & Universal CBT 5.0** | `PENDING` | — |
 | **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `PENDING` | — |
 | **F. Independent Math, Security, Concurrency Benchmark & Premium Ops** | `PENDING` | — |
 | **G. Full Acceptance, 11-Viewport Visual QA, 17 Docs & Draft PR** | `PENDING` | — |
+
+## Codex takeover
+
+- Recovered pushed checkpoint `69953253217c1c9f8d8a0c364ab158acbaf9bb38`, two commits ahead of `0c89baf2d06e337594d31a78575edf5e663379d3`. The original developer's unpushed workspace was unavailable. Draft [PR #161](https://github.com/bestwayec/lms/pull/161) now tracks this branch.
+- Independent checkpoint runs passed 51 focused scoring, authorization, administration, conversion and versioning tests, and 36 additional scoring-audit, release and exam-finalization tests. These runs verify the covered behavior only. The full owner operation matrix and hardware acceptance remain open.
+- Review drafts are private to the conversion owner. Saving checks the previous revision and extraction generation. The editor retains source coordinates and asks the teacher before using newly extracted content. Spreadsheet headers preserve printed question numbers, and absent options retain their letter positions for key matching.
 
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).

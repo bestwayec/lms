@@ -104,6 +104,7 @@ TYPE_TO_QTYPE = {
     "written": Question.QuestionType.WRITTEN,
 }
 WRITTEN_WORDS_MAX = 2000
+IMPORT_COORDINATES = ("source_number", "source_document", "source_page")
 
 
 class StudioError(ValueError):
@@ -255,6 +256,7 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                 if btype == "written":
                     item["min_words"] = _word_bound(q.get("min_words"))
                     item["max_words"] = _word_bound(q.get("max_words"))
+                item.update({key: q[key] for key in IMPORT_COORDINATES if type(q.get(key)) is int and 1 <= q[key] <= 999})
                 block["questions"].append(item)
         total_questions += len(block["questions"])
         blocks.append(block)
@@ -508,6 +510,7 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
 
         for qi, q in enumerate(b["questions"]):
             config: dict[str, Any] = {"number": q["number"], "studio_type": b["type"]}
+            config.update({key: q[key] for key in IMPORT_COORDINATES if key in q})
             if b.get("topic"):
                 config["topic"] = b["topic"]
             if b["type"] == "written":
@@ -747,6 +750,7 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     "points": q.points,
                     "explanation": q.explanation or "",
                 }
+                item.update({key: q.config[key] for key in IMPORT_COORDINATES if key in q.config})
                 if btype == "written":
                     item["min_words"] = int((q.config or {}).get("min_words") or 0)
                     item["max_words"] = int((q.config or {}).get("max_words") or 0)
@@ -1248,23 +1252,33 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
             warnings.append({"row": row_idx, "code": "empty_question_text"})
             continue
 
+        number = q_num
+        if "number" in col_map and col_map["number"] < len(row):
+            source_number = row[col_map["number"]].strip()
+            if source_number and source_number.isdecimal() and len(source_number) <= 3 and int(source_number) > 0:
+                number = int(source_number)
+            elif source_number:
+                warnings.append({"row": row_idx, "code": "invalid_source_number", "number": q_num})
+
         opts = []
         for opt_key in ("choice_a", "choice_b", "choice_c", "choice_d", "choice_e"):
-            if opt_key in col_map and len(row) > col_map[opt_key]:
-                val = row[col_map[opt_key]].strip()
-                if val:
-                    opts.append(val)
+            column = col_map.get(opt_key, len(row))
+            opts.append(row[column].strip() if column < len(row) else "")
+        while opts and not opts[-1]:
+            opts.pop()
 
-        if len(opts) < 2:
-            warnings.append({"row": row_idx, "code": "too_few_choices", "question": q_num})
+        if sum(bool(option) for option in opts) < 2:
+            warnings.append({"row": row_idx, "code": "too_few_choices", "question": number})
+        if "" in opts:
+            warnings.append({"row": row_idx, "code": "missing_option", "number": number})
 
         ans_raw = row[col_map["correct"]].strip().upper() if "correct" in col_map and len(row) > col_map["correct"] else ""
         ans_raw = latin_answer(ans_raw, russian_order).upper() if ans_raw else ""
         ans = ""
         choices = normalize_choices(ans_raw, len(opts), russian_order)
-        if choices:
+        if choices and all(opts[LETTERS.index(choice)] for choice in choices.split(",")):
             ans = choices
-        elif ans_raw.isdigit() and 1 <= int(ans_raw) <= len(opts):
+        elif len(ans_raw) == 1 and ans_raw.isdecimal() and 1 <= int(ans_raw) <= len(opts) and opts[int(ans_raw) - 1]:
             ans = LETTERS[int(ans_raw) - 1]
         elif ans_raw:
             for oi, o in enumerate(opts):
@@ -1272,7 +1286,7 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
                     ans = LETTERS[oi]
                     break
         if not ans:
-            warnings.append({"row": row_idx, "code": "missing_or_invalid_answer", "question": q_num})
+            warnings.append({"row": row_idx, "code": "missing_or_invalid_answer", "question": number})
 
         pts = 1
         if "points" in col_map and len(row) > col_map["points"]:
@@ -1284,7 +1298,7 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
         exp = row[col_map["explanation"]].strip() if "explanation" in col_map and len(row) > col_map["explanation"] else ""
 
         questions.append({
-            "number": q_num,
+            "number": number,
             "text": q_text,
             "options": opts,
             "answer": ans,

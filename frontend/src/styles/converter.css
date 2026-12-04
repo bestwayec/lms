@@ -62,7 +62,7 @@
 .gx-converter__extracted details { border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
 .gx-converter__extracted summary { padding: .6rem; cursor: pointer; overflow-wrap: anywhere; }
 .gx-converter__review-fields { display: grid; gap: .55rem; padding: .6rem; }
-.gx-converter__review-fields textarea { width: 100%; }
+.gx-converter__review-fields textarea, .gx-converter__review-fields input { width: 100%; min-width: 0; }
 .gx-converter__tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .gx-converter__tools label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .gx-converter__image { overflow: auto; max-height: 30rem; background: var(--bg-elevated); border-radius: var(--r-md); }
