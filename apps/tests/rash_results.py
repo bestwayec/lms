@@ -15,8 +15,14 @@ from apps.tests.models import ExamWrittenBridge, RashCalibration, RashExamPackag
 from apps.tests.rash_architecture import is_english_assessment
 from apps.tests.rash_calibration import objective_questions, question_rash_label
 from apps.tests.rasch_core import (
+    MODEL_RASCH_1PL,
+    MODEL_RASCH_PCM_1PL,
     SCORING_TIER_CALIBRATED_MOCK,
+    SCORING_TIER_CALIBRATED_PCM,
     SCORING_TIER_DYNAMIC_PRACTICE,
+    SCORING_TIER_UNCALIBRATED_RASCH,
+    estimate_pcm_ability,
+    pcm_person_se,
     person_fit_and_se,
 )
 from apps.tests.rash_policy import (
@@ -48,8 +54,12 @@ def scale_mock_result(
     from apps.tests.rash_policy import ALLOWED_ROUNDING_MODES
 
     resolved = policy if isinstance(policy, dict) and "levels" in policy else resolve_scoring_policy(None)
-    theta = estimate_ability(responses, calibration.difficulties)
-    if theta is None or set(responses) != set(calibration.difficulties) or None in responses.values():
+    model = getattr(calibration, "model_type", MODEL_RASCH_1PL)
+    if model != resolved.get("model_type", MODEL_RASCH_1PL) or set(responses) != set(calibration.difficulties) or None in responses.values():
+        raise ValueError("The approved calibration does not match this response vector.")
+    pcm = model == MODEL_RASCH_PCM_1PL
+    theta = estimate_pcm_ability(responses, calibration.difficulties) if pcm else estimate_ability(responses, calibration.difficulties)
+    if theta is None:
         raise ValueError("The approved calibration does not match this response vector.")
     objective = Decimal("50") + Decimal("10") * (Decimal(str(theta)) - calibration.mean) / calibration.standard_deviation
     if not 0 <= objective <= 100:
@@ -75,10 +85,9 @@ def scale_mock_result(
         "level": level,
     }
     if include_psychometrics:
-        fit = person_fit_and_se(theta, responses, calibration.difficulties)
-        se_val = fit.get("se")
+        se_val = pcm_person_se(theta, calibration.difficulties) if pcm else person_fit_and_se(theta, responses, calibration.difficulties)["se"]
         payload["theta"] = Decimal(f"{theta:.4f}")
-        payload["person_se"] = Decimal(f"{se_val:.4f}") if se_val is not None else None
+        payload["person_se"] = Decimal(f"{se_val:.4f}")
     return payload
 
 
@@ -121,12 +130,15 @@ def update_rash_result(attempt_id, *, calibration_override=None):
     if result is None:
         return None
     policy = resolve_scoring_policy(package, snapshot=attempt.media_state.get("rash_scoring_policy"))
+    pcm = policy["model_type"] == MODEL_RASCH_PCM_1PL
+    categories = attempt.rash_objective_categories if pcm else {}
     previous = result.rash_revisions.first()
     requires_essay = requires_written_essay(attempt.test.subject, package.mode)
     values = {
         "policy_version": policy["policy_version"],
         "state": State.PRACTICE,
         "objective_raw": result.correct_answers,
+        "objective_steps": [sum(x[0] for x in categories.values()), sum(x[1] for x in categories.values())] if categories else [],
         "calibration_id": None,
         "essay_raw": None,
         "essay_revision": None,
@@ -134,7 +146,7 @@ def update_rash_result(attempt_id, *, calibration_override=None):
         "level": "",
         "objective_standardized": None,
         "essay_standardized": None,
-        "scoring_tier": SCORING_TIER_DYNAMIC_PRACTICE,
+        "scoring_tier": SCORING_TIER_UNCALIBRATED_RASCH if pcm or package.mode == package.Mode.FULL else SCORING_TIER_DYNAMIC_PRACTICE,
         "theta": None,
         "person_se": None,
         "official_national_equivalence": False,
@@ -155,13 +167,17 @@ def update_rash_result(attempt_id, *, calibration_override=None):
                 Q(status=RashCalibration.Status.APPROVED)
                 | Q(status=RashCalibration.Status.SUPERSEDED, superseded_at__gt=attempt.started_at),
                 package=package,
+                model_type=policy["model_type"],
                 approved_at__lte=attempt.started_at,
                 synthetic=False,
             ).order_by("-approved_at", "-pk").first()
         if calibration and (not requires_essay or reviewer_scores):
             values["calibration_id"] = calibration.pk
-            answers = dict(StudentAnswer.objects.filter(attempt=attempt).values_list("question_id", "is_correct"))
-            responses = {question_rash_label(q): answers.get(q.pk) is True for q in objective_questions(package)}
+            if pcm:
+                responses = categories
+            else:
+                answers = dict(StudentAnswer.objects.filter(attempt=attempt).values_list("question_id", "is_correct"))
+                responses = {question_rash_label(q): answers.get(q.pk) is True for q in objective_questions(package)}
             try:
                 values.update(
                     scale_mock_result(
@@ -174,7 +190,7 @@ def update_rash_result(attempt_id, *, calibration_override=None):
                     )
                 )
                 values["state"] = State.FINAL
-                values["scoring_tier"] = SCORING_TIER_CALIBRATED_MOCK
+                values["scoring_tier"] = SCORING_TIER_CALIBRATED_PCM if pcm else SCORING_TIER_CALIBRATED_MOCK
             except ValueError:
                 logger.warning("RASH scale needs review for attempt %s with calibration %s.", attempt.pk, calibration.pk)
                 values["state"] = State.INVALID_SCALE
@@ -285,6 +301,8 @@ def preview_calibration_impact(calibration_id: int) -> dict:
         try:
             snapshot = res.attempt.media_state.get("rash_scoring_policy") if res.attempt_id else None
             attempt_policy = resolve_scoring_policy(package, snapshot=snapshot) if snapshot else policy
+            if attempt_policy["model_type"] == MODEL_RASCH_PCM_1PL:
+                responses = res.attempt.rash_objective_categories if res.attempt_id else {}
             outcome = scale_mock_result(
                 responses,
                 calibration,
@@ -419,6 +437,10 @@ def assessment_payload(revision):
         "scoring_tier": revision.scoring_tier,
         "official_national_equivalence": bool(revision.official_national_equivalence),
         "objective_raw": revision.objective_raw,
+        "objective_steps": revision.objective_steps,
+        "model_type": revision.calibration.model_type if revision.calibration_id else (
+            MODEL_RASCH_PCM_1PL if revision.objective_steps else MODEL_RASCH_1PL
+        ),
         "essay_raw": str(revision.essay_raw) if revision.essay_raw is not None else None,
         "objective_standardized": str(revision.objective_standardized) if revision.objective_standardized is not None else None,
         "essay_standardized": str(revision.essay_standardized) if revision.essay_standardized is not None else None,

@@ -103,6 +103,7 @@ interface ResultDetailData extends ResultListItem {
   rash_assessment?: {
     state: string; score: string | null; level: string; essay_raw: string | null;
     objective_standardized: string | null; essay_standardized: string | null; revision: number;
+    model_type?: string; objective_steps?: number[];
   } | null;
   rubric_version?: string;
   section_scores?: SectionScoreItem[];
@@ -607,11 +608,14 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
       )}
 
       {detail.rash_assessment?.state === 'final' && <aside className="result-practice-note card" role="status">
-        <strong>{t('rash_mock_result')}</strong>
+        <strong>{t(detail.rash_assessment.model_type === 'rasch_pcm_1pl' ? 'rash_pcm_mock_result' : 'rash_mock_result')}</strong>
         <p className="stat-value small">{detail.rash_assessment.score} {detail.rash_assessment.level && `· ${detail.rash_assessment.level}`}</p>
         <p className="small muted">{t('rash_objective_standardized')} {detail.rash_assessment.objective_standardized}
-          {' · '}{t('rash_essay_standardized')} {detail.rash_assessment.essay_standardized}</p>
+          {detail.rash_assessment.essay_standardized && <> · {t('rash_essay_standardized')} {detail.rash_assessment.essay_standardized}</>}</p>
       </aside>}
+      {detail.rash_assessment?.objective_steps?.length === 2 && <p className="small">
+        {t('rash_pcm_objective_steps')} <strong>{detail.rash_assessment.objective_steps.join('/')}</strong>
+      </p>}
       {detail.scoring_version?.startsWith('rash:') && detail.rash_assessment?.state !== 'practice' && detail.attempt_id
         && <RashEssayReview key={detail.attempt_id} attemptId={detail.attempt_id} />}
       <FeedbackPrompt />

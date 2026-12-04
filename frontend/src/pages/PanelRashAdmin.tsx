@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import {
   RashApi,
-  type CalibrationDetail,
   type CalibrationImpactPreview,
+  type RaschModel,
   type RashCertificateRow,
   type RashReadinessData,
   type TelegramOutboxRow,
@@ -30,18 +30,7 @@ export default function PanelRashAdmin() {
   const [regMode, setRegMode] = useState<'full' | 'practice'>('practice');
   const [regProfileKey, setRegProfileKey] = useState('');
   const [regReviewed, setRegReviewed] = useState(false);
-  const [calibrations, setCalibrations] = useState<{
-    package_id: number;
-    identifier: string;
-    mode: string;
-    revision: string;
-    eligible_learners_count: number;
-    readiness_status: string;
-    active_calibration_id: number | null;
-    rubric_approved: boolean;
-    rubric_approval_reference: string;
-    calibrations: CalibrationDetail[];
-  } | null>(null);
+  const [calibrations, setCalibrations] = useState<Awaited<ReturnType<typeof RashApi.packageCalibrations>> | null>(null);
   const [impact, setImpact] = useState<CalibrationImpactPreview | null>(null);
   const [impactCalId, setImpactCalId] = useState<number | null>(null);
   const [recalcPreview, setRecalcPreview] = useState<(CalibrationImpactPreview & { dry_run: boolean; recalculated: number }) | null>(null);
@@ -120,6 +109,20 @@ export default function PanelRashAdmin() {
     },
     [t],
   );
+
+  async function changeCalibrationModel(model: RaschModel) {
+    if (!selectedPkgId || !calibrations?.scoring_policy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await RashApi.setCalibrationModel(selectedPkgId, { ...calibrations.scoring_policy, model_type: model });
+      await refreshPackageCalibrations(selectedPkgId);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (tab !== 'calibration' || !selectedPkgId) return;
@@ -803,7 +806,7 @@ export default function PanelRashAdmin() {
                 <button type="button" className="btn sm secondary" disabled={busy || !selectedPkgId} onClick={() => void handleExportCohort()}>
                   {t('rash_export_cohort', 'Anonim kohortni eksport qilish (JSON)')}
                 </button>
-                <button type="button" className="btn sm primary" disabled={busy || !selectedPkgId} onClick={() => void handleEstimateJmle()}>
+                <button type="button" className="btn sm primary" disabled={busy || !selectedPkgId || calibrations?.scoring_policy?.model_type === 'rasch_pcm_1pl'} onClick={() => void handleEstimateJmle()}>
                   {t('rash_estimate_jmle_btn', 'Kohortdan 1PL JMLE hisoblash')}
                 </button>
               </div>
@@ -811,6 +814,14 @@ export default function PanelRashAdmin() {
 
             {calibrations && (
               <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+                {calibrations.scoring_policy && <label>
+                  {t('rash_scoring_model')}{' '}
+                  <select value={calibrations.scoring_policy.model_type} disabled={busy || calibrations.is_released}
+                    onChange={(event) => void changeCalibrationModel(event.target.value as RaschModel)}>
+                    <option value="rasch_1pl">1PL</option>
+                    <option value="rasch_pcm_1pl">PCM</option>
+                  </select>
+                </label>}
                 <p className="small">
                   <strong>{t('rash_readiness_state', 'Holat')}:</strong> {calibrations.readiness_status} ·{' '}
                   <strong>{t('rash_eligible_learners', 'Yaroqli urinishlar')}:</strong> {calibrations.eligible_learners_count} ·{' '}

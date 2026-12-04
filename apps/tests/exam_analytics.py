@@ -21,6 +21,7 @@ from django.db.models import Exists, OuterRef
 
 from apps.tests.models import GapResponse, MatchingResponse, Question, StudentAnswer, Test, TestAttempt
 from apps.tests.question_review import LETTERS
+from apps.tests.rash_calibration import question_rash_label
 
 STATUS_ORDER = ("completed", "pending_grading", "expired", "in_progress", "not_started")
 
@@ -178,7 +179,6 @@ def _key_text(question: Question) -> str:
 
 def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
     """Every question with the student's answer and the key (teacher view)."""
-    from apps.tests.rash_calibration import question_rash_label
     from apps.tests.rash_policy import package_for
     from apps.tests.rash_results import assessment_payload
 
@@ -210,6 +210,9 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             state = "correct" if answer and answer.is_correct else "incorrect"
         cfg = q.config or {}
         label = question_rash_label(q)
+        category = attempt.rash_objective_categories.get(label)
+        if category and 0 < category[0] < category[1]:
+            state = "partial_multipart"
         feedback = answer.ai_feedback if answer else ""
         if isinstance(feedback, dict):
             feedback = feedback.get("full_explanation") or ""
@@ -223,7 +226,9 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             "passage_ref": q.reading_passage.stimulus_ref if q.reading_passage_id else "",
             "fragment": cfg.get("rash_fragment", ""),
             "points": q.points,
-            "grading_contribution": float(difficulties[label]) if label in difficulties else q.points,
+            "grading_contribution": float(difficulties[label]) if label in difficulties and not isinstance(difficulties[label], list) else q.points,
+            "earned_steps": category[0] if category else None,
+            "maximum_steps": category[1] if category else None,
             "state": state,
             "answer": given[:500],
             "key": _key_text(q)[:500],
@@ -238,9 +243,9 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
         "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
         "teacher_comment": (attempt.teacher_comment or "")[:500],
         "rash_assessment": assessment_payload(latest_rev),
-        "counts": {k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
+        "counts": {k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written", "partial_multipart")},
         "questions": rows,
-        "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered")],
+        "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered", "partial_multipart")],
     }
 
 
@@ -348,7 +353,8 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
             num_order.append(base_num)
         grouped_nums[base_num].append(q)
 
-    attempt_ids = {a.pk for a in finished}
+    attempts = {a.pk: a for a in finished}
+    attempt_ids = set(attempts)
     ans_map: dict[tuple[int, int], tuple[bool | None, bool]] = {}
     if attempt_ids:
         answers = StudentAnswer.objects.filter(attempt_id__in=attempt_ids).annotate(
@@ -376,6 +382,7 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
         aid = s.get("attempt_id")
         if aid not in attempt_ids:
             continue
+        categories = attempts[aid].rash_objective_categories
         cells: dict[str, str] = {}
         correct_total = 0
         fields_total = len(questions)
@@ -384,11 +391,14 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
             states = []
             for q in qs:
                 ok, has_val = ans_map.get((aid, q.pk), (None, False))
+                category = categories.get(question_rash_label(q))
                 if not has_val:
                     states.append("unanswered")
                 elif ok is True:
                     states.append("correct")
                     correct_total += 1
+                elif category and 0 < category[0] < category[1]:
+                    states.append("partial_multipart")
                 else:
                     states.append("incorrect")
             if len(states) == 1:
@@ -398,7 +408,7 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
                     cells[n] = "correct"
                 elif all(st == "unanswered" for st in states):
                     cells[n] = "unanswered"
-                elif any(st == "correct" for st in states):
+                elif any(st in ("correct", "partial_multipart") for st in states):
                     cells[n] = "partial_multipart"
                 else:
                     cells[n] = "incorrect"

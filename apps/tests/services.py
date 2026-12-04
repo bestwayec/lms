@@ -1395,6 +1395,18 @@ class SubmitAttemptService:
         profile = resolve_profile(test)
 
         from apps.tests.scoring import QuestionScore
+        from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.rash_calibration import pcm_item_steps, question_rash_label
+        from apps.tests.rash_policy import package_for, resolve_scoring_policy
+        from apps.tests.rasch_core import MODEL_RASCH_PCM_1PL
+
+        english_assessment = is_english_assessment(test)
+        rash = None if english_assessment else package_for(test)
+        if rash and not rash.is_released:
+            rash = None
+        pcm = bool(rash and resolve_scoring_policy(rash, snapshot=attempt.media_state.get("rash_scoring_policy"))["model_type"]
+                   == MODEL_RASCH_PCM_1PL)
+        category_scores = {}
 
         total_questions = len(all_questions)
         to_update: list[StudentAnswer] = []
@@ -1412,7 +1424,7 @@ class SubmitAttemptService:
             section_id, section_code = _section_of(question)
             cfg = question.config or {}
             case_sensitive = bool(cfg.get("case_sensitive", False))
-            partial_credit = bool(cfg.get("partial_credit", False))
+            partial_credit = pcm or bool(cfg.get("partial_credit", False))
 
             # Speaking prompts inside Full Mocks resolve linked SpeakingSubmission records;
             # legacy standalone/non-English SPEAKING_PROMPT questions preserve 0 weight unless linked.
@@ -1519,7 +1531,7 @@ class SubmitAttemptService:
             if qtype in (Question.QuestionType.GAP_FILL, Question.QuestionType.INLINE_GAP_FILL):
                 accepted = gaps_by_qid.get(question.id, {})
                 student_gap_responses = gap_map.get(student_answer.id, {})
-                if accepted and student_gap_responses:
+                if accepted and (student_gap_responses or (pcm and len(accepted) > 1)):
                     gs = _grade_gap_fill(
                         accepted,
                         student_gap_responses,
@@ -1528,6 +1540,8 @@ class SubmitAttemptService:
                         case_sensitive=case_sensitive,
                     )
                     is_correct, earned = gs.fully_correct, gs.earned
+                    if pcm:
+                        category_scores[question.id] = gs.blanks_correct
                 else:
                     # Fallback to text_answer against question.correct_text or gap_blanks
                     raw_keys = [
@@ -1580,6 +1594,8 @@ class SubmitAttemptService:
                         partial_credit=partial_credit,
                     )
                     is_correct, earned = ms.fully_correct, ms.earned
+                    if pcm:
+                        category_scores[question.id] = ms.pairs_correct
                 question_scores.append(
                     QuestionScore(
                         question_id=question.id,
@@ -1625,6 +1641,8 @@ class SubmitAttemptService:
                 if b_ok:
                     earned += half_val
                 is_correct = (a_ok and b_ok)
+                if pcm:
+                    category_scores[question.id] = int(a_ok) + int(b_ok)
 
                 question_scores.append(
                     QuestionScore(
@@ -1885,16 +1903,9 @@ class SubmitAttemptService:
                 else TestAttempt.Status.COMPLETED
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
-        from apps.tests.rash_architecture import is_english_assessment
 
         # -- Rasch 1PL continuous evaluation (English excluded) ------------
         from apps.tests.rasch_engine import RaschEngine
-        from apps.tests.rash_policy import package_for
-
-        english_assessment = is_english_assessment(test)
-        rash = None if english_assessment else package_for(test)
-        if rash and not rash.is_released:
-            rash = None
         if english_assessment:
             rasch_score, max_rasch_score, rasch_grade, rasch_explanation = Decimal("0.00"), Decimal("0.00"), "", ""
             rasch_mode = ""
@@ -1905,15 +1916,29 @@ class SubmitAttemptService:
 
         extra_fields: dict[str, Any] = {}
         if rash:
-            written_ids = {q.pk for q in all_questions if q.question_type == Question.QuestionType.WRITTEN}
+            written_ids = {q.pk for q in all_questions if q.question_type in (
+                Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT,
+            )}
             objective = [row for row in question_scores if row.question_id not in written_ids]
             total_questions = len(objective)
             correct_count = sum(row.is_correct is True for row in objective)
             wrong_count = sum(row.answered and row.is_correct is False for row in objective)
             unanswered_count = sum(not row.answered for row in objective)
-            total_score = Decimal(correct_count)
-            max_score = Decimal(total_questions)
+            total_score = sum((row.earned for row in objective), Decimal("0")) if pcm else Decimal(correct_count)
+            max_score = sum((row.maximum for row in objective), Decimal("0")) if pcm else Decimal(total_questions)
             percentage = (total_score * 100 / max_score).quantize(Decimal("0.01")) if max_score else Decimal("0")
+            if pcm and not attempt.rash_objective_categories:
+                questions = {q.pk: q for q in all_questions}
+                for row in objective:
+                    question = questions[row.question_id]
+                    steps = pcm_item_steps(
+                        question, gap_count=len(gaps_by_qid.get(question.pk, {})),
+                        pair_count=sum(value is not None for value in pairs_by_qid.get(question.pk, {}).values()),
+                    )
+                    attempt.rash_objective_categories[question_rash_label(question)] = [
+                        category_scores.get(question.pk, steps if row.is_correct else 0), steps,
+                    ]
+                extra_fields["rash_objective_categories"] = attempt.rash_objective_categories
             band_val, cefr_val, is_passed = None, "", False
         elif attempt.trial_part_id:
             # One part is not a section: no 0–75 estimate, level or band.

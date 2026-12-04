@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from decimal import Decimal
+import math
 import os
 import time
 import uuid
@@ -26,6 +27,7 @@ from apps.tests.models import (
     Question,
     RashCalibration,
     RashExamPackage,
+    RashExternalEssayScore,
     RashResultRevision,
     StudentAnswer,
     Test,
@@ -33,7 +35,7 @@ from apps.tests.models import (
 )
 from apps.tests.reconciliation import reconcile_academic_change
 from apps.tests.rash_results import update_rash_result
-from apps.tests.services import StartAttemptService, SubmitAttemptService
+from apps.tests.services import SaveAnswerService, StartAttemptService, SubmitAttemptService
 from apps.weekly_reports.models import WeeklyGroupReport
 from apps.weekly_reports.services import previous_week_bounds
 
@@ -125,6 +127,68 @@ def test_completed_mock_uses_calibration_available_at_attempt_start(superadmin, 
     assert regraded.policy_version == "v1-policy"
     assert regraded.number > revision.number
     assert not regraded.official_national_equivalence
+
+
+@pytest.mark.parametrize("subject", ["uzbek", "chemistry", "biology", "law"])
+def test_pcm_mock_grades_native_partial_credit_and_preserves_categories(superadmin, teacher, student, subject):
+    from apps.tests.exam_analytics import student_review
+    from apps.tests.rash_calibration import approve_calibration
+
+    course = Course.objects.create(title="PCM fixture", slug="pcm-fixture", teacher=teacher)
+    test = Test.objects.create(
+        title=f"{subject} PCM fixture", course=course, status="published", subject=subject,
+        exam_type=Test.ExamType.NATIONAL_CERT, access_type=Test.AccessType.PUBLIC, audience_mode=Test.AudienceMode.PUBLIC_FREE,
+    )
+    package = RashExamPackage.objects.create(
+        identifier="pcm-fixture", test=test, subject=subject, mode="full", revision="v1", manifest_digest="a" * 64,
+        source_origin=RashExamPackage.SourceOrigin.STUDIO_PACKAGE, distribution_confirmed=True, review_confirmed=True,
+        classroom_distribution_confirmed=True,
+    )
+    dual = Question.objects.create(
+        test=test, text="Give both responses", question_type=Question.QuestionType.DUAL_OPEN_CALC,
+        position=1, points=4, correct_text="12|42",
+    )
+    binary = Question.objects.create(test=test, text="Second question", position=2, points=2)
+    Choice.objects.create(question=binary, text="Correct", is_correct=True, position=1)
+    owner = _client(superadmin)
+    url = f"/api/v1/panel/rash/packages/{package.pk}/calibrations/"
+    assert owner.patch(url, {"scoring_policy": {"model_type": "rasch_pcm_1pl"}}, format="json").status_code == 200
+    data = {
+        "version": "pcm-fixture", "reference": "Isolated test for external calibration import", "synthetic": False,
+        "manifest_sha256": package.manifest_digest, "mean": 0, "standard_deviation": 1, "model_type": "rasch_pcm_1pl",
+        "difficulties": {"Q1": [0, 0], "Q2": [0]},
+        "observations": [{"alias": str(index) * 64, "items": {"Q1": index, "Q2": index % 2}} for index in range(3)],
+    }
+    assert owner.post(f"{url}import/", {**data, "difficulties": {"Q1": 0, "Q2": 0}}, format="json").status_code == 400
+    created = owner.post(f"{url}import/", data, format="json")
+    assert created.status_code == 201, created.data
+    calibration = approve_calibration(created.data["id"], superadmin, "Reviewed synthetic test fixture in isolated database")
+    package.published_at = timezone.now()
+    package.save(update_fields=["published_at"])
+    group = StudentGroup.objects.create(name="PCM classroom", teacher=teacher, subject=subject)
+    group.students.add(student)
+    Homework.objects.create(group=group, test=test, title="PCM assignment", created_by=teacher,
+                            due_date=timezone.now() + timedelta(days=1))
+    attempt = StartAttemptService.execute(test.pk, student)
+    assert attempt.media_state["rash_scoring_policy"]["model_type"] == "rasch_pcm_1pl"
+    SaveAnswerService.execute(attempt.pk, dual.pk, student=student, text_answer="12|43")
+    if subject == "uzbek":
+        RashExternalEssayScore.objects.create(attempt=attempt, status="approved", verified_score=20, reviewer=teacher)
+    SubmitAttemptService.execute(attempt.pk, student)
+    attempt.refresh_from_db()
+    assert attempt.rash_objective_categories == {"Q1": [1, 2], "Q2": [0, 1]}
+    result = Result.objects.get(attempt=attempt)
+    revision = result.rash_revisions.get()
+    assert result.score == Decimal("2") and result.max_score == Decimal("6")
+    assert revision.state == RashResultRevision.State.FINAL
+    assert revision.calibration_id == calibration.pk
+    assert revision.scoring_tier == "calibrated_grandec_pcm_mock"
+    assert revision.objective_steps == [1, 3] and not revision.official_national_equivalence
+    x = math.exp(float(revision.theta))
+    assert (x + 2 * x * x) / (1 + x + x * x) + x / (1 + x) == pytest.approx(1.125, abs=0.0001)
+    assert revision.person_se > 0
+    assert update_rash_result(attempt.pk).pk == revision.pk
+    assert student_review(test, attempt)["questions"][0]["state"] == "partial_multipart"
 
 
 @pytest.mark.parametrize("subject", ["chemistry", "biology", "law"])

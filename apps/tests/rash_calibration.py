@@ -14,6 +14,7 @@ from apps.accounts.models import AdministrativeAuditEvent
 from apps.tests.models import Question, RashCalibration, RashExamPackage, StudentAnswer, TestAttempt
 from apps.tests.rasch_core import (
     MODEL_RASCH_1PL,
+    MODEL_RASCH_PCM_1PL,
     compute_item_diagnostics,
     estimate_1pl_ability as estimate_ability,  # noqa: F401
     estimate_1pl_jmle,
@@ -21,6 +22,7 @@ from apps.tests.rasch_core import (
     logistic as _logistic,  # noqa: F401
 )
 from apps.tests.rash_architecture import is_english_assessment
+from apps.tests.rash_policy import resolve_scoring_policy
 
 
 def calibration_number(value, *, minimum, maximum):
@@ -50,6 +52,92 @@ def question_rash_label(question) -> str:
 
 def item_diagnostics(rows, difficulties, *, subject: str = "uzbek"):
     return compute_item_diagnostics(rows, difficulties, subject=subject)
+
+
+def pcm_item_steps(question, *, gap_count=0, pair_count=0):
+    if question.question_type == Question.QuestionType.DUAL_OPEN_CALC:
+        return 2
+    if question.question_type in (Question.QuestionType.GAP_FILL, Question.QuestionType.INLINE_GAP_FILL):
+        return max(1, gap_count)
+    if question.question_type in (Question.QuestionType.MATCHING, Question.QuestionType.LEGACY_MATCHING):
+        return max(1, pair_count)
+    return 1
+
+
+def pcm_package_steps(package):
+    questions = list(objective_questions(package).prefetch_related("gap_blanks", "matching_prompts__correct_pair"))
+    steps = {}
+    for question in questions:
+        label = question_rash_label(question)
+        if label in steps:
+            raise ValueError("Each PCM item needs a unique assessment label.")
+        steps[label] = pcm_item_steps(
+            question,
+            gap_count=len({blank.position for blank in question.gap_blanks.all()}),
+            pair_count=sum(hasattr(prompt, "correct_pair") for prompt in question.matching_prompts.all()),
+        )
+    return steps
+
+
+def parse_calibration_parameters(data, package):
+    """Validate the document and bind its item parameters to the package's selected model."""
+    from collections import Counter
+
+    model_type = data.get("model_type", MODEL_RASCH_1PL)
+    if model_type != resolve_scoring_policy(package)["model_type"]:
+        raise ValueError("Calibration model must match the assessment scoring policy.")
+    subject = (package.subject or package.test.subject or "uzbek").strip().lower()
+    raw = data.get("difficulties")
+    pcm = model_type == MODEL_RASCH_PCM_1PL
+    steps = pcm_package_steps(package) if pcm else {}
+    labels = set(steps) if pcm else {question_rash_label(question) for question in objective_questions(package)}
+    strict_49 = (package.profile_key or "") == "ms_uzbek" or (
+        subject == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
+    )
+    if strict_49 and (len(labels) != 49 or not isinstance(raw, dict) or set(raw) != labels):
+        raise ValueError("Provide parameters for each of the 49 objective fields.")
+    if len(labels) < 2 or not isinstance(raw, dict) or set(raw) != labels:
+        raise ValueError("Provide item parameters for every objective field in this package (at least two).")
+    if pcm and max(steps.values()) < 2:
+        raise ValueError("A PCM assessment requires at least one item with partial-credit categories.")
+    difficulties = {}
+    for label, value in raw.items():
+        if pcm:
+            if not isinstance(value, list) or len(value) != steps[label] or len(value) > 20:
+                raise ValueError("PCM requires the exact step thresholds for the administered item categories.")
+            difficulties[label] = [str(calibration_number(step, minimum=-20, maximum=20)) for step in value]
+        else:
+            difficulties[label] = str(calibration_number(value, minimum=-20, maximum=20))
+    records = data.get("observations")
+    if not isinstance(records, list) or not 2 <= len(records) <= 10000:
+        raise ValueError("Provide 2–10,000 pseudonymized observations.")
+    rows, aliases = [], set()
+    for record in records:
+        if not isinstance(record, dict) or set(record) != {"alias", "items"}:
+            raise ValueError("Each observation requires an opaque alias and item outcomes.")
+        alias, items = record["alias"], record["items"]
+        if not isinstance(alias, str) or not re.fullmatch(r"[a-f0-9]{64}", alias) or alias in aliases:
+            raise ValueError("Each learner must have one unique opaque 64-character alias.")
+        if not isinstance(items, dict) or set(items) != labels:
+            raise ValueError("Each observation must cover all administered items.")
+        if pcm:
+            if any(type(value) is not int or not 0 <= value <= steps[label] for label, value in items.items()):
+                raise ValueError("Each PCM outcome must be an integer within its item category range.")
+        elif any(type(value) is not bool for value in items.values()):
+            raise ValueError("Each 1PL observation requires boolean outcomes.")
+        aliases.add(alias)
+        rows.append(items)
+    if pcm:
+        category_counts = {label: dict(Counter(str(row[label]) for row in rows)) for label in steps}
+        warnings = [f"Item {label} has unobserved categories." for label, counts in category_counts.items()
+                    if len(counts) != steps[label] + 1]
+        diagnostics = {"category_counts": category_counts, "warnings": warnings}
+    else:
+        diagnostics = item_diagnostics(rows, difficulties, subject=subject)
+    return {
+        "subject": subject, "model_type": model_type, "difficulties": difficulties,
+        "eligible_count": len(rows), "diagnostics": diagnostics,
+    }
 
 
 def estimate_rasch_calibration(
@@ -85,6 +173,7 @@ def build_eligible_cohort(
     if is_english_assessment(package.test):
         raise ValueError("English assessments are excluded from Rasch cohort estimation.")
 
+    pcm = resolve_scoring_policy(package)["model_type"] == MODEL_RASCH_PCM_1PL
     q_list = list(objective_questions(package).order_by("position", "pk"))
     labels_by_qid = {q.pk: question_rash_label(q) for q in q_list}
     ordered_labels = [labels_by_qid[q.pk] for q in q_list]
@@ -99,6 +188,7 @@ def build_eligible_cohort(
         "eligible": 0,
     }
     first_attempts: dict[int, int] = {}
+    pcm_rows = {}
     attempts = (
         TestAttempt.objects.filter(test_id=package.test_id)
         .select_related("result")
@@ -121,15 +211,20 @@ def build_eligible_cohort(
         if getattr(res, "voided_at", None) is not None:
             exclusion_stats["voided_result"] += 1
             continue
+        if pcm and set(att.rash_objective_categories) != set(ordered_labels):
+            exclusion_stats["incomplete"] += 1
+            continue
         if att.student_id in first_attempts:
             exclusion_stats["duplicate_retake"] += 1
             continue
         if len(first_attempts) >= limit:
             continue
         first_attempts[att.student_id] = att.pk
+        if pcm:
+            pcm_rows[att.pk] = {label: item[0] for label, item in att.rash_objective_categories.items()}
 
     outcomes: dict[int, dict[str, bool]] = {}
-    if first_attempts and labels_by_qid:
+    if first_attempts and labels_by_qid and not pcm:
         for aid, qid, ok in StudentAnswer.objects.filter(
             attempt_id__in=first_attempts.values(),
             question_id__in=labels_by_qid,
@@ -146,7 +241,7 @@ def build_eligible_cohort(
         rows.append(
             {
                 "alias": alias,
-                "items": {lb: outcomes.get(attempt_id, {}).get(lb, False) for lb in ordered_labels},
+                "items": pcm_rows[attempt_id] if pcm else {lb: outcomes.get(attempt_id, {}).get(lb, False) for lb in ordered_labels},
             }
         )
     rows.sort(key=lambda r: r["alias"])
@@ -171,47 +266,15 @@ def read_calibration(path, package):
         raise ValueError("Version, reference details, and explicit synthetic flag are required.")
     mean = calibration_number(data.get("mean"), minimum=-40, maximum=40)
     sd = calibration_number(data.get("standard_deviation"), minimum=Decimal("0.0000000001"), maximum=80)
-    pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
-    labels = {question_rash_label(question) for question in objective_questions(package)}
-    difficulty = data.get("difficulties")
-    strict_49 = (package.profile_key or "") == "ms_uzbek" or (
-        pkg_subject == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
-    )
-    if strict_49 and (len(labels) != 49 or not isinstance(difficulty, dict) or set(difficulty) != labels):
-        raise ValueError("Provide one item logit for each of the 49 objective fields.")
-    if len(labels) < 2:
-        raise ValueError("At least 2 objective fields are required for Rasch calibration.")
-    if not isinstance(difficulty, dict) or set(difficulty) != labels:
-        raise ValueError("Provide one item logit for every objective field in this package.")
-    difficulty = {label: str(calibration_number(value, minimum=-20, maximum=20)) for label, value in difficulty.items()}
-    records = data.get("observations")
-    if not isinstance(records, list) or not 2 <= len(records) <= 10000:
-        raise ValueError("Provide 2–10,000 pseudonymized observations.")
-    rows, aliases = [], set()
-    for record in records:
-        if not isinstance(record, dict) or set(record) != {"alias", "items"}:
-            raise ValueError("Each observation requires an opaque alias and item outcomes.")
-        alias, items = record["alias"], record["items"]
-        if not isinstance(alias, str) or not re.fullmatch(r"[a-f0-9]{64}", alias) or alias in aliases:
-            raise ValueError("Each learner must have one unique opaque 64-character alias.")
-        if not isinstance(items, dict) or set(items) != labels or any(type(v) is not bool for v in items.values()):
-            raise ValueError("Each observation must include a boolean outcome for every field.")
-        aliases.add(alias)
-        rows.append(items)
-
     return {
+        **parse_calibration_parameters(data, package),
         "version": version,
-        "subject": pkg_subject,
-        "model_type": MODEL_RASCH_1PL,
         "status": RashCalibration.Status.DRAFT,
         "dataset_digest": hashlib.sha256(raw).hexdigest(),
         "reference": reference.strip(),
         "mean": mean,
         "standard_deviation": sd,
-        "difficulties": difficulty,
-        "eligible_count": len(rows),
         "synthetic": synthetic,
-        "diagnostics": item_diagnostics(rows, difficulty, subject=pkg_subject),
     }
 
 
@@ -224,6 +287,8 @@ def store_calibration(package_id, payload):
     test_subject = (package.test.subject or "uzbek").strip().lower()
     if pkg_subject != test_subject:
         raise ValueError("Package subject does not match the linked test subject.")
+    if payload.get("model_type", MODEL_RASCH_1PL) != resolve_scoring_policy(package)["model_type"]:
+        raise ValueError("Calibration model must match the assessment scoring policy.")
     defaults = {
         "subject": pkg_subject,
         "model_type": MODEL_RASCH_1PL,
@@ -249,6 +314,8 @@ def approve_calibration(calibration_id, actor, reason):
     )
     if is_english_assessment(calibration.package.test):
         raise ValueError("English assessments cannot have approved Rasch calibrations.")
+    if calibration.model_type != resolve_scoring_policy(calibration.package)["model_type"]:
+        raise ValueError("Calibration model must match the assessment scoring policy.")
     if calibration.synthetic or not calibration.package.is_ready:
         raise ValueError("Approval requires an editorially verified package and real calibration data.")
     if calibration.status == RashCalibration.Status.REJECTED:

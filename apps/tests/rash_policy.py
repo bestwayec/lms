@@ -6,6 +6,8 @@ import unicodedata
 
 from django.db.models import F, Q
 
+from apps.tests.rasch_core import MODEL_RASCH_1PL, MODEL_RASCH_PCM_1PL
+
 
 APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´′ʹ", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
@@ -60,7 +62,11 @@ def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
     rounding_name = str(custom.get("rounding") or "ROUND_HALF_UP").strip().upper()
     if rounding_name not in ALLOWED_ROUNDING_MODES:
         raise ValueError(f"Unsupported rounding mode '{rounding_name}'. Allowed: {sorted(ALLOWED_ROUNDING_MODES)}")
+    model_type = custom.get("model_type", MODEL_RASCH_1PL)
+    if model_type not in (MODEL_RASCH_1PL, MODEL_RASCH_PCM_1PL):
+        raise ValueError("Unsupported Rasch scoring model.")
     return {
+        "model_type": model_type,
         "policy_version": str(custom.get("policy_version") or POLICY_VERSION)[:45],
         "rubric_version": str(custom.get("rubric_version") or RUBRIC_VERSION)[:45],
         "rounding": rounding_name,

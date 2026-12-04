@@ -23,6 +23,12 @@
 - Review drafts are private to the conversion owner. Saving checks the previous revision and extraction generation. The editor retains source coordinates and asks the teacher before using newly extracted content. Spreadsheet headers preserve printed question numbers, and absent options retain their letter positions for key matching.
 - The handoff includes Studio publication of reviewed Chemistry, Biology and Law drafts. The owner confirmation is tied to the saved content. Existing tests with student activity require a new draft version. Per-student reports also distinguish saved gap and matching answers from unanswered fields.
 
+## Final continuation
+
+- Resumed draft PR #161 from `3677faf36bbd834f810033efcfa142f7452569aa`. The worktree was clean. Restored workspace access by dropping temporary browser and build copies after the volume filled. Preserved the screenshots, converter measurements and PostgreSQL benchmark evidence.
+- The protected grading regression reproduced 58 statements. SQL capture showed a redundant `SAVEPOINT` and `RELEASE SAVEPOINT`. The query count returned to 56 after removing the nested savepoint while preserving the outer grading transaction and ordered row locks.
+- PCM profiles now freeze their model at attempt start, validate calibrated step thresholds against administered items and retain earned categories. Synthetic scoring tests cover native multipart answers, missing responses and PCM review in Uzbek, Chemistry, Biology and Law. Authorized external threshold calibration and official releases remain separate.
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.

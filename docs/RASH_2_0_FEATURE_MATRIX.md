@@ -3,7 +3,7 @@
 | Requirement | Status | Evidence or open work |
 | --- | --- | --- |
 | 1PL, JMLE, fit, extreme scores and disconnected cohorts | VERIFIED | The independent reference, recovery and cohort tests in `test_rash_1_1_audit.py` exercise the math. |
-| PCM estimator and production scoring | PARTIAL | The reference test verifies normalized probabilities including extreme logits and verifies ability monotonicity. The result pipeline still grades calibrated mocks with dichotomous 1PL. |
+| PCM estimator and production scoring | PARTIAL | An explicit draft PCM profile and approved matching thresholds now produce calibrated mock results for supported items. Four subject regressions cover partial credit, omitted items, ability and result reproduction. OMR ingestion, physical workflows and authorized live cohorts remain open. |
 | Historical English isolation | VERIFIED | The dedicated learning regression covers an IELTS test stored with Uzbek as its subject. The review deck and retry use English and the saved source test retains its original value. |
 | Calibration approval, rejection, supersession and explicit regrading | VERIFIED | The Superadmin and scoring lifecycle suites exercise these paths with synthetic records. See the calibration report for limits. |
 | Complete owner lifecycle matrix | PARTIAL | Selected backend and real browser tests cover the existing audited lifecycle. End-to-end create, edit and permanent removal for every resource is still open. |

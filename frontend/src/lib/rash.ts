@@ -7,6 +7,7 @@
 import { api, getTokens } from './api';
 
 export type RashMode = 'practice' | 'full';
+export type RaschModel = 'rasch_1pl' | 'rasch_pcm_1pl';
 
 export interface RashPassage {
   identifier: string;
@@ -646,8 +647,15 @@ export const RashApi = {
       active_calibration_id: number | null;
       rubric_approved: boolean;
       rubric_approval_reference: string;
+      is_released?: boolean;
+      scoring_policy?: { model_type: RaschModel; [key: string]: unknown };
       calibrations: CalibrationDetail[];
     }>(`/api/v1/panel/rash/packages/${packageId}/calibrations/`),
+
+  setCalibrationModel: (packageId: number, policy: { model_type: RaschModel; [key: string]: unknown }) =>
+    api(`/api/v1/panel/rash/packages/${packageId}/calibrations/`, {
+      method: 'PATCH', body: JSON.stringify({ scoring_policy: policy }),
+    }),
 
   approveRubric: (packageId: number, reference: string) =>
     api<{ rubric_approved: boolean; rubric_approval_reference: string }>(

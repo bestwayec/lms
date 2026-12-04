@@ -1068,6 +1068,7 @@ class TestAttempt(models.Model):
         db_default={},
         blank=True,
     )
+    rash_objective_categories = models.JSONField(default=dict, db_default={}, blank=True)
     raw_score = models.PositiveIntegerField(
         _("xom ball (to'g'ri javoblar soni)"),
         default=0,
@@ -1867,6 +1868,7 @@ class RashResultRevision(models.Model):
     policy_version = models.CharField(max_length=45)
     state = models.CharField(max_length=25, choices=State.choices)
     scoring_tier = models.CharField(max_length=48, blank=True, default="")
+    objective_steps = models.JSONField(default=list, db_default=[], blank=True)
     objective_raw = models.PositiveSmallIntegerField()
     essay_raw = models.DecimalField(max_digits=4, decimal_places=1, null=True)
     theta = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)

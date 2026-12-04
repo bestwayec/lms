@@ -22,6 +22,7 @@ SCORING_TIER_RAW = "raw_score"
 SCORING_TIER_DYNAMIC_PRACTICE = "experimental_dynamic_weighted_practice"
 SCORING_TIER_UNCALIBRATED_RASCH = "uncalibrated_rasch"
 SCORING_TIER_CALIBRATED_MOCK = "calibrated_grandec_mock"
+SCORING_TIER_CALIBRATED_PCM = "calibrated_grandec_pcm_mock"
 SCORING_TIER_OFFICIAL_EQUIVALENT = "official_equivalent"
 
 SCORING_TIERS = (
@@ -29,6 +30,7 @@ SCORING_TIERS = (
     SCORING_TIER_DYNAMIC_PRACTICE,
     SCORING_TIER_UNCALIBRATED_RASCH,
     SCORING_TIER_CALIBRATED_MOCK,
+    SCORING_TIER_CALIBRATED_PCM,
     SCORING_TIER_OFFICIAL_EQUIVALENT,
 )
 
@@ -176,6 +178,16 @@ def estimate_pcm_ability(
         else:
             high = center
     return (low + high) / 2.0
+
+
+def pcm_person_se(theta: float, step_difficulties: Mapping[str, Sequence[float]]) -> float:
+    """Conditional SE from the sum of category-score variances."""
+    information = 0.0
+    for thresholds in step_difficulties.values():
+        probabilities = _pcm_category_probs(theta, thresholds)
+        mean = sum(k * probability for k, probability in enumerate(probabilities))
+        information += sum((k - mean) ** 2 * probability for k, probability in enumerate(probabilities))
+    return 1 / math.sqrt(max(information, 1e-12))
 
 
 def is_connected_bipartite(rows: Sequence[Mapping[str, bool | None]], labels: Sequence[str]) -> bool:
