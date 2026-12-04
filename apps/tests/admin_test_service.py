@@ -114,6 +114,7 @@ _DELETABLE_TEST_CONTENT = {
     "tests.test", "tests.examsection", "tests.readingpassage", "tests.exampart",
     "tests.questiongroup", "tests.question", "tests.choice", "tests.gapblank",
     "tests.matchingoption", "tests.matchingpair", "tests.matchingprompt",
+    "tests.rashexampackage",
 }
 
 

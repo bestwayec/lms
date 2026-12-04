@@ -21,10 +21,14 @@ type AdminTab = 'readiness' | 'calibration' | 'certificates' | 'outbox' | 'impor
 export default function PanelRashAdmin() {
   const { t } = useLang();
   const [tab, setTab] = useState<AdminTab>('readiness');
+  const [subjectFilter, setSubjectFilter] = useState<'all' | 'uzbek' | 'chemistry' | 'biology' | 'law'>('all');
   const [readiness, setReadiness] = useState<RashReadinessData | null>(null);
   const [certs, setCerts] = useState<RashCertificateRow[]>([]);
   const [certsEnabled, setCertsEnabled] = useState(false);
   const [selectedPkgId, setSelectedPkgId] = useState<number | null>(null);
+  const [regTestId, setRegTestId] = useState('');
+  const [regMode, setRegMode] = useState<'full_mock' | 'practice'>('practice');
+  const [regProfileKey, setRegProfileKey] = useState('');
   const [calibrations, setCalibrations] = useState<{
     package_id: number;
     identifier: string;
@@ -63,28 +67,34 @@ export default function PanelRashAdmin() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const refreshReadiness = useCallback(async () => {
+  const refreshReadiness = useCallback(async (subj = subjectFilter) => {
     try {
-      const [r, c] = await Promise.all([RashApi.readiness(), RashApi.certificates()]);
+      const [r, c] = await Promise.all([RashApi.readiness(subj), RashApi.certificates()]);
       setReadiness(r);
       setCerts(c.results || []);
       setCertsEnabled(Boolean(c.mock_certificates_enabled));
-      setSelectedPkgId((prev) => prev ?? (r.content_readiness.packages[0]?.package_id ?? null));
+      setSelectedPkgId((prev) => {
+        if (prev && r.content_readiness.packages.some((p) => p.package_id === prev)) return prev;
+        return r.content_readiness.packages[0]?.package_id ?? null;
+      });
       setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
     }
-  }, [t]);
+  }, [t, subjectFilter]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([RashApi.readiness(), RashApi.certificates()])
+    Promise.all([RashApi.readiness(subjectFilter), RashApi.certificates()])
       .then(([r, c]) => {
         if (!active) return;
         setReadiness(r);
         setCerts(c.results || []);
         setCertsEnabled(Boolean(c.mock_certificates_enabled));
-        setSelectedPkgId((prev) => prev ?? (r.content_readiness.packages[0]?.package_id ?? null));
+        setSelectedPkgId((prev) => {
+          if (prev && r.content_readiness.packages.some((p) => p.package_id === prev)) return prev;
+          return r.content_readiness.packages[0]?.package_id ?? null;
+        });
       })
       .catch((e: unknown) => {
         if (active) setErr(e instanceof Error ? e.message : t('err_retry_js'));
@@ -92,7 +102,7 @@ export default function PanelRashAdmin() {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [t, subjectFilter]);
 
   const refreshPackageCalibrations = useCallback(
     async (pkgId: number) => {
@@ -297,9 +307,36 @@ export default function PanelRashAdmin() {
     }
   };
 
+  const handleRegisterPackage = async () => {
+    const tid = Number(regTestId.trim());
+    if (!Number.isInteger(tid) || tid <= 0) {
+      setErr(t('rash_reg_invalid_test', 'Amalga oshirish uchun to‘g‘ri Test ID kiriting.'));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await RashApi.registerPackage({
+        test_id: tid,
+        mode: regMode,
+        profile_key: regProfileKey.trim() || undefined,
+      });
+      setNotice(`${t('rash_pkg_registered', 'RASH paketi ro‘yxatga olindi')}: ${res.identifier}`);
+      setRegTestId('');
+      setRegProfileKey('');
+      setSelectedPkgId(res.package_id);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleApproveCalibration = async (calId: number) => {
-    if (auditReason.trim().length < 10) {
-      setErr(t('rash_reason_min10', 'Tasdiqlash sababi kamida 10 ta belgidan iborat bo‘lishi kerak.'));
+    if (auditReason.trim().length < 12) {
+      setErr(t('rash_reason_min12', 'Tasdiqlash sababi kamida 12 ta belgidan iborat bo‘lishi kerak.'));
       return;
     }
     setBusy(true);
@@ -318,10 +355,52 @@ export default function PanelRashAdmin() {
     }
   };
 
+  const handleRejectCalibration = async (calId: number) => {
+    if (auditReason.trim().length < 12) {
+      setErr(t('rash_reason_min12', 'Sabab kamida 12 ta belgidan iborat bo‘lishi kerak.'));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await RashApi.rejectCalibration(calId, auditReason.trim());
+      setNotice(t('rash_cal_rejected', 'Kalibratsiya profili rad etildi.'));
+      setAuditReason('');
+      if (selectedPkgId) await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSupersedeCalibration = async (calId: number) => {
+    if (auditReason.trim().length < 12) {
+      setErr(t('rash_reason_min12', 'Sabab kamida 12 ta belgidan iborat bo‘lishi kerak.'));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      await RashApi.supersedeCalibration(calId, auditReason.trim());
+      setNotice(t('rash_cal_superseded', 'Kalibratsiya eskirgan deb belgilandi.'));
+      setAuditReason('');
+      if (selectedPkgId) await refreshPackageCalibrations(selectedPkgId);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRecalculate = async (dryRun: boolean) => {
     if (!selectedPkgId) return;
-    if (!dryRun && auditReason.trim().length < 10) {
-      setErr(t('rash_reason_min10', 'Qayta hisoblash sababi kamida 10 ta belgidan iborat bo‘lishi kerak.'));
+    if (!dryRun && auditReason.trim().length < 12) {
+      setErr(t('rash_reason_min12', 'Qayta hisoblash sababi kamida 12 ta belgidan iborat bo‘lishi kerak.'));
       return;
     }
     setBusy(true);
@@ -353,8 +432,8 @@ export default function PanelRashAdmin() {
 
   const handleRevokeCert = async (certNumber: string) => {
     const reason = revokeReason.trim();
-    if (reason.length < 10) {
-      setErr(t('rash_reason_min10', 'Bekor qilish sababi kamida 10 ta belgidan iborat bo‘lishi kerak.'));
+    if (reason.length < 12) {
+      setErr(t('rash_reason_min12', 'Sabab kamida 12 ta belgidan iborat bo‘lishi kerak.'));
       return;
     }
     setBusy(true);
@@ -363,6 +442,43 @@ export default function PanelRashAdmin() {
       await RashApi.revokeCertificate(certNumber, reason);
       setNotice(`${t('rash_cert_revoked', 'Sertifikat bekor qilindi')}: ${certNumber}`);
       setRevokeReason('');
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReinstateCert = async (certNumber: string) => {
+    const reason = revokeReason.trim();
+    if (reason.length < 12) {
+      setErr(t('rash_reason_min12', 'Sabab kamida 12 ta belgidan iborat bo‘lishi kerak.'));
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      await RashApi.reinstateCertificate(certNumber, reason);
+      setNotice(`${t('rash_cert_reinstated', 'Sertifikat tiklandi')}: ${certNumber}`);
+      setRevokeReason('');
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReconcileAnalytics = async () => {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await RashApi.reconcileAnalytics({
+        reason: auditReason.trim().length >= 8 ? auditReason.trim() : 'RASH admin console full academic reconciliation',
+      });
+      setNotice(`${t('rash_reconcile_done', 'Analitika va hosilaviy natijalar sinxronlashtirildi')}: ${res.reconciled_attempts ?? 0}`);
       await refreshReadiness();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('err_retry_js'));
@@ -423,7 +539,7 @@ export default function PanelRashAdmin() {
           <p className="muted small" style={{ marginBottom: 4 }}>
             <Link to="/panel">← {t('tb_admin_panel', 'Admin Panel')}</Link>
           </p>
-          <h1 className="studio-h1">{t('rash_admin_title', 'RASH 1.1 Reliz va Kalibratsiya Boshqaruvi')}</h1>
+          <h1 className="studio-h1">{t('rash_admin_title', 'RASH 2.0 Reliz va Kalibratsiya Boshqaruvi')}</h1>
           <p className="muted">
             {t(
               'rash_admin_subtitle',
@@ -433,7 +549,7 @@ export default function PanelRashAdmin() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link to="/teacher/rash-builder" className="btn secondary sm">
-            {t('rash_builder_open', 'Smart RASH Builder 2.1')}
+            {t('rash_builder_open', 'Smart RASH Builder')}
           </Link>
           <Link to="/teacher/rash" className="btn secondary sm">
             {t('rash_workspace_open', 'Ustoz RASH Kabineti')}
@@ -477,14 +593,21 @@ export default function PanelRashAdmin() {
       {readiness && tab === 'readiness' && (
         <div style={{ display: 'grid', gap: 16 }}>
           <section className="card">
-            <h2>{t('rash_eng_readiness', 'Muhandislik tayyorgarligi (Infratuzilma)')}</h2>
-            <p className="muted small" style={{ marginBottom: 12 }}>
-              {t(
-                'rash_eng_vs_content_note',
-                'Dasturiy infratuzilma holati egaga bog‘liq kontent, kalibratsiya va rasmiy rubrika tasdig‘idan alohida ko‘rsatiladi.',
-              )}
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h2>{t('rash_eng_readiness', 'Muhandislik tayyorgarligi (Infratuzilma)')}</h2>
+                <p className="muted small">
+                  {t(
+                    'rash_eng_vs_content_note',
+                    'Dasturiy infratuzilma holati egaga bog‘liq kontent, kalibratsiya va rasmiy rubrika tasdig‘idan alohida ko‘rsatiladi.',
+                  )}
+                </p>
+              </div>
+              <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleReconcileAnalytics()}>
+                {t('rash_reconcile_analytics', 'Analitikani sinxronlashtirish')}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 12 }}>
               {Object.entries(readiness.engineering_readiness)
                 .filter(([, v]) => typeof v !== 'object')
                 .map(([k, v]) => (
@@ -508,7 +631,21 @@ export default function PanelRashAdmin() {
           </section>
 
           <section className="card">
-            <h2>{t('rash_content_readiness', 'Kontent va Operatsion Tayyorgarlik (Ega tasdig‘i)')}</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+              <h2>{t('rash_content_readiness', 'Kontent va Operatsion Tayyorgarlik (Ega tasdig‘i)')}</h2>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label={t('subject', 'Subject')}>
+                {(['all', 'uzbek', 'chemistry', 'biology', 'law'] as const).map((subj) => (
+                  <button
+                    key={subj}
+                    type="button"
+                    className={`btn sm ${subjectFilter === subj ? 'primary' : 'secondary'}`}
+                    onClick={() => setSubjectFilter(subj)}
+                  >
+                    {subj === 'all' ? t('all', 'Barchasi') : t(`subject_${subj}`, subj)}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16 }}>
               <div className="card stat">
                 <div className="muted small">{t('rash_active_packages', 'Faol paketlar')}</div>
@@ -538,6 +675,27 @@ export default function PanelRashAdmin() {
               </div>
             </div>
 
+            <div className="form" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 14 }}>
+              <label>
+                <span className="small muted">{t('rash_register_test_id', 'Test ID')}</span>
+                <input type="number" min={1} value={regTestId} onChange={(e) => setRegTestId(e.target.value)} placeholder="ID" style={{ width: 96 }} />
+              </label>
+              <label>
+                <span className="small muted">{t('rash_mode', 'Rejim')}</span>
+                <select value={regMode} onChange={(e) => setRegMode(e.target.value as 'full_mock' | 'practice')}>
+                  <option value="practice">practice</option>
+                  <option value="full_mock">full_mock</option>
+                </select>
+              </label>
+              <label>
+                <span className="small muted">{t('rash_profile_key', 'Profil kaliti')}</span>
+                <input type="text" value={regProfileKey} onChange={(e) => setRegProfileKey(e.target.value)} placeholder="chem_rash_practice" />
+              </label>
+              <button type="button" className="btn sm primary" disabled={busy || !regTestId.trim()} onClick={() => void handleRegisterPackage()}>
+                {t('rash_register_package', 'Paketni ro‘yxatga olish')}
+              </button>
+            </div>
+
             <div className="table-wrap">
               <table className="data">
                 <thead>
@@ -564,7 +722,7 @@ export default function PanelRashAdmin() {
                         <td>
                           <strong>{p.title}</strong>
                           <div className="muted small">
-                            {p.identifier} · {p.source_origin}
+                            {p.identifier} · {p.subject || 'uzbek'}{p.profile_key ? ` (${p.profile_key})` : ''} · {p.source_origin}
                           </div>
                         </td>
                         <td>{p.mode}</td>
@@ -680,7 +838,7 @@ export default function PanelRashAdmin() {
               <section className="card">
                 <h3>{t('rash_cal_revisions', 'Kalibratsiya versiyalari va tasdiqlash')}</h3>
                 <div className="form" style={{ marginBottom: 12 }}>
-                  <label htmlFor="rash-audit-reason">{t('rash_audit_reason', 'Audit sababi (tasdiqlash / qayta hisoblash uchun min. 10 belgi)')}</label>
+                  <label htmlFor="rash-audit-reason">{t('rash_audit_reason', 'Audit sababi (tasdiqlash / rad etish / qayta hisoblash uchun min. 12 belgi)')}</label>
                   <input
                     id="rash-audit-reason"
                     value={auditReason}
@@ -705,32 +863,49 @@ export default function PanelRashAdmin() {
                           <td colSpan={5} className="muted">{t('rash_no_calibrations', 'Hozircha kalibratsiya profili yo‘q.')}</td>
                         </tr>
                       ) : (
-                        calibrations.calibrations.map((c) => (
-                          <tr key={c.id}>
-                            <td>
-                              <strong>{c.version}</strong>
-                              <div className="muted small">{c.reference}</div>
-                            </td>
-                            <td>
-                              {c.mean} / {c.standard_deviation} (n={c.eligible_count})
-                            </td>
-                            <td>
-                              {c.synthetic ? 'Synthetic Fixture (Test Only)' : 'GRANDEC Internal Mock'}
-                              {c.warnings_count > 0 && <div className="muted small">Blocking warnings: {c.warnings_count}</div>}
-                            </td>
-                            <td>{c.is_approved ? `Approved (${c.approved_by || 'admin'})` : 'Draft'}</td>
-                            <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handlePreviewImpact(c.id)}>
-                                {t('rash_impact_preview', 'Taʼsir tahlili')}
-                              </button>
-                              {!c.is_approved && (
-                                <button type="button" className="btn sm primary" disabled={busy} onClick={() => void handleApproveCalibration(c.id)}>
-                                  {t('rash_approve', 'Tasdiqlash')}
+                        calibrations.calibrations.map((c) => {
+                          const calStatus = c.status || (c.is_approved ? 'approved' : 'draft');
+                          return (
+                            <tr key={c.id}>
+                              <td>
+                                <strong>{c.version}</strong>
+                                <div className="muted small">{c.reference}</div>
+                              </td>
+                              <td>
+                                {c.mean} / {c.standard_deviation} (n={c.eligible_count})
+                              </td>
+                              <td>
+                                {c.synthetic ? 'Synthetic Fixture (Test Only)' : 'GRANDEC Internal Mock'}
+                                {c.model_type && <div className="muted small">{c.model_type}{c.subject ? ` · ${c.subject}` : ''}</div>}
+                                {c.warnings_count > 0 && <div className="muted small">Blocking warnings: {c.warnings_count}</div>}
+                              </td>
+                              <td>
+                                <span className={`pt-status ${c.is_approved ? 'is-published' : ''}`}>{calStatus}</span>
+                                {c.is_approved && c.approved_by && <div className="muted small">{c.approved_by}</div>}
+                              </td>
+                              <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handlePreviewImpact(c.id)}>
+                                  {t('rash_impact_preview', 'Taʼsir tahlili')}
                                 </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
+                                {!c.is_approved && calStatus !== 'rejected' && (
+                                  <>
+                                    <button type="button" className="btn sm primary" disabled={busy} onClick={() => void handleApproveCalibration(c.id)}>
+                                      {t('rash_approve', 'Tasdiqlash')}
+                                    </button>
+                                    <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRejectCalibration(c.id)}>
+                                      {t('rash_reject', 'Rad etish')}
+                                    </button>
+                                  </>
+                                )}
+                                {c.is_approved && (
+                                  <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleSupersedeCalibration(c.id)}>
+                                    {t('rash_supersede', 'Eskirgan')}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -846,7 +1021,7 @@ export default function PanelRashAdmin() {
             {t('rash_cert_disclaimer', 'Barcha GRANDEC RASH sertifikatlari ichki mock sertifikat bo‘lib, davlat sertifikati hisoblanmaydi.')}
           </p>
           <div className="form" style={{ marginBottom: 12 }}>
-            <label htmlFor="rash-revoke-reason">{t('rash_revoke_reason', 'Bekor qilish sababi (min. 10 belgi)')}</label>
+            <label htmlFor="rash-revoke-reason">{t('rash_revoke_reason', 'Bekor qilish / tiklash sababi (min. 12 belgi)')}</label>
             <input
               id="rash-revoke-reason"
               value={revokeReason}
@@ -887,6 +1062,11 @@ export default function PanelRashAdmin() {
                         {c.is_current && (
                           <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRevokeCert(c.certificate_number)}>
                             {t('rash_revoke', 'Bekor qilish')}
+                          </button>
+                        )}
+                        {c.status === 'revoked' && (
+                          <button type="button" className="btn sm primary" disabled={busy} onClick={() => void handleReinstateCert(c.certificate_number)}>
+                            {t('rash_reinstate', 'Tiklash')}
                           </button>
                         )}
                         <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRegenerateCert(c.result_id)}>

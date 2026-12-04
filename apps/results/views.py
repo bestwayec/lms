@@ -79,6 +79,31 @@ class MyResultsView(generics.ListAPIView):
             )
         )
 
+    def list(self, request: Request, *args, **kwargs) -> Response:
+        response = super().list(request, *args, **kwargs)
+        if isinstance(response.data, dict) and "results" in response.data:
+            from apps.results.models import ManualAssessmentResult
+
+            manual_qs = ManualAssessmentResult.objects.filter(student=request.user).select_related("test", "recorded_by")
+            if getattr(request.user, "role", None) in ("admin",) or getattr(request.user, "is_superuser", False):
+                manual_qs = ManualAssessmentResult.objects.all().select_related("test", "recorded_by")
+            response.data["manual_results"] = [
+                {
+                    "id": m.pk,
+                    "assessment_label": m.assessment_label,
+                    "source": m.source,
+                    "assessed_on": m.assessed_on.isoformat(),
+                    "score": str(m.score),
+                    "max_score": str(m.max_score),
+                    "criteria": list(m.criteria or []),
+                    "test_id": m.test_id,
+                    "recorded_by": m.recorded_by.get_full_name() or m.recorded_by.email if m.recorded_by_id else None,
+                    "created_at": m.created_at.isoformat() if m.created_at else None,
+                }
+                for m in manual_qs.order_by("-assessed_on", "-pk")[:50]
+            ]
+        return response
+
 
 # ---------------------------------------------------------------------------
 # Result Detail

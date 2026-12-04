@@ -648,3 +648,20 @@ def report_period_preview_view(request):
             "timezone": services.reporting_timezone_name(),
         }
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsTeacherOrAdmin])
+def weekly_report_rebuild_stale_view(request):
+    """Regenerate persisted weekly group & student reports flagged as stale after reconciliation."""
+    if not is_platform_admin(request.user) and not request.user.has_perm(
+        "weekly_reports.change_weeklygroupreport",
+    ):
+        return Response({"detail": "Eskirgan hisobotlarni qayta qurish huquqi yo'q."}, status=403)
+    try:
+        limit = min(max(int(request.data.get("limit", 50)), 1), 200)
+    except (TypeError, ValueError):
+        return Response({"detail": "limit noto'g'ri."}, status=400)
+    reason = str(request.data.get("reason") or "Rebuilt stale weekly reports after academic reconciliation").strip()[:200]
+    outcome = services.rebuild_stale_reports(actor=request.user, limit=limit, reason=reason)
+    return Response(outcome)

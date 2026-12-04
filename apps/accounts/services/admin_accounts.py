@@ -257,12 +257,13 @@ def retained_records(user):
     """Academic and financial history kept when an account is anonymized."""
     from apps.courses.models import HomeworkSubmission
     from apps.payments.models import PaymentHistory
-    from apps.results.models import Result
+    from apps.results.models import ManualAssessmentResult, Result
     from apps.tests.models import TestAttempt
 
     return {
         "attempts": TestAttempt.objects.filter(student=user).count(),
         "results": Result.objects.filter(student=user).count(),
+        "manual_results": ManualAssessmentResult.objects.filter(student=user).count(),
         "submissions": HomeworkSubmission.objects.filter(student=user).count(),
         "payments": PaymentHistory.objects.filter(user=user).count(),
     }
@@ -273,12 +274,12 @@ def _center_of(user):
 
 
 def reassign_teacher_resources(source, destination, actor, *, reason):
-    """Move classrooms, authored tests and courses to another teacher. Call inside a transaction."""
+    """Move classrooms, authored tests, courses, assignments, topics and jobs to another teacher."""
     from apps.courses.group_service import transfer_group_teacher
-    from apps.courses.models import Course, StudentGroup
-    from apps.essays.models import EssaySubmission
+    from apps.courses.models import Course, Homework, StudentGroup
+    from apps.essays.models import EssayAssignment, EssaySubmission, EssayTopic
     from apps.tests.admin_test_service import transfer_test_ownership
-    from apps.tests.models import Test
+    from apps.tests.models import ConversionJob, Test
 
     if source.pk == destination.pk:
         raise ValidationError({"detail": "Choose a different teacher."})
@@ -287,7 +288,16 @@ def reassign_teacher_resources(source, destination, actor, *, reason):
     source_center, destination_center = _center_of(source), _center_of(destination)
     if source_center and destination_center and source_center != destination_center:
         raise ValidationError({"detail": "The receiving teacher belongs to another learning center."})
-    moved = {"groups": 0, "tests": 0, "courses": 0, "reviews": 0}
+    moved = {
+        "groups": 0,
+        "tests": 0,
+        "courses": 0,
+        "reviews": 0,
+        "essay_topics": 0,
+        "homeworks": 0,
+        "essay_assignments": 0,
+        "conversion_jobs": 0,
+    }
     for group in StudentGroup.objects.select_for_update().filter(teacher=source).order_by("pk"):
         try:
             transfer_group_teacher(group, destination, actor)
@@ -305,6 +315,10 @@ def reassign_teacher_resources(source, destination, actor, *, reason):
     moved["reviews"] = EssaySubmission.objects.filter(
         status=EssaySubmission.Status.PENDING_TEACHER, assigned_reviewer=source,
     ).update(assigned_reviewer=destination)
+    moved["essay_topics"] = EssayTopic.objects.filter(created_by=source).update(created_by=destination)
+    moved["homeworks"] = Homework.objects.filter(created_by=source).update(created_by=destination)
+    moved["essay_assignments"] = EssayAssignment.objects.filter(assigned_by=source).update(assigned_by=destination)
+    moved["conversion_jobs"] = ConversionJob.objects.filter(owner=source).update(owner=destination)
     AdministrativeAuditEvent.objects.create(
         actor_id=actor.pk, subject_id=source.pk, action="account.resources_reassigned", reason=reason,
         details={"destination_id": destination.pk, **moved},
@@ -375,3 +389,71 @@ def anonymize_account(target, actor, *, reason):
         details={"role": target.role, "retained": review["retained"]},
     )
     return review["retained"]
+
+
+def retire_or_replace_service_account(
+    target,
+    actor,
+    *,
+    reason: str,
+    replacement_email: str | None = None,
+) -> dict:
+    """Safely retire (and optionally replace) a service/bot account while keeping historical logs."""
+    if not (actor.is_active and actor.is_superuser):
+        raise PermissionDenied("Only a platform superuser can retire or replace service accounts.")
+    if not is_system_account(target):
+        raise ValidationError({"code": "not_service_account", "detail": "Target account is not a service/bot identity."})
+
+    replacement_id = None
+    replacement_created = False
+    clean_email = (replacement_email or "").strip().lower()
+    if clean_email:
+        if clean_email == target.email.casefold():
+            raise ValidationError({"detail": "Replacement email must differ from the retiring service account."})
+        replacement, replacement_created = User.objects.get_or_create(
+            email=clean_email,
+            defaults={
+                "first_name": target.first_name or "Arena",
+                "last_name": target.last_name or "Service",
+                "role": target.role,
+                "is_bot": True,
+                "is_active": True,
+            },
+        )
+        if replacement_created:
+            replacement.set_unusable_password()
+            replacement.save(update_fields=["password"])
+        elif not replacement.is_bot:
+            raise ValidationError({"detail": "Replacement email belongs to a non-service user account."})
+        else:
+            replacement.is_active = True
+            replacement.save(update_fields=["is_active"])
+        replacement_id = replacement.pk
+
+    was_active = bool(target.is_active)
+    target.is_active = False
+    target.set_unusable_password()
+    revoke_account_sessions(target)
+    target.save(update_fields=["is_active", "password", "session_version"])
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=target.pk,
+        action="account.service_retired",
+        reason=reason[:500],
+        details={
+            "email": target.email,
+            "was_active": was_active,
+            "replacement_user_id": replacement_id,
+            "replacement_email": clean_email or None,
+            "replacement_created": replacement_created,
+        },
+    )
+    return {
+        "retired_user_id": target.pk,
+        "retired_email": target.email,
+        "was_active": was_active,
+        "replacement_user_id": replacement_id,
+        "replacement_email": clean_email or None,
+        "replacement_created": replacement_created,
+    }

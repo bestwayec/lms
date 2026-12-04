@@ -97,7 +97,7 @@ def dashboard_view(request):
     )
     today = timezone.localdate()
     now = timezone.now()
-    attempts = TestAttempt.objects.aggregate(
+    attempts = TestAttempt.objects.filter(is_preview=False, voided_at__isnull=True).aggregate(
         total=Count("id"),
         today=Count("id", filter=Q(started_at__date=today)),
     )
@@ -2034,3 +2034,66 @@ def panel_ai_metrics_view(request):
     from apps.core.ai_gateway import get_ai_gateway_health
 
     return Response(get_ai_gateway_health())
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def panel_analytics_reconcile_view(request):
+    """POST /api/v1/panel/analytics/reconcile/ — Superadmin idempotent academic reconciliation."""
+    if not request.user.is_superuser:
+        return Response({"detail": "Platform superuser required.", "code": "superuser_required"}, status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    reason = str(data.get("reason") or "Superadmin manual analytics reconciliation").strip()
+    if len(reason) < 8:
+        return Response({"detail": "Enter a concise reason (8+ chars)."}, status=400)
+    from apps.tests.models import Test
+    from apps.tests.reconciliation import reconcile_academic_change
+
+    test_ids = data.get("test_ids")
+    attempt_ids = data.get("attempt_ids")
+    student_ids = data.get("student_ids")
+    group_ids = data.get("group_ids")
+    if test_ids is None and attempt_ids is None and student_ids is None and group_ids is None:
+        test_ids = list(Test.objects.values_list("pk", flat=True)[:500])
+
+    with transaction.atomic():
+        counts = reconcile_academic_change(
+            attempt_ids=attempt_ids,
+            test_ids=test_ids,
+            student_ids=student_ids,
+            group_ids=group_ids,
+            actor=request.user,
+            reason=reason,
+        )
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk,
+            subject_id=0,
+            action="analytics.reconciled",
+            reason=reason[:500],
+            details=counts,
+        )
+    return Response({"reconciled": True, **counts})
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
+def user_retire_service_account_view(request, user_id: int):
+    """POST /api/v1/panel/users/<id>/retire-service-account/ — Superuser Arena/service identity rotation."""
+    from apps.accounts.services.admin_accounts import retire_or_replace_service_account
+
+    if not request.user.is_superuser:
+        return Response({"detail": "Platform superuser required.", "code": "superuser_required"}, status=403)
+    reason, password = _deletion_credentials(request, f"RETIRE SERVICE {user_id}")
+    with transaction.atomic():
+        actor = User.objects.select_for_update().filter(pk=request.user.pk, is_superuser=True, is_active=True).first()
+        if actor is None or not actor.check_password(password):
+            return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
+        target = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+        outcome = retire_or_replace_service_account(
+            target,
+            actor,
+            reason=reason,
+            replacement_email=request.data.get("replacement_email"),
+        )
+    return Response(outcome)

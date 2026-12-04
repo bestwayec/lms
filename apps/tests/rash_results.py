@@ -369,11 +369,26 @@ def recalculate_package_results(
         attempt__voided_at__isnull=True,
     ).order_by("pk")
     recalculated = 0
+    recalc_attempt_ids: list[int] = []
+    recalc_student_ids: set[int] = set()
     for res in results:
         prev = res.rash_revisions.first()
         updated = update_rash_result(res.attempt_id, calibration_override=calibration)
+        if res.attempt_id:
+            recalc_attempt_ids.append(res.attempt_id)
+        recalc_student_ids.add(res.student_id)
         if updated and (prev is None or updated.pk != prev.pk):
             recalculated += 1
+
+    from apps.tests.reconciliation import reconcile_academic_change
+
+    reconcile = reconcile_academic_change(
+        attempt_ids=recalc_attempt_ids,
+        test_ids=[package.test_id],
+        student_ids=recalc_student_ids,
+        actor=actor,
+        reason=reason,
+    )
 
     AdministrativeAuditEvent.objects.create(
         actor_id=actor.pk,
@@ -384,9 +399,10 @@ def recalculate_package_results(
             "calibration_id": calibration.pk,
             "calibration_version": calibration.version,
             "recalculated": recalculated,
+            "reconcile": reconcile,
         },
     )
-    return {"dry_run": False, "recalculated": recalculated, **impact}
+    return {"dry_run": False, "recalculated": recalculated, "reconcile": reconcile, **impact}
 
 
 def assessment_payload(revision):

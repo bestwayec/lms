@@ -25,6 +25,7 @@ from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.certificates.services.rash import (
     generate_rash_certificate,
+    reinstate_rash_certificate,
     revoke_rash_certificate,
 )
 from apps.courses.models import StudentGroup
@@ -822,6 +823,18 @@ def panel_rash_certificate_revoke_view(request, number: str):
         cert = revoke_rash_certificate(number, request.user, str(request.data.get("reason") or ""))
     except ValueError as exc:
         return Response({"code": "revoke_failed", "detail": str(exc)}, status=400)
+    return Response({"certificate_number": cert.certificate_number, "status": cert.status})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_certificate_reinstate_view(request, number: str):
+    if not (request.user.is_active and request.user.is_superuser):
+        return Response({"code": "superuser_required"}, status=403)
+    try:
+        cert = reinstate_rash_certificate(number, request.user, str(request.data.get("reason") or ""))
+    except ValueError as exc:
+        return Response({"code": "reinstate_failed", "detail": str(exc)}, status=400)
     return Response({"certificate_number": cert.certificate_number, "status": cert.status})
 
 

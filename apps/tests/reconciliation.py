@@ -1,0 +1,254 @@
+"""Derived-state academic reconciliation engine for RASH 2.0 Superadmin 6.0.
+
+Whenever an attempt is voided/terminated/regraded, an answer key is fixed,
+a calibration recalculates results, or a manual assessment changes, this
+idempotent module reconciles all downstream derived state:
+- Question ``total_attempts`` & ``correct_attempts`` difficulty counters
+- ``EducationalXPEvent`` & ``Profile`` XP/weekly leaderboard caches
+- Linked ``HomeworkSubmission`` state (reset on void, re-sync on regrade)
+- ``Certificate`` validity & ``Result.certificate_withheld`` flags
+- ``WeeklyGroupReport`` & ``WeeklyStudentReport`` stale flags
+- Mock leaderboard and AI Tutor diagnostic caches
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Any, Iterable
+
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Count, Q
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+
+def _to_id_set(values: Iterable[int] | None) -> set[int]:
+    if not values:
+        return set()
+    return {int(v) for v in values if v is not None}
+
+
+def _invalidate_caches(
+    student_ids: set[int],
+    test_ids: set[int],
+    result_ids: set[int],
+) -> None:
+    try:
+        from apps.accounts.gamification import _invalidate_gamification_caches
+
+        for sid in student_ids:
+            _invalidate_gamification_caches(user_id=sid)
+    except Exception:
+        logger.warning("Failed gamification cache invalidation", exc_info=True)
+    try:
+        from apps.tests.mock_service import invalidate_mock_leaderboard_cache
+
+        for tid in test_ids:
+            invalidate_mock_leaderboard_cache(tid)
+    except Exception:
+        logger.warning("Failed mock leaderboard cache invalidation", exc_info=True)
+    if result_ids:
+        cache.delete_many([f"ai_tutor_diagnostics_r{rid}" for rid in result_ids])
+
+
+def reconcile_academic_change(
+    *,
+    attempt_ids: Iterable[int] | None = None,
+    test_ids: Iterable[int] | None = None,
+    student_ids: Iterable[int] | None = None,
+    group_ids: Iterable[int] | None = None,
+    actor: Any = None,
+    reason: str = "academic_reconciliation",
+) -> dict[str, int]:
+    """Idempotently recompute all downstream academic state for the affected scope."""
+    from apps.accounts.models import EducationalXPEvent, Profile
+    from apps.courses.models import HomeworkSubmission, StudentGroup
+    from apps.results.models import Certificate, Result
+    from apps.tests.models import Question, StudentAnswer, TestAttempt
+    from apps.weekly_reports.models import WeeklyGroupReport, WeeklyStudentReport
+
+    aids = _to_id_set(attempt_ids)
+    tids = _to_id_set(test_ids)
+    sids = _to_id_set(student_ids)
+    gids = _to_id_set(group_ids)
+
+    now = timezone.now()
+    stale_note = (reason or "academic_reconciliation").strip()[:255]
+
+    affected_attempts = list(
+        TestAttempt.objects.filter(pk__in=aids).values(
+            "pk",
+            "test_id",
+            "student_id",
+            "voided_at",
+            "classroom_group_id",
+            "status",
+        )
+    ) if aids else []
+
+    for row in affected_attempts:
+        tids.add(row["test_id"])
+        sids.add(row["student_id"])
+        if row["classroom_group_id"]:
+            gids.add(row["classroom_group_id"])
+
+    if sids:
+        gids.update(
+            StudentGroup.objects.filter(students__id__in=sids).values_list("pk", flat=True)
+        )
+
+    result_ids: set[int] = set()
+    if aids or tids:
+        res_qs = Result.all_objects.all()
+        if aids and tids:
+            res_qs = res_qs.filter(Q(attempt_id__in=aids) | Q(test_id__in=tids))
+        elif aids:
+            res_qs = res_qs.filter(attempt_id__in=aids)
+        else:
+            res_qs = res_qs.filter(test_id__in=tids)
+        result_ids = set(res_qs.values_list("pk", flat=True))
+
+    # 1. Recompute Question difficulty counters from non-preview, non-voided finished answers
+    questions_recomputed = 0
+    if tids:
+        agg_rows = {
+            row["question_id"]: (row["total"], row["correct"])
+            for row in StudentAnswer.objects.filter(
+                question__test_id__in=tids,
+                attempt__is_preview=False,
+                attempt__voided_at__isnull=True,
+                attempt__status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
+            )
+            .values("question_id")
+            .annotate(
+                total=Count("id"),
+                correct=Count("id", filter=Q(is_correct=True)),
+            )
+        }
+        q_objs = list(Question.objects.filter(test_id__in=tids).only("pk", "total_attempts", "correct_attempts"))
+        to_update: list[Question] = []
+        for q in q_objs:
+            new_tot, new_cor = agg_rows.get(q.pk, (0, 0))
+            if q.total_attempts != new_tot or q.correct_attempts != new_cor:
+                q.total_attempts = new_tot
+                q.correct_attempts = new_cor
+                to_update.append(q)
+        if to_update:
+            Question.objects.bulk_update(to_update, ["total_attempts", "correct_attempts"])
+            questions_recomputed = len(to_update)
+
+    # 2. Voided attempts -> XP reversal, homework reset, certificate revocation
+    voided_attempts = [r for r in affected_attempts if r["voided_at"] is not None]
+    voided_aids = {r["pk"] for r in voided_attempts}
+    xp_reversed = 0
+    homework_reset = 0
+    certs_revoked = 0
+
+    if voided_aids:
+        voided_rids = list(
+            Result.all_objects.filter(attempt_id__in=voided_aids).values_list("pk", flat=True)
+        )
+        homework_reset = HomeworkSubmission.objects.filter(
+            Q(test_attempt_id__in=voided_aids) | Q(result_id__in=voided_rids),
+        ).update(
+            test_attempt=None,
+            result=None,
+            score=None,
+            max_score=None,
+            percentage=None,
+            score_display="",
+            grading_error="",
+            status=HomeworkSubmission.Status.NOT_STARTED,
+            started_at=None,
+            completed_at=None,
+            is_completed=False,
+            attempts_count=0,
+            updated_at=now,
+        )
+
+        # Revoke any active certificates tied to voided attempts/results
+        Result.all_objects.filter(attempt_id__in=voided_aids, certificate_withheld=False).update(
+            certificate_withheld=True
+        )
+        certs_revoked = Certificate.objects.filter(
+            Q(result__attempt_id__in=voided_aids) | Q(result_id__in=voided_rids)
+        ).exclude(status=Certificate.Status.REVOKED).update(
+            status=Certificate.Status.REVOKED,
+            revoked_at=now,
+            revoked_by=actor if getattr(actor, "pk", None) else None,
+            revocation_reason=(reason or "Linked attempt voided")[:500],
+        )
+
+        today = timezone.localdate()
+        monday = today - timedelta(days=today.weekday())
+        refs = [f"attempt_{aid}" for aid in voided_aids]
+        xp_events = list(
+            EducationalXPEvent.objects.select_for_update().filter(
+                event_type="test_completed",
+                reference_id__in=refs,
+            )
+        )
+        for ev in xp_events:
+            if ev.xp_amount:
+                profile = Profile.objects.select_for_update().filter(user_id=ev.user_id).first()
+                if profile:
+                    profile.xp_points = max(0, profile.xp_points - ev.xp_amount)
+                    if timezone.localtime(ev.created_at).date() >= monday:
+                        profile.weekly_xp = max(0, profile.weekly_xp - ev.xp_amount)
+                    profile.save(update_fields=["xp_points", "weekly_xp"])
+            ev.delete()
+            xp_reversed += 1
+
+    # 3. Non-voided finished attempts -> re-sync linked homework grades
+    homework_resynced = 0
+    active_aids = [
+        r["pk"]
+        for r in affected_attempts
+        if r["voided_at"] is None
+        and r["status"] in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
+    ]
+    if active_aids:
+        linked_aids = list(
+            HomeworkSubmission.objects.filter(test_attempt_id__in=active_aids)
+            .values_list("test_attempt_id", flat=True)
+            .distinct()
+        )
+        if linked_aids:
+            from apps.courses.homework_service import sync_homework_for_attempt
+
+            for aid in linked_aids:
+                try:
+                    with transaction.atomic():
+                        sync_homework_for_attempt(aid)
+                    homework_resynced += 1
+                except Exception:
+                    logger.warning("Homework sync failed during reconciliation: attempt=%s", aid, exc_info=True)
+
+    # 4. Mark affected persisted weekly reports stale
+    group_reports_stale = 0
+    student_reports_stale = 0
+    if gids:
+        group_reports_stale = WeeklyGroupReport.objects.filter(
+            group_id__in=gids, is_current=True
+        ).update(is_stale=True, stale_reason=stale_note)
+    if sids:
+        student_reports_stale = WeeklyStudentReport.objects.filter(
+            student_id__in=sids, is_current=True
+        ).update(is_stale=True, stale_reason=stale_note)
+
+    # 5. Cache invalidations on commit
+    s_copy, t_copy, r_copy = set(sids), set(tids), set(result_ids)
+    transaction.on_commit(lambda: _invalidate_caches(s_copy, t_copy, r_copy))
+
+    return {
+        "questions_recomputed": questions_recomputed,
+        "xp_events_reversed": xp_reversed,
+        "homework_reset": homework_reset,
+        "homework_resynced": homework_resynced,
+        "certificates_revoked": certs_revoked,
+        "weekly_group_reports_marked_stale": group_reports_stale,
+        "weekly_student_reports_marked_stale": student_reports_stale,
+    }

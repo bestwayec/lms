@@ -195,6 +195,32 @@ def resource_bulk_delete_view(request, resource: str):
 
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
+def resource_bulk_action_view(request, resource: str):
+    """POST {ids, action: archive|restore|transfer, owner_id?, reason}."""
+    try:
+        spec = rc.get_spec(resource, request.user)
+        ids = rc.validate_ids(request.data.get("ids"))
+        action = str(request.data.get("action") or "").strip().lower()
+        reason = _admin_reason(request)
+        owner_id = request.data.get("owner_id")
+        if owner_id is not None and (type(owner_id) is not int or not 0 < owner_id < 2**63):
+            raise rc.ResourceError("Invalid owner_id.")
+        with transaction.atomic():
+            outcome = rc.bulk_action(
+                spec,
+                ids,
+                request.user,
+                action=action,
+                reason=reason,
+                owner_id=owner_id,
+            )
+        return Response(outcome)
+    except rc.ResourceError as exc:
+        return _error(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def resource_action_view(request, resource: str, pk: int, name: str):
     """POST {reason}: a resource-specific, audited administrative action (e.g. unlink_telegram)."""
@@ -216,10 +242,27 @@ def resource_action_view(request, resource: str, pk: int, name: str):
         return _error(exc)
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
+@throttle_classes([PermanentDeletionThrottle])
 def media_cleanup_report_view(request):
-    """Read-only orphan media report (dry run). Deletion is only possible from the management command."""
+    """GET: dry-run orphan scan. POST: superuser-reauthenticated orphan cleanup execution."""
     from apps.core.media_cleanup import scan
 
-    return Response(scan(dry_run=True, limit=200).summary())
+    if request.method == "GET":
+        return Response(scan(dry_run=True, limit=200).summary())
+
+    if not request.user.is_superuser:
+        return Response({"detail": "Platform superuser required.", "code": "superuser_required"}, status=403)
+    try:
+        _reason, _password = _deletion_credentials(request, "CLEANUP ORPHAN MEDIA")
+        with transaction.atomic():
+            actor = _reauthenticate(request)
+            min_age_days = max(int(request.data.get("min_age_days", 7)), 1)
+            limit = min(max(int(request.data.get("limit", 200)), 1), 500)
+            report = scan(min_age_days=min_age_days, limit=limit, dry_run=False, actor_id=actor.pk)
+        return Response(report.summary())
+    except rc.ResourceError as exc:
+        return _error(exc)
+    except (TypeError, ValueError) as exc:
+        return Response({"detail": str(exc)}, status=400)

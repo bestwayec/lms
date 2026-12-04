@@ -43,8 +43,16 @@ def side_effects(attempts):
 
 def discard_derived_outcomes(attempts, reason):
     """Uncount the selected outcomes and reset homework linked to them."""
+    from apps.tests.reconciliation import reconcile_academic_change
+
     now = timezone.now()
+    discarded_attempts: list[int] = []
+    affected_tests: set[int] = set()
+    affected_students: set[int] = set()
     for attempt in attempts.iterator():
+        discarded_attempts.append(attempt.pk)
+        affected_tests.add(attempt.test_id)
+        affected_students.add(attempt.student_id)
         result_ids = list(Result.all_objects.filter(attempt_id=attempt.pk).values_list("pk", flat=True))
         HomeworkSubmission.objects.filter(
             Q(test_attempt_id=attempt.pk) | Q(result_id__in=result_ids),
@@ -79,6 +87,14 @@ def discard_derived_outcomes(attempts, reason):
                 profile.save(update_fields=["xp_points", "weekly_xp"])
             event.delete()
         transaction.on_commit(lambda student=attempt.student_id, test=attempt.test_id, ids=result_ids: _invalidate(student, test, ids))
+
+    if discarded_attempts:
+        reconcile_academic_change(
+            attempt_ids=discarded_attempts,
+            test_ids=affected_tests,
+            student_ids=affected_students,
+            reason=reason,
+        )
 
 
 def _invalidate(student_id, test_id, result_ids):

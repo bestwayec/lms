@@ -17,13 +17,16 @@ type Dialog =
   | { kind: 'transfer'; row: ResourceRow }
   | { kind: 'action'; row: ResourceRow; name: string }
   | { kind: 'edit'; row: ResourceRow | null }
-  | { kind: 'bulk' };
+  | { kind: 'bulk' }
+  | { kind: 'bulk_action'; action: 'archive' | 'restore' }
+  | { kind: 'cleanup' };
 
 const PAGE_SIZE = 25;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
 const REAUTH_ACTIONS: Record<string, string> = {
   terminate_attempt: 'TERMINATE ATTEMPT',
   revoke_certificate: 'REVOKE CERTIFICATE',
+  detach_members: 'DETACH MEMBERS',
 };
 
 function formatField(value: ResourceRow['fields'][string], limit?: number): string {
@@ -127,12 +130,25 @@ export default function PanelResources() {
             <option value="archived">{t('rc_state_archived', 'Archived')}</option>
           </select>
         )}
+        {selected.length > 0 && spec?.archivable && <>
+          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'bulk_action', action: 'archive' })}>
+            {t('rc_bulk_archive', 'Archive selected ({n})').replace('{n}', String(selected.length))}
+          </button>
+          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'bulk_action', action: 'restore' })}>
+            {t('rc_bulk_restore', 'Restore selected ({n})').replace('{n}', String(selected.length))}
+          </button>
+        </>}
         {selected.length > 0 && (
           <button type="button" className="btn danger" onClick={() => setDialog({ kind: 'bulk' })}>
             {t('rc_bulk_delete', 'Delete selected ({n})').replace('{n}', String(selected.length))}
           </button>
         )}
         <button type="button" className="btn secondary" onClick={() => setGlobalSearch(true)}>{t('next10_global_search')}</button>
+        {user?.is_superuser && (
+          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'cleanup' })}>
+            {t('rc_orphan_media', 'Orphan Media Cleanup')}
+          </button>
+        )}
       </div>
 
       {globalSearch && <GlobalResourceSearch onClose={() => setGlobalSearch(false)}
@@ -234,6 +250,10 @@ export default function PanelResources() {
         onClose={() => setDialog(null)} onDone={() => done(t('rc_saved', 'Saved.'))} />}
       {dialog?.kind === 'bulk' && <BulkDialog resource={resource} ids={selected} onClose={() => setDialog(null)}
         onDone={(n) => done(t('rc_bulk_done', '{n} deleted. Retained records are listed in the review.').replace('{n}', String(n)))} />}
+      {dialog?.kind === 'bulk_action' && <BulkActionDialog resource={resource} ids={selected} action={dialog.action} onClose={() => setDialog(null)}
+        onDone={(n) => done(t('rc_bulk_action_done', '{n} records updated.').replace('{n}', String(n)))} />}
+      {dialog?.kind === 'cleanup' && <MediaCleanupDialog onClose={() => setDialog(null)}
+        onDone={(n) => done(t('rc_cleanup_done', '{n} orphaned files cleaned.').replace('{n}', String(n)))} />}
     </div>
   );
 }
@@ -630,3 +650,100 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
     </>}
   </Modal>;
 }
+
+function BulkActionDialog({ resource, ids, action, onClose, onDone }: {
+  resource: string; ids: number[]; action: 'archive' | 'restore'; onClose: () => void; onDone: (n: number) => void;
+}) {
+  const { t } = useLang();
+  const [reason, setReason] = useState('');
+  const { busy, error, run } = useSubmit();
+  const title = action === 'archive' ? t('rc_archive', 'Archive') : t('rc_restore', 'Restore');
+  const ready = reason.trim().length >= 10 && !busy;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    let updated = 0;
+    run(async () => {
+      const res = await Resources.bulkAction(resource, { ids, action, reason: reason.trim() });
+      updated = res.count;
+    }, () => onDone(updated), t('error'));
+  };
+  return <Modal open title={title} subtitle={t('rc_bulk_selected', '{n} selected').replace('{n}', String(ids.length))}
+    onClose={() => !busy && onClose()} maxWidth={480}
+    footer={<>
+      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+      <button type="submit" form="rc-bulk-action" className="btn primary" disabled={!ready}>{busy ? t('pt_processing') : title}</button>
+    </>}>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form id="rc-bulk-action" className="pt-deletion-form" onSubmit={submit}>
+      <ReasonField id="rc-bulk-action-reason" value={reason} onChange={setReason} />
+    </form>
+  </Modal>;
+}
+
+function MediaCleanupDialog({ onClose, onDone }: { onClose: () => void; onDone: (n: number) => void }) {
+  const { t } = useLang();
+  const [scan, setScan] = useState<Awaited<ReturnType<typeof Resources.mediaCleanupScan>>>();
+  const [loadError, setLoadError] = useState('');
+  const [reason, setReason] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, error, run } = useSubmit();
+  const phrase = 'CLEANUP ORPHAN MEDIA';
+
+  useEffect(() => {
+    let active = true;
+    Resources.mediaCleanupScan()
+      .then((res) => { if (active) { setScan(res); setLoadError(''); } })
+      .catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
+    return () => { active = false; };
+  }, [t]);
+
+  const ready = Boolean(scan && scan.eligible > 0 && confirmation === phrase && password && reason.trim().length >= 10 && !busy);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    let deleted = 0;
+    run(async () => {
+      const res = await Resources.mediaCleanupExecute({ reason: reason.trim(), confirmation, password });
+      deleted = res.deleted;
+    }, () => onDone(deleted), t('error')).finally(() => setPassword(''));
+  };
+
+  return <Modal open title={t('rc_orphan_media', 'Orphan Media Cleanup')} onClose={() => !busy && onClose()} maxWidth={600}
+    footer={<>
+      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+      <button type="submit" form="rc-media-cleanup" className="btn danger" disabled={!ready}>
+        {busy ? t('pt_processing') : t('rc_cleanup_execute', 'Delete orphan media')}
+      </button>
+    </>}>
+    {!scan && !loadError && <p role="status">{t('loading')}</p>}
+    {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
+    {scan && <>
+      <dl className="pt-preview">
+        <dt>{t('rc_cleanup_scanned', 'Scanned files')}</dt><dd>{scan.scanned}</dd>
+        <dt>{t('rc_cleanup_eligible', 'Eligible orphans')}</dt><dd className="is-safe">{scan.eligible} ({Math.round(scan.eligible_bytes / 1024)} KB)</dd>
+        <dt>{t('rc_cleanup_referenced', 'Referenced in DB')}</dt><dd>{scan.referenced}</dd>
+        <dt>{t('rc_cleanup_protected', 'Protected (grace window)')}</dt><dd>{scan.protected}</dd>
+        <dt>{t('rc_cleanup_uncertain', 'Uncertain (skipped)')}</dt><dd>{scan.uncertain}</dd>
+      </dl>
+      {scan.samples.eligible.length > 0 && <ul className="rc-deps">
+        {scan.samples.eligible.slice(0, 15).map((path) => (
+          <li key={path} className="rc-dep"><span className="rc-dep__name small">{path}</span></li>
+        ))}
+      </ul>}
+      {scan.eligible > 0 ? (
+        <form id="rc-media-cleanup" className="pt-deletion-form" onSubmit={submit}>
+          <ReasonField id="rc-cleanup-reason" value={reason} onChange={setReason} />
+          <label htmlFor="rc-cleanup-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', phrase)}</label>
+          <input id="rc-cleanup-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
+          <label htmlFor="rc-cleanup-password">{t('pt_delete_password', 'Current password')}</label>
+          <input id="rc-cleanup-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </form>
+      ) : (
+        <Alert tone="info">{t('rc_cleanup_none', 'No eligible orphaned media files found.')}</Alert>
+      )}
+    </>}
+  </Modal>;
+}
+

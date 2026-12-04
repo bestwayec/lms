@@ -1942,6 +1942,21 @@ export const Resources = {
   }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords })),
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
     api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
+  bulkAction: (key: string, payload: { ids: number[]; action: 'archive' | 'restore' | 'transfer'; owner_id?: number; reason: string }) =>
+    api<{ action: string; count: number; succeeded_ids: number[]; skipped: { id: number; reason: string; detail?: string }[] }>(
+      `${rcBase(key)}/bulk-action/`,
+      postJson(payload),
+    ),
+  mediaCleanupScan: () => api<{
+    dry_run: boolean; scanned: number; eligible: number; eligible_bytes: number; referenced: number;
+    protected: number; uncertain: number; deleted: number; truncated: boolean;
+    samples: { eligible: string[]; uncertain: string[]; errors: string[] };
+  }>('/api/v1/panel/media-cleanup/'),
+  mediaCleanupExecute: (payload: { min_age_days?: number; limit?: number; reason: string; confirmation: string; password: string }) =>
+    api<{ dry_run: boolean; deleted: number; errors: number; samples: { eligible: string[]; uncertain: string[]; errors: string[] } }>(
+      '/api/v1/panel/media-cleanup/',
+      postJson(payload),
+    ),
 };
 
 export const Panel = {
@@ -2072,6 +2087,14 @@ export const Panel = {
     api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
   permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  retireServiceAccount: (
+    id: number,
+    payload: { replacement_email?: string; reason: string; confirmation: string; password: string },
+  ) =>
+    api<{ retired_user_id: number; replacement_user_id?: number | null; deactivated: boolean; revoked_sessions?: number }>(
+      `/api/v1/panel/users/${id}/retire-service-account/`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   setStatus: (id: number | string, status: string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, {
       method: 'POST',

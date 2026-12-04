@@ -67,6 +67,7 @@ HISTORY = frozenset({
     "arena.tournamentparticipant", "games.usergamescore", "games.usergamecompletion",
     "games.userbadge", "games.userchallenge", "vocabulary.grammarattempt",
     "vocabulary.studentwordmistake", "accounts.educationalxpevent",
+    "tests.rashcalibration", "tests.rashresultrevision",
     "weekly_reports.weeklystudentreport", "weekly_reports.weeklygroupreport",
     "weekly_reports.weeklyreportdelivery",
 })
@@ -188,7 +189,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("status", "archived", "active"), owner_field="teacher",
         editable=("name", "description", "max_students"), editor_route="/groups/manage/{id}",
         creatable=True, create_integer_fields=("teacher_id",),
-        select_related=("teacher",), actions=("unlink_telegram",), guard=_group_guard,
+        select_related=("teacher",), actions=("unlink_telegram", "detach_members"), guard=_group_guard,
     ),
     ResourceSpec(
         "centers", "organizations.LearningCenter", "name", ("name", "slug", "phone"),
@@ -224,8 +225,8 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "tests", "tests.Test", "title", ("title", "created_by__email"),
         ("status", "subject", "exam_type", "created_by", "created_at"),
-        owner_field="created_by", editor_route="/panel/tests/{id}/edit", guard=_test_guard,
-        select_related=("created_by",),
+        owner_field="created_by", editable=("title", "description", "time_limit_minutes"),
+        editor_route="/panel/tests/{id}/edit", guard=_test_guard, select_related=("created_by",),
     ),
     ResourceSpec(
         "questions", "tests.Question", "text", ("text",), ("test", "question_type", "position"),
@@ -234,7 +235,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "exam_templates", "tests.ExamScoringProfile", "name", ("name", "version"),
         ("version", "is_active", "is_verified", "created_at"),
-        archive=ArchiveRule("is_active", False, True),
+        editable=("name", "is_active"), archive=ArchiveRule("is_active", False, True),
     ),
     ResourceSpec(
         "assignments", "courses.Homework", "title", ("title", "group__name"),
@@ -276,6 +277,11 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         ("channel", "status", "notification_type", "created_at"), select_related=("recipient",),
     ),
     ResourceSpec(
+        "outbox_messages", "notifications.OutboxMessage", "event", ("event", "dedup_key", "recipient__email"),
+        ("status", "attempts", "next_attempt_at", "sent_at"), select_related=("recipient",),
+        superuser_only=True,
+    ),
+    ResourceSpec(
         "telegram_members", "courses.ClassroomTelegramMember", "telegram_user_id", ("group__name",),
         ("group", "status", "user", "last_event_at"), select_related=("group", "user"),
     ),
@@ -303,6 +309,51 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         superuser_only=True,
     ),
     ResourceSpec(
+        "rash_packages", "tests.RashExamPackage", "identifier", ("identifier", "test__title"),
+        ("subject", "mode", "revision", "review_confirmed", "superseded_at"),
+        editable=("distribution_confirmed", "classroom_distribution_confirmed"),
+        select_related=("test",), editor_route="/panel/rash", superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_calibrations", "tests.RashCalibration", "version", ("version", "package__identifier"),
+        ("subject", "status", "model_type", "eligible_count", "synthetic", "approved_at"),
+        select_related=("package",), editor_route="/panel/rash", superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_revisions", "tests.RashResultRevision", "state", ("result__student__email", "level"),
+        ("state", "scoring_tier", "score", "level", "theta", "created_at"),
+        select_related=("result", "result__student"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_imports", "tests.RashImportRecord", "filename", ("filename", "source_format"),
+        ("mode", "status", "dry_run", "created_at"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "conversion_jobs", "tests.ConversionJob", "subject", ("subject", "mode", "owner__email"),
+        ("status", "mode", "completed_sources", "total_sources", "owner", "created_at"),
+        owner_field="owner", select_related=("owner",),
+    ),
+    ResourceSpec(
+        "weekly_group_reports", "weekly_reports.WeeklyGroupReport", "period_label", ("group__name", "period_label"),
+        ("group", "version", "is_current", "is_stale", "stale_reason", "generated_at"),
+        select_related=("group",), superuser_only=True,
+    ),
+    ResourceSpec(
+        "weekly_student_reports", "weekly_reports.WeeklyStudentReport", "period_label", ("student__email", "period_label"),
+        ("student", "version", "is_current", "is_stale", "stale_reason", "generated_at"),
+        select_related=("student",), superuser_only=True,
+    ),
+    ResourceSpec(
+        "arena_rooms", "arena.ArenaRoom", "room_code", ("room_code", "player1__email", "player2__email"),
+        ("status", "mode", "player1", "player2", "created_at"),
+        select_related=("player1", "player2"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "attendance_sessions", "attendance.AttendanceSession", "title", ("title", "group__name", "teacher__email"),
+        ("group", "teacher", "lesson_date", "status"),
+        owner_field="teacher", select_related=("group", "teacher"), superuser_only=True,
+    ),
+    ResourceSpec(
         "plans", "payments.SubscriptionPlan", "name", ("name", "plan_type"),
         ("plan_type", "is_active", "is_public", "price_monthly"),
         archive=ArchiveRule("is_active", False, True, {"is_public": False}),
@@ -326,37 +377,65 @@ def _unlink_telegram(group, actor, reason: str) -> dict[str, Any]:
     return {"previous_chat": previous, "presence_rows_removed": removed}
 
 
+def _detach_members_available(group) -> bool:
+    return group.students.exists()
+
+
+def _detach_members(group, actor, reason: str) -> dict[str, Any]:
+    count = group.students.count()
+    group.students.clear()
+    return {"detached_members": count}
+
+
 def _attempt_is_active(attempt):
     return attempt.status == attempt.Status.IN_PROGRESS and not attempt.voided_at
 
 
 def _terminate_attempt(attempt, actor, reason):
     from django.utils import timezone
+    from apps.tests.reconciliation import reconcile_academic_change
 
     attempt.status = attempt.Status.CANCELLED
     attempt.voided_at = timezone.now()
     attempt.void_reason = reason
     attempt.is_passed = False
     attempt.save(update_fields=["status", "voided_at", "void_reason", "is_passed"])
-    return {"test_id": attempt.test_id, "student_id": attempt.student_id}
+    reconcile = reconcile_academic_change(
+        attempt_ids=[attempt.pk],
+        test_ids=[attempt.test_id],
+        student_ids=[attempt.student_id],
+        actor=actor,
+        reason=reason,
+    )
+    return {"test_id": attempt.test_id, "student_id": attempt.student_id, **reconcile}
 
 
 def _revoke_certificate(certificate, actor, reason):
+    from django.utils import timezone
+
     result = certificate.result
     result.certificate_withheld = True
     result.save(update_fields=["certificate_withheld"])
     certificate.status = certificate.Status.REVOKED
-    certificate.save(update_fields=["status"])
+    certificate.revoked_at = timezone.now()
+    certificate.revoked_by = actor
+    certificate.revocation_reason = reason[:500]
+    certificate.save(update_fields=["status", "revoked_at", "revoked_by", "revocation_reason"])
     return {"certificate_number": certificate.certificate_number, "result_id": result.pk}
 
 
 #: name -> (available(obj), run(obj, actor, reason)); every run is audited by ``run_action``.
 ACTIONS: dict[str, tuple[Callable[[Any], bool], Callable[[Any, Any, str], dict[str, Any]]]] = {
     "unlink_telegram": (_unlink_telegram_available, _unlink_telegram),
+    "detach_members": (_detach_members_available, _detach_members),
     "terminate_attempt": (_attempt_is_active, _terminate_attempt),
     "revoke_certificate": (lambda obj: obj.status != obj.Status.REVOKED, _revoke_certificate),
 }
-REAUTH_ACTIONS = {"terminate_attempt": "TERMINATE ATTEMPT", "revoke_certificate": "REVOKE CERTIFICATE"}
+REAUTH_ACTIONS = {
+    "terminate_attempt": "TERMINATE ATTEMPT",
+    "revoke_certificate": "REVOKE CERTIFICATE",
+    "detach_members": "DETACH MEMBERS",
+}
 
 
 def run_action(spec: ResourceSpec, obj, actor, name: str, *, reason: str) -> dict[str, Any]:
@@ -875,6 +954,15 @@ def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reaso
     except DjangoValidationError as exc:
         raise ResourceError("; ".join(f"{k}: {' '.join(v)}" for k, v in exc.message_dict.items())) from exc
     obj.save()
+    if spec.key == "manual_results":
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        reconcile_academic_change(
+            student_ids=[obj.student_id],
+            test_ids=[obj.test_id] if obj.test_id else None,
+            actor=actor,
+            reason=reason,
+        )
     _audit(actor, obj, spec, "edit", reason, changes={k: [str(a)[:200], str(b)[:200]] for k, (a, b) in changes.items()})
     return obj
 
@@ -908,6 +996,15 @@ def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     except DjangoValidationError as exc:
         raise ResourceError("; ".join(f"{k}: {' '.join(v)}" for k, v in exc.message_dict.items())) from exc
     obj.save()
+    if spec.key == "manual_results":
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        reconcile_academic_change(
+            student_ids=[obj.student_id],
+            test_ids=[obj.test_id] if obj.test_id else None,
+            actor=actor,
+            reason=reason,
+        )
     _audit(actor, obj, spec, "create", reason)
     return obj
 
@@ -988,9 +1085,20 @@ def delete(spec: ResourceSpec, obj, actor, *, reason: str, exam_records=False, a
         if not permitted:
             raise ResourceError(message, code="blocked", status=409)
         return plan
+    manual_scope = (obj.student_id, obj.test_id) if spec.key == "manual_results" else None
     counts = {d["model"]: d["count"] for d in plan["dependencies"]}
     _audit(actor, obj, spec, "permanent_delete", reason, dependencies=counts, effects=plan.get("effects", {}))
     collector.delete()
+    if manual_scope is not None:
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        sid, tid = manual_scope
+        reconcile_academic_change(
+            student_ids=[sid],
+            test_ids=[tid] if tid else None,
+            actor=actor,
+            reason=reason,
+        )
     plan.pop("review_token", None)
     return plan
 
@@ -1062,3 +1170,37 @@ def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archi
             continue
         deleted.append(pk)
     return {"deleted": len(deleted), "deleted_ids": deleted, "retained": retained}
+
+
+def bulk_action(
+    spec: ResourceSpec,
+    ids: list[int],
+    actor,
+    *,
+    action: str,
+    reason: str,
+    owner_id: int | None = None,
+) -> dict[str, Any]:
+    """Perform audited bulk archive, restore, or ownership transfer across selected IDs."""
+    if action not in ("archive", "restore", "transfer"):
+        raise ResourceError("Bulk action must be 'archive', 'restore', or 'transfer'.")
+    if action == "transfer":
+        if not spec.owner_field:
+            raise ResourceError("This resource has no owner.", code="not_transferable")
+        if owner_id is None:
+            raise ResourceError("Choose the new owner.")
+    elif spec.archive is None and spec.key != "tests":
+        raise ResourceError("This resource cannot be archived.", code="not_archivable")
+
+    succeeded: list[int] = []
+    skipped: list[dict[str, Any]] = []
+    for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
+        try:
+            if action in ("archive", "restore"):
+                set_archived(spec, obj, actor, archived=(action == "archive"), reason=reason)
+            else:
+                transfer(spec, obj, actor, owner_id, reason=reason)
+            succeeded.append(obj.pk)
+        except ResourceError as exc:
+            skipped.append({"id": obj.pk, "reason": exc.code, "detail": str(exc)})
+    return {"action": action, "count": len(succeeded), "succeeded_ids": succeeded, "skipped": skipped}
