@@ -68,7 +68,7 @@ export function clearTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
   // Isolate account sessions on shared devices: scrub cached exam drafts, answers, highlights & notes on logout.
-  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'exam_queue_', 'writing_studio_draft_', 'rash-builder-draft:'];
+  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'cd-queue:', 'grandec_attempt_', 'tma_pending_', 'exam_queue_', 'writing_studio_draft_', 'rash-builder-draft:'];
   for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
     if (!store) continue;
     try {

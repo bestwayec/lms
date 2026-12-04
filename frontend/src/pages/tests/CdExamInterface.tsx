@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Flag, LayoutGrid, ChevronLeft, Highlighter, FileText, CheckCircle2, X } from 'lucide-react';
 import { useLang } from '../../i18n/LangContext';
+import { useAuth } from '../../auth/authState';
 import { Tests as TestsApi } from '../../lib/api';
 import AutoGrow from '../../components/AutoGrow';
 import { useAnswerQueue, type SavePayload } from '../../lib/useAnswerQueue';
@@ -138,6 +139,7 @@ function sectionDeadline(attemptId: number, section: CdSection): number | null {
  */
 export default function CdExamInterface({ attempt, miniApp = false }: { attempt: CdAttempt; miniApp?: boolean }) {
   const { t } = useLang();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const attemptId = String(attempt.id);
   const backPath = miniApp ? '/tma/?tab=tests' : '/tests';
@@ -148,6 +150,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
 
   const send = useCallback((payload: SavePayload) => TestsApi.saveAnswer(attemptId, payload), [attemptId]);
   const queue = useAnswerQueue(attemptId, send, {
+    userId: user?.id,
     initialRevision: attempt.last_revision || 0,
     initialSessionToken: attempt.session_token || '',
   });
@@ -155,7 +158,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
     try {
       const res = await TestsApi.takeoverSession(attemptId);
       if (res?.session_token) {
-        queue.setSessionToken(res.session_token);
+        queue.takeOver(res.session_token, res.last_revision ?? 0);
         await queue.flush();
       }
     } catch {

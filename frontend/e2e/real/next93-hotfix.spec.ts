@@ -132,10 +132,18 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   await studentPage.getByRole('button', { name: 'Second option' }).click();
   await studentPage.getByRole('button', { name: 'Next question' }).click();
   await expect(studentPage.getByText('Sample examination question number 2?', { exact: false })).toBeVisible();
+  let releaseSave = () => {};
+  const delayedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+  const answerUrl = `**/api/tests/attempts/${attempt}/save-answer/`;
+  await studentPage.route(answerUrl, async (route) => {
+    await delayedSave;
+    await route.continue();
+  });
   await studentPage.getByRole('button', { name: 'Second option' }).click();
   await expect(studentPage.getByText(/2\/2/).first()).toBeVisible();
   await studentPage.getByRole('button', { name: 'Finish test', exact: true }).click();
   await studentPage.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  releaseSave();
   await expect.poll(async () => {
     const list = await (await request.get(`${api}/api/v1/school/student/homeworks/`, { headers: S })).json();
     const match = list.results.find((entry: { id: number }) => entry.id === assignment);
