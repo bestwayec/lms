@@ -285,6 +285,7 @@ test('teacher splits a JSON review and restores a saved Studio draft on mobile',
   for (let i = 0; i < 'First stem? '.length; i += 1) await stem.press('ArrowRight');
   await extracted.getByRole('button', { name: 'Split question' }).click();
   await expect(extracted.locator('summary')).toHaveText(['#27 First stem?', '#28 Second stem?']);
+  expect(await extracted.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   await expect(page.getByText('Review draft is saved on the server', { exact: true })).toBeVisible();
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'json-after-split-390.png'), fullPage: true });
   await extracted.getByRole('button', { name: 'Merge with next question' }).click();
