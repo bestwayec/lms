@@ -256,7 +256,7 @@ class RaschEngine:
         }
 
     @classmethod
-    @transaction.atomic
+    @transaction.atomic(savepoint=False)
     def evaluate_attempt_rasch(
         cls,
         attempt: Any,
@@ -271,6 +271,10 @@ class RaschEngine:
         ``rasch_grade`` is always a short code ("A+" … "Fail", or "" when no
         grade may be given) that fits the varchar(10) columns; whether it is an
         official or a practice result lives in ``mode`` (never in the code).
+
+        Submission already owns the transaction. Counter failures must roll
+        back the whole grade, so this method does not need a nested savepoint.
+        Standalone callers still get an atomic transaction and the row locks.
         """
         from apps.tests.rash_architecture import is_english_assessment
         from apps.tests.models import Question
