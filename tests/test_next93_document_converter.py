@@ -52,7 +52,7 @@ def docx(text):
     ("text.pdf", digital_pdf(1, 2), 2),
     ("exam.docx", docx(exam_text(count=3)), 3),
     ("large-exam.pdf", digital_pdf(15, 8), 120),
-    ("limit-exam.pdf", digital_pdf(60, 1), 60),
+    ("limit-exam.pdf", digital_pdf(200, 1), 200),
 ])
 def test_documents_use_smart_builder_blocks_and_keep_last_page(name, data, expected):
     result = convert_document_to_test_data(data, name, "application/octet-stream", "english")
@@ -65,7 +65,7 @@ def test_documents_use_smart_builder_blocks_and_keep_last_page(name, data, expec
 
 def test_out_of_range_document_fails_explicitly():
     with pytest.raises(StudioError, match="pdf_too_many_pages"):
-        convert_document_to_test_data(digital_pdf(61, 1), "big.pdf", "application/pdf")
+        convert_document_to_test_data(digital_pdf(201, 1), "big.pdf", "application/pdf")
 
 
 def test_scanned_pdf_is_rasterized_and_recognition_returns_builder_blocks():

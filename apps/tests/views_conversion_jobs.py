@@ -20,6 +20,7 @@ from apps.payments.ai_quota import consume_feature_cap, refund_feature_cap
 from apps.essays.ocr import OCRValidationError, normalize_image, validate_image_bytes
 from apps.tests.ai_converter import CONVERTER_MODES, DOCUMENT_FORMATS, IMAGE_FORMATS, MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES
 from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES
+from apps.tests.import_extract import MAX_PDF_PAGES
 from apps.tests.models import ConversionJob, ConversionSource
 from apps.tests.studio_service import MAX_BLOCKS, MAX_OPTIONS, MAX_QUESTIONS, StudioError, normalize_blocks
 from apps.tests.tasks import ACTIVE_STATES, enqueue_conversion
@@ -270,7 +271,7 @@ def converter_source_preview_view(request, job_id, source_id, page):
     source = get_object_or_404(ConversionSource, job_id=job_id, job__owner=request.user, pk=source_id)
     if source.content is None:
         return Response({"code": "source_expired"}, status=410)
-    if not 1 <= page <= 60:
+    if not 1 <= page <= MAX_PDF_PAGES:
         return Response({"code": "page_out_of_range"}, status=400)
     content = bytes(source.content)
     suffix = Path(source.filename).suffix.lower()

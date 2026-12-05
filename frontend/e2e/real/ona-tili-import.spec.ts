@@ -131,7 +131,9 @@ for (const teacherWidth of [1280, 360]) {
     await sp.goto('/my-homework');
     const card = homeworkCard(sp, title);
     await card.getByRole('button', { name: /Boshlash/ }).click();
-    await sp.getByRole('button', { name: /Testni boshlash|Davom ettirish/ }).first().click();
+    await expect(sp.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(sp).toHaveURL(/\/tests\/\d+/);
+    await sp.getByRole('button', { name: 'Testni boshlash', exact: true }).click();
     const practice = sp.getByRole('button', { name: /mashq|practice/i });
     await practice.click();
     // Studio tests have section/part structure and run on the CD/BMB kiosk engine (by design, any subject).

@@ -265,3 +265,37 @@ def test_schema_json_runs_through_durable_teacher_review_and_preserves_keys():
 
     with pytest.raises(StudioError, match="json_studio_layout_unsupported"):
         convert_document_to_test_data(json.dumps(payload).encode(), "exam.json", "application/json")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_conversion_job_checkpoints_two_hundred_digital_pages():
+    import shutil
+
+    cache.clear()
+    owner = User.objects.create_user(email="converter-capacity@example.test", role="teacher")
+    client = APIClient()
+    client.force_authenticate(owner)
+    with (
+        patch("apps.tests.views_conversion_jobs.consume_feature_cap", return_value=(True, None)),
+        patch("apps.tests.views_conversion_jobs.enqueue_conversion"),
+        patch("apps.tests.tasks.enqueue_conversion"),
+    ):
+        created = client.post(URL, {"request_key": str(uuid.uuid4()), "mode": "quick",
+                                   "file": SimpleUploadedFile("exam.pdf", digital_pdf(200, 1))}, format="multipart")
+        assert created.status_code == 202
+        job_id = created.data["id"]
+        job = f"{URL}{job_id}/"
+        process_conversion_source(job_id)
+        checkpoint = client.get(job).data
+        assert checkpoint["sources"][0]["completed_pages"] == 200
+        process_conversion_source(job_id)
+        process_conversion_source(job_id)
+    result = client.get(job).data
+    assert result["status"] == "complete"
+    assert result["output"]["questions_count"] == 200
+    assert result["output"]["blocks"][-1]["questions"][-1]["source_page"] == 200
+    source_id = result["sources"][0]["id"]
+    if shutil.which("pdftoppm"):
+        preview = client.get(f"{job}sources/{source_id}/pages/200/")
+        assert preview.status_code == 200 and preview.content.startswith(b"\xff\xd8")
+    assert client.get(f"{job}sources/{source_id}/pages/201/").status_code == 400

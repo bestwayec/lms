@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_ZIP_ENTRIES = 2000
 MAX_ZIP_EXPANDED_BYTES = 60 * 1024 * 1024
-MAX_PDF_PAGES = 60
+MAX_PDF_PAGES = 200
 MAX_SHEET_ROWS = 2000
 MAX_SHEET_COLUMNS = 64
 MIN_TEXT_CHARS_PER_PAGE = 25
@@ -427,7 +427,7 @@ def _numbered_columns(text: str) -> str | None:
     return "\n".join([*before, *left, *right])
 
 
-def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
+def read_pdf_pages(data: bytes, *, layout=False, text_limit=None) -> list[tuple[str, bool]]:
     from pypdf import PdfReader
 
     try:
@@ -438,8 +438,12 @@ def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
         if len(pages) > MAX_PDF_PAGES:
             raise ImportError_("pdf_too_many_pages", limit=MAX_PDF_PAGES)
         result = []
+        text_size = 0
         for page in pages:
             text = page.extract_text() or ""
+            text_size += len(text) + 1
+            if text_limit is not None and text_size > text_limit:
+                raise ImportError_("import_text_too_long", limit=text_limit)
             if layout and len(text.strip()) >= MIN_TEXT_CHARS_PER_PAGE:
                 positioned = page.extract_text(extraction_mode="layout") or ""
                 text = _numbered_columns(positioned) or text
@@ -452,7 +456,9 @@ def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
 
 
 def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False, layout=False) -> Extracted:
-    pages = read_pdf_pages(data, layout=layout)
+    from apps.tests.studio_parser import MAX_TEXT_CHARS
+
+    pages = read_pdf_pages(data, layout=layout, text_limit=MAX_TEXT_CHARS if layout else None)
     texts = [text for text, _ in pages]
     scanned = [
         index for index, (text, has_content) in enumerate(pages)

@@ -40,6 +40,8 @@
 
 - Recovered remote checkpoint `4e8842b2b77a26cc0fbf617dfd4816225e73e467` with green CI and Security. Extended the owner Resource Center to create centers, branches, courses, modules and lessons. The focused Django lifecycle verifies creation, edits, permanent removal and audit history.
 
+- Verified 200-page digital PDF jobs using the existing text, question and byte limits. The regression checks page checkpoints, review provenance and the last-page preview. Four simultaneous trials independently extracted every question and supplied key.
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.
