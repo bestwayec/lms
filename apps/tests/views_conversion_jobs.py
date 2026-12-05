@@ -302,3 +302,28 @@ def converter_source_preview_view(request, job_id, source_id, page):
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@api_view(["GET"])
+@permission_classes([IsStudioTeacher])
+@throttle_classes([ConversionPreviewThrottle])
+def converter_diagram_view(request, job_id, source_id, diagram_id):
+    from pypdf.errors import PyPdfError
+
+    from apps.tests.converter_diagrams import image_preview
+
+    source = get_object_or_404(ConversionSource, job_id=job_id, job__owner=request.user, pk=source_id, is_key=False)
+    if source.content is None:
+        return Response({"code": "source_expired"}, status=410)
+    candidates = source.extraction.get("source", {}).get("diagrams", [])
+    candidate = next((row for row in candidates if row["id"] == diagram_id), None)
+    if not candidate:
+        return Response({"code": "diagram_not_found"}, status=404)
+    try:
+        content = image_preview(bytes(source.content), candidate)
+    except (PyPdfError, ValueError, TypeError, IndexError, KeyError, AttributeError, OSError, RecursionError):
+        return Response({"code": "source_preview_failed"}, status=422)
+    response = HttpResponse(content, content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response

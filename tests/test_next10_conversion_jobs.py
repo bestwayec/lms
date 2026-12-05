@@ -299,3 +299,44 @@ def test_conversion_job_checkpoints_two_hundred_digital_pages():
         preview = client.get(f"{job}sources/{source_id}/pages/200/")
         assert preview.status_code == 200 and preview.content.startswith(b"\xff\xd8")
     assert client.get(f"{job}sources/{source_id}/pages/201/").status_code == 400
+
+
+@pytest.mark.django_db(transaction=True)
+def test_digital_diagram_suggests_single_question_and_protects_image_preview():
+    import io
+
+    from PIL import Image
+
+    from tests.test_next93_document_converter import diagram_pdf
+
+    cache.clear()
+    owner = User.objects.create_user(email="converter-diagram@example.test", role="teacher")
+    client = APIClient()
+    client.force_authenticate(owner)
+    with (
+        patch("apps.tests.views_conversion_jobs.consume_feature_cap", return_value=(True, None)),
+        patch("apps.tests.views_conversion_jobs.enqueue_conversion"),
+        patch("apps.tests.tasks.enqueue_conversion"),
+    ):
+        created = client.post(URL, {"request_key": str(uuid.uuid4()), "mode": "quick",
+                                   "file": SimpleUploadedFile("diagram.pdf", diagram_pdf())}, format="multipart")
+        assert created.status_code == 202
+        job_id = created.data["id"]
+        for _ in range(3):
+            process_conversion_source(job_id)
+    payload = client.get(f"{URL}{job_id}/").data
+    assert payload["status"] == "complete"
+    candidates = payload["output"]["source"]["diagrams"]
+    assert [(row["page"], row["suggested_number"]) for row in candidates] == [(1, 1), (2, None)]
+    assert all(len(row["bounds"]) == 4 for row in candidates)
+    assert not any(block.get("image_path") for block in payload["output"]["blocks"])
+    source_id = payload["sources"][0]["id"]
+    path = f"{URL}{job_id}/sources/{source_id}/diagrams/1/"
+    preview = client.get(path)
+    assert preview.status_code == 200
+    assert preview["Cache-Control"] == "private, no-store"
+    with Image.open(io.BytesIO(preview.content)) as review_image:
+        assert review_image.size == (220, 100)
+    other = User.objects.create_user(email="converter-diagram-outsider@example.test", role="teacher")
+    client.force_authenticate(other)
+    assert client.get(path).status_code == 404

@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from apps.essays.ocr import OCRResult
@@ -35,6 +36,20 @@ def digital_pdf(pages, questions_per_page):
     pdf.save()
     return output.getvalue()
 
+
+
+def diagram_pdf():
+    drawing = Image.new("RGB", (220, 100), "white")
+    ImageDraw.Draw(drawing).rectangle((30, 20, 190, 80), outline="black", width=4)
+    document = io.BytesIO()
+    pdf = Canvas(document)
+    for page, count in enumerate((1, 2)):
+        for index, line in enumerate(exam_text(first=1 + page, count=count).splitlines()):
+            pdf.drawString(30, 780 - index * 14, line)
+        pdf.drawImage(ImageReader(drawing), 50, 470, 225, 100)
+        pdf.showPage()
+    pdf.save()
+    return document.getvalue()
 
 def docx(text):
     output = io.BytesIO()

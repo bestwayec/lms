@@ -176,6 +176,12 @@ def convert_document_to_test_data(
 
 def assemble_conversion(file_bytes, filename, *, subject, mode, **extract_options):
     result = import_test_file(file_bytes, filename, **extract_options)
+    if result["source"]["kind"] == "pdf":
+        from apps.tests.converter_diagrams import diagram_candidates
+
+        candidates = diagram_candidates(file_bytes, result["blocks"])
+        if candidates:
+            result["source"]["diagrams"] = candidates
     return {
         **result,
         "test_title": result.get("title") or Path(filename).stem[:200],

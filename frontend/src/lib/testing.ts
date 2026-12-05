@@ -126,13 +126,23 @@ export interface ConvertedQuestion {
   question_type?: string;
 }
 
+export interface ConverterDiagram {
+  id: number;
+  page: number;
+  bounds: [number, number, number, number];
+  suggested_number: number | null;
+}
+
+type ConversionSourceDetails = NonNullable<FileImportResult['source']> & { diagrams?: ConverterDiagram[] };
+
 export interface ConvertedTestResult extends FileImportResult {
   test_title: string;
   reading_passage?: string;
   subject: string;
   questions_count: number;
   questions: ConvertedQuestion[];
-  sources?: NonNullable<FileImportResult['source']>[];
+  source?: ConversionSourceDetails;
+  sources?: ConversionSourceDetails[];
 }
 
 export type ConversionMode = 'auto' | 'quick' | 'ocr' | 'vision';
@@ -167,6 +177,8 @@ export const Conversion = {
     }),
   preview: (job: number, source: number, page: number) =>
     apiBlob(`${conversionPath}${job}/sources/${source}/pages/${page}/`),
+  diagram: (job: number, source: number, diagram: number) =>
+    apiBlob(`${conversionPath}${job}/sources/${source}/diagrams/${diagram}/`),
   path: (job: number, source: number) => `${conversionPath}${job}/sources/${source}/`,
 };
 

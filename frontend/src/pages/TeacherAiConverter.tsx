@@ -266,8 +266,13 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
   const [splitAt, setSplitAt] = useState<{ block: number; question: number; offset: number }>();
   const [uploading, setUploading] = useState<number>();
   const [mediaError, setMediaError] = useState(false);
+  const [selectedDiagramId, setSelectedDiagramId] = useState<number>();
+  const [diagramImage, setDiagramImage] = useState<{ url: string; blob: Blob }>();
   const file = job.sources?.[source];
   const document = output.sources?.[source] || (source === 0 ? output.source : undefined);
+  const diagrams = document?.diagrams ?? [];
+  const selectedDiagram = diagrams.find((item) => item.id === selectedDiagramId);
+  const diagramSourceId = file?.id;
   const canPreview = Boolean(file && /\.(pdf|jpe?g|png|webp)$/i.test(file.filename));
   const review = history[cursor];
   const blocks = review.blocks;
@@ -315,9 +320,23 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [job.id, file, page, canPreview]);
 
+  useEffect(() => {
+    if (!diagramSourceId || !selectedDiagramId) return;
+    let live = true;
+    let url = '';
+    Conversion.diagram(job.id, diagramSourceId, selectedDiagramId).then((blob) => {
+      if (!live) return;
+      url = URL.createObjectURL(blob);
+      setDiagramImage({ url, blob });
+    }).catch(() => { if (live) setMediaError(true); });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [job.id, diagramSourceId, selectedDiagramId]);
+
   function pick(nextSource: number, nextPage = 1) {
     if (nextSource === source && nextPage === page) return;
     setBitmap('');
+    setSelectedDiagramId(undefined);
+    setDiagramImage(undefined);
     setSourceError(false);
     setConfirmPage(false);
     setSource(nextSource);
@@ -461,6 +480,24 @@ ${rows[questionIndex + 1].text.trimStart()}` },
         </div>}
         {canPreview && !sourceError && bitmap && <div className="gx-converter__image"><img src={bitmap} alt={file?.filename} style={{ width: `${zoom}%` }} /></div>}
         {sourceError && <p role="status">{t('next10_preview_failed')}</p>}
+        {diagrams.length > 0 && <label className="gx-converter__subject">{t('rash2_diagrams')}
+          <select value={selectedDiagramId ?? ''} onChange={(event) => {
+            const next = Number(event.currentTarget.value) || undefined;
+            const candidate = diagrams.find((diagram) => diagram.id === next);
+            if (candidate) pick(source, candidate.page);
+            setSelectedDiagramId(next);
+            setDiagramImage(undefined);
+            setMediaError(false);
+          }}>
+            <option value="">{t('rash2_diagram_select')}</option>
+            {diagrams.map((diagram) => <option key={diagram.id} value={diagram.id}>
+              {t('next10_source_page')} {diagram.page} · {diagram.suggested_number ? `#${diagram.suggested_number}` : t('rash2_diagram_review')}
+            </option>)}
+          </select>
+        </label>}
+        {selectedDiagram && diagramImage && <div className="gx-converter__image">
+          <img src={diagramImage.url} alt={t('rash2_diagram_review')} style={{ width: '100%' }} />
+        </div>}
         {file && <button type="button" className="btn secondary sm" onClick={() => {
           void downloadPrivateFile(Conversion.path(job.id, file.id), file.filename).catch(() => setSourceError(true));
         }}>{t('next10_download_source')}</button>}
@@ -497,6 +534,10 @@ ${rows[questionIndex + 1].text.trimStart()}` },
                   event.currentTarget.value = '';
                 }} />
               </label>
+              {selectedDiagram && diagramImage && <button type="button" disabled={editingLocked} className="btn secondary sm"
+                onClick={() => void attachImage(bi, new File([diagramImage.blob], 'reviewed-diagram.jpg', { type: 'image/jpeg' }))}>
+                {t('rash2_diagram_attach')}
+              </button>}
               {block.image_path && <button type="button" disabled={editingLocked} className="btn secondary sm"
                 onClick={() => update({ ...review, blocks: blocks.map((item, index) => index === bi
                   ? { ...item, image_path: '', image_url: '' } : item) })}>

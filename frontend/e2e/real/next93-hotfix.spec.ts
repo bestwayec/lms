@@ -323,3 +323,34 @@ test('teacher splits a JSON review and restores a saved Studio draft on mobile',
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'studio-restored-draft-390.png'), fullPage: true });
   await page.close();
 });
+
+test('teacher attaches a reviewed embedded diagram to the Studio draft', async ({ browser, request }) => {
+  const teacher = await login(request, 'teacher');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, teacher.tokens);
+  await page.goto('/teacher/ai-converter');
+  const buffer = execFileSync(process.env.E2E_PYTHON || 'python', ['-c',
+    'import django, sys; django.setup(); from tests.test_next93_document_converter import diagram_pdf; sys.stdout.buffer.write(diagram_pdf())',
+  ], { cwd: repo, env: { ...process.env, DJANGO_SETTINGS_MODULE: 'config.settings.e2e' } });
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: `Reviewed diagram ${Date.now()}.pdf`, mimeType: 'application/pdf', buffer,
+  });
+  await page.getByRole('button', { name: 'Import questions' }).click();
+  await page.getByLabel('PDF diagrams').selectOption('1');
+  await expect(page.getByRole('img', { name: 'Review required' })).toBeVisible();
+  await page.locator('.gx-converter__extracted summary').first().click();
+  await page.getByRole('button', { name: 'Attach selected diagram to question block' }).click();
+  await expect(page.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
+  await expect(page.getByText('Review draft is saved on the server', { exact: true })).toBeVisible();
+  const screenshotDir = process.env.RASH_QA_SCREENSHOTS;
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'converter-reviewed-diagram-390.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();
+  await expect(page).toHaveURL(/\/teacher\/studio\/\d+\/edit$/);
+  const id = page.url().split('/').at(-2)!;
+  const detailResponse = await request.get(`${api}/api/v1/teacher/studio/tests/${id}/`, { headers: auth(teacher.tokens) });
+  expect(detailResponse.ok()).toBe(true);
+  const detail = await detailResponse.json();
+  expect(detail.test.status).toBe('draft');
+  expect(detail.blocks[0].image_path).toMatch(/^exams\/images\/studio\/.*\.jpg$/);
+  await page.close();
+});
