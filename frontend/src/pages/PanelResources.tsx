@@ -426,7 +426,7 @@ function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: 
           return <label key={name} className="rc-check"><input id={id} type="checkbox" checked={value}
             onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.checked }))} /> {t(`rc_field_${name}`, name)}</label>;
         }
-        const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students'].includes(name);
+        const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students', 'student_seat_limit', 'time_limit_minutes'].includes(name);
         const manual = resource === 'manual_results';
         const optionalReference = manual && ['profile_id', 'test_id'].includes(name);
         const decimal = manual && ['score', 'max_score'].includes(name);

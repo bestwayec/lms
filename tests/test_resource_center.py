@@ -591,3 +591,40 @@ def test_manual_result_keeps_provenance_without_creating_an_attempt(admin, teach
     assert client.get(f"{BASE}/manual_results/{pk}/").data["audit"][0]["action"] == "resource.edit"
     assert _delete(client, "manual_results", pk).status_code == 200
     assert User.objects.filter(pk=student.pk).exists()
+
+
+def test_owner_creates_edits_and_deletes_center_branch_course_and_lessons(admin, teacher, student):
+    client = _client(admin)
+    reason = "Testing the reviewed lifecycle of disposable academic resources"
+
+    def create(resource, fields, status=201):
+        response = client.post(f"{BASE}/{resource}/", {"reason": reason, "fields": fields}, format="json")
+        assert response.status_code == status, response.data
+        return response.data.get("id")
+
+    assert create("centers", {"name": "Wrong role", "owner_id": student.pk}, 400) is None
+    center = create("centers", {"name": "Lifecycle center", "owner_id": admin.pk, "student_seat_limit": 15})
+    branch = create("branches", {"name": "Lifecycle branch", "center_id": center})
+    course = create("courses", {"title": "Lifecycle course", "teacher_id": teacher.pk, "description": "Fixture course"})
+    module = create("modules", {"title": "Lifecycle module", "course_id": course})
+    lesson = create("lessons", {"title": "Lifecycle lesson", "module_id": module, "position": 3})
+    assert create("lessons", {"title": "Invalid lesson", "module_id": 2**80}, 400) is None
+
+    for resource, record, field in [
+        ("centers", center, "name"), ("branches", branch, "name"), ("courses", course, "title"),
+        ("modules", module, "title"), ("lessons", lesson, "title"),
+    ]:
+        updated = client.patch(f"{BASE}/{resource}/{record}/", {
+            "reason": reason, "fields": {field: f"Updated {resource}"},
+        }, format="json")
+        assert updated.status_code == 200, updated.data
+        assert updated.data["title"] == f"Updated {resource}"
+        details = client.get(f"{BASE}/{resource}/{record}/").data
+        assert {event["action"].rsplit(".", 1)[-1] for event in details["audit"]} >= {"create", "edit"}
+
+    for resource, record in [("lessons", lesson), ("modules", module), ("courses", course),
+                             ("branches", branch), ("centers", center)]:
+        removed = _delete(client, resource, record)
+        assert removed.status_code == 200, removed.data
+        assert client.get(f"{BASE}/{resource}/{record}/").status_code == 404
+    assert User.objects.filter(pk__in=(teacher.pk, admin.pk, student.pk)).count() == 3

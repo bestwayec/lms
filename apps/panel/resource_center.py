@@ -197,7 +197,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("is_active", False, True), owner_field="owner",
         owner_roles=("center_admin", "teacher", "admin"),
         editable=("name", "phone", "address", "student_seat_limit"), editor_route="/panel/branches",
-        guard=_center_guard, select_related=("owner",),
+        guard=_center_guard, select_related=("owner",), creatable=True, create_integer_fields=("owner_id",),
     ),
     ResourceSpec(
         "branches", "organizations.CenterBranch", "name", ("name", "branch_code", "region"),
@@ -205,13 +205,14 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("is_active", False, True), owner_field="director",
         owner_roles=("center_admin", "teacher", "admin"),
         editable=("name", "region", "phone", "address"), editor_route="/panel/branches",
-        select_related=("center", "director"),
+        select_related=("center", "director"), creatable=True, create_integer_fields=("center_id",),
     ),
     ResourceSpec(
         "courses", "courses.Course", "title", ("title", "slug", "teacher__email"),
         ("status", "subject", "teacher", "created_at"),
         archive=ArchiveRule("status", "archived", "draft"), owner_field="teacher",
-        editable=("title", "description"), select_related=("teacher",),
+        editable=("title", "description"), select_related=("teacher",), creatable=True,
+        create_integer_fields=("teacher_id",),
     ),
     ResourceSpec(
         "subjects", "courses.Subject", "name", ("name", "slug"), ("is_active", "position", "created_at"),
@@ -250,8 +251,14 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         select_related=("topic", "group"),
     ),
     ResourceSpec(
+        "modules", "courses.Module", "title", ("title", "course__title"), ("course", "position"),
+        editable=("title", "description", "position"), select_related=("course",), creatable=True,
+        create_integer_fields=("course_id",),
+    ),
+    ResourceSpec(
         "lessons", "courses.Lesson", "title", ("title",), ("content_type", "module", "position"),
-        editable=("title",), select_related=("module",),
+        editable=("title", "position"), select_related=("module",), creatable=True,
+        create_integer_fields=("module_id",),
     ),
     ResourceSpec(
         "essay_topics", "essays.EssayTopic", "title", ("title", "category"),
@@ -939,8 +946,10 @@ def _manual_provenance(actor, data):
 
 
 def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reason: str):
+    if not isinstance(data, dict):
+        raise ResourceError("Provide the fields as an object.")
     changes = {}
-    for name, raw in (data or {}).items():
+    for name, raw in data.items():
         if name not in spec.editable:
             raise ResourceError(f"{name}: not editable.")
         value = _coerce(spec.model, name, raw)
@@ -967,26 +976,51 @@ def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reaso
     return obj
 
 
+def _creation_parent(model, raw_id, **filters):
+    if type(raw_id) is not int or not 0 < raw_id < 2**63:
+        return None
+    return model._default_manager.select_for_update().filter(pk=raw_id, **filters).first()
+
+
 def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     if not spec.creatable:
         raise ResourceError("Use the dedicated editor to create this resource.", code="not_creatable")
-    values = {name: _coerce(spec.model, name, raw) for name, raw in (data or {}).items() if name in spec.editable}
+    if not isinstance(data, dict):
+        raise ResourceError("Provide the fields as an object.")
+    values = {name: _coerce(spec.model, name, raw) for name, raw in data.items() if name in spec.editable}
     if spec.key == "manual_results":
         values.update(_manual_provenance(actor, data))
-    if spec.key == "groups":
-        teacher_id = data.get("teacher_id")
-        teacher = User.objects.filter(pk=teacher_id, role=User.Role.TEACHER, is_active=True,
-                                      anonymized_at__isnull=True, is_bot=False).first() if type(teacher_id) is int else None
+    if spec.key in {"groups", "courses"}:
+        teacher = _creation_parent(User, data.get("teacher_id"), role=User.Role.TEACHER, is_active=True,
+                                   anonymized_at__isnull=True, is_bot=False)
         if teacher is None:
             raise ResourceError("Choose an active teacher by ID.")
         values["teacher"] = teacher
-        values["branch_id"] = teacher.branch_id
+        if spec.key == "groups":
+            values["branch_id"] = teacher.branch_id
+    if spec.key == "centers":
+        owner = _creation_parent(User, data.get("owner_id"), role__in=spec.owner_roles,
+                                 is_active=True, anonymized_at__isnull=True, is_bot=False)
+        if owner is None:
+            raise ResourceError("Choose an active center owner by ID.")
+        values["owner"] = owner
+    if spec.key in {"branches", "modules", "lessons"}:
+        from apps.courses.models import Course, Module
+        from apps.organizations.models import LearningCenter
+
+        field, model = {"branches": ("center", LearningCenter), "modules": ("course", Course),
+                        "lessons": ("module", Module)}[spec.key]
+        parent = _creation_parent(model, data.get(f"{field}_id"))
+        if parent is None:
+            raise ResourceError(f"Choose an existing {field} by ID.")
+        values[field] = parent
     obj = spec.model(**values)
     if spec.key == "topics" and data.get("parent_id"):
         parent_id = data.get("parent_id")
-        if type(parent_id) is not int or not spec.model._default_manager.filter(pk=parent_id).exists():
+        parent = _creation_parent(spec.model, parent_id)
+        if parent is None:
             raise ResourceError("parent_id: unknown topic.")
-        obj.parent_id = parent_id
+        obj.parent = parent
     if hasattr(obj, "slug") and not getattr(obj, "slug", ""):
         from django.utils.text import slugify
 
