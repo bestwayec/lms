@@ -378,6 +378,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         "attendance_sessions", "attendance.AttendanceSession", "title", ("title", "group__name", "teacher__email"),
         ("group", "teacher", "lesson_date", "status"),
         owner_field="teacher", select_related=("group", "teacher"), superuser_only=True,
+        editable=("title", "lesson_date"), creatable=True, create_integer_fields=("group_id",),
     ),
     ResourceSpec(
         "plans", "payments.SubscriptionPlan", "name", ("name", "plan_type"),
@@ -979,6 +980,15 @@ def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reaso
             setattr(obj, name, value)
     if not changes:
         return obj
+    if spec.key == "attendance_sessions":
+        if obj.status != obj.Status.DRAFT:
+            raise ResourceError("Only draft attendance sessions can be edited.", code="attendance_closed", status=409)
+        if "lesson_date" in changes:
+            from apps.courses.models import StudentGroup
+
+            group = StudentGroup.objects.select_for_update().get(pk=obj.group_id)
+            if group.attendance_sessions.filter(lesson_date=obj.lesson_date, start_time=obj.start_time).exclude(pk=obj.pk).exists():
+                raise ResourceError("An attendance session already uses this classroom and time.", code="attendance_exists", status=409)
     try:
         obj.full_clean(exclude=None if spec.key == "manual_results" else [f.name for f in obj._meta.fields if f.name not in changes])
     except DjangoValidationError as exc:
@@ -1009,6 +1019,22 @@ def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     if not isinstance(data, dict):
         raise ResourceError("Provide the fields as an object.")
     values = {name: _coerce(spec.model, name, raw) for name, raw in data.items() if name in spec.editable}
+    if spec.key == "attendance_sessions":
+        from apps.attendance.services import create_session
+        from apps.courses.models import StudentGroup
+
+        group = _creation_parent(StudentGroup, data.get("group_id"), teacher__is_active=True, status=StudentGroup.Status.ACTIVE)
+        if group is None or "lesson_date" not in values:
+            raise ResourceError("Choose an active classroom and provide a lesson date.")
+        try:
+            spec.model._meta.get_field("title").clean(values.get("title", ""), None)
+        except DjangoValidationError as exc:
+            raise ResourceError(f"title: {exc.messages[0]}") from exc
+        obj, created = create_session(group=group, teacher=group.teacher, actor=actor, **values)
+        if not created:
+            raise ResourceError("An attendance session already uses this classroom and time.", code="attendance_exists", status=409)
+        _audit(actor, obj, spec, "create", reason)
+        return obj
     if spec.key == "manual_results":
         values.update(_manual_provenance(actor, data))
     if spec.key in {"groups", "courses"}:

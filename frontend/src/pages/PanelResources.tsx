@@ -431,6 +431,7 @@ function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: 
         const manual = resource === 'manual_results';
         const optionalReference = manual && ['profile_id', 'test_id'].includes(name);
         const decimal = manual && ['score', 'max_score'].includes(name);
+        const date = name === 'assessed_on' || name === 'lesson_date';
         return <div key={name} className="rc-field">
           <label htmlFor={id}>{t(`rc_field_${name}`, name.replace(/_/g, ' '))}</label>
           {name === 'criteria' ? <>
@@ -439,9 +440,9 @@ function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: 
             <small id="rc-criteria-hint">{t('next10_criteria_hint')}</small>
           </> : name === 'description'
             ? <textarea id={id} rows={3} value={String(value ?? '')} onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-            : <input id={id} type={name === 'assessed_on' ? 'date' : numeric || decimal ? 'number' : 'text'}
+            : <input id={id} type={date ? 'date' : numeric || decimal ? 'number' : 'text'}
               min={createIntegers.includes(name) ? 1 : 0} step={decimal ? '0.01' : undefined}
-              required={(createIntegers.includes(name) && !optionalReference) || Boolean(manual && !optionalReference)}
+              required={date || (createIntegers.includes(name) && !optionalReference) || Boolean(manual && !optionalReference)}
               value={String(value ?? '')} onChange={(e) => setValues((v) => ({
                 ...v, [name]: numeric && e.target.value ? Number(e.target.value) : e.target.value,
               }))} />}

@@ -54,6 +54,10 @@
 
 - The isolated real HTTP route completed all five cohorts through Daphne with PostgreSQL, Redis and Celery. A maximum of 24 requests overlapped. All 910 learners received the expected result and all 6,370 requests succeeded. [Performance report](RASH_2_0_PERFORMANCE_REPORT.md)
 
+- The Resource Center now uses the canonical attendance service to create registers for active classrooms. The owner can rename or reschedule a draft and permanently remove eligible empty registers after review. The Django test verifies teacher denial, the duplicate-slot guard, audit events, and preservation of finalized attendance. The 390 px browser passed creation, revision and deletion.
+
+- Chemistry, Biology and Law completed real mobile browser workflows from document import through subject-profile selection, classroom assessment, student result, teacher mistakes and Smart Revision. The synthetic assessments remain practice with calibration pending. [Subject matrix](RASH_2_0_SUBJECT_MATRIX.md)
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.

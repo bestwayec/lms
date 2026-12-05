@@ -160,6 +160,103 @@ test('converter imports a text PDF, stays draft until reviewed, then a student t
   await studentPage.close();
 });
 
+for (const subject of ['chemistry', 'biology', 'law']) {
+  test(`${subject} reviewed mock goes from converter to student result and teacher feedback`, async ({ browser, request }) => {
+    const stamp = Date.now();
+    const studentFixture = `student-rash-${subject}-${stamp}`;
+    shell('from apps.accounts.models import User; '
+      + 'u=User.objects.get(email="e2e-platform-admin@example.test"); u.is_superuser=True; '
+      + `u.set_password("${password}"); u.save(); `
+      + 'teacher=User.objects.get(email="e2e-teacher@example.test"); '
+      + `student=User.objects.create_user(email="e2e-${studentFixture}@example.test", password="${password}", role="student", `
+      + 'learning_center=teacher.learning_center, branch=teacher.branch); '
+      + 'student.profile.onboarding_completed=True; student.profile.save(update_fields=["onboarding_completed"])');
+    const owner = await login(request, 'platform-admin');
+    const teacher = await login(request, 'teacher');
+    const student = await login(request, studentFixture);
+    const teacherHeaders = auth(teacher.tokens);
+    const studentHeaders = auth(student.tokens);
+    const title = `Reviewed ${subject} ${stamp}`;
+    const missedQuestion = `${title} second question?`;
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await authenticate(page, teacher.tokens);
+    await page.goto('/teacher/ai-converter');
+    await page.locator('.gx-converter__settings select').nth(0).selectOption(subject);
+    await page.locator('.gx-converter__settings select').nth(1).selectOption('quick');
+    await page.locator('.gx-converter__settings select').nth(2).selectOption('full_mock');
+    await page.locator('input[type=file][multiple]').setInputFiles({
+      name: `${title}.txt`, mimeType: 'text/plain', buffer: Buffer.from(
+        `1. ${title} first question?\nA) Correct option\nB) Incorrect option\nANSWER: A\n`
+        + `2. ${missedQuestion}\nA) Incorrect option\nB) Correct option\nANSWER: B`,
+      ),
+    });
+    await page.getByRole('button', { name: 'Import questions' }).click();
+    await expect(page.locator('.gx-converter__extracted summary')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Open draft in Smart Builder' }).click();
+    await expect(page).toHaveURL(/\/teacher\/studio\/\d+\/edit$/);
+    const testId = page.url().split('/').at(-2)!;
+    const studio = `${api}/api/v1/teacher/studio/tests/${testId}/`;
+    const draftResponse = await request.get(studio, { headers: teacherHeaders });
+    expect(draftResponse.ok()).toBe(true);
+    expect((await draftResponse.json()).test).toMatchObject({ subject, status: 'draft', assessment_category: 'full_mock' });
+    const approval = await request.post(`${api}/api/v1/panel/rash/packages/register/`, {
+      headers: auth(owner.tokens), data: { test_id: Number(testId), confirm_review: true, confirm_distribution: true },
+    });
+    expect(approval.ok(), await approval.text()).toBe(true);
+    const published = page.waitForResponse((response) => response.url().endsWith(`/tests/${testId}/publish/`));
+    await page.getByRole('button', { name: 'Publish', exact: true }).first().click();
+    expect((await published).status()).toBe(200);
+
+    const groupResponse = await request.post(`${api}/api/v1/school/groups/`, {
+      headers: teacherHeaders, data: { name: title, subject },
+    });
+    expect(groupResponse.ok(), await groupResponse.text()).toBe(true);
+    const { id: groupId } = await groupResponse.json();
+    const members = await request.post(`${api}/api/v1/school/groups/${groupId}/members/`, {
+      headers: teacherHeaders, data: { add: [student.user.id] },
+    });
+    expect(members.ok(), await members.text()).toBe(true);
+    const assignment = await request.post(`${studio}assign/`, {
+      headers: teacherHeaders, data: { group_id: groupId, due_at: new Date(Date.now() + 86_400_000).toISOString() },
+    });
+    expect(assignment.status(), await assignment.text()).toBe(201);
+    const { assignment: { id: homeworkId } } = await assignment.json();
+    const started = await request.post(`${api}/api/v1/school/student/homeworks/${homeworkId}/start/`, { headers: studentHeaders });
+    expect(started.ok(), await started.text()).toBe(true);
+    const { attempt_id: attemptId } = await started.json();
+
+    const learner = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await authenticate(learner, student.tokens, 'dark');
+    await learner.goto(`/take/${attemptId}`);
+    await learner.getByRole('button', { name: 'Correct option', exact: true }).click();
+    await learner.getByRole('button', { name: 'Next question' }).click();
+    await learner.getByRole('button', { name: 'Incorrect option', exact: true }).click();
+    await learner.getByRole('button', { name: 'Finish test', exact: true }).click();
+    const submitted = learner.waitForResponse((response) => response.url().endsWith(`/attempts/${attemptId}/submit/`));
+    await learner.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+    expect((await submitted).status()).toBe(200);
+    const resultId = shell('from apps.results.models import Result; '
+      + `print(Result.objects.get(attempt_id=${attemptId}).pk)`);
+    const result = await request.get(`${api}/api/results/${resultId}/detail/`, { headers: studentHeaders });
+    expect(result.ok(), await result.text()).toBe(true);
+    expect((await result.json()).rash_assessment).toMatchObject({ state: 'calibration_pending', objective_raw: 1 });
+    await learner.goto(`/results/${resultId}`);
+    await expect(learner.locator('main')).toContainText(title);
+
+    await page.goto(`/teacher/studio/${testId}/results`);
+    await page.getByRole('button', { name: 'Review answers' }).click();
+    const review = page.getByRole('dialog', { name: 'Review answers' });
+    await expect(review).toContainText(missedQuestion);
+    await expect(review).toContainText('Awarded points 0/1');
+
+    await learner.goto(`/learning?subject=${subject}`);
+    await learner.getByRole('button', { name: 'Start review', exact: true }).click();
+    await expect(learner.locator('.lp-review')).toContainText(missedQuestion);
+    await page.close();
+    await learner.close();
+  });
+}
+
 test('student can switch subject centers on the website and Mini App', async ({ browser, request }) => {
   const student = await login(request, 'student1');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -395,6 +492,52 @@ test('owner creates, edits and permanently removes a center through the mobile R
   await expect(row).toHaveCount(0);
   const response = await request.get(`${api}/api/v1/panel/resources/centers/${id}/`, { headers: auth(owner.tokens) });
   expect(response.status()).toBe(404);
+  await page.close();
+});
+
+test('owner creates, revises and permanently removes an empty attendance register on mobile', async ({ browser, request }) => {
+  const title = `Owner attendance ${Date.now()}`;
+  const groupId = shell('from apps.accounts.models import User; from apps.courses.models import StudentGroup; '
+    + 'u=User.objects.get(email="e2e-platform-admin@example.test"); u.is_superuser=True; '
+    + `u.set_password("${password}"); u.save(); `
+    + 'teacher=User.objects.get(email="e2e-teacher@example.test"); '
+    + `print(StudentGroup.objects.create(name="${title}", teacher=teacher).pk)`);
+  const owner = await login(request, 'platform-admin');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, owner.tokens, 'dark');
+  await page.goto('/panel/resources');
+  await page.getByRole('button', { name: /Attendance Sessions/i }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Classroom ID').fill(groupId);
+  await dialog.getByLabel('Lesson date').fill('2026-10-01');
+  await dialog.getByLabel('Title', { exact: true }).fill(title);
+  await dialog.locator('#rc-edit-reason').fill('Create a disposable attendance register during mobile acceptance.');
+  const created = page.waitForResponse((response) => response.url().endsWith('/resources/attendance_sessions/') && response.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const response = await created;
+  expect(response.status(), await response.text()).toBe(201);
+  const { id } = await response.json();
+  const row = page.getByRole('row').filter({ hasText: title });
+  await row.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await dialog.getByLabel('Lesson date').fill('2026-10-02');
+  await dialog.locator('#rc-edit-reason').fill('Reschedule the disposable draft attendance register.');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText('2026-10-02');
+  await row.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Review deletion' }).click();
+  await expect(dialog.getByText(`DELETE attendance_sessions ${id}`)).toBeVisible();
+  const screenshotDir = process.env.RASH_QA_SCREENSHOTS;
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'owner-attendance-deletion-review-390.png'), fullPage: true });
+  await dialog.locator('#rc-delete-reason').fill('Remove the empty draft attendance register after review.');
+  await dialog.locator('#rc-delete-confirm').fill(`DELETE attendance_sessions ${id}`);
+  await dialog.locator('#rc-delete-password').fill(password);
+  await dialog.getByRole('button', { name: 'Permanently delete' }).click();
+  await expect(row).toHaveCount(0);
+  expect(shell('from apps.courses.models import StudentGroup; from apps.attendance.models import AttendanceSession; '
+    + `print(StudentGroup.objects.filter(pk=${groupId}).exists(), AttendanceSession.objects.filter(pk=${id}).exists())`)).toBe('True False');
   await page.close();
 });
 

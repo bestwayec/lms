@@ -21,6 +21,7 @@ A PostgreSQL run overlapped frontend edits and hit one translation parity failur
 | Scope | Evidence |
 | --- | --- |
 | Owner and teacher browser paths | Real Django and Chromium verified a center lifecycle, private diagram attachment, an independent Studio variant and targeted OCR review at mobile widths. The 360 px Uzbek DOCX journey graded the student 20/20, then the teacher opened the browser report and verified the points awarded to all 20 questions. |
+| Attendance and reviewed subject mocks | 29 Resource Center Django tests passed. The 390 px owner browser created, rescheduled and removed an empty attendance register. Three 390 px journeys for Chemistry, Biology and Law verified import, approved mock publication, classroom start, submission, results, teacher answer review and Smart Revision. |
 | Analytics and Telegram | 42 focused SQLite tests passed with one PostgreSQL-only concurrency test skipped. The cases include historical award handling, classroom authorization for review and export, CSV/XLSX/PDF and the monthly platform query-budget guard. |
 | Upgrade | PostgreSQL 16 migration from v5.6.0 through `tests.0044` preserved the synthetic historical IELTS result and original answer IDs. The inherited authorized Chemistry calibration remained approved. The historical attempt retained an empty objective-award snapshot. |
 | Backend checkpoint | Full local SQLite completed 2,380 tests with 15 skipped and 283 subtests passed during V3. See the draft PR checks for the exact pushed head. |

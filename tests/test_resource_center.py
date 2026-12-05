@@ -630,6 +630,40 @@ def test_owner_creates_edits_and_deletes_center_branch_course_and_lessons(admin,
     assert User.objects.filter(pk__in=(teacher.pk, admin.pk, student.pk)).count() == 3
 
 
+def test_owner_manages_draft_attendance_without_changing_closed_or_unrelated_records(admin, teacher, student):
+    from apps.attendance.models import AttendanceRecord, AttendanceSession
+
+    group = StudentGroup.objects.create(teacher=teacher, name="Disposable attendance group")
+    group.students.add(student)
+    client = _client(admin)
+    url = f"{BASE}/attendance_sessions/"
+    reason = "Verify the owner attendance lifecycle with disposable data"
+    payload = {"reason": reason, "fields": {"group_id": group.pk, "lesson_date": "2026-10-01", "title": "Trial attendance"}}
+    assert _client(teacher).post(url, payload, format="json").status_code == 403
+    created = client.post(url, payload, format="json")
+    assert created.status_code == 201, created.data
+    session = AttendanceSession.objects.get(pk=created.data["id"])
+    assert session.teacher == teacher and session.created_by == admin
+    assert not session.records.exists()
+    assert client.post(url, payload, format="json").status_code == 409
+
+    closed = AttendanceSession.objects.create(group=group, teacher=teacher, lesson_date="2026-10-03", status="finalized")
+    record = AttendanceRecord.objects.create(session=closed, student=student, status="present")
+    assert client.patch(f"{url}{closed.pk}/", {"reason": reason, "fields": {"title": "Invalid edit"}}, format="json").status_code == 409
+    assert _delete(client, "attendance_sessions", closed.pk).status_code == 409
+    payload = {"reason": reason, "fields": {"title": "Renamed attendance", "lesson_date": "2026-10-02"}}
+    updated = client.patch(f"{url}{session.pk}/", payload, format="json")
+    assert updated.status_code == 200, updated.data
+    assert updated.data["title"] == "Renamed attendance"
+    assert {event["action"] for event in client.get(f"{url}{session.pk}/").data["audit"]} >= {"resource.create", "resource.edit"}
+    plan = client.get(f"{url}{session.pk}/delete/").data
+    assert plan["eligible"] is True
+    assert _delete(client, "attendance_sessions", session.pk).status_code == 200
+    assert not AttendanceSession.objects.filter(pk=session.pk).exists()
+    assert group.students.filter(pk=student.pk).exists()
+    assert AttendanceRecord.objects.filter(pk=record.pk).exists()
+
+
 def test_cancel_conversion_stops_worker_checkpoint_before_reviewed_deletion(admin, teacher, student):
     from uuid import uuid4
 
