@@ -173,6 +173,25 @@ def _center_guard(center) -> list[dict[str, Any]]:
     return []
 
 
+
+def _conversion_is_active(job):
+    return job.status in (job.Status.QUEUED, job.Status.RUNNING)
+
+
+def _conversion_guard(job):
+    if _conversion_is_active(job):
+        return [{"code": "active_conversion", "detail": "Cancel this conversion job before deleting it."}]
+    return []
+
+
+def _cancel_conversion(job, actor, reason):
+    previous = job.status
+    job.status = job.Status.CANCELLED
+    job.run_id = None
+    job.expires_at = None
+    job.save(update_fields=["status", "run_id", "expires_at", "updated_at"])
+    return {"previous_status": previous}
+
 def _subject_guard(subject) -> list[dict[str, Any]]:
     from apps.tests.models import Test
 
@@ -338,7 +357,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "conversion_jobs", "tests.ConversionJob", "subject", ("subject", "mode", "owner__email"),
         ("status", "mode", "completed_sources", "total_sources", "owner", "created_at"),
-        owner_field="owner", select_related=("owner",),
+        owner_field="owner", select_related=("owner",), guard=_conversion_guard, actions=("cancel_conversion",),
     ),
     ResourceSpec(
         "weekly_group_reports", "weekly_reports.WeeklyGroupReport", "period_label", ("group__name", "period_label"),
@@ -436,10 +455,12 @@ ACTIONS: dict[str, tuple[Callable[[Any], bool], Callable[[Any, Any, str], dict[s
     "unlink_telegram": (_unlink_telegram_available, _unlink_telegram),
     "detach_members": (_detach_members_available, _detach_members),
     "terminate_attempt": (_attempt_is_active, _terminate_attempt),
+    "cancel_conversion": (_conversion_is_active, _cancel_conversion),
     "revoke_certificate": (lambda obj: obj.status != obj.Status.REVOKED, _revoke_certificate),
 }
 REAUTH_ACTIONS = {
     "terminate_attempt": "TERMINATE ATTEMPT",
+    "cancel_conversion": "CANCEL CONVERSION",
     "revoke_certificate": "REVOKE CERTIFICATE",
     "detach_members": "DETACH MEMBERS",
 }

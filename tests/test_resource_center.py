@@ -628,3 +628,32 @@ def test_owner_creates_edits_and_deletes_center_branch_course_and_lessons(admin,
         assert removed.status_code == 200, removed.data
         assert client.get(f"{BASE}/{resource}/{record}/").status_code == 404
     assert User.objects.filter(pk__in=(teacher.pk, admin.pk, student.pk)).count() == 3
+
+
+def test_cancel_conversion_stops_worker_checkpoint_before_reviewed_deletion(admin, teacher, student):
+    from uuid import uuid4
+
+    from apps.tests.models import ConversionJob, ConversionSource
+    from apps.tests.tasks import _claim, _complete
+
+    job = ConversionJob.objects.create(
+        owner=teacher, request_key=uuid4(), subject="biology", mode="quick", total_sources=1,
+    )
+    source = ConversionSource.objects.create(job=job, position=0, filename="synthetic.txt", content=b"sample", size=6)
+    claimed = _claim(job.pk)
+    assert claimed is not None
+    client = _client(admin)
+    resource = "conversion_jobs"
+    assert _delete(client, resource, job.pk).status_code == 409
+    action = f"{BASE}/{resource}/{job.pk}/actions/cancel_conversion/"
+    data = {"reason": "Cancelling a disposable conversion", "confirmation": f"CANCEL CONVERSION {job.pk}", "password": PASSWORD}
+    assert _client(student).post(action, data, format="json").status_code == 403
+    assert client.post(action, {**data, "password": "incorrect"}, format="json").status_code == 403
+    assert client.post(action, data, format="json").status_code == 200
+    _complete(claimed, source=source, extraction={"questions_count": 1})
+    job.refresh_from_db()
+    source.refresh_from_db()
+    assert job.status == ConversionJob.Status.CANCELLED and job.run_id is None and source.extraction == {}
+    assert _delete(client, resource, job.pk).status_code == 200
+    assert not ConversionSource.objects.filter(pk=source.pk).exists()
+    assert User.objects.filter(pk=teacher.pk).exists()

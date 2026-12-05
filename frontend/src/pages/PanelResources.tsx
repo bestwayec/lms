@@ -25,6 +25,7 @@ const PAGE_SIZE = 25;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T/;
 const REAUTH_ACTIONS: Record<string, string> = {
   terminate_attempt: 'TERMINATE ATTEMPT',
+  cancel_conversion: 'CANCEL CONVERSION',
   revoke_certificate: 'REVOKE CERTIFICATE',
   detach_members: 'DETACH MEMBERS',
 };

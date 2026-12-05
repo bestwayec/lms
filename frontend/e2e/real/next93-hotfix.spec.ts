@@ -354,3 +354,46 @@ test('teacher attaches a reviewed embedded diagram to the Studio draft', async (
   expect(detail.blocks[0].image_path).toMatch(/^exams\/images\/studio\/.*\.jpg$/);
   await page.close();
 });
+
+test('owner creates, edits and permanently removes a center through the mobile Resource Center', async ({ browser, request }) => {
+  shell('from apps.accounts.models import User; '
+    + 'u=User.objects.get(email="e2e-platform-admin@example.test"); u.is_superuser=True; u.is_verified=True; '
+    + `u.set_password("${password}"); u.save()`);
+  const owner = await login(request, 'platform-admin');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, owner.tokens);
+  await page.goto('/panel/resources');
+  await page.getByRole('button', { name: /Learning centers/ }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const title = `Owner lifecycle ${Date.now()}`;
+  await dialog.locator('#rc-field-name').fill(title);
+  await dialog.locator('#rc-field-owner_id').fill(String(owner.user.id));
+  await dialog.locator('#rc-field-student_seat_limit').fill('25');
+  await dialog.locator('#rc-edit-reason').fill('Create a disposable center to verify the owner lifecycle.');
+  const create = page.waitForResponse((response) => response.url().endsWith('/resources/centers/') && response.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  const created = await create;
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = await created.json();
+  const row = page.getByRole('row').filter({ hasText: title });
+  await row.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await dialog.locator('#rc-field-name').fill(`${title} edited`);
+  await dialog.locator('#rc-edit-reason').fill('Rename the disposable center to verify the audit path.');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText(`${title} edited`);
+  await row.getByRole('button', { name: 'Actions' }).click();
+  await page.getByRole('menuitem', { name: 'Review deletion' }).click();
+  await expect(dialog.getByText(`DELETE centers ${id}`)).toBeVisible();
+  const screenshotDir = process.env.RASH_QA_SCREENSHOTS;
+  if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, 'owner-center-deletion-review-390.png'), fullPage: true });
+  await dialog.locator('#rc-delete-reason').fill('Delete the disposable center created in this browser test.');
+  await dialog.locator('#rc-delete-confirm').fill(`DELETE centers ${id}`);
+  await dialog.locator('#rc-delete-password').fill(password);
+  await dialog.locator('button[type="submit"]').click();
+  await expect(row).toHaveCount(0);
+  const response = await request.get(`${api}/api/v1/panel/resources/centers/${id}/`, { headers: auth(owner.tokens) });
+  expect(response.status()).toBe(404);
+  await page.close();
+});
