@@ -58,6 +58,7 @@ from apps.tests.rash_calibration import (
 from apps.tests.rash_policy import combine_reviewed_scores, resolve_scoring_policy
 from apps.tests.rash_results import (
     preview_calibration_impact,
+    recalculate_package_results,
     scale_mock_result,
     update_rash_result,
 )
@@ -219,6 +220,23 @@ def test_rasch_extreme_logits_and_rounding_policy_honored():
     res_up = scale_mock_result({"1": True, "2": False}, cal, [Decimal("11.5")], policy=half_up_policy)
     res_even = scale_mock_result({"1": True, "2": False}, cal, [Decimal("11.5")], policy=even_policy)
     assert res_up["score"] == Decimal("50.00") and res_even["score"] == Decimal("50.00")
+
+
+def test_pcm_reference_and_extreme_category_probabilities():
+    from itertools import accumulate
+    from apps.tests.rasch_core import _pcm_category_probs, estimate_pcm_ability
+
+    thresholds = (-0.8, 0.3, 1.1, 1.6)
+    for theta in (-40.0, -3.0, 0.0, 4.0, 40.0):
+        log_terms = [0.0, *accumulate(theta - step for step in thresholds)]
+        values = [math.exp(value) for value in log_terms]
+        observed = _pcm_category_probs(theta, thresholds)
+        assert observed == pytest.approx([value / sum(values) for value in values], abs=1e-12)
+        assert sum(observed) == pytest.approx(1)
+    scores = [estimate_pcm_ability({"item": (earned, 4)}, {"item": thresholds}) for earned in range(5)]
+    assert all(math.isfinite(score) for score in scores)
+    assert all(a < b for a, b in zip(scores, scores[1:]))
+    assert estimate_pcm_ability({"item": (0.5, 4)}, {"item": thresholds}) is None
 
 
 def test_jmle_1pl_estimator_recovers_item_difficulties_and_detects_disconnected_graph():
@@ -476,7 +494,8 @@ def test_regression_f01_f02_f03_f04_f05_f06_f07_f09(settings):
     )
     approve_calibration(cal.pk, admin, "Approved regression fixture calibration")
     res_full = Result.objects.get(attempt=att_full)
-    update_rash_result(att_full.pk)
+    assert update_rash_result(att_full.pk).state == RashResultRevision.State.PENDING_CALIBRATION
+    recalculate_package_results(full_pkg.pk, admin, "Regrade fixture after calibration approval", calibration_id=cal.pk, dry_run=False)
     cert, created = generate_rash_certificate(res_full)
     assert cert is not None and created is True
     assert cert.file and cert.file.size > 1000

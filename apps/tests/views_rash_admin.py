@@ -25,6 +25,7 @@ from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.certificates.services.rash import (
     generate_rash_certificate,
+    reinstate_rash_certificate,
     revoke_rash_certificate,
 )
 from apps.courses.models import StudentGroup
@@ -46,16 +47,23 @@ from apps.tests.rash_builder import (
     publish_rash_builder_test,
     save_rash_builder_draft,
 )
+from apps.tests.rasch_core import MODEL_RASCH_1PL, MODEL_RASCH_PCM_1PL
+from apps.tests.rash_architecture import is_english_assessment
 from apps.tests.rash_calibration import (
     approve_calibration,
+    build_eligible_cohort,
     calibration_number,
     estimate_rasch_calibration,
-    item_diagnostics,
+    parse_calibration_parameters,
     objective_questions,
+    question_rash_label,
+    reject_calibration,
     store_calibration,
+    supersede_calibration,
 )
 from apps.tests.rash_policy import DEFAULT_SCORING_POLICY, assigned_teacher_q, resolve_scoring_policy
 from apps.tests.rash_results import preview_calibration_impact, recalculate_package_results
+from apps.tests.rash_subjects import SUBJECT_RASCH_SPECS, spec_for_subject
 from apps.tests.rash_universal_import import (
     UniversalImportError,
     commit_universal_rash_import,
@@ -240,6 +248,9 @@ def _serialize_calibration(cal: RashCalibration) -> dict[str, Any]:
     return {
         "id": cal.pk,
         "package_id": cal.package_id,
+        "subject": cal.subject,
+        "model_type": cal.model_type,
+        "status": cal.status,
         "version": cal.version,
         "dataset_digest": cal.dataset_digest,
         "reference": cal.reference,
@@ -250,9 +261,14 @@ def _serialize_calibration(cal: RashCalibration) -> dict[str, Any]:
         "difficulties": cal.difficulties,
         "diagnostics": cal.diagnostics,
         "warnings_count": len((cal.diagnostics or {}).get("warnings") or []),
-        "is_approved": cal.approved_at is not None,
+        "is_approved": cal.approved_at is not None and cal.status == RashCalibration.Status.APPROVED,
         "approved_at": cal.approved_at.isoformat() if cal.approved_at else None,
         "approved_by": cal.approved_by.email if cal.approved_by_id else None,
+        "rejected_at": cal.rejected_at.isoformat() if cal.rejected_at else None,
+        "rejected_by": cal.rejected_by.email if cal.rejected_by_id else None,
+        "rejection_reason": cal.rejection_reason,
+        "superseded_at": cal.superseded_at.isoformat() if cal.superseded_at else None,
+        "superseded_by": cal.superseded_by.email if cal.superseded_by_id else None,
         "created_at": cal.created_at.isoformat(),
         "scale_kind": "synthetic_fixture" if cal.synthetic else "grandec_mock_calibration",
         "official_national_equivalence": False,
@@ -261,10 +277,14 @@ def _serialize_calibration(cal: RashCalibration) -> dict[str, Any]:
 
 @api_view(["GET", "PATCH"])
 @permission_classes([IsAuthenticated])
+@transaction.atomic
 def panel_rash_package_calibrations_view(request, package_id: int):
     if not _require_superuser(request.user):
         return Response(status=403)
-    package = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+    packages = RashExamPackage.objects.select_related("test")
+    if request.method == "PATCH":
+        packages = packages.select_for_update(of=("self",))
+    package = get_object_or_404(packages, pk=package_id)
 
     if request.method == "PATCH":
         # Update configurable/versioned scoring policy or record rubric approval
@@ -272,11 +292,14 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         if "scoring_policy" in request.data:
             if not isinstance(request.data["scoring_policy"], dict):
                 return Response({"code": "invalid_scoring_policy", "detail": "scoring_policy must be an object."}, status=400)
+            prior_model = resolve_scoring_policy(package)["model_type"]
             package.scoring_policy = request.data["scoring_policy"]
             try:
-                resolve_scoring_policy(package)
+                new_model = resolve_scoring_policy(package)["model_type"]
             except ValueError as exc:
                 return Response({"code": "invalid_scoring_policy", "detail": str(exc)}, status=400)
+            if new_model != prior_model and (package.published_at or package.test.attempts.filter(is_preview=False).exists()):
+                return Response({"code": "rash_studio_new_version_required"}, status=409)
             updates.append("scoring_policy")
         if request.data.get("approve_rubric") is True:
             ref = str(request.data.get("rubric_approval_reference") or "").strip()
@@ -296,30 +319,30 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         if updates:
             package.save(update_fields=list(dict.fromkeys(updates)))
 
-    calibrations = package.calibrations.select_related("approved_by").order_by("-created_at", "-pk")
-    active = calibrations.filter(approved_at__isnull=False, synthetic=False).first()
-    eligible_attempts = (
-        TestAttempt.objects.filter(
-            test_id=package.test_id, is_preview=False, voided_at__isnull=True,
-            status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
-        )
-        .values("student_id")
-        .distinct()
-        .count()
-    )
+    calibrations = package.calibrations.select_related("approved_by", "rejected_by", "superseded_by").order_by("-created_at", "-pk")
     policy = resolve_scoring_policy(package)
+    active = calibrations.filter(approved_at__isnull=False, synthetic=False, model_type=policy["model_type"]).exclude(
+        status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED),
+    ).first()
+    if is_english_assessment(package.test):
+        exclusion_stats = {"eligible": 0, "english_excluded": True}
+    else:
+        _, exclusion_stats = build_eligible_cohort(package.pk)
     return Response({
         "package_id": package.pk,
+        "subject": package.subject,
+        "profile_key": package.profile_key,
         "identifier": package.identifier,
         "mode": package.mode,
         "revision": package.revision,
         "is_ready": package.is_ready,
         "is_released": package.is_released,
-        "eligible_learners_count": eligible_attempts,
+        "eligible_learners_count": exclusion_stats["eligible"],
+        "cohort_exclusion_stats": exclusion_stats,
         "readiness_status": "approved" if active else ("ready_for_approval" if calibrations.filter(synthetic=False).exists() else "calibration_pending"),
         "active_calibration_id": active.pk if active else None,
         "scoring_policy": {
-            **policy,
+            **{k: v for k, v in policy.items() if k != "rounding_mode"},
             "levels": [[str(m), lvl] for m, lvl in policy["levels"]],
         },
         "rubric_approved": package.rubric_approved_at is not None,
@@ -335,47 +358,20 @@ def panel_rash_export_cohort_view(request, package_id: int):
     if not _require_superuser(request.user):
         return Response(status=403)
     package = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+    if is_english_assessment(package.test):
+        return Response({"code": "english_excluded", "detail": "English assessments are excluded from Rasch calibration."}, status=400)
     key = secrets.token_bytes(32)
-    questions = list(objective_questions(package))
-    labels = {q.pk: q.config.get("rash_label") for q in questions}
-    expected_labels = set(labels.values())
-
-    attempts = TestAttempt.objects.filter(
-        test_id=package.test_id,
-        is_preview=False,
-        voided_at__isnull=True,
-        status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
-    ).order_by("student_id", "completed_at", "pk")
-
-    seen_students: set[int] = set()
-    selected_attempts = []
-    for att in attempts:
-        if att.student_id in seen_students:
-            continue
-        seen_students.add(att.student_id)
-        selected_attempts.append(att)
-
-    answers_by_attempt: dict[int, dict[int, bool | None]] = {}
-    if selected_attempts:
-        for aid, qid, ok in StudentAnswer.objects.filter(
-            attempt_id__in=[a.pk for a in selected_attempts]
-        ).values_list("attempt_id", "question_id", "is_correct"):
-            answers_by_attempt.setdefault(aid, {})[qid] = ok
-
-    observations = []
-    for att in selected_attempts:
-        answers = answers_by_attempt.get(att.pk, {})
-        items = {label: answers.get(qid) is True for qid, label in labels.items() if label}
-        if set(items) == expected_labels:
-            alias = hmac.new(key, f"rash-cohort:{package.pk}:{att.student_id}".encode(), hashlib.sha256).hexdigest()
-            observations.append({"alias": alias, "items": items})
+    observations, exclusion_stats = build_eligible_cohort(package.pk, hmac_secret=key)
+    expected_labels = [question_rash_label(q) for q in objective_questions(package)]
 
     return Response({
         "package_id": package.pk,
+        "subject": package.subject,
         "identifier": package.identifier,
         "manifest_sha256": package.manifest_digest,
         "eligible_count": len(observations),
         "field_count": len(expected_labels),
+        "cohort_exclusion_stats": exclusion_stats,
         "privacy_notice": "Pseudonymized with an ephemeral HMAC key; contains no learner PII.",
         "observations": observations,
     })
@@ -388,6 +384,8 @@ def panel_rash_import_calibration_view(request, package_id: int):
     if not _require_superuser(request.user):
         return Response(status=403)
     package = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+    if is_english_assessment(package.test):
+        return Response({"code": "english_excluded", "detail": "English assessments cannot store Rasch calibrations."}, status=400)
     data = request.data
     if not isinstance(data, dict):
         return Response({"code": "invalid_payload"}, status=400)
@@ -402,37 +400,17 @@ def panel_rash_import_calibration_view(request, package_id: int):
             raise ValueError("Version, reference details (12–500 chars), and explicit synthetic boolean are required.")
         mean = calibration_number(data.get("mean"), minimum=-40, maximum=40)
         sd = calibration_number(data.get("standard_deviation"), minimum=Decimal("0.0000000001"), maximum=80)
-        labels = {q.config["rash_label"] for q in objective_questions(package)}
-        raw_diff = data.get("difficulties")
-        if len(labels) != 49 or not isinstance(raw_diff, dict) or set(raw_diff) != labels:
-            raise ValueError("Provide one item logit for each of the 49 objective fields.")
-        difficulties = {label: str(calibration_number(v, minimum=-20, maximum=20)) for label, v in raw_diff.items()}
-        records = data.get("observations")
-        if not isinstance(records, list) or not 2 <= len(records) <= 10000:
-            raise ValueError("Provide 2–10,000 pseudonymized observations.")
-        rows, aliases = [], set()
-        for rec in records:
-            if not isinstance(rec, dict) or set(rec) != {"alias", "items"}:
-                raise ValueError("Each observation requires alias and items.")
-            alias, items = rec["alias"], rec["items"]
-            if not isinstance(alias, str) or len(alias) != 64 or alias in aliases:
-                raise ValueError("Each learner must have a unique 64-character opaque alias.")
-            if not isinstance(items, dict) or set(items) != labels or any(type(v) is not bool for v in items.values()):
-                raise ValueError("Each observation must include boolean outcomes for all 49 fields.")
-            aliases.add(alias)
-            rows.append(items)
-
+        parameters = parse_calibration_parameters(data, package)
         raw_digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
         payload = {
+            **parameters,
             "version": version,
+            "status": RashCalibration.Status.DRAFT,
             "dataset_digest": raw_digest,
             "reference": reference,
             "mean": mean,
             "standard_deviation": sd,
-            "difficulties": difficulties,
-            "eligible_count": len(rows),
             "synthetic": synthetic,
-            "diagnostics": item_diagnostics(rows, difficulties),
         }
         calibration = store_calibration(package.pk, payload)
     except ValueError as exc:
@@ -462,6 +440,36 @@ def panel_rash_calibration_approve_view(request, calibration_id: int):
         return Response(status=404)
     except ValueError as exc:
         return Response({"code": "calibration_approval_denied", "detail": str(exc)}, status=400)
+    return Response(_serialize_calibration(cal))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_calibration_reject_view(request, calibration_id: int):
+    if not (request.user.is_active and request.user.is_superuser):
+        return Response({"code": "superuser_required", "detail": "Faqat faol superuser kalibratsiyani rad eta oladi."}, status=403)
+    reason = str(request.data.get("reason") or "")
+    try:
+        cal = reject_calibration(calibration_id, request.user, reason)
+    except RashCalibration.DoesNotExist:
+        return Response(status=404)
+    except ValueError as exc:
+        return Response({"code": "calibration_reject_denied", "detail": str(exc)}, status=400)
+    return Response(_serialize_calibration(cal))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_calibration_supersede_view(request, calibration_id: int):
+    if not (request.user.is_active and request.user.is_superuser):
+        return Response({"code": "superuser_required", "detail": "Faqat faol superuser kalibratsiyani almashtira oladi."}, status=403)
+    reason = str(request.data.get("reason") or "")
+    try:
+        cal = supersede_calibration(calibration_id, request.user, reason)
+    except RashCalibration.DoesNotExist:
+        return Response(status=404)
+    except ValueError as exc:
+        return Response({"code": "calibration_supersede_denied", "detail": str(exc)}, status=400)
     return Response(_serialize_calibration(cal))
 
 
@@ -497,19 +505,34 @@ def panel_rash_readiness_view(request):
     if not _require_superuser(request.user):
         return Response(status=403)
 
+    subject_filter = str(request.query_params.get("subject") or "").strip().lower()
+    qs = RashExamPackage.objects.filter(superseded_at__isnull=True)
+    if subject_filter and subject_filter in SUBJECT_RASCH_SPECS:
+        qs = qs.filter(subject=subject_filter)
+
     packages = (
-        RashExamPackage.objects.filter(superseded_at__isnull=True)
-        .select_related("test", "rubric_approved_by")
+        qs.select_related("test", "rubric_approved_by")
         .prefetch_related("calibrations")
         .order_by("library_order", "pk")
     )
     package_rows = []
     for pkg in packages:
         cals = list(pkg.calibrations.all())
-        approved_cal = next((c for c in cals if c.approved_at is not None and not c.synthetic), None)
+        approved_cal = next(
+            (
+                c
+                for c in cals
+                if c.approved_at is not None
+                and not c.synthetic
+                and c.status not in (RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED)
+            ),
+            None,
+        )
         package_rows.append({
             "package_id": pkg.pk,
             "test_id": pkg.test_id,
+            "subject": pkg.subject,
+            "profile_key": pkg.profile_key,
             "identifier": pkg.identifier,
             "title": pkg.test.title,
             "mode": pkg.mode,
@@ -562,13 +585,15 @@ def panel_rash_readiness_view(request):
     return Response({
         "engineering_readiness": {
             "status": "ready",
-            "uzbek_rash_only_enforced": True,
-            "smart_builder_2_0": True,
+            "universal_rasch_subjects": sorted(SUBJECT_RASCH_SPECS.keys()),
+            "english_rasch_excluded": True,
+            "official_national_equivalence": False,
+            "smart_builder_3_0": True,
             "universal_import_infrastructure": True,
             "revision_version_control": True,
             "essay_review_studio_2_0": True,
             "multi_reviewer_scoring": True,
-            "calibration_admin_and_impact_preview": True,
+            "calibration_governance_2_0": True,
             "mistake_notebook_and_retry": True,
             "live_classroom_6_states": True,
             "certificate_lifecycle_and_qr": True,
@@ -590,6 +615,131 @@ def panel_rash_readiness_view(request):
         },
         "import_history": recent_imports,
     })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@transaction.atomic
+def panel_rash_register_package_view(request):
+    """Register an existing non-English subject test as a RASH-governed exam package."""
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    test_id = data.get("test_id")
+    if not str(test_id or "").isdigit():
+        return Response({"code": "test_id_required", "detail": "Valid test_id is required."}, status=400)
+    test = get_object_or_404(Test.objects.select_for_update(), pk=int(test_id))
+    if is_english_assessment(test):
+        return Response(
+            {
+                "code": "english_excluded",
+                "detail": "English (IELTS/CEFR Multilevel) tests are permanently excluded from Rasch conversion.",
+            },
+            status=400,
+        )
+    subj = (test.subject or "").strip().lower()
+    spec = spec_for_subject(subj)
+    if spec is None:
+        return Response(
+            {"code": "unsupported_subject", "detail": f"Subject '{subj}' does not use a Rasch calibration package."},
+            status=400,
+        )
+    studio_subject = subj != "uzbek"
+    confirmed = data.get("confirm_review") is True and data.get("confirm_distribution") is True
+    existing = RashExamPackage.objects.select_for_update().filter(test=test, superseded_at__isnull=True).first()
+    if existing:
+        if studio_subject and confirmed and existing.source_origin == RashExamPackage.SourceOrigin.STUDIO_PACKAGE and not existing.published_at:
+            digest = studio_svc.studio_package_digest(test, studio_svc.load_blocks(test))
+            if digest != existing.manifest_digest and existing.calibrations.exists():
+                return Response({"code": "rash_studio_calibration_revision_required"}, status=409)
+            existing.review_confirmed = existing.distribution_confirmed = existing.classroom_distribution_confirmed = True
+            existing.manifest_digest = digest
+            existing.save(update_fields=["review_confirmed", "distribution_confirmed", "classroom_distribution_confirmed", "manifest_digest"])
+            AdministrativeAuditEvent.objects.create(
+                actor_id=request.user.pk, subject_id=existing.pk, action="rash.studio_review_confirmed",
+                reason="Confirmed the saved Studio assessment and its distribution",
+                details={"test_id": test.pk, "content_sha256": digest},
+            )
+        return Response(
+            {
+                "created": False,
+                "package_id": existing.pk,
+                "identifier": existing.identifier,
+                "subject": existing.subject,
+                "profile_key": existing.profile_key,
+                "mode": existing.mode,
+            },
+            status=200,
+        )
+    if studio_subject and test.attempts.filter(is_preview=False).exists():
+        return Response({"code": "rash_studio_new_version_required"}, status=409)
+
+    obj_qs = list(
+        test.questions.exclude(
+            question_type__in=(Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT)
+        ).order_by("position", "pk")
+    )
+    if len(obj_qs) < 2:
+        return Response(
+            {"code": "insufficient_objective_questions", "detail": "At least 2 objective questions are required."},
+            status=400,
+        )
+
+    mode = str(data.get("mode") or RashExamPackage.Mode.FULL).strip().lower()
+    if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
+        mode = RashExamPackage.Mode.FULL
+    profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
+    identifier = str(data.get("identifier") or f"{subj}-test-{test.pk}").strip().lower()[:64]
+    confirm_review = confirmed if studio_subject else bool(data.get("confirm_review", True))
+
+    digest = hashlib.sha256(
+        json.dumps(
+            {
+                "test_id": test.pk,
+                "subject": subj,
+                "mode": mode,
+                "question_ids": [q.pk for q in obj_qs],
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    manifest_digest = studio_svc.studio_package_digest(test, studio_svc.load_blocks(test)) if studio_subject else digest
+
+    pkg = RashExamPackage.objects.create(
+        identifier=identifier,
+        test=test,
+        subject=subj,
+        profile_key=profile_key,
+        mode=mode,
+        source_origin=RashExamPackage.SourceOrigin.STUDIO_PACKAGE,
+        revision="1.0",
+        source_digest=digest,
+        manifest_digest=manifest_digest,
+        review_confirmed=confirm_review,
+        distribution_confirmed=confirmed if studio_subject else True,
+        classroom_distribution_confirmed=confirmed if studio_subject else True,
+        essay_topic=None,
+    )
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=pkg.pk,
+        action="rash.package_registered",
+        reason=str(data.get("reason") or f"Registered {subj} test #{test.pk} for 1PL Rasch governance")[:500],
+        details={"test_id": test.pk, "subject": subj, "profile_key": profile_key, "mode": mode,
+                 "review_confirmed": confirm_review, "content_sha256": manifest_digest},
+    )
+    return Response(
+        {
+            "created": True,
+            "package_id": pkg.pk,
+            "identifier": pkg.identifier,
+            "subject": pkg.subject,
+            "profile_key": pkg.profile_key,
+            "mode": pkg.mode,
+            "objective_count": len(obj_qs),
+        },
+        status=201,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -668,6 +818,18 @@ def panel_rash_certificate_revoke_view(request, number: str):
         cert = revoke_rash_certificate(number, request.user, str(request.data.get("reason") or ""))
     except ValueError as exc:
         return Response({"code": "revoke_failed", "detail": str(exc)}, status=400)
+    return Response({"certificate_number": cert.certificate_number, "status": cert.status})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_certificate_reinstate_view(request, number: str):
+    if not (request.user.is_active and request.user.is_superuser):
+        return Response({"code": "superuser_required"}, status=403)
+    try:
+        cert = reinstate_rash_certificate(number, request.user, str(request.data.get("reason") or ""))
+    except ValueError as exc:
+        return Response({"code": "reinstate_failed", "detail": str(exc)}, status=400)
     return Response({"certificate_number": cert.certificate_number, "status": cert.status})
 
 
@@ -929,6 +1091,11 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
     package = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
     data = request.data if isinstance(request.data, dict) else {}
 
+    if is_english_assessment(package.test):
+        return Response({"code": "english_excluded", "detail": "English assessments are excluded from Rasch estimation."}, status=400)
+    if resolve_scoring_policy(package)["model_type"] == MODEL_RASCH_PCM_1PL:
+        return Response({"code": "pcm_requires_step_calibration", "detail": "Import calibrated PCM step thresholds for this profile."}, status=400)
+
     version = str(data.get("version") or f"jmle-{timezone.now().strftime('%Y%m%d-%H%M')}").strip()
     reference = str(
         data.get("reference")
@@ -942,61 +1109,50 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
             status=400,
         )
 
-    questions = list(objective_questions(package))
-    labels = [q.config.get("rash_label") for q in questions if q.config.get("rash_label")]
+    pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
+    questions = list(objective_questions(package).order_by("position", "pk"))
+    labels = [question_rash_label(q) for q in questions]
     expected_labels = set(labels)
-    if len(expected_labels) != 49:
+    strict_49 = (package.profile_key or "") == "ms_uzbek" or (
+        pkg_subject == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
+    )
+    if strict_49 and len(expected_labels) != 49:
         return Response(
             {"code": "invalid_package_items", "detail": f"Expected 49 objective fields, found {len(expected_labels)}."},
+            status=400,
+        )
+    if len(expected_labels) < 2:
+        return Response(
+            {"code": "invalid_package_items", "detail": f"At least 2 objective fields are required, found {len(expected_labels)}."},
             status=400,
         )
 
     supplied_obs = data.get("observations")
     rows: list[dict[str, bool]] = []
+    exclusion_stats = None
     if isinstance(supplied_obs, list) and supplied_obs:
         for rec in supplied_obs:
             items = rec.get("items") if isinstance(rec, dict) and "items" in rec else rec
             if not isinstance(items, dict) or set(items) != expected_labels or any(type(v) is not bool for v in items.values()):
                 return Response(
-                    {"code": "invalid_observations", "detail": "Each observation must provide boolean outcomes for all 49 fields."},
+                    {"code": "invalid_observations", "detail": "Each observation must provide boolean outcomes for all package fields."},
                     status=400,
                 )
             rows.append(items)
     else:
-        attempts = TestAttempt.objects.filter(
-            test_id=package.test_id,
-            is_preview=False,
-            voided_at__isnull=True,
-            status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
-        ).order_by("student_id", "completed_at", "pk")
-        seen_students: set[int] = set()
-        selected_attempts = []
-        for att in attempts:
-            if att.student_id in seen_students:
-                continue
-            seen_students.add(att.student_id)
-            selected_attempts.append(att)
-
-        answers_by_attempt: dict[int, dict[int, bool | None]] = {}
-        if selected_attempts:
-            for aid, qid, ok in StudentAnswer.objects.filter(
-                attempt_id__in=[a.pk for a in selected_attempts]
-            ).values_list("attempt_id", "question_id", "is_correct"):
-                answers_by_attempt.setdefault(aid, {})[qid] = ok
-
-        qid_to_label = {q.pk: q.config["rash_label"] for q in questions if q.config.get("rash_label")}
-        for att in selected_attempts:
-            answers = answers_by_attempt.get(att.pk, {})
-            items = {label: answers.get(qid) is True for qid, label in qid_to_label.items()}
-            if set(items) == expected_labels:
-                rows.append(items)
+        cohort_rows, exclusion_stats = build_eligible_cohort(package.pk)
+        rows = [r["items"] for r in cohort_rows]
 
     try:
-        estimated = estimate_rasch_calibration(rows, labels)
+        estimated = estimate_rasch_calibration(rows, labels, subject=pkg_subject)
+        diagnostics = dict(estimated["diagnostics"])
+        if exclusion_stats is not None:
+            diagnostics["cohort_exclusion_stats"] = exclusion_stats
         digest = hashlib.sha256(
             json.dumps(
                 {
                     "package_id": package.pk,
+                    "subject": pkg_subject,
                     "manifest_sha256": package.manifest_digest,
                     "version": version,
                     "difficulties": estimated["difficulties"],
@@ -1008,6 +1164,9 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
         ).hexdigest()
         payload = {
             "version": version,
+            "subject": pkg_subject,
+            "model_type": MODEL_RASCH_1PL,
+            "status": RashCalibration.Status.DRAFT,
             "dataset_digest": digest,
             "reference": reference,
             "mean": calibration_number(estimated["mean"], minimum=-40, maximum=40),
@@ -1017,13 +1176,16 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
             "difficulties": estimated["difficulties"],
             "eligible_count": estimated["eligible_count"],
             "synthetic": synthetic,
-            "diagnostics": estimated["diagnostics"],
+            "diagnostics": diagnostics,
         }
         calibration = store_calibration(package.pk, payload)
     except ValueError as exc:
         return Response({"code": "estimation_failed", "detail": str(exc)}, status=400)
 
-    return Response(_serialize_calibration(calibration), status=201)
+    out = _serialize_calibration(calibration)
+    if exclusion_stats is not None:
+        out["cohort_exclusion_stats"] = exclusion_stats
+    return Response(out, status=201)
 
 
 # ---------------------------------------------------------------------------

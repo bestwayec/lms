@@ -6,6 +6,8 @@ import unicodedata
 
 from django.db.models import F, Q
 
+from apps.tests.rasch_core import MODEL_RASCH_1PL, MODEL_RASCH_PCM_1PL
+
 
 APOSTROPHES = str.maketrans(dict.fromkeys("ʻʼ‘’`´′ʹ", "'"))
 LEVELS = ((70, "A+"), (65, "A"), (60, "B+"), (55, "B"), (50, "C+"), (46, "C"))
@@ -34,9 +36,9 @@ EXCEPTIONAL_ESSAY_DECISIONS = (
 )
 
 
-def resolve_scoring_policy(package=None) -> dict:
+def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
     """Return validated, versioned scoring policy (thresholds + rounding) for a package."""
-    custom = (getattr(package, "scoring_policy", None) or {}) if package is not None else {}
+    custom = snapshot if snapshot is not None else (getattr(package, "scoring_policy", None) or {})
     raw_levels = custom.get("levels") or DEFAULT_SCORING_POLICY["levels"]
     levels: list[tuple[Decimal, str]] = []
     for entry in raw_levels:
@@ -60,7 +62,11 @@ def resolve_scoring_policy(package=None) -> dict:
     rounding_name = str(custom.get("rounding") or "ROUND_HALF_UP").strip().upper()
     if rounding_name not in ALLOWED_ROUNDING_MODES:
         raise ValueError(f"Unsupported rounding mode '{rounding_name}'. Allowed: {sorted(ALLOWED_ROUNDING_MODES)}")
+    model_type = custom.get("model_type", MODEL_RASCH_1PL)
+    if model_type not in (MODEL_RASCH_1PL, MODEL_RASCH_PCM_1PL):
+        raise ValueError("Unsupported Rasch scoring model.")
     return {
+        "model_type": model_type,
         "policy_version": str(custom.get("policy_version") or POLICY_VERSION)[:45],
         "rubric_version": str(custom.get("rubric_version") or RUBRIC_VERSION)[:45],
         "rounding": rounding_name,
@@ -68,6 +74,13 @@ def resolve_scoring_policy(package=None) -> dict:
         "decimal_places": decimal_places,
         "levels": levels,
     }
+
+
+def scoring_policy_snapshot(package) -> dict:
+    policy = resolve_scoring_policy(package)
+    policy.pop("rounding_mode")
+    policy["levels"] = [[str(threshold), level] for threshold, level in policy["levels"]]
+    return policy
 
 
 def normalize_short_answer(text):
@@ -112,25 +125,12 @@ def combine_reviewed_scores(standardized_test, verified_essay, *, policy=None):
 def estimate_ability(responses, difficulties):
     """Bounded 1PL estimate on approved logits. Missing inputs yield no estimate.
 
-    The continuity adjustment gives finite values at both extreme scores. This
-    estimate is independent of any approved conversion to the reporting scale.
+    Delegates to :func:`apps.tests.rasch_core.estimate_1pl_ability` so all
+    subjects and calibration workflows share one verified 1PL mathematical core.
     """
-    pairs = [(answer, difficulties.get(key)) for key, answer in responses.items() if answer is not None]
-    if len(pairs) < 2 or any(type(answer) is not bool or difficulty is None for answer, difficulty in pairs):
-        return None
-    logits = [float(difficulty) for _, difficulty in pairs]
-    if any(not math.isfinite(logit) or abs(logit) > 20 for logit in logits):
-        return None
-    target = len(pairs) * (sum(answer for answer, _ in pairs) + 0.5) / (len(pairs) + 1)
-    low, high = -40.0, 40.0
-    for _ in range(64):
-        center = (low + high) / 2
-        expected = sum(1 / (1 + math.exp(logit - center)) for logit in logits)
-        if expected < target:
-            low = center
-        else:
-            high = center
-    return (low + high) / 2
+    from apps.tests.rasch_core import estimate_1pl_ability
+
+    return estimate_1pl_ability(responses, difficulties)
 
 
 def package_for(test):

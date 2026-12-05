@@ -306,11 +306,9 @@ export default function MobileNavDrawer({
                   <NavLink to="/learning" style={linkStyle} onClick={onClose}>
                     <SparklesIcon size={18} /> <span>{t('lp_title')}</span>
                   </NavLink>
-                  {activeSubject === 'uzbek' && (
-                    <NavLink to="/uzbek" style={linkStyle} onClick={onClose}>
-                      <SparklesIcon size={18} /> <span>{t('uzc_nav', 'Ona tili markazi')}</span>
-                    </NavLink>
-                  )}
+                  <NavLink to={`/${activeSubject}`} style={linkStyle} onClick={onClose}>
+                    <SparklesIcon size={18} /> <span>{t('rash2_subject_centers')}</span>
+                  </NavLink>
                   <NavLink to="/leaderboard" style={linkStyle} onClick={onClose}>
                     <TrophyIcon size={18} /> <span>{t('bnav_leaderboard')}</span>
                   </NavLink>

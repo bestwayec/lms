@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Flag, LayoutGrid, ChevronLeft, Highlighter, FileText, CheckCircle2, X } from 'lucide-react';
 import { useLang } from '../../i18n/LangContext';
+import { useAuth } from '../../auth/authState';
 import { Tests as TestsApi } from '../../lib/api';
 import AutoGrow from '../../components/AutoGrow';
 import { useAnswerQueue, type SavePayload } from '../../lib/useAnswerQueue';
@@ -138,6 +139,7 @@ function sectionDeadline(attemptId: number, section: CdSection): number | null {
  */
 export default function CdExamInterface({ attempt, miniApp = false }: { attempt: CdAttempt; miniApp?: boolean }) {
   const { t } = useLang();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const attemptId = String(attempt.id);
   const backPath = miniApp ? '/tma/?tab=tests' : '/tests';
@@ -148,6 +150,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
 
   const send = useCallback((payload: SavePayload) => TestsApi.saveAnswer(attemptId, payload), [attemptId]);
   const queue = useAnswerQueue(attemptId, send, {
+    userId: user?.id,
     initialRevision: attempt.last_revision || 0,
     initialSessionToken: attempt.session_token || '',
   });
@@ -155,7 +158,7 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
     try {
       const res = await TestsApi.takeoverSession(attemptId);
       if (res?.session_token) {
-        queue.setSessionToken(res.session_token);
+        queue.takeOver(res.session_token, res.last_revision ?? 0);
         await queue.flush();
       }
     } catch {
@@ -1531,19 +1534,19 @@ function ListeningAudio({ attemptId, part }: { attemptId: string; part: CdPart }
     let active = true;
     let objectUrl: string | undefined;
     const controller = new AbortController();
-    const media = part.private_audio_url
-      ? TestsApi.listeningAudio(attemptId, part.id, controller.signal).then((blob) => {
-        if (!active) return '';
-        objectUrl = URL.createObjectURL(blob);
-        return objectUrl;
-      })
-      : Promise.resolve(part.audio_url);
-
-    Promise.all([media, TestsApi.listeningSchedule(attemptId, part.id)])
-      .then(([url, state]) => {
+    TestsApi.listeningSchedule(attemptId, part.id)
+      .then(async (state) => {
         if (!active) return;
         setSchedule(state);
-        setSource(url);
+        if (!state.can_play) return;
+        if (part.private_audio_url) {
+          const blob = await TestsApi.listeningAudio(attemptId, part.id, controller.signal);
+          if (!active) return;
+          objectUrl = URL.createObjectURL(blob);
+          setSource(objectUrl);
+        } else {
+          setSource(part.audio_url);
+        }
       })
       .catch(() => { if (active) setFailed(true); });
 
@@ -1575,14 +1578,15 @@ function ListeningAudio({ attemptId, part }: { attemptId: string; part: CdPart }
     <button type="button" className="btn" onClick={() => {
       setFailed(false);
       setSource('');
+      setSchedule(undefined);
       setRetry((value) => value + 1);
     }}>{t('error_retry')}</button>
   </div>;
-  if (!source) return <p className="muted small" role="status">{t('loading')}</p>;
+  if (!source && schedule?.can_play !== false) return <p className="muted small" role="status">{t('loading')}</p>;
 
   return <>
-    <audio className="cd-audio" controls controlsList="nodownload" preload="metadata" src={source}
-      onPlay={(event) => handlePlay(event.currentTarget)} onError={() => setFailed(true)} />
+    {source && <audio className="cd-audio" controls controlsList="nodownload" preload="metadata" src={source}
+      onPlay={(event) => handlePlay(event.currentTarget)} onError={() => setFailed(true)} />}
     {schedule?.remaining_plays != null && <span className="pill-badge">
       {t('eng_plays_left', 'Qolgan urinish')}: {schedule.remaining_plays}
     </span>}

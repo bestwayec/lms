@@ -272,3 +272,32 @@ def test_cefr_omr_and_online_give_the_same_result(client, cefr_test, student):
     assert "band" not in str(detail["cefr_summary"]).lower()
     numbered_keys = [q["number_key"] for q in detail["question_details"] if q["number_key"]]
     assert len(numbered_keys) == 70 and numbered_keys[0] == "L1"
+
+
+@pytest.mark.django_db
+def test_omr_preserves_confirmed_dual_parts_and_rejects_ambiguous_input(client, mc_test, student):
+    from django.core.cache import cache
+
+    from apps.tests.models import StudentAnswer
+
+    cache.clear()
+    dual = Question.objects.create(
+        test=mc_test, position=1006, text="Enter both values.", question_type=Question.QuestionType.DUAL_OPEN_CALC,
+        correct_text="12|42", points=2,
+    )
+    isolated_marks = {str(i): ["B"] for i in range(1, 6)}
+    with patch(READ_MARKS, return_value=vision({**isolated_marks, "6": ["42"]})):
+        scans = client.post(SCAN_URL, {"image": sheet_photo(), "test_id": mc_test.id}, format="multipart")
+    assert scans.status_code == 200
+    assert [(item["kind"], item["status"], item["value"]) for item in scans.data["items"] if item["question_id"] == dual.pk] == [
+        ("dual", "unread", ""),
+    ]
+    response = client.post(CONFIRM_URL, {"test_id": mc_test.id, "answers": {str(dual.pk): "42"}}, format="json")
+    assert response.status_code == 400
+    assert not TestAttempt.objects.filter(student=student).exists()
+    response = client.post(CONFIRM_URL, {"test_id": mc_test.id, "answers": {str(dual.pk): " | 42"}}, format="json")
+    assert response.status_code == 200, response.data
+    submitted = StudentAnswer.objects.get(attempt__student=student, question=dual)
+    assert submitted.text_answer == "|42"
+    assert not submitted.is_correct
+    assert Result.objects.get(pk=response.data["result_id"]).score == 1

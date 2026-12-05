@@ -374,6 +374,11 @@ class Certificate(models.Model):
         help_text=_("Sertifikat ma'lumotlarining kriptografik checksumi."),
     )
     rash_revision = models.ForeignKey("tests.RashResultRevision", null=True, on_delete=models.PROTECT, related_name="+")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    revocation_reason = models.CharField(max_length=500, blank=True, default="")
 
     class Meta:
         verbose_name = _("Sertifikat")

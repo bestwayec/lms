@@ -626,6 +626,16 @@ class QuestionGroup(models.Model):
         return f"{self.part} · {self.title or self.order}"
 
 
+class StudioDraftRevision(models.Model):
+    test = models.ForeignKey(Test, on_delete=models.CASCADE, related_name="studio_draft_revisions")
+    saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["test", "-id"], name="tests_studio_revision_idx")]
+
+
 class Question(models.Model):
     """
     A single question inside a test.
@@ -1068,6 +1078,8 @@ class TestAttempt(models.Model):
         db_default={},
         blank=True,
     )
+    rash_objective_categories = models.JSONField(default=dict, db_default={}, blank=True)
+    objective_awards = models.JSONField(default=dict, db_default={}, blank=True)
     raw_score = models.PositiveIntegerField(
         _("xom ball (to'g'ri javoblar soni)"),
         default=0,
@@ -1667,7 +1679,7 @@ class ReviewCard(models.Model):
 
 
 class RashExamPackage(models.Model):
-    """Provenance for a reviewed National Certificate mock built on a canonical Test."""
+    """Provenance for a reviewed Rasch mock or practice package built on a canonical Test."""
 
     class Mode(models.TextChoices):
         PRACTICE = "practice", "Practice"
@@ -1678,9 +1690,13 @@ class RashExamPackage(models.Model):
         BUILDER = "builder", "Smart RASH Builder"
         UNIVERSAL_IMPORT = "universal_import", "Universal RASH Import"
         LEGACY_CONVERSION = "legacy_conversion", "Legacy Uzbek conversion"
+        STUDIO_PACKAGE = "studio_package", "Smart Builder Studio"
+        CONVERTER_IMPORT = "converter_import", "Intelligent Converter"
 
     identifier = models.SlugField(max_length=64)
     test = models.OneToOneField(Test, on_delete=models.CASCADE, related_name="rash_package")
+    subject = models.CharField(max_length=20, default="uzbek", db_index=True)
+    profile_key = models.CharField(max_length=48, blank=True, default="")
     mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.PRACTICE)
     source_origin = models.CharField(max_length=24, choices=SourceOrigin.choices, default=SourceOrigin.MANIFEST)
     revision = models.CharField(max_length=64)
@@ -1701,7 +1717,9 @@ class RashExamPackage(models.Model):
     published_at = models.DateTimeField(null=True, editable=False)
     superseded_at = models.DateTimeField(null=True, editable=False)
     supersedes = models.OneToOneField("self", null=True, on_delete=models.PROTECT, related_name="successor")
-    essay_topic = models.ForeignKey("essays.EssayTopic", on_delete=models.PROTECT, related_name="rash_packages")
+    essay_topic = models.ForeignKey(
+        "essays.EssayTopic", null=True, blank=True, on_delete=models.SET_NULL, related_name="rash_packages",
+    )
 
     class Meta:
         ordering = ("library_order", "pk")
@@ -1709,7 +1727,7 @@ class RashExamPackage(models.Model):
                                               name="unique_rash_active_library_mode")]
 
     def __str__(self):
-        return f"{self.identifier} · {self.mode} · {self.revision}"
+        return f"{self.identifier} · {self.subject} · {self.mode} · {self.revision}"
 
     @property
     def is_ready(self):
@@ -1802,8 +1820,17 @@ class RashEditorialDecision(models.Model):
 class RashCalibration(models.Model):
     """Approved reference distribution and item parameters for one manifest."""
 
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        SUPERSEDED = "superseded", "Superseded"
+
     package = models.ForeignKey(RashExamPackage, on_delete=models.PROTECT, related_name="calibrations")
+    subject = models.CharField(max_length=20, default="uzbek", db_index=True)
     version = models.SlugField(max_length=45)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    model_type = models.CharField(max_length=24, default="rasch_1pl")
     dataset_digest = models.CharField(max_length=64)
     reference = models.CharField(max_length=500)
     mean = models.DecimalField(max_digits=14, decimal_places=10)
@@ -1814,6 +1841,15 @@ class RashCalibration(models.Model):
     synthetic = models.BooleanField(default=False)
     approved_at = models.DateTimeField(null=True, editable=False)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    rejected_at = models.DateTimeField(null=True, blank=True, editable=False)
+    rejected_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    rejection_reason = models.CharField(max_length=500, blank=True, default="")
+    superseded_at = models.DateTimeField(null=True, blank=True, editable=False)
+    superseded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1842,12 +1878,17 @@ class RashResultRevision(models.Model):
     number = models.PositiveIntegerField()
     policy_version = models.CharField(max_length=45)
     state = models.CharField(max_length=25, choices=State.choices)
+    scoring_tier = models.CharField(max_length=48, blank=True, default="")
+    objective_steps = models.JSONField(default=list, db_default=[], blank=True)
     objective_raw = models.PositiveSmallIntegerField()
     essay_raw = models.DecimalField(max_digits=4, decimal_places=1, null=True)
+    theta = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+    person_se = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
     objective_standardized = models.DecimalField(max_digits=6, decimal_places=2, null=True)
     essay_standardized = models.DecimalField(max_digits=6, decimal_places=2, null=True)
     score = models.DecimalField(max_digits=6, decimal_places=2, null=True)
     level = models.CharField(max_length=2, blank=True)
+    official_national_equivalence = models.BooleanField(default=False)
     essay_revision = models.PositiveIntegerField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1880,6 +1921,7 @@ class ConversionJob(models.Model):
     lease_recoveries = models.PositiveSmallIntegerField(default=0)
     error_code = models.CharField(max_length=48, blank=True)
     output = models.JSONField(default=dict, blank=True)
+    review_draft = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1896,6 +1938,7 @@ class ConversionSource(models.Model):
     content = models.BinaryField(null=True, editable=False)
     extraction = models.JSONField(default=dict, blank=True)
     pdf_pages = models.JSONField(default=list, blank=True)
+    page_metadata = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ("position",)

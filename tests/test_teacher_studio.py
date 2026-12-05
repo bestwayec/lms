@@ -463,3 +463,60 @@ def test_multiple_answers_round_trip_publish_and_grade(api):
     SaveAnswerService.execute(attempt.pk, q.pk, choice_ids=selected, student=student)
     result = SubmitAttemptService.execute(attempt.pk, student=student)
     assert result.correct_answers == 1 and result.score == result.max_score
+
+
+@pytest.mark.django_db
+def test_draft_history_restores_saved_content_and_detects_stale_updates(api):
+    base = "/api/v1/teacher/studio/tests/"
+    original = api.post(base, _payload(title="First version"), format="json")
+    assert original.status_code == 201, original.data
+    url = f"{base}{original.data['test']['id']}/"
+    history_url = f"{url}draft-history/"
+    first = api.get(history_url).data["revisions"][0]
+    version = original.data["test"]["updated_at"]
+    second = api.put(url, _payload(title="Second version", blocks=[], expected_updated_at=version), format="json")
+    assert second.status_code == 200, second.data
+    version2 = second.data["test"]["updated_at"]
+    assert api.put(url, _payload(title="Stale edit", expected_updated_at=version), format="json").status_code == 409
+    assert api.post(history_url, {"revision_id": first["id"], "expected_updated_at": version}, format="json").status_code == 409
+
+    outsider = _client(_user("studio-draft-outsider@example.test", "teacher"))
+    assert outsider.get(history_url).status_code == 404
+    assert outsider.post(history_url, {"revision_id": first["id"], "expected_updated_at": version2}, format="json").status_code == 404
+
+    restored = api.post(history_url, {"revision_id": first["id"], "expected_updated_at": version2}, format="json")
+    assert restored.status_code == 200, restored.data
+    assert restored.data["test"]["title"] == "First version"
+    assert restored.data["blocks"][0]["questions"][0]["answer"] == "B"
+    assert [revision["title"] for revision in api.get(history_url).data["revisions"]] == [
+        "First version", "Second version", "First version",
+    ]
+    assert api.delete(url).status_code == 200
+    from apps.tests.models import StudioDraftRevision
+
+    assert not StudioDraftRevision.objects.filter(pk=first["id"]).exists()
+
+
+@pytest.mark.django_db
+def test_reordered_variant_uses_its_own_order_and_keeps_keys_and_passages(api):
+    base = "/api/v1/teacher/studio/tests/"
+    source = _payload()
+    source["blocks"][0]["questions"][1]["answer"] = "A"
+    original = api.post(base, source, format="json")
+    assert original.status_code == 201
+    source_id = original.data["test"]["id"]
+    response = api.post(f"{base}{source_id}/duplicate/", {"reorder_questions": True}, format="json")
+    assert response.status_code == 201, response.data
+    variant = response.data
+    assert variant["test"]["id"] != source_id
+    assert variant["test"]["status"] == "draft"
+    first, second = variant["blocks"][0]["questions"]
+    assert (first["number"], first["source_number"], first["text"], first["answer"]) == (
+        1, 2, "What colour can bees not see?", "A",
+    )
+    assert (second["number"], second["source_number"], second["text"], second["answer"]) == (
+        2, 1, "How do bees communicate?", "B",
+    )
+    assert variant["blocks"][0]["passage"] == original.data["blocks"][0]["passage"]
+    assert variant["blocks"][3]["gap_text"] == original.data["blocks"][3]["gap_text"]
+    assert api.get(f"{base}{source_id}/").data["blocks"] == original.data["blocks"]

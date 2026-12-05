@@ -7,6 +7,7 @@
 import { api, getTokens } from './api';
 
 export type RashMode = 'practice' | 'full';
+export type RaschModel = 'rasch_1pl' | 'rasch_pcm_1pl';
 
 export interface RashPassage {
   identifier: string;
@@ -373,6 +374,8 @@ export interface RashReadinessData {
     packages: {
       package_id: number;
       test_id: number;
+      subject?: string;
+      profile_key?: string;
       identifier: string;
       title: string;
       mode: RashMode;
@@ -412,6 +415,9 @@ export interface RashReadinessData {
 export interface CalibrationDetail {
   id: number;
   package_id: number;
+  subject?: string;
+  model_type?: string;
+  status?: 'draft' | 'approved' | 'rejected' | 'superseded' | string;
   version: string;
   dataset_digest: string;
   reference: string;
@@ -423,6 +429,11 @@ export interface CalibrationDetail {
   is_approved: boolean;
   approved_at: string | null;
   approved_by: string | null;
+  rejected_at?: string | null;
+  rejected_by?: string | null;
+  rejection_reason?: string;
+  superseded_at?: string | null;
+  superseded_by?: string | null;
   created_at: string;
   scale_kind: string;
   official_national_equivalence: boolean;
@@ -602,7 +613,12 @@ export const RashApi = {
     );
   },
 
-  readiness: () => api<RashReadinessData>('/api/v1/panel/rash/readiness/'),
+  readiness: (subject?: string) =>
+    api<RashReadinessData>(
+      subject && subject !== 'all'
+        ? `/api/v1/panel/rash/readiness/?subject=${encodeURIComponent(subject)}`
+        : '/api/v1/panel/rash/readiness/',
+    ),
 
   telegramOutbox: (params?: { status?: string; event?: string }) => {
     const q = new URLSearchParams();
@@ -631,8 +647,15 @@ export const RashApi = {
       active_calibration_id: number | null;
       rubric_approved: boolean;
       rubric_approval_reference: string;
+      is_released?: boolean;
+      scoring_policy?: { model_type: RaschModel; [key: string]: unknown };
       calibrations: CalibrationDetail[];
     }>(`/api/v1/panel/rash/packages/${packageId}/calibrations/`),
+
+  setCalibrationModel: (packageId: number, policy: { model_type: RaschModel; [key: string]: unknown }) =>
+    api(`/api/v1/panel/rash/packages/${packageId}/calibrations/`, {
+      method: 'PATCH', body: JSON.stringify({ scoring_policy: policy }),
+    }),
 
   approveRubric: (packageId: number, reference: string) =>
     api<{ rubric_approved: boolean; rubric_approval_reference: string }>(
@@ -661,8 +684,40 @@ export const RashApi = {
   calibrationImpact: (calibrationId: number) =>
     api<CalibrationImpactPreview>(`/api/v1/panel/rash/calibrations/${calibrationId}/impact/`),
 
+  registerPackage: (payload: {
+    test_id: number;
+    mode?: string;
+    profile_key?: string;
+    identifier?: string;
+    confirm_review?: boolean;
+    confirm_distribution?: boolean;
+  }) =>
+    api<{
+      package_id: number;
+      identifier: string;
+      mode: string;
+      subject?: string;
+      profile_key?: string;
+      created?: boolean;
+    }>('/api/v1/panel/rash/packages/register/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   approveCalibration: (calibrationId: number, reason: string) =>
     api<CalibrationDetail>(`/api/v1/panel/rash/calibrations/${calibrationId}/approve/`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  rejectCalibration: (calibrationId: number, reason: string) =>
+    api<CalibrationDetail>(`/api/v1/panel/rash/calibrations/${calibrationId}/reject/`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  supersedeCalibration: (calibrationId: number, reason: string) =>
+    api<CalibrationDetail>(`/api/v1/panel/rash/calibrations/${calibrationId}/supersede/`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
@@ -677,6 +732,24 @@ export const RashApi = {
     api<{ certificate_number: string; status: string }>(
       `/api/v1/panel/rash/certificates/${encodeURIComponent(certNumber)}/revoke/`,
       { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
+
+  reinstateCertificate: (certNumber: string, reason: string) =>
+    api<{ certificate_number: string; status: string }>(
+      `/api/v1/panel/rash/certificates/${encodeURIComponent(certNumber)}/reinstate/`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
+
+  reconcileAnalytics: (payload: {
+    reason: string;
+    test_ids?: number[];
+    attempt_ids?: number[];
+    student_ids?: number[];
+    group_ids?: number[];
+  }) =>
+    api<{ status: string; reconciled_attempts?: number; statistics?: Record<string, unknown> }>(
+      '/api/v1/panel/analytics/reconcile/',
+      { method: 'POST', body: JSON.stringify(payload) },
     ),
 
   regenerateCertificate: (resultId: number) =>

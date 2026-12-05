@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes, permission_classes, throttle_classes
@@ -45,8 +46,6 @@ def _own_test(request, test_id: int) -> Test:
 
 
 def _report_test(request, test_id):
-    from django.db.models import Q
-
     owned = svc.teacher_tests(request.user).filter(id=test_id).first()
     if owned:
         return owned
@@ -59,13 +58,17 @@ def _report_test(request, test_id):
 
 
 def _reviewable_attempts(request, test, group=None):
-    attempts = TestAttempt.objects.select_related("student").filter(test=test, is_preview=False)
-    if package_for(test):
-        attempts = attempts.filter(voided_at__isnull=True).exclude(status=TestAttempt.Status.CANCELLED)
-        if not is_platform_admin(request.user):
-            attempts = attempts.filter(assigned_teacher_q(request.user))
-        if group is not None:
-            attempts = attempts.filter(classroom_assignment__group=group)
+    attempts = TestAttempt.objects.select_related("student").filter(
+        test=test, is_preview=False, voided_at__isnull=True,
+    ).exclude(status=TestAttempt.Status.CANCELLED)
+    protected = package_for(test) is not None
+    if protected and not is_platform_admin(request.user):
+        attempts = attempts.filter(assigned_teacher_q(request.user))
+    if group is not None:
+        group_attempts = Q(classroom_assignment__group=group)
+        if not protected:
+            group_attempts |= Q(classroom_assignment__isnull=True, student__in=group.students.all())
+        attempts = attempts.filter(group_attempts)
     return attempts
 
 
@@ -191,12 +194,34 @@ def studio_test_detail_view(request, test_id: int):
     return Response(_detail(test))
 
 
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_draft_history_view(request, test_id: int):
+    test = _own_test(request, test_id)
+    if request.method == "POST":
+        revision_id = request.data.get("revision_id")
+        expected = request.data.get("expected_updated_at")
+        if type(revision_id) is not int or revision_id < 1 or not isinstance(expected, str):
+            return Response({"code": "invalid_draft_revision"}, status=400)
+        try:
+            restored = svc.restore_draft_revision(request.user, test, revision_id, expected)
+        except svc.StudioError as exc:
+            return _err(exc)
+        return Response(_detail(restored))
+
+    history = test.studio_draft_revisions.order_by("-pk").values("id", "created_at", "snapshot__title")[:svc.MAX_DRAFT_REVISIONS]
+    return Response({"revisions": [
+        {"id": entry["id"], "created_at": entry["created_at"], "title": entry["snapshot__title"]}
+        for entry in history
+    ]})
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_duplicate_view(request, test_id: int):
     test = _own_test(request, test_id)
     try:
-        new_test = svc.duplicate_test(request.user, test)
+        new_test = svc.duplicate_test(request.user, test, reorder_questions=request.data.get("reorder_questions") is True)
     except svc.StudioError as e:
         return _err(e)
     return Response(_detail(new_test), status=201)
@@ -248,7 +273,7 @@ def studio_import_file_view(request):
 @permission_classes([IsAuthenticated, IsStudioTeacher])
 def studio_publish_view(request, test_id: int):
     test = _own_test(request, test_id)
-    ok, issues = svc.publish_test(test)
+    ok, issues = svc.publish_test(test, actor=request.user)
     if not ok:
         return Response({"code": "invalid", "issues": issues}, status=400)
     test.refresh_from_db()
@@ -446,11 +471,18 @@ def studio_student_review_view(request, test_id: int, attempt_id: int):
     """Every question of one student's attempt with the student's answer and the key."""
     from apps.tests.exam_analytics import student_review
 
-    test = _report_test(request, test_id)
-    attempt = get_object_or_404(_reviewable_attempts(request, test), pk=attempt_id)
-    if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+    test, group, error = _analytics_scope(request, test_id)
+    if error:
+        return error
+    attempts = _reviewable_attempts(request, test, group)
+    attempt = get_object_or_404(attempts, pk=attempt_id)
+    if attempt.status == TestAttempt.Status.IN_PROGRESS:
         return Response({"code": "rash_attempt_in_progress"}, status=409)
-    return Response(student_review(test, attempt))
+    recent = (
+        attempts.filter(student_id=attempt.student_id).exclude(status=TestAttempt.Status.IN_PROGRESS)
+        .order_by("-started_at", "-pk").values("id", "started_at")[:100]
+    )
+    return Response({**student_review(test, attempt), "recent_attempts": list(recent)})
 
 
 @api_view(["GET"])
@@ -473,7 +505,7 @@ def studio_exam_export_view(request, test_id: int):
             attempt = _reviewable_attempts(request, test, group).get(pk=int(attempt_id))
         except (TypeError, ValueError, TestAttempt.DoesNotExist):
             return Response({"code": "attempt_not_found"}, status=404)
-        if package_for(test) and attempt.status == TestAttempt.Status.IN_PROGRESS:
+        if attempt.status == TestAttempt.Status.IN_PROGRESS:
             return Response({"code": "rash_attempt_in_progress"}, status=409)
         review = student_review(test, attempt)
         content, ctype, ext = export("student", fmt, f"{test.title} — {review['student']}", review)
@@ -485,6 +517,7 @@ def studio_exam_export_view(request, test_id: int):
         name = f"test-{test.pk}-report.{ext}"
     response = HttpResponse(content, content_type=ctype)
     response["Content-Disposition"] = f'attachment; filename="{name}"'
+    response["Cache-Control"] = "private, no-store"
     return response
 
 

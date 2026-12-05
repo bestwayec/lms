@@ -280,6 +280,15 @@ export default function TestFlow({
     return () => window.clearTimeout(timer);
   }, [answers, start, phase, flushAnswers, persistPending]);
 
+  useEffect(() => {
+    if (!start || phase !== 'play' || saveState === 'conflict') return;
+    const retry = () => {
+      void flushAnswers(start, answersRef.current).then(() => persistPending(start, answersRef.current));
+    };
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [start, phase, saveState, flushAnswers, persistPending]);
+
   if (loadError) {
     return (
       <div>

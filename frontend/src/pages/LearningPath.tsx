@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Alert } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
-import { useSubject, VALID_SUBJECTS, type Subject } from '../lib/useSubject';
+import { isValidSubject, useSubject, VALID_SUBJECTS } from '../lib/useSubject';
 
 type Overview = {
   subject: string;
@@ -28,7 +28,9 @@ type Feedback = { correct: boolean; box: number; correct_choice_ids: number[]; c
 export default function LearningPath() {
   const { t } = useLang();
   const active = useSubject();
-  const [subject, setSubject] = useState<Subject>(active);
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('subject');
+  const subject = isValidSubject(selected) ? selected : active;
   const [data, setData] = useState<Overview>();
   const [error, setError] = useState('');
   const [reviewing, setReviewing] = useState(false);
@@ -49,7 +51,7 @@ export default function LearningPath() {
         setData(undefined);
         setError('');
         setReviewing(false);
-        setSubject(e.target.value as Subject);
+        setParams({ subject: e.target.value });
       }}>
         {VALID_SUBJECTS.map((s) => <option key={s} value={s}>{t(`subject_${s}`, s)}</option>)}
       </select>
@@ -72,7 +74,7 @@ export default function LearningPath() {
           hint={p.goal_gap !== null ? (p.goal_gap > 0 ? t('lp_gap').replace('{n}', String(p.goal_gap)) : t('lp_goal_met')) : t('lp_set_goal_hint')} />
       </section>
 
-      {p.results_total === 0 ? <div className="card lp-empty"><p>{t('lp_empty')}</p><Link className="btn primary" to="/tests">{t('lp_go_tests')}</Link></div> : <>
+      {p.results_total === 0 ? <div className="card lp-empty"><p>{t('lp_empty')}</p><Link className="btn primary" to={`/tests?subject=${subject}`}>{t('lp_go_tests')}</Link></div> : <>
         <section className="card lp-section" aria-labelledby="lp-recs">
           <h2 id="lp-recs">{t('lp_recommendations')}</h2>
           {!data.recommendations.length ? <p className="muted">{t('lp_no_recs')}</p> : <ul className="lp-recs">

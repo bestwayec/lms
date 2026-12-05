@@ -16,7 +16,7 @@ def _check_text_limit(pages):
 def prepare_pages(data, filename, mode):
     if sniff(data, filename, max_bytes=len(data)) != "pdf":
         raise ImportError_("extension_mismatch")
-    source = read_pdf_pages(data)
+    source = read_pdf_pages(data, layout=mode not in PROVIDERS, text_limit=MAX_TEXT_CHARS if mode not in PROVIDERS else None)
     if not source:
         raise ImportError_("file_empty")
     pages = []

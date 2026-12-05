@@ -23,7 +23,7 @@ from apps.tests.models import ExamWrittenBridge, Question, RashExamPackage, Test
 from apps.tests.rash_import import Manifest, checked_manifest
 from apps.tests.rash_calibration import approve_calibration, read_calibration, store_calibration
 from apps.tests.rash_policy import combine_reviewed_scores, estimate_ability, normalize_short_answer, standardized_essay_score
-from apps.tests.rash_results import scale_mock_result, update_rash_result
+from apps.tests.rash_results import recalculate_package_results, scale_mock_result, update_rash_result
 from apps.tests.services import SaveAnswerService, SubmitAttemptService
 
 
@@ -351,6 +351,8 @@ def test_external_claim_requires_assigned_teacher_and_keeps_score_provisional(
     path.write_text(json.dumps(payload))
     active = store_calibration(package.pk, read_calibration(path, package))
     approve_calibration(active.pk, admin, "Isolated test for administrative approval")
+    assert update_rash_result(attempt_id).state == "calibration_pending"
+    recalculate_package_results(package.pk, admin, "Regrade provisional fixture with approved calibration", calibration_id=active.pk, dry_run=False)
     finalized = update_rash_result(attempt_id)
     assert finalized.state == "final" and finalized.level == "A+"
     assert update_rash_result(attempt_id).pk == finalized.pk

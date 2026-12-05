@@ -14,10 +14,17 @@ type Report = {
     options: { letter: string; text: string; is_correct: boolean; count: number }[] }[];
   most_missed: { question_id: number; number: number; text: string; missed: number; total: number; topic: string }[];
 };
+type ReviewQuestion = {
+  question_id: number; number: number | string; text: string; state: string;
+  answer: string; key: string; explanation: string; topic: string;
+  awarded_points: string | null; maximum_points: string | null; teacher_feedback: string;
+};
 type Review = {
-  student: string; percentage: number | null;
-  counts: Record<'correct' | 'incorrect' | 'unanswered' | 'written', number>;
-  mistakes: { question_id: number; number: number; text: string; state: string; answer: string; key: string; explanation: string; topic: string }[];
+  attempt_id: number; student: string; percentage: number | null;
+  counts: Record<'correct' | 'incorrect' | 'unanswered' | 'written', number> & { partial_multipart?: number };
+  mistakes: ReviewQuestion[];
+  questions: ReviewQuestion[];
+  recent_attempts: { id: number; started_at: string; status: string; percentage: number | string }[];
 };
 
 const STATES: State[] = ['completed', 'pending_grading', 'expired', 'in_progress', 'not_started'];
@@ -119,43 +126,76 @@ export default function ExamReport({ testId, groupId }: { testId: number; groupI
         </section>
       )}
 
-      {review && <StudentReview testId={testId} attemptId={review.attemptId} name={review.name} onClose={() => setReview(null)} />}
+      {review && <StudentReview key={review.attemptId} testId={testId} groupId={groupId}
+        attemptId={review.attemptId} name={review.name} onClose={() => setReview(null)} />}
     </>
   );
 }
 
-function StudentReview({ testId, attemptId, name, onClose }: { testId: number; attemptId: number; name: string; onClose: () => void }) {
+function StudentReview({ testId, groupId, attemptId, name, onClose }: {
+  testId: number; groupId: number | null; attemptId: number; name: string; onClose: () => void;
+}) {
   const { t } = useLang();
   const [data, setData] = useState<Review>();
   const [error, setError] = useState('');
+  const [activeAttempt, setActiveAttempt] = useState(attemptId);
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    api<Review>(`${BASE}/${testId}/report/students/${attemptId}/`).then(setData)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : t('error')));
-  }, [testId, attemptId, t]);
+    let active = true;
+    const scope = groupId ? `?group=${groupId}` : '';
+    api<Review>(`${BASE}/${testId}/report/students/${activeAttempt}/${scope}`)
+      .then((payload) => { if (active) setData(payload); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : t('error')); });
+    return () => { active = false; };
+  }, [testId, groupId, activeAttempt, t]);
+  const pendingAttempt = data?.attempt_id !== activeAttempt;
+  const questions = data ? (showAll ? data.questions : data.mistakes) : [];
   return (
     <Modal open title={t('exr_review', 'Review answers')} subtitle={name} onClose={onClose} maxWidth={720}
       footer={<button type="button" className="btn secondary" onClick={onClose}>{t('close', 'Close')}</button>}>
       {error && <Alert tone="danger">{error}</Alert>}
-      {!data && !error && <p role="status">{t('loading')}</p>}
+      {pendingAttempt && !error && <p role="status">{t('loading')}</p>}
       {data && <>
-        <dl className="pt-preview">
-          <dt>{t('exr_correct', 'Correct')}</dt><dd>{data.counts.correct}</dd>
-          <dt>{t('exr_incorrect', 'Incorrect')}</dt><dd>{data.counts.incorrect}</dd>
-          <dt>{t('exr_unanswered', 'Unanswered')}</dt><dd>{data.counts.unanswered}</dd>
-          {data.counts.written > 0 && <><dt>{t('exr_written', 'Written responses')}</dt><dd>{data.counts.written}</dd></>}
-        </dl>
-        {data.mistakes.length === 0
-          ? <p className="muted">{t('exr_no_mistakes', 'No incorrect or unanswered questions.')}</p>
-          : <ul className="exr-mistakes">
-            {data.mistakes.map((m) => (
-              <li key={m.question_id} className={`is-${m.state}`}>
-                <p><b>#{m.number}</b> {m.text}</p>
-                <p className="small">{t('exr_student_answer', 'Student answer')}: {m.answer || '—'}</p>
-                <p className="small">{t('exr_key', 'Correct answer')}: <b>{m.key || '—'}</b></p>
-                {m.explanation && <p className="small muted">{m.explanation}</p>}
-              </li>
+        {(data.recent_attempts?.length ?? 0) > 1 && <label className="studio-field">
+          {t('exr_recent_attempts')}
+          <select value={activeAttempt} onChange={(event) => {
+            setActiveAttempt(Number(event.currentTarget.value));
+            setError('');
+          }}>
+            {data.recent_attempts.map((attempt) => (
+              <option key={attempt.id} value={attempt.id}>
+                {new Date(attempt.started_at).toLocaleString()} · #{attempt.id}
+              </option>
             ))}
-          </ul>}
+          </select>
+        </label>}
+        {!pendingAttempt && <>
+          <dl className="pt-preview">
+            <dt>{t('exr_correct', 'Correct')}</dt><dd>{data.counts.correct}</dd>
+            <dt>{t('exr_incorrect', 'Incorrect')}</dt><dd>{data.counts.incorrect}</dd>
+            <dt>{t('exr_unanswered', 'Unanswered')}</dt><dd>{data.counts.unanswered}</dd>
+            {(data.counts.partial_multipart ?? 0) > 0 && <><dt>{t('exr_partial')}</dt><dd>{data.counts.partial_multipart}</dd></>}
+            {data.counts.written > 0 && <><dt>{t('exr_written', 'Written responses')}</dt><dd>{data.counts.written}</dd></>}
+          </dl>
+          <label className="rc-check">
+            <input type="checkbox" checked={showAll} onChange={(event) => setShowAll(event.currentTarget.checked)} />
+            {t('exr_show_all_questions')}
+          </label>
+          {questions.length === 0
+            ? <p className="muted">{t('exr_no_mistakes', 'No incorrect or unanswered questions.')}</p>
+            : <ul className="exr-mistakes">
+              {questions.map((question) => (
+                <li key={question.question_id} className={`is-${question.state}`}>
+                  <p><b>#{question.number}</b> {question.text}</p>
+                  <p className="small">{t('exr_student_answer', 'Student answer')}: {question.answer || '—'}</p>
+                  {question.key && <p className="small">{t('exr_key', 'Correct answer')}: <b>{question.key}</b></p>}
+                  {question.awarded_points != null && <p className="small">{t('exr_awarded_points')} {question.awarded_points}/{question.maximum_points}</p>}
+                  {question.teacher_feedback && <p className="small">{question.teacher_feedback}</p>}
+                  {question.explanation && <p className="small muted">{question.explanation}</p>}
+                </li>
+              ))}
+            </ul>}
+        </>}
       </>}
     </Modal>
   );

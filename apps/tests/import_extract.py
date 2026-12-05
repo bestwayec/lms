@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_ZIP_ENTRIES = 2000
 MAX_ZIP_EXPANDED_BYTES = 60 * 1024 * 1024
-MAX_PDF_PAGES = 60
+MAX_PDF_PAGES = 200
 MAX_SHEET_ROWS = 2000
 MAX_SHEET_COLUMNS = 64
 MIN_TEXT_CHARS_PER_PAGE = 25
@@ -42,6 +42,7 @@ EXT_KIND = {
     "xlsx": "xlsx",
     "docx": "docx",
     "pdf": "pdf",
+    "json": "json",
 }
 
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -127,8 +128,8 @@ def sniff(data: bytes, filename: str = "", *, max_bytes: int = MAX_UPLOAD_BYTES)
         expected = EXT_KIND.get(ext)
         if expected is None:
             raise ImportError_("unsupported_format")
-        if expected == "csv" and kind == "text":
-            kind = "csv"
+        if expected in {"csv", "json"} and kind == "text":
+            kind = expected
         elif expected != kind and not (expected == "text" and kind == "text"):
             raise ImportError_("extension_mismatch")
     return kind
@@ -392,7 +393,41 @@ def extract_xlsx(data: bytes) -> Extracted:
     return Extracted(kind="xlsx", rows=rows, warnings=warnings)
 
 
-def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
+def _numbered_columns(text: str) -> str | None:
+    """Reflow pages with a stable gutter and independent numbered columns."""
+    from collections import Counter
+
+    from apps.tests.studio_parser import QUESTION_RE
+
+    lines = text.splitlines()
+    right_starts = Counter(
+        gap.end() for line in lines for gap in re.finditer(r" {8,}(?=\d{1,3}[.)])", line)
+        if gap.start() >= 10 and gap.end() >= 28
+    )
+    if not right_starts:
+        return None
+    right_start, _ = right_starts.most_common(1)[0]
+    gutter = right_start - 4
+    first_parallel = next((i for i, line in enumerate(lines) if line[gutter:right_start].isspace()
+                           and line[:gutter].strip() and line[right_start:].strip()), len(lines))
+    before, left, right = [], [], []
+    for index, line in enumerate(lines):
+        if line[gutter:right_start].strip():
+            if index < first_parallel:
+                before.append(line.strip())
+                continue
+            return None
+        left_part, right_part = line[:gutter].strip(), line[right_start:].strip()
+        if left_part:
+            left.append(left_part)
+        if right_part:
+            right.append(right_part)
+    if min(sum(bool(QUESTION_RE.match(line)) for line in column) for column in (left, right)) < 2:
+        return None
+    return "\n".join([*before, *left, *right])
+
+
+def read_pdf_pages(data: bytes, *, layout=False, text_limit=None) -> list[tuple[str, bool]]:
     from pypdf import PdfReader
 
     try:
@@ -402,18 +437,28 @@ def read_pdf_pages(data: bytes, *, layout=False) -> list[tuple[str, bool]]:
         pages = reader.pages
         if len(pages) > MAX_PDF_PAGES:
             raise ImportError_("pdf_too_many_pages", limit=MAX_PDF_PAGES)
-        return [
-            (page.extract_text(extraction_mode="layout" if layout else "plain") or "", page.get_contents() is not None)
-            for page in pages
-        ]
+        result = []
+        text_size = 0
+        for page in pages:
+            text = page.extract_text() or ""
+            text_size += len(text) + 1
+            if text_limit is not None and text_size > text_limit:
+                raise ImportError_("import_text_too_long", limit=text_limit)
+            if layout and len(text.strip()) >= MIN_TEXT_CHARS_PER_PAGE:
+                positioned = page.extract_text(extraction_mode="layout") or ""
+                text = _numbered_columns(positioned) or text
+            result.append((text, page.get_contents() is not None))
+        return result
     except ImportError_:
         raise
     except Exception:
         raise ImportError_("file_corrupt") from None
 
 
-def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False) -> Extracted:
-    pages = read_pdf_pages(data)
+def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False, layout=False) -> Extracted:
+    from apps.tests.studio_parser import MAX_TEXT_CHARS
+
+    pages = read_pdf_pages(data, layout=layout, text_limit=MAX_TEXT_CHARS if layout else None)
     texts = [text for text, _ in pages]
     scanned = [
         index for index, (text, has_content) in enumerate(pages)
@@ -442,15 +487,18 @@ def _looks_tabular(rows: list[list[str]]) -> bool:
 def extract(data: bytes, filename: str = "", **options) -> Extracted:
     scan_pages = options.pop("scan_pages", None)
     force_scan = options.pop("force_scan", False)
+    layout = options.pop("layout", False)
     kind = sniff(data, filename, **options)
     if kind == "pdf":
-        return extract_pdf(data, scan_pages=scan_pages, force_scan=force_scan)
+        return extract_pdf(data, scan_pages=scan_pages, force_scan=force_scan, layout=layout)
     if kind == "docx":
         return extract_docx(data)
     if kind == "xlsx":
         return extract_xlsx(data)
     if kind == "pptx":
         return extract_pptx(data)
+    if kind == "json":
+        return Extracted(kind="json")
     text = decode_text(data)
     if kind == "csv":
         return Extracted(kind="csv", rows=_csv_rows(text))
@@ -468,7 +516,7 @@ def build_report(blocks: list[dict[str, Any]], warnings: list[dict[str, Any]]) -
     for block in blocks:
         for q in block.get("questions", []):
             total += 1
-            no_answer = not str(q.get("answer") or "").strip()
+            no_answer = block.get("type") != "written" and not str(q.get("answer") or "").strip()
             opts = [str(o).strip().lower() for o in (q.get("options") or []) if str(o).strip()]
             dup = len(opts) != len(set(opts))
             few = block.get("type") == "mcq" and len(opts) < 2

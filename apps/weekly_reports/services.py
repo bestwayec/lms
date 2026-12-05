@@ -340,7 +340,7 @@ def tests_summary(
     platform has. A raw practice percentage is reported as ``practice`` and is
     never labelled an official Milliy Sertifikat score.
     """
-    from apps.results.models import Result
+    from apps.results.models import ManualAssessmentResult, Result
     from apps.tests.models import Test, TestAttempt
 
     students = group.students.filter(is_active=True)
@@ -361,6 +361,8 @@ def tests_summary(
 
     attempts = TestAttempt.objects.filter(
         student__in=students,
+        is_preview=False,
+        voided_at__isnull=True,
         started_at__gte=period_start,
         started_at__lt=period_end_exclusive(period_end),
     )
@@ -373,6 +375,13 @@ def tests_summary(
         attempt__in=attempts.filter(status=TestAttempt.Status.COMPLETED),
     )
     avg_percentage = results.aggregate(value=Avg("percentage"))["value"]
+
+    start_date, end_date = period_dates(period_start, period_end)
+    manual_qs = ManualAssessmentResult.objects.filter(
+        student__in=students,
+        assessed_on__gte=start_date,
+        assessed_on__lte=end_date,
+    )
 
     per_student = (
         Result.objects.filter(
@@ -402,6 +411,7 @@ def tests_summary(
         "pending_grading": pending_grading,
         "cancelled_attempts": status_counts.get(TestAttempt.Status.CANCELLED, 0),
         "timed_out_attempts": status_counts.get(TestAttempt.Status.TIMEOUT, 0),
+        "manual_assessments": manual_qs.count(),
         # Explicitly a *practice* score — not a Milliy Sertifikat standard score.
         "average_practice_percentage": (
             round(float(avg_percentage), 1) if avg_percentage is not None else None
@@ -478,16 +488,23 @@ def build_student_summary(
         start=start_date,
         end=end_date,
     )
-    from apps.results.models import Result
+    from apps.results.models import ManualAssessmentResult, Result
     from apps.tests.models import TestAttempt
 
     attempts = TestAttempt.objects.filter(
         student=student,
+        is_preview=False,
+        voided_at__isnull=True,
         started_at__gte=period_start,
         started_at__lt=period_end_exclusive(period_end),
         status=TestAttempt.Status.COMPLETED,
     )
     results = Result.objects.filter(attempt__in=attempts)
+    manual_count = ManualAssessmentResult.objects.filter(
+        student=student,
+        assessed_on__gte=start_date,
+        assessed_on__lte=end_date,
+    ).count()
     submissions = EssaySubmission.objects.filter(
         student=student,
         status__in=group_reports.GRADED_STATUSES,
@@ -521,6 +538,7 @@ def build_student_summary(
         },
         "tests": {
             "completed_attempts": attempts.count(),
+            "manual_assessments": manual_count,
             "average_practice_percentage": _student_practice(results),
             "score_basis": "practice",
         },
@@ -751,3 +769,52 @@ def regenerate(report: ReportPeriodMixin, *, actor, reason: str) -> ReportPeriod
         reason=reason,
         regenerate=True,
     )
+
+
+def rebuild_stale_reports(
+    *,
+    actor=None,
+    limit: int = 50,
+    reason: str = "Rebuilt stale weekly reports after academic reconciliation",
+) -> dict[str, int]:
+    """Regenerate current WeeklyGroupReport / WeeklyStudentReport rows flagged as stale."""
+    group_reports = list(
+        WeeklyGroupReport.objects.filter(is_current=True, is_stale=True)
+        .select_related("group")
+        .order_by("generated_at", "pk")[:limit]
+    )
+    student_reports = list(
+        WeeklyStudentReport.objects.filter(is_current=True, is_stale=True)
+        .select_related("student")
+        .order_by("generated_at", "pk")[:limit]
+    )
+    rebuilt_groups = 0
+    rebuilt_students = 0
+    for rpt in group_reports:
+        if not is_period_complete(rpt.period_end):
+            continue
+        generate_group_report(
+            rpt.group,
+            rpt.period_start,
+            rpt.period_end,
+            actor=actor,
+            reason=reason,
+            regenerate=True,
+        )
+        rebuilt_groups += 1
+    for rpt in student_reports:
+        if not is_period_complete(rpt.period_end):
+            continue
+        generate_student_report(
+            rpt.student,
+            rpt.period_start,
+            rpt.period_end,
+            actor=actor,
+            reason=reason,
+            regenerate=True,
+        )
+        rebuilt_students += 1
+    return {
+        "rebuilt_group_reports": rebuilt_groups,
+        "rebuilt_student_reports": rebuilt_students,
+    }

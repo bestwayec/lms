@@ -67,6 +67,9 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/branches', 'branches'],
   ['/panel/resources', 'rc_title'],
   ['/uzbek', 'uzc_nav'],
+  ['/chemistry', 'studio_subject_chemistry'],
+  ['/biology', 'studio_subject_biology'],
+  ['/law', 'studio_subject_law'],
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
   ['/panel/billing', 'bl_title'],
@@ -373,16 +376,11 @@ export default function Layout() {
               <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
                 <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
               </NavLink>
-              {activeSubject === 'uzbek' && (
-                <NavLink to="/uzbek" className={linkClass} onClick={close} title={t('uzc_nav', 'Ona tili markazi')}>
-                  <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('uzc_nav', 'Ona tili markazi')}</span>
-                </NavLink>
-              )}
+              <NavLink to={`/${activeSubject}`} className={linkClass} onClick={close} title={t('rash2_subject_centers')}>
+                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('rash2_subject_centers')}</span>
+              </NavLink>
               {activeSubject === 'english' && (
                 <>
-                  <NavLink to="/english" className={linkClass} onClick={close} title={t('english_center_nav', 'English Center')}>
-                    <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('english_center_nav', 'English Center')}</span>
-                  </NavLink>
                   <NavLink to="/speaking" className={linkClass} onClick={close}>
                     <MicIcon size={16} className="ico" /> <span className="side-label">AI Speaking</span>
                   </NavLink>

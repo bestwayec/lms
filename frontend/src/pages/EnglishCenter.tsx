@@ -17,6 +17,7 @@ import {
   Target,
 } from 'lucide-react';
 import { useAuth } from '../auth/authState';
+import SubjectCentersNav from '../components/SubjectCentersNav';
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { EnglishCenterApi, type EnglishCenterData, type EnglishCenterTestCard } from '../lib/api';
@@ -164,6 +165,7 @@ export default function EnglishCenter() {
 
   return (
     <div className="max-w-[1360px] mx-auto w-full px-3 sm:px-6 py-4 space-y-6">
+      <SubjectCentersNav />
       {/* Header & Track Selector */}
       <section className="bento-card p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-5">

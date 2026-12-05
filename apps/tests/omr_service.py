@@ -29,6 +29,7 @@ from django.conf import settings
 from django.utils.translation import gettext as _
 from PIL import Image, ImageStat, UnidentifiedImageError
 
+from apps.tests.models import Question
 from apps.tests.numbering import NumberedQuestion, number_questions
 
 logger = logging.getLogger(__name__)
@@ -227,9 +228,18 @@ def _mark_status(raw: Any) -> tuple[str, str]:
 
 
 def _answer_kind(q) -> str:
+    if q.question_type == Question.QuestionType.DUAL_OPEN_CALC:
+        return "dual"
     if q.question_type in ("INLINE_GAP_FILL", "gap_fill", "SHORT_ANSWER", "text"):
         return "text"
     return "choice"
+
+
+def _dual_answer(value: str) -> str:
+    first, separator, second = value.partition("|")
+    if not separator or "|" in second or not (first.strip() or second.strip()):
+        return ""
+    return f"{first.strip()}|{second.strip()}"
 
 
 def _sorted_choices(q) -> list:
@@ -258,7 +268,11 @@ def resolve_choice(q, value: str):
 
 def correct_display(q) -> str:
     """Answer key as the student would write it on the sheet."""
-    if _answer_kind(q) == "text":
+    kind = _answer_kind(q)
+    if kind == "dual":
+        correct = _dual_answer(q.correct_text or "")
+        return "|".join(part.split(";", 1)[0].strip() for part in correct.split("|")) if correct else ""
+    if kind == "text":
         blank = q.gap_blanks.order_by("position", "id").first()
         if blank:
             return blank.answer_text
@@ -281,6 +295,10 @@ def _review_item(nq: NumberedQuestion, status: str, value: str) -> dict[str, Any
             status, value = UNREAD, ""
         elif status == CLEAR:
             value = CHOICE_LETTERS[_sorted_choices(q).index(resolve_choice(q, value))]
+    elif kind == "dual" and status == CLEAR:
+        value = _dual_answer(value)
+        if not value:
+            status = UNREAD
     return {
         "question_id": q.id,
         "key": nq.key,
@@ -432,11 +450,20 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
             continue
         if qid not in numbered:
             raise OmrError("bad_answers", _("Javoblar ro'yxati bu testga mos emas."))
-        value = str(raw_value or "").strip()[:200]
+        value = str(raw_value or "").strip()
         if not value:
             continue
         q = numbered[qid].question
-        if _answer_kind(q) == "choice" and resolve_choice(q, value) is None:
+        kind = _answer_kind(q)
+        valid = True
+        if kind == "dual":
+            value = _dual_answer(value) if len(value) <= 200 else ""
+            valid = bool(value)
+        else:
+            value = value[:200]
+            if kind == "choice":
+                valid = resolve_choice(q, value) is not None
+        if not valid:
             raise OmrError(
                 "bad_answers",
                 _("%(key)s-savol uchun javob noto'g'ri: %(value)s") % {"key": numbered[qid].key, "value": value},
@@ -452,13 +479,14 @@ def confirm_sheet(test_id: int, answers: dict[str, Any], user) -> dict[str, Any]
 
     for qid, value in clean.items():
         q = numbered[qid].question
-        if _answer_kind(q) == "choice":
+        kind = _answer_kind(q)
+        if kind == "choice":
             SaveAnswerService.execute(
                 attempt_id=attempt.id, question_id=qid, student=user,
                 choice_ids=[resolve_choice(q, value).id],
             )
         else:
-            blank = q.gap_blanks.order_by("position").first()
+            blank = q.gap_blanks.order_by("position").first() if kind == "text" else None
             SaveAnswerService.execute(
                 attempt_id=attempt.id, question_id=qid, student=user,
                 text_answer=value,

@@ -68,7 +68,7 @@ export function clearTokens(): void {
   sessionStorage.removeItem(ACCESS_KEY);
   sessionStorage.removeItem(REFRESH_KEY);
   // Isolate account sessions on shared devices: scrub cached exam drafts, answers, highlights & notes on logout.
-  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'exam_queue_', 'writing_studio_draft_', 'rash-builder-draft:'];
+  const prefixes = ['cd-exam:', 'cd-pos:', 'cd-flags:', 'cd-highlights:', 'cd-notes:', 'cd-queue:', 'grandec_attempt_', 'tma_pending_', 'exam_queue_', 'writing_studio_draft_', 'rash-builder-draft:'];
   for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
     if (!store) continue;
     try {
@@ -1935,13 +1935,29 @@ export const Resources = {
   ),
   remove: (key: string, id: number, payload: DestructivePayload) =>
     api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
-  bulkReview: (key: string, ids: number[], examRecords = false) => api<{
+  bulkReview: (key: string, ids: number[], examRecords = false, removeAssignments = false) => api<{
     selected: number; eligible: number[]; confirmation: string; exam_records?: boolean; review_tokens?: Record<string, string>;
+    remove_assignments?: boolean;
     reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers' | 'effects'>)[];
     retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
-  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords })),
+  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords, remove_assignments: removeAssignments })),
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
     api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
+  bulkAction: (key: string, payload: { ids: number[]; action: 'archive' | 'restore' | 'transfer'; owner_id?: number; reason: string }) =>
+    api<{ action: string; count: number; succeeded_ids: number[]; skipped: { id: number; reason: string; detail?: string }[] }>(
+      `${rcBase(key)}/bulk-action/`,
+      postJson(payload),
+    ),
+  mediaCleanupScan: () => api<{
+    dry_run: boolean; scanned: number; eligible: number; eligible_bytes: number; referenced: number;
+    protected: number; uncertain: number; deleted: number; truncated: boolean;
+    samples: { eligible: string[]; uncertain: string[]; errors: string[] };
+  }>('/api/v1/panel/media-cleanup/'),
+  mediaCleanupExecute: (payload: { min_age_days?: number; limit?: number; reason: string; confirmation: string; password: string }) =>
+    api<{ dry_run: boolean; deleted: number; errors: number; samples: { eligible: string[]; uncertain: string[]; errors: string[] } }>(
+      '/api/v1/panel/media-cleanup/',
+      postJson(payload),
+    ),
 };
 
 export const Panel = {
@@ -2072,6 +2088,14 @@ export const Panel = {
     api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
   permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  retireServiceAccount: (
+    id: number,
+    payload: { replacement_email?: string; reason: string; confirmation: string; password: string },
+  ) =>
+    api<{ retired_user_id: number; replacement_user_id?: number | null; deactivated: boolean; revoked_sessions?: number }>(
+      `/api/v1/panel/users/${id}/retire-service-account/`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   setStatus: (id: number | string, status: string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, {
       method: 'POST',
@@ -3434,7 +3458,7 @@ export interface OmrReviewItem {
   key: string; // "L1" … "R35" for CEFR, "1" … "N" otherwise
   number: number;
   section_code: string;
-  kind: 'choice' | 'text';
+  kind: 'choice' | 'text' | 'dual';
   options: string[];
   status: OmrMarkStatus;
   value: string;

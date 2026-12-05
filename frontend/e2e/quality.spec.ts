@@ -412,6 +412,7 @@ test('private CBT listening audio uses session auth and the server playback coun
   wav.fill(128, 44);
   let auth = '';
   let plays = 0;
+  let audioRequests = 0;
   await page.route('**/api/tests/attempts/85/', (route) => route.fulfill({ json: {
     id: 85, test_title: 'Listening', remaining_seconds: null,
     structure: [{ section_id: 2, code: 'LISTENING', name: 'Listening', duration_minutes: 0, parts: [{
@@ -421,6 +422,7 @@ test('private CBT listening audio uses session auth and the server playback coun
     questions: [{ id: 1, group_id: 9, section_id: 2, question_type: 'MULTIPLE_CHOICE', text: 'Question', config: { number: 1 }, choices: [{ id: 1, text: 'A' }] }],
   } }));
   await page.route(`**${audioPath}`, (route) => {
+    audioRequests += 1;
     auth = route.request().headers().authorization;
     return route.fulfill({ contentType: 'audio/wav', body: wav });
   });
@@ -436,6 +438,10 @@ test('private CBT listening audio uses session auth and the server playback coun
   await audio.evaluate((element: HTMLAudioElement) => { element.muted = true; return element.play(); });
   await expect.poll(() => plays).toBe(1);
   await expect(page.locator('.cd-audio-bar .pill-badge')).toContainText('0');
+  await page.reload();
+  await expect(page.locator('.cd-audio-bar .pill-badge')).toContainText('0');
+  await expect(audio).toHaveCount(0);
+  expect(audioRequests).toBe(1);
   expect(errors).toEqual([]);
 });
 

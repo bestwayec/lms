@@ -48,18 +48,24 @@ def test_assignment_denies_group_chat():
         reply.assert_awaited_once()
 
 
+@pytest.mark.parametrize(("language", "already_assigned"), [
+    ("uz", "allaqachon"), ("ru", "уже назначен"), ("en", "already assigned"),
+])
 @pytest.mark.django_db(transaction=True)
-def test_teacher_reviews_and_confirms_assignment():
+def test_teacher_reviews_and_confirms_assignment(language, already_assigned):
     from apps.notifications.bot.handlers import _assignment_list
+    from apps.notifications.bot.menu_i18n import remember_update_language
 
     User = get_user_model()
-    teacher = User.objects.create_user(email="assignment-flow@example.test", password="x", role="teacher", telegram_chat_id=34113, telegram_identity_verified_at=timezone.now())
+    teacher = User.objects.create_user(email="assignment-flow@example.test", password="x", role="teacher", language=language,
+                                       telegram_chat_id=34113, telegram_identity_verified_at=timezone.now())
     group = StudentGroup.objects.create(name="My group", teacher=teacher)
     course = Course.objects.create(title="My course", slug="assignment-flow", teacher=teacher)
     test = Test.objects.create(title="Biology", course=course, is_active=True)
     query = SimpleNamespace(answer=AsyncMock(), edit_message_text=AsyncMock(), message=SimpleNamespace(reply_text=AsyncMock()))
     update = SimpleNamespace(effective_chat=SimpleNamespace(type="private"), effective_user=SimpleNamespace(id=34113), callback_query=query)
     context = SimpleNamespace(user_data={})
+    async_to_sync(remember_update_language)(update, context)
     with patch("apps.notifications.bot.handlers._get_or_create_user_async", new=AsyncMock(return_value=teacher)):
         async_to_sync(_assignment_list)(update, context, group.id)
         assert query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data == f"tasreview_{group.id}_{test.id}"
@@ -72,7 +78,7 @@ def test_teacher_reviews_and_confirms_assignment():
         assert test.assigned_group_id == group.id
         assert f"/tests/{test.id}" in query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url
         async_to_sync(_assignment_action)(update, context, group.id, test.id, True)
-        assert "allaqachon" in query.edit_message_text.await_args.args[0]
+        assert already_assigned in query.edit_message_text.await_args.args[0]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -131,3 +137,20 @@ def test_assignment_list_pages_include_all_owned_tests():
         buttons = [b for row in query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard for b in row]
         assert len([b for b in buttons if b.callback_data.startswith("tasreview_")]) == 2
         assert any(b.callback_data == f"taspage_{group.id}_0" for b in buttons)
+
+
+@pytest.mark.django_db
+def test_rejected_homework_creation_rolls_back_telegram_test_assignment():
+    User = get_user_model()
+    teacher = User.objects.create_user(email="assignment-rollback@example.test", role="teacher",
+                                       telegram_identity_verified_at=timezone.now())
+    group = StudentGroup.objects.create(name="Fixture classroom", teacher=teacher)
+    course = Course.objects.create(title="Fixture course", slug="assignment-rollback", teacher=teacher)
+    test = Test.objects.create(title="Fixture test", course=course, is_active=True)
+    with (
+        patch("apps.notifications.bot.teacher_assignments.create_unified_homework", side_effect=PermissionError),
+        pytest.raises(AssignmentError, match="assignment_rejected"),
+    ):
+        assign_test(teacher, group.pk, test.pk)
+    test.refresh_from_db()
+    assert test.assigned_group_id is None

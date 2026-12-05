@@ -8,8 +8,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.tests.models import RashExamPackage, StudentAnswer, TestAttempt
-from apps.tests.rash_calibration import objective_questions
+from apps.tests.models import RashExamPackage
+from apps.tests.rash_calibration import build_eligible_cohort, objective_questions
 
 
 class Command(BaseCommand):
@@ -31,29 +31,18 @@ class Command(BaseCommand):
             secret = path.read_bytes()
         except OSError as exc:
             raise CommandError(str(exc)) from None
-        fields = {q.pk: q.config["rash_label"] for q in objective_questions(package)}
-        if len(fields) != 49:
+        fields_count = objective_questions(package).count()
+        strict_49 = (package.profile_key or "") == "ms_uzbek" or (
+            (package.subject or "uzbek") == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
+        )
+        if strict_49 and fields_count != 49:
             raise CommandError("The practice package must contain all 49 objective fields.")
+        if fields_count < 2:
+            raise CommandError("The practice package must contain at least 2 objective fields.")
 
-        attempts = TestAttempt.objects.filter(
-            test_id=package.test_id, is_preview=False, voided_at__isnull=True,
-            status__in=(TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT), result__isnull=False,
-        ).order_by("student_id", "completed_at", "pk").values_list("student_id", "pk").iterator(chunk_size=1000)
-        first_attempts = {}
-        for student_id, attempt_id in attempts:
-            first_attempts.setdefault(student_id, attempt_id)
-            if len(first_attempts) > 10000:
-                raise CommandError("Select a cohort of at most 10,000 first attempts before exporting.")
-        outcomes = {}
-        for attempt_id, field_id, correct in StudentAnswer.objects.filter(
-            attempt_id__in=first_attempts.values(), question_id__in=fields,
-        ).values_list("attempt_id", "question_id", "is_correct").iterator(chunk_size=1000):
-            outcomes.setdefault(attempt_id, {})[fields[field_id]] = correct is True
-        rows = []
-        for student_id, attempt_id in first_attempts.items():
-            alias = hmac.new(secret, f"{package.manifest_digest}:{student_id}".encode(), hashlib.sha256).hexdigest()
-            rows.append({"alias": alias, "items": {field: outcomes.get(attempt_id, {}).get(field, False) for field in fields.values()}})
-        rows.sort(key=lambda row: row["alias"])
+        rows, _stats = build_eligible_cohort(package.pk, hmac_secret=secret, limit=10000)
+        if len(rows) > 10000:
+            raise CommandError("Select a cohort of at most 10,000 first attempts before exporting.")
 
         try:
             fd = os.open(options["destination"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -61,6 +61,7 @@ urlpatterns = [
     path("rash/imports/<int:record_id>/rollback/", views_rash_admin.rash_import_rollback_view, name="rash-import-rollback"),
     path("rash/certificates/", views_rash_admin.rash_certificates_list_view, name="rash-certificates-list"),
     path("panel/rash/readiness/", views_rash_admin.panel_rash_readiness_view, name="panel-rash-readiness"),
+    path("panel/rash/packages/register/", views_rash_admin.panel_rash_register_package_view, name="panel-rash-register-package"),
     path("panel/rash/telegram-outbox/", views_rash_admin.panel_rash_telegram_outbox_view, name="panel-rash-telegram-outbox"),
     path("panel/rash/telegram-outbox/<int:msg_id>/retry/", views_rash_admin.panel_rash_telegram_outbox_retry_view, name="panel-rash-telegram-outbox-retry"),
     path("panel/rash/packages/<int:package_id>/calibrations/", views_rash_admin.panel_rash_package_calibrations_view, name="panel-rash-calibrations"),
@@ -70,7 +71,10 @@ urlpatterns = [
     path("panel/rash/packages/<int:package_id>/recalculate/", views_rash_admin.panel_rash_recalculate_view, name="panel-rash-recalculate"),
     path("panel/rash/calibrations/<int:calibration_id>/impact/", views_rash_admin.panel_rash_calibration_impact_view, name="panel-rash-calibration-impact"),
     path("panel/rash/calibrations/<int:calibration_id>/approve/", views_rash_admin.panel_rash_calibration_approve_view, name="panel-rash-calibration-approve"),
+    path("panel/rash/calibrations/<int:calibration_id>/reject/", views_rash_admin.panel_rash_calibration_reject_view, name="panel-rash-calibration-reject"),
+    path("panel/rash/calibrations/<int:calibration_id>/supersede/", views_rash_admin.panel_rash_calibration_supersede_view, name="panel-rash-calibration-supersede"),
     path("panel/rash/certificates/<str:number>/revoke/", views_rash_admin.panel_rash_certificate_revoke_view, name="panel-rash-cert-revoke"),
+    path("panel/rash/certificates/<str:number>/reinstate/", views_rash_admin.panel_rash_certificate_reinstate_view, name="panel-rash-cert-reinstate"),
     path("panel/rash/certificates/<int:result_id>/regenerate/", views_rash_admin.panel_rash_certificate_regenerate_view, name="panel-rash-cert-regenerate"),
 
     # -- Teacher & Student Classroom 6.0 ------------------------------------
@@ -89,9 +93,11 @@ urlpatterns = [
     path("learning/review/<int:card_id>/answer/", views_learning.review_answer_view, name="learning-review-answer"),
     path("learning/bookmarks/", views_learning.bookmark_view, name="learning-bookmark"),
     path("subjects/uzbek/center/", views_learning.uzbek_center_view, name="uzbek-center"),
+    path("subjects/<str:subject>/center/", views_learning.subject_center_view, name="subject-center"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
     path("teacher/studio/rash-library/", views_studio.studio_rash_library_view, name="studio-rash-library"),
+    path("teacher/studio/tests/<int:test_id>/draft-history/", views_studio.studio_draft_history_view, name="studio-draft-history"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),
     path("teacher/studio/tests/<int:test_id>/readiness/", views_studio.studio_readiness_view, name="studio-test-readiness"),
     path("teacher/studio/tests/<int:test_id>/profile-check/", views_studio.studio_profile_check_view, name="studio-test-profile-check"),
@@ -219,6 +225,9 @@ urlpatterns = [
     # -- 5-Minute Placement Quiz & Multi-Subject Switcher ----------------
     path("tests/conversion-jobs/", views_conversion_jobs.converter_jobs_view, name="conversion-jobs"),
     path("tests/conversion-jobs/<int:job_id>/", views_conversion_jobs.converter_job_view, name="conversion-job"),
+    path("tests/conversion-jobs/<int:job_id>/review/", views_conversion_jobs.converter_review_view, name="conversion-review"),
+    path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/diagrams/<int:diagram_id>/",
+         views_conversion_jobs.converter_diagram_view, name="conversion-diagram-preview"),
     path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/pages/<int:page>/",
          views_conversion_jobs.converter_source_preview_view, name="conversion-source-preview"),
     path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/", views_conversion_jobs.converter_source_view, name="conversion-source"),
@@ -329,6 +338,11 @@ urlpatterns = [
         views_panel.cohort_analytics_view,
         name="panel-cohort-analytics",
     ),
+    path(
+        "panel/analytics/reconcile/",
+        views_panel.panel_analytics_reconcile_view,
+        name="panel-analytics-reconcile",
+    ),
     path("panel/tests/", views_panel.tests_view, name="panel-tests"),
     path("panel/tests/<int:test_id>/permanent-delete/", views_panel.test_permanent_delete_view, name="panel-test-permanent-delete"),
     path(
@@ -430,6 +444,7 @@ urlpatterns = [
     path("panel/resources/<str:resource>/", views_resources.resource_list_view, name="panel-resource-list"),
     path("panel/resources/<str:resource>/bulk-review/", views_resources.resource_bulk_review_view, name="panel-resource-bulk-review"),
     path("panel/resources/<str:resource>/bulk-delete/", views_resources.resource_bulk_delete_view, name="panel-resource-bulk-delete"),
+    path("panel/resources/<str:resource>/bulk-action/", views_resources.resource_bulk_action_view, name="panel-resource-bulk-action"),
     path("panel/resources/<str:resource>/<int:pk>/", views_resources.resource_detail_view, name="panel-resource-detail"),
     path("panel/resources/<str:resource>/<int:pk>/transfer/", views_resources.resource_transfer_view, name="panel-resource-transfer"),
     path("panel/resources/<str:resource>/<int:pk>/delete/", views_resources.resource_delete_view, name="panel-resource-delete"),
@@ -446,6 +461,11 @@ urlpatterns = [
     path("panel/users/<int:user_id>/transfer-classroom/", views_panel.student_classroom_transfer_view, name="panel-student-classroom-transfer"),
     path("panel/users/<int:user_id>/disconnect-telegram/", views_panel.user_disconnect_telegram_view, name="panel-user-telegram-disconnect"),
     path("panel/users/<int:user_id>/anonymize/", views_panel.user_anonymize_view, name="panel-user-anonymize"),
+    path(
+        "panel/users/<int:user_id>/retire-service-account/",
+        views_panel.user_retire_service_account_view,
+        name="panel-user-retire-service-account",
+    ),
     path(
         "panel/users/<int:user_id>/reassign-resources/",
         views_panel.user_reassign_resources_view,
@@ -999,6 +1019,11 @@ urlpatterns = [
         "school/weekly-reports/retry-failed/",
         views_reports.report_delivery_log_view,
         name="school-weekly-report-retry-failed",
+    ),
+    path(
+        "school/weekly-reports/rebuild-stale/",
+        views_reports.weekly_report_rebuild_stale_view,
+        name="school-weekly-report-rebuild-stale",
     ),
     # -- Essays teacher review & student actions -------------------------
     path(

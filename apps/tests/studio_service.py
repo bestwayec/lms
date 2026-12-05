@@ -15,6 +15,8 @@ as the imported mocks. Assignment reuses ``courses.Homework``.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import secrets
 import statistics
@@ -29,6 +31,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.access import is_platform_admin
+from apps.accounts.models import AdministrativeAuditEvent
 from apps.tests.models import (
     Choice,
     ExamPart,
@@ -36,8 +39,10 @@ from apps.tests.models import (
     GapBlank,
     Question,
     QuestionGroup,
+    RashExamPackage,
     ReadingPassage,
     StudentAnswer,
+    StudioDraftRevision,
     Test,
     TestAttempt,
 )
@@ -57,6 +62,7 @@ from apps.tests.studio_parser import (
 
 MAX_BLOCKS = 60
 MAX_QUESTIONS = 300
+MAX_DRAFT_REVISIONS = 20
 MAX_OPTIONS = 12
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}  # no SVG: it can carry scripts
@@ -104,6 +110,7 @@ TYPE_TO_QTYPE = {
     "written": Question.QuestionType.WRITTEN,
 }
 WRITTEN_WORDS_MAX = 2000
+IMPORT_COORDINATES = ("source_number", "source_document", "source_page")
 
 
 class StudioError(ValueError):
@@ -255,6 +262,7 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                 if btype == "written":
                     item["min_words"] = _word_bound(q.get("min_words"))
                     item["max_words"] = _word_bound(q.get("max_words"))
+                item.update({key: q[key] for key in IMPORT_COORDINATES if type(q.get(key)) is int and 1 <= q[key] <= 999})
                 block["questions"].append(item)
         total_questions += len(block["questions"])
         blocks.append(block)
@@ -508,6 +516,7 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
 
         for qi, q in enumerate(b["questions"]):
             config: dict[str, Any] = {"number": q["number"], "studio_type": b["type"]}
+            config.update({key: q[key] for key in IMPORT_COORDINATES if key in q})
             if b.get("topic"):
                 config["topic"] = b["topic"]
             if b["type"] == "written":
@@ -560,6 +569,25 @@ def _choices(question: Question, options: list[str], correct_indices: set[int]) 
     Choice.objects.bulk_create(rows)
 
 
+def _record_draft_revision(test, user, blocks):
+    snapshot = {
+        "title": test.title, "description": test.description, "subject": test.subject,
+        "exam_type": test.exam_type, "assessment_category": test.assessment_category,
+        "time_limit_minutes": test.time_limit_minutes, "audience": studio_audience(test),
+        "available_from": test.available_from.isoformat() if test.available_from else None,
+        "available_until": test.available_until.isoformat() if test.available_until else None,
+        "blocks": blocks,
+    }
+    revisions = test.studio_draft_revisions.order_by("-pk")
+    latest = revisions.first()
+    if latest and latest.snapshot == snapshot:
+        return
+    StudioDraftRevision.objects.create(test=test, saved_by=user, snapshot=snapshot)
+    obsolete = list(revisions.values_list("pk", flat=True)[MAX_DRAFT_REVISIONS:])
+    if obsolete:
+        StudioDraftRevision.objects.filter(pk__in=obsolete).delete()
+
+
 @transaction.atomic
 def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     """Create or rebuild a Studio test as a DRAFT (publish is a separate step)."""
@@ -579,6 +607,10 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
 
     if test is not None:
         test = Test.objects.select_for_update().get(pk=test.pk)
+        if not owns_test(user, test):
+            raise StudioConflict("draft_conflict")
+        if "expected_updated_at" in payload and payload["expected_updated_at"] != test.updated_at.isoformat():
+            raise StudioConflict("draft_conflict")
         if not is_studio_test(test):
             # Legacy / imported tests hold types the Studio cannot rebuild.
             raise StudioConflict("not_studio")
@@ -588,6 +620,9 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             # Rebuilding would silently turn assigned homework into a DRAFT
             # with different questions; duplicate the test instead.
             raise StudioConflict("has_assignments")
+        if test.status == Test.Status.DRAFT and not test.studio_draft_revisions.exists():
+            previous = [{k: v for k, v in block.items() if k not in ("audio_url", "image_url")} for block in load_blocks(test)]
+            _record_draft_revision(test, user, previous)
         _clear_content(test)
         test.title = meta.title
         test.subject = meta.subject
@@ -624,18 +659,49 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             audience_mode=STUDIO_AUDIENCES[meta.audience or DEFAULT_STUDIO_AUDIENCE][1],
         )
     _build_content(test, blocks)
+    _record_draft_revision(test, user, blocks)
     return test
 
 
 @transaction.atomic
-def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
+def restore_draft_revision(user, test, revision_id, expected_updated_at):
+    draft = Test.objects.select_for_update().get(pk=test.pk)
+    if draft.status != Test.Status.DRAFT:
+        raise StudioConflict("draft_conflict")
+    revision = draft.studio_draft_revisions.filter(pk=revision_id).first()
+    if not revision:
+        raise StudioError("draft_revision_missing")
+    return save_test(user, {**revision.snapshot, "expected_updated_at": expected_updated_at}, test=draft)
+
+
+def studio_package_digest(test: Test, blocks: list[dict[str, Any]]) -> str:
+    payload = {
+        "test": test.pk, "title": test.title, "subject": test.subject, "exam_type": test.exam_type,
+        "category": test.assessment_category, "minutes": test.time_limit_minutes,
+        "blocks": [{k: v for k, v in block.items() if k not in ("audio_url", "image_url")} for block in blocks],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+@transaction.atomic
+def publish_test(test: Test, *, actor=None) -> tuple[bool, list[dict[str, Any]]]:
     """Publish when the saved content validates; otherwise return the issues."""
     from apps.tests.package_service import check_mock_publish_readiness
+    from apps.tests.rash_architecture import RASCH_ELIGIBLE_SUBJECTS, is_english_assessment
 
     test = Test.objects.select_for_update().get(pk=test.pk)
-    if test.exam_type == Test.ExamType.NATIONAL_CERT and hasattr(test, "rash_package"):
+    package = RashExamPackage.objects.select_for_update().filter(test=test).first()
+    studio_rasch = bool(package and package.source_origin == RashExamPackage.SourceOrigin.STUDIO_PACKAGE
+                        and test.subject in RASCH_ELIGIBLE_SUBJECTS - {"uzbek"} and not is_english_assessment(test))
+    if test.exam_type == Test.ExamType.NATIONAL_CERT and package and not studio_rasch:
         return False, [{"code": "rash_manifest_required"}]
-    issues = validate_blocks(load_blocks(test))
+    if studio_rasch and not package.published_at and (test.status != Test.Status.DRAFT or test.attempts.filter(is_preview=False).exists()):
+        return False, [{"code": "rash_studio_new_version_required"}]
+    blocks = load_blocks(test)
+    if studio_rasch and (not package.is_ready or not package.classroom_distribution_confirmed
+                         or package.subject != test.subject or package.manifest_digest != studio_package_digest(test, blocks)):
+        return False, [{"code": "rash_studio_review_required"}]
+    issues = validate_blocks(blocks)
     issues.extend(check_mock_publish_readiness(test))
     if issues:
         return False, issues
@@ -645,6 +711,14 @@ def publish_test(test: Test) -> tuple[bool, list[dict[str, Any]]]:
         test.mock_code = generate_unique_mock_code()
     test.status = Test.Status.PUBLISHED
     test.save()
+    if studio_rasch and not package.published_at:
+        package.published_at = timezone.now()
+        package.save(update_fields=["published_at"])
+        if actor:
+            AdministrativeAuditEvent.objects.create(
+                actor_id=actor.pk, subject_id=package.pk, action="rash.studio_published",
+                reason="Published the reviewed Studio assessment", details={"test_id": test.pk, "mode": package.mode},
+            )
     return True, []
 
 
@@ -747,6 +821,7 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     "points": q.points,
                     "explanation": q.explanation or "",
                 }
+                item.update({key: q.config[key] for key in IMPORT_COORDINATES if key in q.config})
                 if btype == "written":
                     item["min_words"] = int((q.config or {}).get("min_words") or 0)
                     item["max_words"] = int((q.config or {}).get("max_words") or 0)
@@ -1117,9 +1192,14 @@ def topic_breakdown(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # Test Bank & Import / Export Extensions (Test Builder 3.0)
 # ---------------------------------------------------------------------------
 @transaction.atomic
-def duplicate_test(user, test: Test) -> Test:
+def duplicate_test(user, test: Test, *, reorder_questions=False) -> Test:
     """Duplicate an existing test as a DRAFT owned by user."""
     from apps.tests.mock_service import _get_or_create_mock_course, generate_unique_mock_code
+
+    if reorder_questions:
+        test = Test.objects.select_for_update().get(pk=test.pk)
+        if not is_studio_test(test):
+            raise StudioConflict("not_studio")
 
     if not owns_test(user, test):
         raise StudioError("unauthorized")
@@ -1131,7 +1211,28 @@ def duplicate_test(user, test: Test) -> Test:
     except ContentLocked as exc:
         raise StudioConflict(exc.code, str(exc)) from exc
     blocks = load_blocks(test)
-    new_title = f"{test.title} (Nusxa)"[:255]
+    if reorder_questions:
+        eligible = [block for block in blocks
+                    if block["type"] == "mcq" and block["section"] != "LISTENING" and len(block["questions"]) > 1]
+        if not eligible:
+            raise StudioError("variant_needs_choice_questions")
+        random_order = secrets.SystemRandom()
+        for block in eligible:
+            questions = block["questions"]
+            shuffled = questions.copy()
+            random_order.shuffle(shuffled)
+            if shuffled == questions:
+                shuffled = questions[1:] + questions[:1]
+            block["questions"] = [
+                {**question, "number": slot["number"], "source_number": question.get("source_number", question["number"])}
+                for slot, question in zip(questions, shuffled, strict=True)
+            ]
+
+        # The generated title identifies a distinct draft in the test bank.
+        suffix = f" · {secrets.token_hex(3).upper()}"
+        new_title = f"{test.title[:255 - len(suffix)]}{suffix}"
+    else:
+        new_title = f"{test.title} (Nusxa)"[:255]
     new_test = Test.objects.create(
         course=_get_or_create_mock_course(user),
         created_by=user,
@@ -1152,6 +1253,7 @@ def duplicate_test(user, test: Test) -> Test:
         mock_code=generate_unique_mock_code(),
     )
     _build_content(new_test, blocks)
+    _record_draft_revision(new_test, user, blocks)
     return new_test
 
 
@@ -1248,23 +1350,33 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
             warnings.append({"row": row_idx, "code": "empty_question_text"})
             continue
 
+        number = q_num
+        if "number" in col_map and col_map["number"] < len(row):
+            source_number = row[col_map["number"]].strip()
+            if source_number and source_number.isdecimal() and len(source_number) <= 3 and int(source_number) > 0:
+                number = int(source_number)
+            elif source_number:
+                warnings.append({"row": row_idx, "code": "invalid_source_number", "number": q_num})
+
         opts = []
         for opt_key in ("choice_a", "choice_b", "choice_c", "choice_d", "choice_e"):
-            if opt_key in col_map and len(row) > col_map[opt_key]:
-                val = row[col_map[opt_key]].strip()
-                if val:
-                    opts.append(val)
+            column = col_map.get(opt_key, len(row))
+            opts.append(row[column].strip() if column < len(row) else "")
+        while opts and not opts[-1]:
+            opts.pop()
 
-        if len(opts) < 2:
-            warnings.append({"row": row_idx, "code": "too_few_choices", "question": q_num})
+        if sum(bool(option) for option in opts) < 2:
+            warnings.append({"row": row_idx, "code": "too_few_choices", "question": number})
+        if "" in opts:
+            warnings.append({"row": row_idx, "code": "missing_option", "number": number})
 
         ans_raw = row[col_map["correct"]].strip().upper() if "correct" in col_map and len(row) > col_map["correct"] else ""
         ans_raw = latin_answer(ans_raw, russian_order).upper() if ans_raw else ""
         ans = ""
         choices = normalize_choices(ans_raw, len(opts), russian_order)
-        if choices:
+        if choices and all(opts[LETTERS.index(choice)] for choice in choices.split(",")):
             ans = choices
-        elif ans_raw.isdigit() and 1 <= int(ans_raw) <= len(opts):
+        elif len(ans_raw) == 1 and ans_raw.isdecimal() and 1 <= int(ans_raw) <= len(opts) and opts[int(ans_raw) - 1]:
             ans = LETTERS[int(ans_raw) - 1]
         elif ans_raw:
             for oi, o in enumerate(opts):
@@ -1272,7 +1384,7 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
                     ans = LETTERS[oi]
                     break
         if not ans:
-            warnings.append({"row": row_idx, "code": "missing_or_invalid_answer", "question": q_num})
+            warnings.append({"row": row_idx, "code": "missing_or_invalid_answer", "question": number})
 
         pts = 1
         if "points" in col_map and len(row) > col_map["points"]:
@@ -1284,7 +1396,7 @@ def parse_table_rows(rows: list[list[str]], default_section: str = "GENERAL") ->
         exp = row[col_map["explanation"]].strip() if "explanation" in col_map and len(row) > col_map["explanation"] else ""
 
         questions.append({
-            "number": q_num,
+            "number": number,
             "text": q_text,
             "options": opts,
             "answer": ans,
@@ -1364,7 +1476,11 @@ def import_test_file(
         ex = extracted if extracted is not None else extract(data, filename, **extract_options)
     except ImportError_ as e:
         raise StudioError(e.code, **e.extra) from None
-    if ex.rows:
+    if ex.kind == "json":
+        from apps.tests.converter_json import review_exam_json
+
+        result = review_exam_json(data)
+    elif ex.rows:
         result = parse_table_rows(ex.rows, default_section)
     else:
         if len(ex.text) > MAX_TEXT_CHARS:
