@@ -257,6 +257,54 @@ for (const subject of ['chemistry', 'biology', 'law']) {
   });
 }
 
+for (const examType of ['ielts_academic', 'cefr_multilevel']) {
+  test(`${examType} listening retries a private download and preserves the exhausted allowance on reload`, async ({ browser, request }) => {
+    const [attemptId, partId] = shell(
+      'from django.core.files.base import ContentFile; from apps.accounts.models import User; '
+      + 'from apps.tests.mock_service import _get_or_create_mock_course; '
+      + 'from apps.tests.models import Choice, ExamPart, ExamSection, Question, QuestionGroup, Test, TestAttempt; '
+      + 'from tests.test_next8_phase8_speaking import _make_wav_bytes; '
+      + 'teacher=User.objects.get(email="e2e-teacher@example.test"); student=User.objects.get(email="e2e-student2@example.test"); '
+      + `test=Test.objects.create(title="Synthetic ${examType} listening", course=_get_or_create_mock_course(teacher), `
+      + `created_by=teacher, subject="english", exam_type="${examType}"); `
+      + 'section=ExamSection.objects.create(test=test, code="LISTENING", name="Listening", order=1); '
+      + 'part=ExamPart.objects.create(section=section, number="1", audio_play_limit=1); '
+      + 'part.audio.save("synthetic-listening.wav", ContentFile(_make_wav_bytes(3))); '
+      + 'group=QuestionGroup.objects.create(part=part); '
+      + 'question=Question.objects.create(test=test, section=section, group=group, text="Synthetic question?", position=1); '
+      + 'Choice.objects.create(question=question, text="First answer", is_correct=True); '
+      + 'attempt=TestAttempt.objects.create(test=test, student=student, study_mode="strict"); print(attempt.pk, part.pk)',
+    ).split(' ');
+    const student = await login(request, 'student2');
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await authenticate(page, student.tokens);
+    let audioRequests = 0;
+    await page.route(`**/api/tests/attempts/${attemptId}/listening/${partId}/audio/`, (route) => {
+      audioRequests += 1;
+      return audioRequests === 1 ? route.abort('internetdisconnected') : route.continue();
+    });
+    await page.goto(`/english-exam/${attemptId}`);
+    await expect(page.getByRole('alert').filter({ hasText: 'Audio could not be loaded.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    const audio = page.locator('audio.cd-audio');
+    const allowance = page.locator('.cd-audio-bar .pill-badge');
+    await expect(audio).toHaveAttribute('src', /^blob:/);
+    await expect(allowance).toContainText('1');
+    await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
+    await audio.evaluate(async (element: HTMLAudioElement) => {
+      element.muted = true;
+      await element.play();
+    });
+    await expect(allowance).toContainText('0');
+    await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0);
+    await page.reload();
+    await expect(allowance).toContainText('0');
+    await expect(audio).toHaveCount(0);
+    expect(audioRequests).toBe(2);
+    await page.close();
+  });
+}
+
 test('student can switch subject centers on the website and Mini App', async ({ browser, request }) => {
   const student = await login(request, 'student1');
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });

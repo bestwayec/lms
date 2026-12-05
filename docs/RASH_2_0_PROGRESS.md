@@ -58,6 +58,8 @@
 
 - Chemistry, Biology and Law completed real mobile browser workflows from document import through subject-profile selection, classroom assessment, student result, teacher mistakes and Smart Revision. The synthetic assessments remain practice with calibration pending. [Subject matrix](RASH_2_0_SUBJECT_MATRIX.md)
 
+- IELTS Academic and Multilevel Listening now read the server allowance before fetching audio. Both 390 px real-Django browser journeys retried one interrupted download, played the authorized audio, and reloaded with zero server-confirmed plays and no unnecessary media request.
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.
