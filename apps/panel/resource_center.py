@@ -67,6 +67,7 @@ HISTORY = frozenset({
     "arena.tournamentparticipant", "games.usergamescore", "games.usergamecompletion",
     "games.userbadge", "games.userchallenge", "vocabulary.grammarattempt",
     "vocabulary.studentwordmistake", "accounts.educationalxpevent",
+    "tests.rashcalibration", "tests.rashresultrevision",
     "weekly_reports.weeklystudentreport", "weekly_reports.weeklygroupreport",
     "weekly_reports.weeklyreportdelivery",
 })
@@ -172,6 +173,25 @@ def _center_guard(center) -> list[dict[str, Any]]:
     return []
 
 
+
+def _conversion_is_active(job):
+    return job.status in (job.Status.QUEUED, job.Status.RUNNING)
+
+
+def _conversion_guard(job):
+    if _conversion_is_active(job):
+        return [{"code": "active_conversion", "detail": "Cancel this conversion job before deleting it."}]
+    return []
+
+
+def _cancel_conversion(job, actor, reason):
+    previous = job.status
+    job.status = job.Status.CANCELLED
+    job.run_id = None
+    job.expires_at = None
+    job.save(update_fields=["status", "run_id", "expires_at", "updated_at"])
+    return {"previous_status": previous}
+
 def _subject_guard(subject) -> list[dict[str, Any]]:
     from apps.tests.models import Test
 
@@ -188,7 +208,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("status", "archived", "active"), owner_field="teacher",
         editable=("name", "description", "max_students"), editor_route="/groups/manage/{id}",
         creatable=True, create_integer_fields=("teacher_id",),
-        select_related=("teacher",), actions=("unlink_telegram",), guard=_group_guard,
+        select_related=("teacher",), actions=("unlink_telegram", "detach_members"), guard=_group_guard,
     ),
     ResourceSpec(
         "centers", "organizations.LearningCenter", "name", ("name", "slug", "phone"),
@@ -196,7 +216,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("is_active", False, True), owner_field="owner",
         owner_roles=("center_admin", "teacher", "admin"),
         editable=("name", "phone", "address", "student_seat_limit"), editor_route="/panel/branches",
-        guard=_center_guard, select_related=("owner",),
+        guard=_center_guard, select_related=("owner",), creatable=True, create_integer_fields=("owner_id",),
     ),
     ResourceSpec(
         "branches", "organizations.CenterBranch", "name", ("name", "branch_code", "region"),
@@ -204,13 +224,14 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         archive=ArchiveRule("is_active", False, True), owner_field="director",
         owner_roles=("center_admin", "teacher", "admin"),
         editable=("name", "region", "phone", "address"), editor_route="/panel/branches",
-        select_related=("center", "director"),
+        select_related=("center", "director"), creatable=True, create_integer_fields=("center_id",),
     ),
     ResourceSpec(
         "courses", "courses.Course", "title", ("title", "slug", "teacher__email"),
         ("status", "subject", "teacher", "created_at"),
         archive=ArchiveRule("status", "archived", "draft"), owner_field="teacher",
-        editable=("title", "description"), select_related=("teacher",),
+        editable=("title", "description"), select_related=("teacher",), creatable=True,
+        create_integer_fields=("teacher_id",),
     ),
     ResourceSpec(
         "subjects", "courses.Subject", "name", ("name", "slug"), ("is_active", "position", "created_at"),
@@ -224,8 +245,8 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "tests", "tests.Test", "title", ("title", "created_by__email"),
         ("status", "subject", "exam_type", "created_by", "created_at"),
-        owner_field="created_by", editor_route="/panel/tests/{id}/edit", guard=_test_guard,
-        select_related=("created_by",),
+        owner_field="created_by", editable=("title", "description", "time_limit_minutes"),
+        editor_route="/panel/tests/{id}/edit", guard=_test_guard, select_related=("created_by",),
     ),
     ResourceSpec(
         "questions", "tests.Question", "text", ("text",), ("test", "question_type", "position"),
@@ -234,7 +255,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "exam_templates", "tests.ExamScoringProfile", "name", ("name", "version"),
         ("version", "is_active", "is_verified", "created_at"),
-        archive=ArchiveRule("is_active", False, True),
+        editable=("name", "is_active"), archive=ArchiveRule("is_active", False, True),
     ),
     ResourceSpec(
         "assignments", "courses.Homework", "title", ("title", "group__name"),
@@ -249,8 +270,14 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         select_related=("topic", "group"),
     ),
     ResourceSpec(
+        "modules", "courses.Module", "title", ("title", "course__title"), ("course", "position"),
+        editable=("title", "description", "position"), select_related=("course",), creatable=True,
+        create_integer_fields=("course_id",),
+    ),
+    ResourceSpec(
         "lessons", "courses.Lesson", "title", ("title",), ("content_type", "module", "position"),
-        editable=("title",), select_related=("module",),
+        editable=("title", "position"), select_related=("module",), creatable=True,
+        create_integer_fields=("module_id",),
     ),
     ResourceSpec(
         "essay_topics", "essays.EssayTopic", "title", ("title", "category"),
@@ -274,6 +301,11 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "notifications", "notifications.NotificationLog", "title", ("title", "recipient__email"),
         ("channel", "status", "notification_type", "created_at"), select_related=("recipient",),
+    ),
+    ResourceSpec(
+        "outbox_messages", "notifications.OutboxMessage", "event", ("event", "dedup_key", "recipient__email"),
+        ("status", "attempts", "next_attempt_at", "sent_at"), select_related=("recipient",),
+        superuser_only=True,
     ),
     ResourceSpec(
         "telegram_members", "courses.ClassroomTelegramMember", "telegram_user_id", ("group__name",),
@@ -303,6 +335,52 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         superuser_only=True,
     ),
     ResourceSpec(
+        "rash_packages", "tests.RashExamPackage", "identifier", ("identifier", "test__title"),
+        ("subject", "mode", "revision", "review_confirmed", "superseded_at"),
+        editable=("distribution_confirmed", "classroom_distribution_confirmed"),
+        select_related=("test",), editor_route="/panel/rash", superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_calibrations", "tests.RashCalibration", "version", ("version", "package__identifier"),
+        ("subject", "status", "model_type", "eligible_count", "synthetic", "approved_at"),
+        select_related=("package",), editor_route="/panel/rash", superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_revisions", "tests.RashResultRevision", "state", ("result__student__email", "level"),
+        ("state", "scoring_tier", "score", "level", "theta", "created_at"),
+        select_related=("result", "result__student"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "rash_imports", "tests.RashImportRecord", "filename", ("filename", "source_format"),
+        ("mode", "status", "dry_run", "created_at"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "conversion_jobs", "tests.ConversionJob", "subject", ("subject", "mode", "owner__email"),
+        ("status", "mode", "completed_sources", "total_sources", "owner", "created_at"),
+        owner_field="owner", select_related=("owner",), guard=_conversion_guard, actions=("cancel_conversion",),
+    ),
+    ResourceSpec(
+        "weekly_group_reports", "weekly_reports.WeeklyGroupReport", "period_label", ("group__name", "period_label"),
+        ("group", "version", "is_current", "is_stale", "stale_reason", "generated_at"),
+        select_related=("group",), superuser_only=True,
+    ),
+    ResourceSpec(
+        "weekly_student_reports", "weekly_reports.WeeklyStudentReport", "period_label", ("student__email", "period_label"),
+        ("student", "version", "is_current", "is_stale", "stale_reason", "generated_at"),
+        select_related=("student",), superuser_only=True,
+    ),
+    ResourceSpec(
+        "arena_rooms", "arena.ArenaRoom", "room_code", ("room_code", "player1__email", "player2__email"),
+        ("status", "mode", "player1", "player2", "created_at"),
+        select_related=("player1", "player2"), superuser_only=True,
+    ),
+    ResourceSpec(
+        "attendance_sessions", "attendance.AttendanceSession", "title", ("title", "group__name", "teacher__email"),
+        ("group", "teacher", "lesson_date", "status"),
+        owner_field="teacher", select_related=("group", "teacher"), superuser_only=True,
+        editable=("title", "lesson_date"), creatable=True, create_integer_fields=("group_id",),
+    ),
+    ResourceSpec(
         "plans", "payments.SubscriptionPlan", "name", ("name", "plan_type"),
         ("plan_type", "is_active", "is_public", "price_monthly"),
         archive=ArchiveRule("is_active", False, True, {"is_public": False}),
@@ -326,37 +404,67 @@ def _unlink_telegram(group, actor, reason: str) -> dict[str, Any]:
     return {"previous_chat": previous, "presence_rows_removed": removed}
 
 
+def _detach_members_available(group) -> bool:
+    return group.students.exists()
+
+
+def _detach_members(group, actor, reason: str) -> dict[str, Any]:
+    count = group.students.count()
+    group.students.clear()
+    return {"detached_members": count}
+
+
 def _attempt_is_active(attempt):
     return attempt.status == attempt.Status.IN_PROGRESS and not attempt.voided_at
 
 
 def _terminate_attempt(attempt, actor, reason):
     from django.utils import timezone
+    from apps.tests.reconciliation import reconcile_academic_change
 
     attempt.status = attempt.Status.CANCELLED
     attempt.voided_at = timezone.now()
     attempt.void_reason = reason
     attempt.is_passed = False
     attempt.save(update_fields=["status", "voided_at", "void_reason", "is_passed"])
-    return {"test_id": attempt.test_id, "student_id": attempt.student_id}
+    reconcile = reconcile_academic_change(
+        attempt_ids=[attempt.pk],
+        test_ids=[attempt.test_id],
+        student_ids=[attempt.student_id],
+        actor=actor,
+        reason=reason,
+    )
+    return {"test_id": attempt.test_id, "student_id": attempt.student_id, **reconcile}
 
 
 def _revoke_certificate(certificate, actor, reason):
+    from django.utils import timezone
+
     result = certificate.result
     result.certificate_withheld = True
     result.save(update_fields=["certificate_withheld"])
     certificate.status = certificate.Status.REVOKED
-    certificate.save(update_fields=["status"])
+    certificate.revoked_at = timezone.now()
+    certificate.revoked_by = actor
+    certificate.revocation_reason = reason[:500]
+    certificate.save(update_fields=["status", "revoked_at", "revoked_by", "revocation_reason"])
     return {"certificate_number": certificate.certificate_number, "result_id": result.pk}
 
 
 #: name -> (available(obj), run(obj, actor, reason)); every run is audited by ``run_action``.
 ACTIONS: dict[str, tuple[Callable[[Any], bool], Callable[[Any, Any, str], dict[str, Any]]]] = {
     "unlink_telegram": (_unlink_telegram_available, _unlink_telegram),
+    "detach_members": (_detach_members_available, _detach_members),
     "terminate_attempt": (_attempt_is_active, _terminate_attempt),
+    "cancel_conversion": (_conversion_is_active, _cancel_conversion),
     "revoke_certificate": (lambda obj: obj.status != obj.Status.REVOKED, _revoke_certificate),
 }
-REAUTH_ACTIONS = {"terminate_attempt": "TERMINATE ATTEMPT", "revoke_certificate": "REVOKE CERTIFICATE"}
+REAUTH_ACTIONS = {
+    "terminate_attempt": "TERMINATE ATTEMPT",
+    "cancel_conversion": "CANCEL CONVERSION",
+    "revoke_certificate": "REVOKE CERTIFICATE",
+    "detach_members": "DETACH MEMBERS",
+}
 
 
 def run_action(spec: ResourceSpec, obj, actor, name: str, *, reason: str) -> dict[str, Any]:
@@ -860,8 +968,10 @@ def _manual_provenance(actor, data):
 
 
 def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reason: str):
+    if not isinstance(data, dict):
+        raise ResourceError("Provide the fields as an object.")
     changes = {}
-    for name, raw in (data or {}).items():
+    for name, raw in data.items():
         if name not in spec.editable:
             raise ResourceError(f"{name}: not editable.")
         value = _coerce(spec.model, name, raw)
@@ -870,35 +980,94 @@ def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reaso
             setattr(obj, name, value)
     if not changes:
         return obj
+    if spec.key == "attendance_sessions":
+        if obj.status != obj.Status.DRAFT:
+            raise ResourceError("Only draft attendance sessions can be edited.", code="attendance_closed", status=409)
+        if "lesson_date" in changes:
+            from apps.courses.models import StudentGroup
+
+            group = StudentGroup.objects.select_for_update().get(pk=obj.group_id)
+            if group.attendance_sessions.filter(lesson_date=obj.lesson_date, start_time=obj.start_time).exclude(pk=obj.pk).exists():
+                raise ResourceError("An attendance session already uses this classroom and time.", code="attendance_exists", status=409)
     try:
         obj.full_clean(exclude=None if spec.key == "manual_results" else [f.name for f in obj._meta.fields if f.name not in changes])
     except DjangoValidationError as exc:
         raise ResourceError("; ".join(f"{k}: {' '.join(v)}" for k, v in exc.message_dict.items())) from exc
     obj.save()
+    if spec.key == "manual_results":
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        reconcile_academic_change(
+            student_ids=[obj.student_id],
+            test_ids=[obj.test_id] if obj.test_id else None,
+            actor=actor,
+            reason=reason,
+        )
     _audit(actor, obj, spec, "edit", reason, changes={k: [str(a)[:200], str(b)[:200]] for k, (a, b) in changes.items()})
     return obj
+
+
+def _creation_parent(model, raw_id, **filters):
+    if type(raw_id) is not int or not 0 < raw_id < 2**63:
+        return None
+    return model._default_manager.select_for_update().filter(pk=raw_id, **filters).first()
 
 
 def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     if not spec.creatable:
         raise ResourceError("Use the dedicated editor to create this resource.", code="not_creatable")
-    values = {name: _coerce(spec.model, name, raw) for name, raw in (data or {}).items() if name in spec.editable}
+    if not isinstance(data, dict):
+        raise ResourceError("Provide the fields as an object.")
+    values = {name: _coerce(spec.model, name, raw) for name, raw in data.items() if name in spec.editable}
+    if spec.key == "attendance_sessions":
+        from apps.attendance.services import create_session
+        from apps.courses.models import StudentGroup
+
+        group = _creation_parent(StudentGroup, data.get("group_id"), teacher__is_active=True, status=StudentGroup.Status.ACTIVE)
+        if group is None or "lesson_date" not in values:
+            raise ResourceError("Choose an active classroom and provide a lesson date.")
+        try:
+            spec.model._meta.get_field("title").clean(values.get("title", ""), None)
+        except DjangoValidationError as exc:
+            raise ResourceError(f"title: {exc.messages[0]}") from exc
+        obj, created = create_session(group=group, teacher=group.teacher, actor=actor, **values)
+        if not created:
+            raise ResourceError("An attendance session already uses this classroom and time.", code="attendance_exists", status=409)
+        _audit(actor, obj, spec, "create", reason)
+        return obj
     if spec.key == "manual_results":
         values.update(_manual_provenance(actor, data))
-    if spec.key == "groups":
-        teacher_id = data.get("teacher_id")
-        teacher = User.objects.filter(pk=teacher_id, role=User.Role.TEACHER, is_active=True,
-                                      anonymized_at__isnull=True, is_bot=False).first() if type(teacher_id) is int else None
+    if spec.key in {"groups", "courses"}:
+        teacher = _creation_parent(User, data.get("teacher_id"), role=User.Role.TEACHER, is_active=True,
+                                   anonymized_at__isnull=True, is_bot=False)
         if teacher is None:
             raise ResourceError("Choose an active teacher by ID.")
         values["teacher"] = teacher
-        values["branch_id"] = teacher.branch_id
+        if spec.key == "groups":
+            values["branch_id"] = teacher.branch_id
+    if spec.key == "centers":
+        owner = _creation_parent(User, data.get("owner_id"), role__in=spec.owner_roles,
+                                 is_active=True, anonymized_at__isnull=True, is_bot=False)
+        if owner is None:
+            raise ResourceError("Choose an active center owner by ID.")
+        values["owner"] = owner
+    if spec.key in {"branches", "modules", "lessons"}:
+        from apps.courses.models import Course, Module
+        from apps.organizations.models import LearningCenter
+
+        field, model = {"branches": ("center", LearningCenter), "modules": ("course", Course),
+                        "lessons": ("module", Module)}[spec.key]
+        parent = _creation_parent(model, data.get(f"{field}_id"))
+        if parent is None:
+            raise ResourceError(f"Choose an existing {field} by ID.")
+        values[field] = parent
     obj = spec.model(**values)
     if spec.key == "topics" and data.get("parent_id"):
         parent_id = data.get("parent_id")
-        if type(parent_id) is not int or not spec.model._default_manager.filter(pk=parent_id).exists():
+        parent = _creation_parent(spec.model, parent_id)
+        if parent is None:
             raise ResourceError("parent_id: unknown topic.")
-        obj.parent_id = parent_id
+        obj.parent = parent
     if hasattr(obj, "slug") and not getattr(obj, "slug", ""):
         from django.utils.text import slugify
 
@@ -908,6 +1077,15 @@ def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
     except DjangoValidationError as exc:
         raise ResourceError("; ".join(f"{k}: {' '.join(v)}" for k, v in exc.message_dict.items())) from exc
     obj.save()
+    if spec.key == "manual_results":
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        reconcile_academic_change(
+            student_ids=[obj.student_id],
+            test_ids=[obj.test_id] if obj.test_id else None,
+            actor=actor,
+            reason=reason,
+        )
     _audit(actor, obj, spec, "create", reason)
     return obj
 
@@ -988,9 +1166,20 @@ def delete(spec: ResourceSpec, obj, actor, *, reason: str, exam_records=False, a
         if not permitted:
             raise ResourceError(message, code="blocked", status=409)
         return plan
+    manual_scope = (obj.student_id, obj.test_id) if spec.key == "manual_results" else None
     counts = {d["model"]: d["count"] for d in plan["dependencies"]}
     _audit(actor, obj, spec, "permanent_delete", reason, dependencies=counts, effects=plan.get("effects", {}))
     collector.delete()
+    if manual_scope is not None:
+        from apps.tests.reconciliation import reconcile_academic_change
+
+        sid, tid = manual_scope
+        reconcile_academic_change(
+            student_ids=[sid],
+            test_ids=[tid] if tid else None,
+            actor=actor,
+            reason=reason,
+        )
     plan.pop("review_token", None)
     return plan
 
@@ -1010,10 +1199,11 @@ def bulk_phrase(spec: ResourceSpec, ids: list[int]) -> str:
     return f"DELETE {len(ids)} {spec.key}"
 
 
-def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> dict[str, Any]:
+def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False, assignments=False) -> dict[str, Any]:
+    assignments = bool(exam_records and assignments and spec.key in ASSIGNMENT_RESOURCES)
     items = []
     for obj in spec.model._default_manager.filter(pk__in=ids).order_by("pk"):
-        _collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records)
+        _collector, plan = build_deletion_plan(spec, obj, exam_records=exam_records, assignments=assignments)
         items.append({"id": obj.pk, "title": plan["title"], "state": plan["state"], "eligible": plan["eligible"],
                       "review_token": plan.get("review_token"),
                       "dependencies": plan["dependencies"],
@@ -1026,15 +1216,16 @@ def bulk_review(spec: ResourceSpec, ids: list[int], *, exam_records=False) -> di
         "retained": [i for i in items if not i["eligible"]],
         "confirmation": bulk_phrase(spec, ids),
         "exam_records": exam_records,
+        "remove_assignments": assignments,
         "review_tokens": {item["id"]: item["review_token"] for item in items if item["review_token"]},
         "reviews": items if exam_records else [],
     }
 
 
 def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archived_only: bool,
-                exam_records=False, review_tokens=None) -> dict[str, Any]:
+                exam_records=False, assignments=False, review_tokens=None) -> dict[str, Any]:
     if exam_records:
-        if not actor.is_superuser or spec.key not in {"attempts", "results"}:
+        if not actor.is_superuser or spec.key not in {"attempts", "results", *ASSIGNMENT_RESOURCES}:
             raise ResourceError("Platform superuser required for bulk assessment removal.", status=403)
         if not isinstance(review_tokens, dict) or set(review_tokens) != set(map(str, ids)):
             raise ResourceError("Review every eligible item before confirming.", code="review_changed", status=409)
@@ -1047,7 +1238,8 @@ def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archi
         if len(records) != len(ids):
             raise ResourceError("The selected records changed. Review them again.", code="review_changed", status=409)
         for obj in records:
-            delete(spec, obj, actor, reason=reason, exam_records=True, review_token=review_tokens[str(obj.pk)])
+            delete(spec, obj, actor, reason=reason, exam_records=True, assignments=assignments,
+                   review_token=review_tokens[str(obj.pk)])
         return {"deleted": len(ids), "deleted_ids": ids, "retained": []}
     deleted, retained = [], []
     for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
@@ -1062,3 +1254,37 @@ def bulk_delete(spec: ResourceSpec, ids: list[int], actor, *, reason: str, archi
             continue
         deleted.append(pk)
     return {"deleted": len(deleted), "deleted_ids": deleted, "retained": retained}
+
+
+def bulk_action(
+    spec: ResourceSpec,
+    ids: list[int],
+    actor,
+    *,
+    action: str,
+    reason: str,
+    owner_id: int | None = None,
+) -> dict[str, Any]:
+    """Perform audited bulk archive, restore, or ownership transfer across selected IDs."""
+    if action not in ("archive", "restore", "transfer"):
+        raise ResourceError("Bulk action must be 'archive', 'restore', or 'transfer'.")
+    if action == "transfer":
+        if not spec.owner_field:
+            raise ResourceError("This resource has no owner.", code="not_transferable")
+        if owner_id is None:
+            raise ResourceError("Choose the new owner.")
+    elif spec.archive is None and spec.key != "tests":
+        raise ResourceError("This resource cannot be archived.", code="not_archivable")
+
+    succeeded: list[int] = []
+    skipped: list[dict[str, Any]] = []
+    for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
+        try:
+            if action in ("archive", "restore"):
+                set_archived(spec, obj, actor, archived=(action == "archive"), reason=reason)
+            else:
+                transfer(spec, obj, actor, owner_id, reason=reason)
+            succeeded.append(obj.pk)
+        except ResourceError as exc:
+            skipped.append({"id": obj.pk, "reason": exc.code, "detail": str(exc)})
+    return {"action": action, "count": len(succeeded), "succeeded_ids": succeeded, "skipped": skipped}

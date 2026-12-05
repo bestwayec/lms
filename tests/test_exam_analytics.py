@@ -90,11 +90,20 @@ def test_option_distribution_and_most_missed(world):
 
 def test_student_drill_down_lists_every_mistake_with_key(world):
     attempt = world["done"]
-    data = _client(world["teacher"]).get(
-        f"/api/v1/teacher/studio/tests/{world['test'].pk}/report/students/{attempt.pk}/").json()
+    previous = TestAttempt.objects.create(test=world["test"], student=attempt.student, status=TestAttempt.Status.TIMEOUT)
+    TestAttempt.objects.filter(pk=previous.pk).update(started_at=attempt.started_at - timezone.timedelta(days=1))
+    client = _client(world["teacher"])
+    base = f"/api/v1/teacher/studio/tests/{world['test'].pk}/report"
+    data = client.get(f"{base}/students/{attempt.pk}/", {"group": world["group"].pk}).json()
     assert data["counts"] == {"correct": 1, "incorrect": 1, "unanswered": 1, "written": 0}
     wrong = next(m for m in data["mistakes"] if m["state"] == "incorrect")
     assert wrong["answer"] == "B) xato" and wrong["key"] == "A) to'g'ri" and wrong["explanation"] == "Izoh 2"
+    assert [float(q["awarded_points"]) for q in data["questions"]] == [1.0, 0.0, 0.0]
+    assert [row["id"] for row in data["recent_attempts"]] == [attempt.pk, previous.pk]
+    assert all(q["awarded_points"] is None for q in client.get(f"{base}/students/{previous.pk}/").json()["questions"])
+    unrelated = StudentGroup.objects.create(teacher=world["teacher"], name="Unrelated analytics group")
+    assert client.get(f"{base}/students/{attempt.pk}/", {"group": unrelated.pk}).status_code == 404
+    assert client.get(f"{base}/export/", {"group": unrelated.pk, "attempt": attempt.pk}).status_code == 404
 
 
 def test_exports_csv_xlsx_pdf(world):
@@ -109,6 +118,9 @@ def test_exports_csv_xlsx_pdf(world):
     assert book.sheetnames == ["Report", "Questions"] and book["Questions"].max_row == 4
     pdf = client.get(base, {"type": "pdf", "attempt": world["done"].pk})
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    student_csv = client.get(base, {"type": "csv", "group": world["group"].pk, "attempt": world["done"].pk})
+    assert student_csv.status_code == 200 and student_csv["Cache-Control"] == "private, no-store"
+    assert "Maximum points,Awarded points" in student_csv.content.decode("utf-8-sig")
     assert client.get(base, {"type": "exe"}).status_code == 400
 
 

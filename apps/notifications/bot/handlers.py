@@ -9258,14 +9258,16 @@ async def _group_card_callback(update: Update, context, group_id: int) -> None:
 
 
 async def _assignment_actor(update):
+    from .bot_i18n import bt
     chat = update.effective_chat
     if not chat or chat.type != "private":
-        await send_reply(update, "Test biriktirish uchun bot bilan shaxsiy chatni oching.")
+        await send_reply(update, bt("assignment_private"))
         return None
     return await _teacher_from_update(update)
 
 
 async def _assignment_list(update, context, group_id, page=0):
+    from .bot_i18n import bt
     from apps.notifications.bot.teacher_assignments import available_tests
 
     actor = await _assignment_actor(update)
@@ -9273,7 +9275,7 @@ async def _assignment_list(update, context, group_id, page=0):
         return
     group = await _load_managed_group(actor, group_id)
     if not group:
-        await edit_or_reply(update, "Guruh topilmadi yoki sizga tegishli emas.")
+        await edit_or_reply(update, bt("assignment_group_missing"))
         return
     page_size = 8
     page = min(max(page, 0), 10000)
@@ -9283,17 +9285,18 @@ async def _assignment_list(update, context, group_id, page=0):
     rows = [[InlineKeyboardButton(test.title[:45], callback_data=f"tasreview_{group_id}_{test.id}")] for test in tests]
     navigation = []
     if page:
-        navigation.append(InlineKeyboardButton("⬅️ Oldingi", callback_data=f"taspage_{group_id}_{page - 1}"))
+        navigation.append(InlineKeyboardButton(bt("assignment_previous"), callback_data=f"taspage_{group_id}_{page - 1}"))
     if has_next:
-        navigation.append(InlineKeyboardButton("Keyingi ➡️", callback_data=f"taspage_{group_id}_{page + 1}"))
+        navigation.append(InlineKeyboardButton(bt("assignment_next"), callback_data=f"taspage_{group_id}_{page + 1}"))
     if navigation:
         rows.append(navigation)
-    rows.append([InlineKeyboardButton("🔙 Guruh", callback_data=f"tgrp_{group_id}")])
-    text = "📝 Biriktirish uchun testni tanlang:" if tests else "Biriktirish uchun mos testingiz yo'q."
+    rows.append([InlineKeyboardButton(bt("assignment_group"), callback_data=f"tgrp_{group_id}")])
+    text = bt("assignment_choose") if tests else bt("assignment_empty")
     await edit_or_reply(update, text, reply_markup=InlineKeyboardMarkup(rows))
 
 
 async def _assignment_action(update, context, group_id, test_id, confirm):
+    from .bot_i18n import bt
     from html import escape
     from apps.notifications.bot.teacher_assignments import AssignmentError, assign_test, available_tests
 
@@ -9302,35 +9305,35 @@ async def _assignment_action(update, context, group_id, test_id, confirm):
         return
     group = await _load_managed_group(actor, group_id)
     if not group:
-        await edit_or_reply(update, "Guruh topilmadi yoki sizga tegishli emas.")
+        await edit_or_reply(update, bt("assignment_group_missing"))
         return
     if confirm:
         try:
             test, created = await _run_db(assign_test, actor, group_id, test_id)
         except AssignmentError as exc:
-            await edit_or_reply(update, str(exc), reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔙 Testlar", callback_data=f"taslist_{group_id}")],
+            await edit_or_reply(update, bt(exc.code), reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(bt("assignment_back"), callback_data=f"taslist_{group_id}")],
             ]))
             return
         from django.conf import settings
         url = f"{getattr(settings, 'SITE_URL', 'https://grandec.uz').rstrip('/')}/tests/{test.id}"
-        text = "✅ Test biriktirildi." if created else "ℹ️ Bu test allaqachon biriktirilgan."
+        text = bt("assignment_created") if created else bt("assignment_existing")
         await edit_or_reply(update, f"{text}\n\n{escape(test.title)} — {escape(group.name)}",
                             parse_mode="HTML", reply_markup=InlineKeyboardMarkup([
-                                [InlineKeyboardButton("🔗 Testni ochish", url=url)],
-                                [InlineKeyboardButton("🏠 Guruh", callback_data=f"tgrp_{group_id}")],
+                                [InlineKeyboardButton(bt("assignment_open"), url=url)],
+                                [InlineKeyboardButton(bt("assignment_group"), callback_data=f"tgrp_{group_id}")],
                             ]))
         return
     test = await _run_db(lambda: available_tests(actor, group).filter(pk=test_id).first())
     if not test:
-        await edit_or_reply(update, "Test mavjud emas yoki sizga tegishli emas.", reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("🔙 Testlar", callback_data=f"taslist_{group_id}")],
+        await edit_or_reply(update, bt("assignment_test_missing"), reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton(bt("assignment_back"), callback_data=f"taslist_{group_id}")],
         ]))
         return
-    await edit_or_reply(update, f"📝 <b>{escape(test.title)}</b>\n👥 {escape(group.name)}\n\nTestni guruhga biriktirasizmi?",
+    await edit_or_reply(update, f"📝 <b>{escape(test.title)}</b>\n👥 {escape(group.name)}\n\n{bt('assignment_confirm')}",
                         parse_mode="HTML", reply_markup=InlineKeyboardMarkup([
-                            [InlineKeyboardButton("✅ Tasdiqlash", callback_data=f"tasconfirm_{group_id}_{test_id}")],
-                            [InlineKeyboardButton("🔙 Testlar", callback_data=f"taslist_{group_id}")],
+                            [InlineKeyboardButton(bt("assignment_confirm_button"), callback_data=f"tasconfirm_{group_id}_{test_id}")],
+                            [InlineKeyboardButton(bt("assignment_back"), callback_data=f"taslist_{group_id}")],
                         ]))
 
 

@@ -23,6 +23,7 @@ export function toggleCorrectChoice(answer: string, choice: string): string {
 }
 
 export interface StudioQuestion {
+  source_number?: number;
   source_page?: number;
   source_document?: number;
   number: number;
@@ -250,6 +251,13 @@ export interface TestPayload {
   description?: string;
   audience?: StudioAudience;
   blocks: StudioBlock[];
+  expected_updated_at?: string;
+}
+
+export interface StudioDraftRevision {
+  id: number;
+  created_at: string;
+  title: string;
 }
 
 const BASE = '/api/v1/teacher/studio';
@@ -272,7 +280,11 @@ export const StudioApi = {
     return api.get<StudioListItem[]>(`${BASE}/tests/${qs ? `?${qs}` : ''}`);
   },
   detail: (id: number | string) => api.get<StudioDetail>(`${BASE}/tests/${id}/`),
-  duplicate: (id: number | string) => api.post<StudioDetail>(`${BASE}/tests/${id}/duplicate/`),
+  draftHistory: (id: number | string) => api.get<{ revisions: StudioDraftRevision[] }>(`${BASE}/tests/${id}/draft-history/`),
+  restoreDraftRevision: (id: number | string, revisionId: number, expectedUpdatedAt: string) =>
+    api.post<StudioDetail>(`${BASE}/tests/${id}/draft-history/`, { revision_id: revisionId, expected_updated_at: expectedUpdatedAt }),
+  duplicate: (id: number | string, reorderQuestions = false) =>
+    api.post<StudioDetail>(`${BASE}/tests/${id}/duplicate/`, { reorder_questions: reorderQuestions }),
   delete: (id: number | string) => api<{ deleted: boolean }>(`${BASE}/tests/${id}/`, { method: 'DELETE' }),
   parse: (text: string, section: SectionCode = 'GENERAL') =>
     api.post<ParseResult>(`${BASE}/parse/`, { text, section }),

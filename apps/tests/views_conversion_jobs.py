@@ -1,8 +1,9 @@
 """The authenticated, teacher-owned Converter job API."""
 
+import json
+import subprocess
 from hashlib import sha256
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
@@ -19,12 +20,15 @@ from apps.payments.ai_quota import consume_feature_cap, refund_feature_cap
 from apps.essays.ocr import OCRValidationError, normalize_image, validate_image_bytes
 from apps.tests.ai_converter import CONVERTER_MODES, DOCUMENT_FORMATS, IMAGE_FORMATS, MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES
 from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES
+from apps.tests.import_extract import MAX_PDF_PAGES
 from apps.tests.models import ConversionJob, ConversionSource
+from apps.tests.studio_service import MAX_BLOCKS, MAX_OPTIONS, MAX_QUESTIONS, StudioError, normalize_blocks
 from apps.tests.tasks import ACTIVE_STATES, enqueue_conversion
 from apps.tests.views_studio import IsStudioTeacher
 
 MAX_ACTIVE = 2
 MAX_RETRIES = 2
+MAX_REVIEW_BYTES = 1024 * 1024
 Status = ConversionJob.Status
 
 
@@ -38,6 +42,11 @@ class ConversionJobThrottle(UserRateThrottle):
 class ConversionPreviewThrottle(UserRateThrottle):
     scope = "conversion_preview"
     rate = "60/minute"
+
+
+class ConversionReviewThrottle(UserRateThrottle):
+    scope = "conversion_review"
+    rate = "45/minute"
 
 
 def _job(job, *, detail=False):
@@ -56,6 +65,8 @@ def _job(job, *, detail=False):
             source["can_reprocess"] = bool(pages and job.mode != "quick")
             record["sources"].append(source)
         record["output"] = job.output if job.status == Status.COMPLETE else None
+        if job.status == Status.COMPLETE:
+            record["review"] = job.review_draft or None
         if job.status != Status.COMPLETE and job.completed_sources:
             record["partial"] = [
                 {"position": row["position"], "questions_count": row["extraction"]["questions_count"]}
@@ -69,7 +80,7 @@ def _job(job, *, detail=False):
 @throttle_classes([ConversionJobThrottle])
 def converter_jobs_view(request):
     if request.method == "GET":
-        jobs = ConversionJob.objects.filter(owner=request.user).defer("output").order_by("-pk")[:30]
+        jobs = ConversionJob.objects.filter(owner=request.user).defer("output", "review_draft").order_by("-pk")[:30]
         return Response({"jobs": [_job(job) for job in jobs]})
 
     try:
@@ -189,6 +200,56 @@ def converter_job_view(request, job_id):
     return Response(_job(job, detail=True))
 
 
+@api_view(["PUT"])
+@permission_classes([IsStudioTeacher])
+@throttle_classes([ConversionReviewThrottle])
+def converter_review_view(request, job_id):
+    """Save editable review data independently of the worker's extracted output."""
+    owned = ConversionJob.objects.filter(owner=request.user).only("review_draft", "status", "retries")
+    get_object_or_404(owned, pk=job_id)
+    revision = request.data.get("revision")
+    based_on_retry = request.data.get("based_on_retry")
+    extraction_retry = request.data.get("extraction_retry")
+    blocks = request.data.get("blocks")
+    if (type(revision) is not int or revision < 0 or type(based_on_retry) is not int
+            or type(extraction_retry) is not int or not 0 <= based_on_retry <= extraction_retry <= MAX_RETRIES
+            or not isinstance(blocks, list) or len(blocks) > MAX_BLOCKS):
+        return Response({"code": "invalid_review"}, status=400)
+    question_count = 0
+    for block in blocks:
+        if not isinstance(block, dict) or not isinstance(block.get("questions"), list):
+            return Response({"code": "invalid_review"}, status=400)
+        question_count += len(block["questions"])
+        if question_count > MAX_QUESTIONS:
+            return Response({"code": "too_many_questions"}, status=400)
+        for question in block["questions"]:
+            if (not isinstance(question, dict) or not isinstance(question.get("options"), list)
+                    or len(question["options"]) > MAX_OPTIONS or type(question.get("number")) is not int
+                    or not isinstance(question.get("text"), str) or not isinstance(question.get("answer"), str)
+                    or not all(isinstance(option, str) for option in question["options"])):
+                return Response({"code": "invalid_review"}, status=400)
+    try:
+        # Keep the original editable strings and source coordinates. Studio validates again on handoff.
+        if len(json.dumps(blocks, ensure_ascii=False).encode("utf-8")) > MAX_REVIEW_BYTES:
+            return Response({"code": "review_too_large"}, status=413)
+        normalize_blocks(blocks)
+    except (StudioError, TypeError, ValueError, OverflowError, RecursionError):
+        return Response({"code": "invalid_review"}, status=400)
+    with transaction.atomic():
+        job = get_object_or_404(owned.select_for_update(), pk=job_id)
+        if job.status != Status.COMPLETE or extraction_retry != job.retries:
+            return Response({"code": "review_conflict"}, status=409)
+        saved = job.review_draft
+        current_revision = saved.get("revision", 0)
+        if saved.get("blocks") == blocks and saved.get("based_on_retry") == based_on_retry:
+            return Response({"revision": current_revision})
+        if revision != current_revision:
+            return Response({"code": "review_conflict"}, status=409)
+        job.review_draft = {"revision": current_revision + 1, "based_on_retry": based_on_retry, "blocks": blocks}
+        job.save(update_fields=["review_draft"])
+    return Response({"revision": current_revision + 1})
+
+
 @api_view(["GET"])
 @permission_classes([IsStudioTeacher])
 def converter_source_view(request, job_id, source_id):
@@ -210,7 +271,7 @@ def converter_source_preview_view(request, job_id, source_id, page):
     source = get_object_or_404(ConversionSource, job_id=job_id, job__owner=request.user, pk=source_id)
     if source.content is None:
         return Response({"code": "source_expired"}, status=410)
-    if not 1 <= page <= 60:
+    if not 1 <= page <= MAX_PDF_PAGES:
         return Response({"code": "page_out_of_range"}, status=400)
     content = bytes(source.content)
     suffix = Path(source.filename).suffix.lower()
@@ -236,6 +297,31 @@ def converter_source_preview_view(request, job_id, source_id, page):
     else:
         return Response({"code": "unsupported_preview"}, status=422)
     if not content.startswith(b"\xff\xd8"):
+        return Response({"code": "source_preview_failed"}, status=422)
+    response = HttpResponse(content, content_type="image/jpeg")
+    response["Cache-Control"] = "private, no-store"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@api_view(["GET"])
+@permission_classes([IsStudioTeacher])
+@throttle_classes([ConversionPreviewThrottle])
+def converter_diagram_view(request, job_id, source_id, diagram_id):
+    from pypdf.errors import PyPdfError
+
+    from apps.tests.converter_diagrams import image_preview
+
+    source = get_object_or_404(ConversionSource, job_id=job_id, job__owner=request.user, pk=source_id, is_key=False)
+    if source.content is None:
+        return Response({"code": "source_expired"}, status=410)
+    candidates = source.extraction.get("source", {}).get("diagrams", [])
+    candidate = next((row for row in candidates if row["id"] == diagram_id), None)
+    if not candidate:
+        return Response({"code": "diagram_not_found"}, status=404)
+    try:
+        content = image_preview(bytes(source.content), candidate)
+    except (PyPdfError, ValueError, TypeError, IndexError, KeyError, AttributeError, OSError, RecursionError):
         return Response({"code": "source_preview_failed"}, status=422)
     response = HttpResponse(content, content_type="image/jpeg")
     response["Cache-Control"] = "private, no-store"

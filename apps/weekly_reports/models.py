@@ -166,6 +166,8 @@ class ReportPeriodMixin(models.Model):
         db_index=True,
     )
     summary = models.JSONField(_("xulosa"), default=dict, blank=True)
+    is_stale = models.BooleanField(_("yangilanishi kerakmi"), default=False, db_index=True)
+    stale_reason = models.CharField(_("yangilanish sababi"), max_length=255, blank=True, default="")
     generated_at = models.DateTimeField(_("tayyorlangan"), auto_now_add=True)
     generated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

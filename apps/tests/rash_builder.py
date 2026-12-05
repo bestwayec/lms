@@ -365,7 +365,7 @@ def save_rash_builder_draft(
                     for opt_idx, choice in enumerate(options)
                 ])
 
-    if mode == RashExamPackage.Mode.FULL and existing_pkg is not None:
+    if mode == RashExamPackage.Mode.FULL and existing_pkg is not None and existing_pkg.essay_topic_id:
         writing = ExamSection.objects.create(test=test, name="Esse", code=ExamSection.WRITING, order=2)
         part = ExamPart.objects.create(section=writing, number="1", order=1)
         group = QuestionGroup.objects.create(part=part)
@@ -397,6 +397,8 @@ def publish_rash_builder_test(actor, test: Test) -> dict[str, Any]:
     pkg = package_for(test)
     if pkg is None:
         raise RashBuilderError("not_rash_package", "Bu imtihon RASH paketi emas.")
+    if pkg.source_origin == RashExamPackage.SourceOrigin.STUDIO_PACKAGE and test.subject != "uzbek":
+        raise RashBuilderError("rash_studio_review_required", "Ushbu imtihonni Smart Builder orqali ko‘rib chiqing va nashr qiling.")
     if pkg.source_origin == RashExamPackage.SourceOrigin.MANIFEST:
         raise RashBuilderError(
             "rash_manifest_required",

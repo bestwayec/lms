@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLang } from '../../i18n/LangContext';
 import { api } from '../../lib/api';
+import { VALID_SUBJECTS, type Subject } from '../../lib/useSubject';
 import { tmaErrorMessage } from './api';
+import TmaSiteLink from './TmaSiteLink';
 
 type TestCard = { id: number; title: string; questions: number; time_limit_minutes: number; attempted: boolean };
 type Center = {
@@ -12,8 +14,10 @@ type Center = {
   profiles: Record<string, { tasks: number; minutes: number; status: string }>;
 };
 
-/** Ona tili va adabiyot inside the Telegram Mini App, built on /api/v1/subjects/uzbek/center/. */
-export default function UzbekPanel({ onOpenTest, onOpenClassroom, onOpenResults, setBackHandler, onBack }: {
+/** Subject center within the Telegram Mini App. */
+export default function UzbekPanel({ subject, onPickSubject, onOpenTest, onOpenClassroom, onOpenResults, setBackHandler, onBack }: {
+  subject: Exclude<Subject, 'english'>;
+  onPickSubject: (subject: Exclude<Subject, 'english'>) => void;
   onOpenTest: (id: number) => void;
   onOpenClassroom: () => void;
   onOpenResults: () => void;
@@ -31,25 +35,32 @@ export default function UzbekPanel({ onOpenTest, onOpenClassroom, onOpenResults,
 
   useEffect(() => {
     let alive = true;
-    api<Center>('/api/v1/subjects/uzbek/center/')
+    api<Center>(`/api/v1/subjects/${subject}/center/`)
       .then((r) => { if (alive) setData(r); })
       .catch((e: unknown) => { if (alive) setError(tmaErrorMessage(e, t('tma_loading_error'))); });
     return () => { alive = false; };
-  }, [t]);
+  }, [subject, t]);
 
   const web = (path: string) => () => window.location.assign(path);
-  if (error) return <div className="tma-err" role="alert">{error}</div>;
-  if (!data) return <div className="tma-list"><div className="tma-skel" /><div className="tma-skel" /></div>;
   return (
     <div className="tma-slide tma-uzbek">
-      <h2 className="tma-uzbek__title">{t('studio_subject_uzbek', 'Ona tili va adabiyot')}</h2>
+      <nav className="uzc-tools uzc-subjects" aria-label={t('rash2_subject_centers')}>
+        {VALID_SUBJECTS.map((value) => value === 'english'
+          ? <TmaSiteLink key={value} className="btn secondary sm" to="/english">{t('studio_subject_english')}</TmaSiteLink>
+          : <button key={value} type="button" className="btn secondary sm" aria-current={value === subject ? 'page' : undefined}
+            onClick={() => onPickSubject(value)}>{t(`studio_subject_${value}`)}</button>)}
+      </nav>
+      <h2 className="tma-uzbek__title">{t(`studio_subject_${subject}`)}</h2>
+      {error && <div className="tma-err" role="alert">{error}</div>}
+      {!data && !error && <div className="tma-list"><div className="tma-skel" /><div className="tma-skel" /></div>}
+      {data && <>
       <div className="tma-uzbek__quick">
         <button type="button" className="tma-card tma-press" onClick={onOpenClassroom}>📚 {t('tma_uz_assigned', 'Assigned classroom tests')}</button>
-        <button type="button" className="tma-card tma-press" onClick={web('/essays/studio')}>✍️ {t('uzc_tool_essay', 'Essay studio')}</button>
+        {subject === 'uzbek' && <TmaSiteLink className="tma-card tma-press" to="/essays/studio">✍️ {t('uzc_tool_essay', 'Essay studio')}</TmaSiteLink>}
         <button type="button" className="tma-card tma-press" onClick={onOpenResults}>📊 {t('uzc_tool_results', 'Results')}</button>
-        <button type="button" className="tma-card tma-press" onClick={onOpenResults}>🔍 {t('tma_uz_mistakes', 'Mistake analysis')}</button>
-        <button type="button" className="tma-card tma-press" onClick={web('/learning')}>🔁 {t('uzc_tool_revision', 'Smart Revision')}{data.learning.review_due ? ` · ${data.learning.review_due}` : ''}</button>
-        <button type="button" className="tma-card tma-press" onClick={web('/learning')}>🧭 {t('uzc_tool_path', 'Learning Path')}</button>
+        <TmaSiteLink className="tma-card tma-press" to={`/${subject}#uzc-mistakes`}>🔍 {t('tma_uz_mistakes', 'Mistake analysis')}</TmaSiteLink>
+        <TmaSiteLink className="tma-card tma-press" to={`/learning?subject=${subject}`}>🔁 {t('uzc_tool_revision', 'Smart Revision')}{data.learning.review_due ? ` · ${data.learning.review_due}` : ''}</TmaSiteLink>
+        <TmaSiteLink className="tma-card tma-press" to={`/learning?subject=${subject}`}>🧭 {t('uzc_tool_path', 'Learning Path')}</TmaSiteLink>
       </div>
 
       {data.essays.assignments.length > 0 && (
@@ -65,8 +76,9 @@ export default function UzbekPanel({ onOpenTest, onOpenClassroom, onOpenResults,
 
       {data.tracks.map((track) => (
         <section key={track.key} className="tma-uzbek__section">
-          <h3>{t(`uzc_track_${track.key}`, track.key)} <span className="tma-muted">· {track.count}</span></h3>
-          {track.key === 'national_certificate' && data.profiles.ms_uzbek && (
+          <h3>{subject === 'law' && track.key === 'national_certificate'
+            ? t('rash2_law_practice') : t(`uzc_track_${track.key}`, track.key)} <span className="tma-muted">· {track.count}</span></h3>
+          {subject === 'uzbek' && track.key === 'national_certificate' && data.profiles.ms_uzbek && (
             <p className="tma-muted">{t('uzc_profile_ms', 'Official layout: {n} tasks, {m} minutes').replace('{n}', String(data.profiles.ms_uzbek.tasks)).replace('{m}', String(data.profiles.ms_uzbek.minutes))}</p>
           )}
           {track.key === 'attestation' && data.profiles.attestation_general && (
@@ -96,6 +108,7 @@ export default function UzbekPanel({ onOpenTest, onOpenClassroom, onOpenResults,
         </section>
       )}
       <p className="tma-muted">{t('studio_profile_note', 'Scores on GRANDEC are practice estimates, not official UZBMB results.')}</p>
+      </>}
     </div>
   );
 }

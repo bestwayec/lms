@@ -15,7 +15,7 @@ interface Assessment {
   total_questions: number;
   question_details?: ReviewQuestion[];
   teacher_feedback?: { kind: string; text: string }[];
-  rash_assessment?: { state: string; level: string; score: string | null };
+  rash_assessment?: { state: string; level: string; score: string | null; model_type?: string; objective_steps?: number[] };
 }
 
 export default function RashResult() {
@@ -47,8 +47,11 @@ export default function RashResult() {
           <h1 className="tma-h3">{result.test_title}</h1>
           <div className="tma-card">
             <p>{t('rash_objective_raw')} <strong>{result.correct_answers}/{result.total_questions}</strong></p>
+            {result.rash_assessment?.objective_steps?.length === 2 && <p>
+              {t('rash_pcm_objective_steps')} <strong>{result.rash_assessment.objective_steps.join('/')}</strong>
+            </p>}
             {result.rash_assessment?.state === 'final' && (
-              <p>{t('rash_mock_result')} <strong>{result.rash_assessment.score} {result.rash_assessment.level}</strong></p>
+              <p>{t(result.rash_assessment.model_type === 'rasch_pcm_1pl' ? 'rash_pcm_mock_result' : 'rash_mock_result')} <strong>{result.rash_assessment.score} {result.rash_assessment.level}</strong></p>
             )}
           </div>
           {result.rash_assessment?.state !== 'practice' && <RashEssayReview key={result.attempt_id} attemptId={result.attempt_id} />}

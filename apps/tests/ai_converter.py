@@ -24,7 +24,7 @@ from apps.tests.studio_service import import_test_file
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_SCANNED_PAGES = 8
 IMAGE_FORMATS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
-DOCUMENT_FORMATS = {".pdf", ".docx", ".txt", ".csv", ".tsv", ".xlsx"}
+DOCUMENT_FORMATS = {".pdf", ".docx", ".txt", ".csv", ".tsv", ".xlsx", ".json"}
 CONVERTER_MODES = {"auto", "quick", "ocr", "vision"}
 VISION_FEATURE = "converter_vision"
 VISION_COOLDOWN_KEY = "converter:vision_cooldown"
@@ -170,15 +170,21 @@ def convert_document_to_test_data(
     return assemble_conversion(
         file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES,
         scan_pages=None if mode == "quick" else (partial(_scan_pdf, provider=provider) if provider else _scan_pdf),
-        force_scan=provider is not None, subject=subject, mode=mode,
+        force_scan=provider is not None, layout=True, subject=subject, mode=mode,
     )
 
 
 def assemble_conversion(file_bytes, filename, *, subject, mode, **extract_options):
     result = import_test_file(file_bytes, filename, **extract_options)
+    if result["source"]["kind"] == "pdf":
+        from apps.tests.converter_diagrams import diagram_candidates
+
+        candidates = diagram_candidates(file_bytes, result["blocks"])
+        if candidates:
+            result["source"]["diagrams"] = candidates
     return {
         **result,
-        "test_title": Path(filename).stem[:200],
+        "test_title": result.get("title") or Path(filename).stem[:200],
         "reading_passage": next((block["passage"] for block in result["blocks"] if block.get("passage")), ""),
         "subject": subject,
         "mode": mode,

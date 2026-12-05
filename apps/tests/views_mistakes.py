@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 
 from apps.tests.ai_tutor import _detect_question_topic
 from apps.tests.models import Choice, Question, ReadingPassage, StudentAnswer, Test, TestAttempt
+from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,8 @@ class GenerateRetestView(APIView):
                 "message": "Qayta mashq uchun mos savollar topilmadi.",
             })
 
-        weak_topics = {_topic(question, orig_test.subject) for question in wrong_questions}
+        subject = assessment_subject(orig_test)
+        weak_topics = {_topic(question, subject) for question in wrong_questions}
         existing = TestAttempt.objects.filter(
             student=request.user, status=TestAttempt.Status.IN_PROGRESS,
             access_source="revision", media_state__revision_of=attempt.pk,
@@ -131,7 +133,7 @@ class GenerateRetestView(APIView):
 
         retest = Test.objects.create(
             course=orig_test.course,
-            subject=orig_test.subject,
+            subject=subject,
             title=f"Xatolar ustida mashq: {orig_test.title}"[:250],
             description="Avvalgi urinishdagi xatolar bo'yicha shaxsiy mashq.",
             time_limit_minutes=max(10, len(wrong_questions) * 2),
@@ -162,7 +164,7 @@ class GenerateRetestView(APIView):
                 explanation=src.explanation,
                 correct_text=src.correct_text,
                 position=pos,
-                config={"topic": _topic(src, orig_test.subject)},
+                config={"topic": _topic(src, subject)},
             )
             Choice.objects.bulk_create([
                 Choice(
@@ -221,7 +223,7 @@ class MistakeVaultView(APIView):
             test__show_results_immediately=True,
         ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
-            released_attempts = released_attempts.filter(test__subject=subject)
+            released_attempts = released_attempts.filter(assessment_subject_filter(subject, "test__"))
         if raw_test_id.isdigit():
             released_attempts = released_attempts.filter(test_id=int(raw_test_id))
         if date_from:
@@ -290,7 +292,7 @@ class MistakeVaultView(APIView):
                     not ans.selected_choices.all()
                     and not (ans.text_answer or "").strip()
                 )
-                topic = _topic(q, att.test.subject)
+                topic = _topic(q, assessment_subject(att.test))
                 if topic_filter and topic.lower() != topic_filter:
                     continue
 
@@ -377,7 +379,7 @@ class MistakeVaultView(APIView):
             is_correct=True,
         ).exclude(attempt__access_source="revision")
         if subject:
-            released_correct_qs = released_correct_qs.filter(attempt__test__subject=subject)
+            released_correct_qs = released_correct_qs.filter(assessment_subject_filter(subject, "attempt__test__"))
         correct_count = released_correct_qs.values("question_id").distinct().count()
 
         weak_topics_list = [
@@ -437,7 +439,7 @@ class MistakeItemActionView(APIView):
         card, _ = ReviewCard.objects.get_or_create(
             student=student,
             question=question,
-            defaults={"subject": authorized_attempt.test.subject or "uzbek", "due_at": timezone.now()},
+            defaults={"subject": assessment_subject(authorized_attempt.test), "due_at": timezone.now()},
         )
         updates: list[str] = []
         if "is_bookmarked" in request.data:
@@ -495,7 +497,7 @@ class MistakeRecordReviewView(APIView):
         card, _ = ReviewCard.objects.get_or_create(
             student=student,
             question=question,
-            defaults={"subject": authorized_attempt.test.subject or "uzbek", "due_at": now},
+            defaults={"subject": assessment_subject(authorized_attempt.test), "due_at": now},
         )
         card.reviews = int(card.reviews or 0) + 1
         card.last_reviewed_at = now
@@ -556,7 +558,7 @@ class RetryMistakesView(APIView):
             test__show_results_immediately=True,
         ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
-            released_attempts = released_attempts.filter(test__subject=subject)
+            released_attempts = released_attempts.filter(assessment_subject_filter(subject, "test__"))
         if test_id_filter:
             released_attempts = released_attempts.filter(test_id=test_id_filter)
 
@@ -573,7 +575,11 @@ class RetryMistakesView(APIView):
 
         selected: list[tuple[Question, Test]] = []
         seen_q: set[int] = set()
+        selected_subject = subject
         for att in attempts_list:
+            attempt_subject = assessment_subject(att.test)
+            if selected_subject and attempt_subject != selected_subject:
+                continue
             for q in (
                 att.test.questions.filter(question_type__in=PRACTICE_QUESTION_TYPES)
                 .select_related("section", "reading_passage")
@@ -589,8 +595,9 @@ class RetryMistakesView(APIView):
                     continue
                 if bookmarked_only and not (card and card.is_bookmarked):
                     continue
-                if topic_filter and _topic(q, att.test.subject).lower() != topic_filter:
+                if topic_filter and _topic(q, attempt_subject).lower() != topic_filter:
                     continue
+                selected_subject = attempt_subject
                 seen_q.add(q.pk)
                 selected.append((q, att.test))
                 if len(selected) >= 30:
@@ -602,11 +609,13 @@ class RetryMistakesView(APIView):
             return Response({"has_mistakes": False, "message": "Tanlangan filtr bo'yicha xatolar topilmadi."})
 
         first_test = selected[0][1]
-        weak_topics = {_topic(q, t.subject) for q, t in selected}
+        weak_topics = {_topic(q, selected_subject) for q, _ in selected}
+        exam_type = (Test.ExamType.GENERAL if selected_subject == "english" else
+                     Test.ExamType.NATIONAL_CERT if selected_subject == "uzbek" else first_test.exam_type)
         retest = Test.objects.create(
             course=first_test.course,
-            subject=first_test.subject,
-            exam_type=Test.ExamType.NATIONAL_CERT if first_test.subject == "uzbek" else first_test.exam_type,
+            subject=selected_subject,
+            exam_type=exam_type,
             title=f"Xatolar daftari mashqi ({len(selected)} savol)"[:250],
             description="Xatolar daftaridan yaratilgan shaxsiy qayta mashq (asosiy natijalarga ta'sir qilmaydi).",
             time_limit_minutes=max(10, len(selected) * 2),
@@ -638,7 +647,7 @@ class RetryMistakesView(APIView):
                 correct_text=src.correct_text,
                 position=pos,
                 config={
-                    "topic": _topic(src, orig_test.subject),
+                    "topic": _topic(src, selected_subject),
                     "rash_label": src_cfg.get("rash_label") or str(pos),
                     "rash_fragment": src_cfg.get("rash_fragment") or "",
                     "source_question_id": src.pk,

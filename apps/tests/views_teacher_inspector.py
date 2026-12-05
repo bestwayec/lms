@@ -415,19 +415,22 @@ class TeacherUpdateAttemptScoreView(APIView):
         else:
             attempt.is_passed = attempt.percentage >= Decimal(str(test.pass_percentage or 60))
 
+        from apps.tests.rash_architecture import is_english_assessment
+
+        english_assessment = is_english_assessment(attempt.test)
         if "band_score" in data:
             try:
-                attempt.band_score = Decimal(str(data["band_score"]))
+                attempt.band_score = Decimal(str(data["band_score"])) if data["band_score"] is not None else None
             except Exception:
                 return Response({"error": "Noto'g'ri 'band_score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
-        else:
+        elif english_assessment:
             from apps.tests.score_converter import raw_to_ielts_band
             raw_val = attempt.raw_score or int(attempt.score)
             attempt.band_score = raw_to_ielts_band(raw_val, total_questions=total_q_count or 40)
 
         if "cefr_level" in data:
-            attempt.cefr_level = str(data["cefr_level"])
-        else:
+            attempt.cefr_level = str(data["cefr_level"] or "")
+        elif english_assessment:
             from apps.tests.score_converter import raw_to_cefr_multilevel
             raw_val = attempt.raw_score or int(attempt.score)
             cefr_val, _ = raw_to_cefr_multilevel(raw_val, max_score=total_q_count or 40)
@@ -442,6 +445,12 @@ class TeacherUpdateAttemptScoreView(APIView):
 
         attempt.teacher_overridden = True
         attempt.graded_by = user
+        if attempt.status == TestAttempt.Status.PENDING_GRADING:
+            from django.utils import timezone as _tz
+
+            attempt.status = TestAttempt.Status.COMPLETED
+            if attempt.completed_at is None:
+                attempt.completed_at = _tz.now()
         attempt.save()
 
         # 2. Synchronize Result & ResultSectionScore

@@ -501,6 +501,35 @@ def test_group_exam_removal_requires_explicit_termination(admin, teacher, studen
     assert Test.objects.filter(pk=exam.pk, assigned_group=None).exists()
 
 
+def test_bulk_reviewed_classroom_deletion_keeps_tests_and_accounts(admin, teacher, student):
+    client = _client(admin)
+    group_ids, test_ids, homework_ids = [], [], []
+    course = _get_or_create_mock_course(teacher)
+    for index in range(2):
+        group = StudentGroup.objects.create(teacher=teacher, name=f"Bulk classroom {index}")
+        group.students.add(student)
+        test = Test.objects.create(title=f"Bulk fixture {index}", course=course, assigned_group=group)
+        homework = Homework.objects.create(group=group, test=test, created_by=teacher, title=test.title, due_date=timezone.now())
+        group_ids.append(group.pk)
+        test_ids.append(test.pk)
+        homework_ids.append(homework.pk)
+    data = {"ids": group_ids, "exam_records": True, "remove_assignments": True}
+    review = client.post(f"{BASE}/groups/bulk-review/", data, format="json").data
+    assert review["eligible"] == group_ids
+    payload = {**data, "confirmation": review["confirmation"], "review_tokens": review["review_tokens"],
+               "reason": "Reviewed two synthetic classrooms", "password": PASSWORD}
+    stale = {**payload, "review_tokens": {**payload["review_tokens"], group_ids[-1]: "expired"}}
+    assert client.post(f"{BASE}/groups/bulk-delete/", stale, format="json").status_code == 409
+    assert StudentGroup.objects.filter(pk__in=group_ids).count() == 2
+    assert Homework.objects.filter(pk__in=homework_ids).count() == 2
+    response = client.post(f"{BASE}/groups/bulk-delete/", payload, format="json")
+    assert response.status_code == 200, response.data
+    assert Test.objects.filter(pk__in=test_ids, assigned_group=None).count() == 2
+    assert not StudentGroup.objects.filter(pk__in=group_ids).exists()
+    assert not Homework.objects.filter(pk__in=homework_ids).exists()
+    assert User.objects.filter(pk=student.pk).exists()
+
+
 def test_revoked_certificate_cannot_be_verified_or_generated_again(admin, teacher, student):
     from apps.certificates.services.generation import generate_certificate
     from apps.results.models import Certificate
@@ -562,3 +591,103 @@ def test_manual_result_keeps_provenance_without_creating_an_attempt(admin, teach
     assert client.get(f"{BASE}/manual_results/{pk}/").data["audit"][0]["action"] == "resource.edit"
     assert _delete(client, "manual_results", pk).status_code == 200
     assert User.objects.filter(pk=student.pk).exists()
+
+
+def test_owner_creates_edits_and_deletes_center_branch_course_and_lessons(admin, teacher, student):
+    client = _client(admin)
+    reason = "Testing the reviewed lifecycle of disposable academic resources"
+
+    def create(resource, fields, status=201):
+        response = client.post(f"{BASE}/{resource}/", {"reason": reason, "fields": fields}, format="json")
+        assert response.status_code == status, response.data
+        return response.data.get("id")
+
+    assert create("centers", {"name": "Wrong role", "owner_id": student.pk}, 400) is None
+    center = create("centers", {"name": "Lifecycle center", "owner_id": admin.pk, "student_seat_limit": 15})
+    branch = create("branches", {"name": "Lifecycle branch", "center_id": center})
+    course = create("courses", {"title": "Lifecycle course", "teacher_id": teacher.pk, "description": "Fixture course"})
+    module = create("modules", {"title": "Lifecycle module", "course_id": course})
+    lesson = create("lessons", {"title": "Lifecycle lesson", "module_id": module, "position": 3})
+    assert create("lessons", {"title": "Invalid lesson", "module_id": 2**80}, 400) is None
+
+    for resource, record, field in [
+        ("centers", center, "name"), ("branches", branch, "name"), ("courses", course, "title"),
+        ("modules", module, "title"), ("lessons", lesson, "title"),
+    ]:
+        updated = client.patch(f"{BASE}/{resource}/{record}/", {
+            "reason": reason, "fields": {field: f"Updated {resource}"},
+        }, format="json")
+        assert updated.status_code == 200, updated.data
+        assert updated.data["title"] == f"Updated {resource}"
+        details = client.get(f"{BASE}/{resource}/{record}/").data
+        assert {event["action"].rsplit(".", 1)[-1] for event in details["audit"]} >= {"create", "edit"}
+
+    for resource, record in [("lessons", lesson), ("modules", module), ("courses", course),
+                             ("branches", branch), ("centers", center)]:
+        removed = _delete(client, resource, record)
+        assert removed.status_code == 200, removed.data
+        assert client.get(f"{BASE}/{resource}/{record}/").status_code == 404
+    assert User.objects.filter(pk__in=(teacher.pk, admin.pk, student.pk)).count() == 3
+
+
+def test_owner_manages_draft_attendance_without_changing_closed_or_unrelated_records(admin, teacher, student):
+    from apps.attendance.models import AttendanceRecord, AttendanceSession
+
+    group = StudentGroup.objects.create(teacher=teacher, name="Disposable attendance group")
+    group.students.add(student)
+    client = _client(admin)
+    url = f"{BASE}/attendance_sessions/"
+    reason = "Verify the owner attendance lifecycle with disposable data"
+    payload = {"reason": reason, "fields": {"group_id": group.pk, "lesson_date": "2026-10-01", "title": "Trial attendance"}}
+    assert _client(teacher).post(url, payload, format="json").status_code == 403
+    created = client.post(url, payload, format="json")
+    assert created.status_code == 201, created.data
+    session = AttendanceSession.objects.get(pk=created.data["id"])
+    assert session.teacher == teacher and session.created_by == admin
+    assert not session.records.exists()
+    assert client.post(url, payload, format="json").status_code == 409
+
+    closed = AttendanceSession.objects.create(group=group, teacher=teacher, lesson_date="2026-10-03", status="finalized")
+    record = AttendanceRecord.objects.create(session=closed, student=student, status="present")
+    assert client.patch(f"{url}{closed.pk}/", {"reason": reason, "fields": {"title": "Invalid edit"}}, format="json").status_code == 409
+    assert _delete(client, "attendance_sessions", closed.pk).status_code == 409
+    payload = {"reason": reason, "fields": {"title": "Renamed attendance", "lesson_date": "2026-10-02"}}
+    updated = client.patch(f"{url}{session.pk}/", payload, format="json")
+    assert updated.status_code == 200, updated.data
+    assert updated.data["title"] == "Renamed attendance"
+    assert {event["action"] for event in client.get(f"{url}{session.pk}/").data["audit"]} >= {"resource.create", "resource.edit"}
+    plan = client.get(f"{url}{session.pk}/delete/").data
+    assert plan["eligible"] is True
+    assert _delete(client, "attendance_sessions", session.pk).status_code == 200
+    assert not AttendanceSession.objects.filter(pk=session.pk).exists()
+    assert group.students.filter(pk=student.pk).exists()
+    assert AttendanceRecord.objects.filter(pk=record.pk).exists()
+
+
+def test_cancel_conversion_stops_worker_checkpoint_before_reviewed_deletion(admin, teacher, student):
+    from uuid import uuid4
+
+    from apps.tests.models import ConversionJob, ConversionSource
+    from apps.tests.tasks import _claim, _complete
+
+    job = ConversionJob.objects.create(
+        owner=teacher, request_key=uuid4(), subject="biology", mode="quick", total_sources=1,
+    )
+    source = ConversionSource.objects.create(job=job, position=0, filename="synthetic.txt", content=b"sample", size=6)
+    claimed = _claim(job.pk)
+    assert claimed is not None
+    client = _client(admin)
+    resource = "conversion_jobs"
+    assert _delete(client, resource, job.pk).status_code == 409
+    action = f"{BASE}/{resource}/{job.pk}/actions/cancel_conversion/"
+    data = {"reason": "Cancelling a disposable conversion", "confirmation": f"CANCEL CONVERSION {job.pk}", "password": PASSWORD}
+    assert _client(student).post(action, data, format="json").status_code == 403
+    assert client.post(action, {**data, "password": "incorrect"}, format="json").status_code == 403
+    assert client.post(action, data, format="json").status_code == 200
+    _complete(claimed, source=source, extraction={"questions_count": 1})
+    job.refresh_from_db()
+    source.refresh_from_db()
+    assert job.status == ConversionJob.Status.CANCELLED and job.run_id is None and source.extraction == {}
+    assert _delete(client, resource, job.pk).status_code == 200
+    assert not ConversionSource.objects.filter(pk=source.pk).exists()
+    assert User.objects.filter(pk=teacher.pk).exists()

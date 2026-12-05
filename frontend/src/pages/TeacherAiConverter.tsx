@@ -8,7 +8,7 @@ import { ASSESSMENT_CATEGORIES, STUDIO_SUBJECTS, StudioApi, type AssessmentCateg
 import { Conversion, TestsApi, type ConversionJob, type ConversionMode } from '../lib/testing';
 import '../styles/converter.css';
 
-const ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx,.jpg,.jpeg,.png,.webp';
+const ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx,.json,.jpg,.jpeg,.png,.webp';
 const KEY_ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx';
 const MODES: ConversionMode[] = ['auto', 'quick', 'ocr', 'vision'];
 const MB = 1024 * 1024;
@@ -31,6 +31,7 @@ export default function TeacherAiConverter() {
   const [busy, setBusy] = useState<'import' | 'draft' | 'action'>();
   const [error, setError] = useState<string>();
   const [dragging, setDragging] = useState(false);
+  const [reviewPending, setReviewPending] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -95,7 +96,7 @@ export default function TeacherAiConverter() {
 
   async function convert(event: FormEvent) {
     event.preventDefault();
-    if ((!files.length && !text.trim()) || busy || active) return;
+    if ((!files.length && !text.trim()) || busy || active || reviewPending) return;
     setBusy('import');
     setError(undefined);
     try {
@@ -209,7 +210,7 @@ export default function TeacherAiConverter() {
             </select>
           </label>
         </div>
-        <button type="submit" className="btn primary gx-converter__action" disabled={disabled || (!files.length && !text.trim())}>
+        <button type="submit" className="btn primary gx-converter__action" disabled={disabled || reviewPending || (!files.length && !text.trim())}>
           <ScanText size={17} aria-hidden /> {busy === 'import' ? t('converter_processing') : t('converter_import')}
         </button>
       </form>
@@ -234,34 +235,77 @@ export default function TeacherAiConverter() {
             disabled={Boolean(busy)} onClick={() => void openJob(job.id, 'retry')}>{t('next10_resume')}</button>}
         </div>}
         {jobs.length ? <ul className="gx-converter__history">{jobs.map((item) => <li key={item.id}>
-          <button className="btn secondary" type="button" aria-pressed={job?.id === item.id} disabled={Boolean(busy)}
+          <button className="btn secondary" type="button" aria-pressed={job?.id === item.id} disabled={Boolean(busy) || reviewPending}
             onClick={() => void openJob(item.id)}>#{item.id} · {t(`next10_job_${item.status}`)} · {new Date(item.updated_at).toLocaleDateString()}</button>
         </li>)}</ul> : <p>{t('next10_no_jobs')}</p>}
       </aside>
     </div>
     {job?.output && <SourceReview key={`${job.id}:${job.retries}`} job={job} busy={Boolean(busy)} onDraft={openDraft}
-      onReprocess={reprocess} />}
+      onReprocess={reprocess} onPending={setReviewPending} onReload={adopt} />}
   </div>;
 }
 
-function SourceReview({ job, busy, onDraft, onReprocess }: {
+function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: {
   job: ConversionJob; busy: boolean; onDraft: (blocks: StudioBlock[]) => void; onReprocess: (sourceId: number, page: number) => void;
+  onPending: (pending: boolean) => void;
+  onReload: (job: ConversionJob) => void;
 }) {
   const { t } = useLang();
   const output = job.output!;
-  const [history, setHistory] = useState<StudioBlock[][]>([output.blocks]);
+  const original = { blocks: output.blocks, based_on_retry: job.retries };
+  const [history, setHistory] = useState(() => [job.review || original]);
   const [cursor, setCursor] = useState(0);
+  const [saved, setSaved] = useState(() => ({ ...history[0], revision: job.review?.revision ?? 0 }));
+  const [saveState, setSaveState] = useState<'saving' | 'error' | 'conflict'>();
   const [source, setSource] = useState(0);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [bitmap, setBitmap] = useState('');
   const [sourceError, setSourceError] = useState(false);
   const [confirmPage, setConfirmPage] = useState(false);
+  const [splitAt, setSplitAt] = useState<{ block: number; question: number; offset: number }>();
+  const [uploading, setUploading] = useState<number>();
+  const [mediaError, setMediaError] = useState(false);
+  const [selectedDiagramId, setSelectedDiagramId] = useState<number>();
+  const [diagramImage, setDiagramImage] = useState<{ url: string; blob: Blob }>();
   const file = job.sources?.[source];
   const document = output.sources?.[source] || (source === 0 ? output.source : undefined);
+  const diagrams = document?.diagrams ?? [];
+  const selectedDiagram = diagrams.find((item) => item.id === selectedDiagramId);
+  const diagramSourceId = file?.id;
   const canPreview = Boolean(file && /\.(pdf|jpe?g|png|webp)$/i.test(file.filename));
-  const blocks = history[cursor];
+  const review = history[cursor];
+  const blocks = review.blocks;
+  const pending = blocks !== saved.blocks || review.based_on_retry !== saved.based_on_retry;
+  const questions = blocks.flatMap((block) => block.questions);
+  const duplicateNumbers = new Set(questions.map((question) => question.number)).size < questions.length;
   const missing = blocks.flatMap((block) => block.questions.filter((q) => block.type !== 'written' && !q.answer)).length;
+
+  useEffect(() => {
+    onPending(pending || Boolean(saveState) || uploading !== undefined);
+  }, [onPending, pending, saveState, uploading]);
+
+  useEffect(() => {
+    if (!pending && saveState !== 'saving') return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [pending, saveState]);
+
+  useEffect(() => {
+    if (!pending || saveState) return;
+    const timer = window.setTimeout(async () => {
+      setSaveState('saving');
+      try {
+        const { revision } = await Conversion.saveReview(job.id, saved.revision, job.retries, review.based_on_retry, review.blocks);
+        setSaved({ ...review, revision });
+        setSaveState(undefined);
+      } catch (cause: unknown) {
+        setSaveState((cause as ApiError).code === 'review_conflict' ? 'conflict' : 'error');
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [job.id, job.retries, pending, review, saved.revision, saveState]);
 
   useEffect(() => {
     if (!file || !canPreview) return;
@@ -276,30 +320,159 @@ function SourceReview({ job, busy, onDraft, onReprocess }: {
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [job.id, file, page, canPreview]);
 
+  useEffect(() => {
+    if (!diagramSourceId || !selectedDiagramId) return;
+    let live = true;
+    let url = '';
+    Conversion.diagram(job.id, diagramSourceId, selectedDiagramId).then((blob) => {
+      if (!live) return;
+      url = URL.createObjectURL(blob);
+      setDiagramImage({ url, blob });
+    }).catch(() => { if (live) setMediaError(true); });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [job.id, diagramSourceId, selectedDiagramId]);
+
   function pick(nextSource: number, nextPage = 1) {
     if (nextSource === source && nextPage === page) return;
     setBitmap('');
+    setSelectedDiagramId(undefined);
+    setDiagramImage(undefined);
     setSourceError(false);
     setConfirmPage(false);
     setSource(nextSource);
     setPage(nextPage);
   }
 
-  function edit(blockIndex: number, questionIndex: number, value: string, field: 'text' | 'answer') {
-    const next = blocks.map((block, index) => index !== blockIndex ? block : { ...block,
-      questions: block.questions.map((question, qIndex) => qIndex === questionIndex ? { ...question, [field]: value } : question),
-    });
+  function update(next: typeof review) {
     const updates = [...history.slice(Math.max(0, cursor - 18), cursor + 1), next];
     setHistory(updates);
     setCursor(updates.length - 1);
   }
 
+  function updateQuestions(blockIndex: number, next: StudioBlock['questions']) {
+    update({ ...review, blocks: blocks.map((block, index) => index === blockIndex ? { ...block, questions: next } : block) });
+  }
+
+  function edit(blockIndex: number, questionIndex: number, patch: Partial<StudioBlock['questions'][number]>) {
+    setSplitAt(undefined);
+    updateQuestions(blockIndex, blocks[blockIndex].questions.map((question, index) => index === questionIndex ? { ...question, ...patch } : question));
+  }
+
+  function moveQuestion(blockIndex: number, questionIndex: number, offset: number) {
+    setSplitAt(undefined);
+    const next = [...blocks[blockIndex].questions];
+    const otherIndex = questionIndex + offset;
+    const question = next[questionIndex];
+    const other = next[otherIndex];
+    next[questionIndex] = { ...other, source_number: other.source_number ?? other.number, number: question.number };
+    next[otherIndex] = { ...question, source_number: question.source_number ?? question.number, number: other.number };
+    updateQuestions(blockIndex, next);
+  }
+
+  const nextNumber = Math.max(0, ...questions.map((q) => q.number)) + 1;
+
+  function splitQuestion(blockIndex: number, questionIndex: number, offset: number) {
+    const rows = blocks[blockIndex].questions;
+    const question = rows[questionIndex];
+    const first = question.text.slice(0, offset).trim();
+    const second = question.text.slice(offset).trim();
+    if (!first || !second || questions.length >= 300 || nextNumber > 999) return;
+    setSplitAt(undefined);
+    updateQuestions(blockIndex, [
+      ...rows.slice(0, questionIndex), { ...question, text: first },
+      { ...question, number: nextNumber, source_number: question.source_number ?? question.number,
+        text: second, answer: '', options: [], explanation: '' },
+      ...rows.slice(questionIndex + 1),
+    ]);
+  }
+
+  function canMerge(blockIndex: number, questionIndex: number) {
+    const rows = blocks[blockIndex].questions;
+    const question = rows[questionIndex];
+    const next = rows[questionIndex + 1];
+    return Boolean(next && question.source_document === next.source_document &&
+      !next.options.some((option) => option.trim()) && !next.answer.trim() && !next.explanation?.trim() &&
+      question.text.length + next.text.length < 3000);
+  }
+
+  function mergeNext(blockIndex: number, questionIndex: number) {
+    if (!canMerge(blockIndex, questionIndex)) return;
+    const rows = blocks[blockIndex].questions;
+    setSplitAt(undefined);
+    updateQuestions(blockIndex, [
+      ...rows.slice(0, questionIndex), { ...rows[questionIndex], text: `${rows[questionIndex].text.trimEnd()}
+${rows[questionIndex + 1].text.trimStart()}` },
+      ...rows.slice(questionIndex + 2),
+    ]);
+  }
+
+  function refreshedQuestion(block: StudioBlock, question: StudioBlock['questions'][number]) {
+    if (review.based_on_retry >= job.retries || block.type === 'gap' || !question.source_page) return undefined;
+    const sourceNumber = question.source_number ?? question.number;
+    const matches = (candidate: StudioBlock['questions'][number]) => (
+      candidate.source_page === question.source_page && candidate.source_document === question.source_document &&
+      (candidate.source_number ?? candidate.number) === sourceNumber
+    );
+    if (questions.filter(matches).length !== 1) return undefined;
+    const candidates = output.blocks.filter((item) => item.type === block.type)
+      .flatMap((item) => item.questions.filter(matches));
+    return candidates.length === 1 ? candidates[0] : undefined;
+  }
+
+  async function attachImage(blockIndex: number, file?: File) {
+    if (!file || uploading !== undefined) return;
+    setUploading(blockIndex);
+    setMediaError(false);
+    try {
+      const image = await StudioApi.uploadMedia(file, 'image');
+      update({ ...review, blocks: blocks.map((block, index) => index === blockIndex
+        ? { ...block, image_path: image.path, image_url: image.url } : block) });
+    } catch {
+      setMediaError(true);
+    } finally {
+      setUploading(undefined);
+    }
+  }
+
+  async function loadSavedReview() {
+    setSplitAt(undefined);
+    setSaveState('saving');
+    try {
+      const current = await Conversion.detail(job.id);
+      if (!current.output || current.retries !== job.retries) {
+        onPending(false);
+        onReload(current);
+        return;
+      }
+      const next = current.review ?? { blocks: current.output.blocks, based_on_retry: current.retries, revision: 0 };
+      setHistory([next]);
+      setCursor(0);
+      setSaved(next);
+      setSaveState(undefined);
+    } catch {
+      setSaveState('conflict');
+    }
+  }
+
+  const editingLocked = busy || uploading !== undefined;
+  const locked = editingLocked || pending || Boolean(saveState);
+
   return <section className="gx-converter__card gx-converter__review">
     <header><h2>{t('converter_review')}</h2><p>{output.test_title}</p></header>
     <dl className="gx-converter__counts">
-      <div><dt>{t('converter_questions')}</dt><dd>{output.questions_count}</dd></div>
+      <div><dt>{t('converter_questions')}</dt><dd>{questions.length}</dd></div>
       <div><dt>{t('converter_missing')}</dt><dd>{missing}</dd></div>
     </dl>
+    <p role="status">{t(saveState === 'error' ? 'rash2_review_save_error' : saveState === 'conflict' ? 'rash2_review_conflict'
+      : pending || saveState === 'saving' ? 'rash2_review_saving' : 'rash2_review_saved')}</p>
+    {saveState === 'error' && <button type="button" className="btn secondary sm" onClick={() => setSaveState(undefined)}>{t('retry')}</button>}
+    {(saveState === 'conflict' || saveState === 'error') && <button type="button" className="btn secondary sm" disabled={editingLocked}
+      onClick={() => void loadSavedReview()}>{t('rash2_review_load_saved')}</button>}
+    {review.based_on_retry < job.retries && <Alert tone="warning">
+      <p>{t('rash2_review_reprocessed')}</p>
+      <button type="button" className="btn secondary sm" disabled={locked} onClick={() => update(original)}>{t('rash2_review_use_extraction')}</button>
+    </Alert>}
+    {duplicateNumbers && <p role="status">{t('rash2_review_duplicate_numbers')}</p>}
     {output.warnings.length > 0 && <details><summary>{t('next10_validation')} · {output.warnings.length}</summary>
       <ul>{output.warnings.slice(0, 100).map((warning, index) => <li key={index}>
         {t(`next10_warning_${warning.code}`, warning.code)}{warning.number ? ` · #${warning.number}` : ''}
@@ -320,16 +493,34 @@ function SourceReview({ job, busy, onDraft, onReprocess }: {
         </div>}
         {canPreview && !sourceError && bitmap && <div className="gx-converter__image"><img src={bitmap} alt={file?.filename} style={{ width: `${zoom}%` }} /></div>}
         {sourceError && <p role="status">{t('next10_preview_failed')}</p>}
+        {diagrams.length > 0 && <label className="gx-converter__subject">{t('rash2_diagrams')}
+          <select value={selectedDiagramId ?? ''} onChange={(event) => {
+            const next = Number(event.currentTarget.value) || undefined;
+            const candidate = diagrams.find((diagram) => diagram.id === next);
+            if (candidate) pick(source, candidate.page);
+            setSelectedDiagramId(next);
+            setDiagramImage(undefined);
+            setMediaError(false);
+          }}>
+            <option value="">{t('rash2_diagram_select')}</option>
+            {diagrams.map((diagram) => <option key={diagram.id} value={diagram.id}>
+              {t('next10_source_page')} {diagram.page} · {diagram.suggested_number ? `#${diagram.suggested_number}` : t('rash2_diagram_review')}
+            </option>)}
+          </select>
+        </label>}
+        {selectedDiagram && diagramImage && <div className="gx-converter__image">
+          <img src={diagramImage.url} alt={t('rash2_diagram_review')} style={{ width: '100%' }} />
+        </div>}
         {file && <button type="button" className="btn secondary sm" onClick={() => {
           void downloadPrivateFile(Conversion.path(job.id, file.id), file.filename).catch(() => setSourceError(true));
         }}>{t('next10_download_source')}</button>}
         {file?.can_reprocess && job.retries < 2 && <>
-          <button type="button" className="btn secondary sm" disabled={busy} onClick={() => setConfirmPage(!confirmPage)}>
+          <button type="button" className="btn secondary sm" disabled={locked} onClick={() => setConfirmPage(!confirmPage)}>
             {t('next10_reprocess_page')}
           </button>
           {confirmPage && <Alert tone="warning">
             <p>{t('next10_reprocess_confirm')}</p>
-            <button type="button" className="btn secondary sm" disabled={busy} onClick={() => onReprocess(file.id, page)}>
+            <button type="button" className="btn secondary sm" disabled={locked} onClick={() => onReprocess(file.id, page)}>
               {t('next10_reprocess_page')} {page}
             </button>
           </Alert>}
@@ -337,25 +528,75 @@ function SourceReview({ job, busy, onDraft, onReprocess }: {
       </div>
       <div className="gx-converter__extracted">
         <div className="gx-converter__tools">
-          <button type="button" className="btn secondary sm" disabled={!cursor} onClick={() => setCursor(cursor - 1)}>{t('next10_undo')}</button>
-          <button type="button" className="btn secondary sm" disabled={cursor === history.length - 1} onClick={() => setCursor(cursor + 1)}>{t('next10_redo')}</button>
+          <button type="button" className="btn secondary sm" disabled={editingLocked || !cursor} onClick={() => { setSplitAt(undefined); setCursor(cursor - 1); }}>{t('next10_undo')}</button>
+          <button type="button" className="btn secondary sm" disabled={editingLocked || cursor === history.length - 1} onClick={() => { setSplitAt(undefined); setCursor(cursor + 1); }}>{t('next10_redo')}</button>
         </div>
-        {blocks.map((block, bi) => block.questions.map((q, qi) => <details key={`${bi}:${qi}`}>
+        {mediaError && <p role="alert">{t('err_retry_js')}</p>}
+        {blocks.map((block, bi) => block.questions.map((q, qi) => {
+          const offset = splitAt?.block === bi && splitAt.question === qi ? splitAt.offset : 0;
+          const reviewedSource = (q.source_document ?? 1) - 1;
+          const sourceFile = job.sources?.[reviewedSource];
+          const replacement = refreshedQuestion(block, q);
+          return <details key={`${bi}:${q.number}:${qi}`}>
           <summary>#{q.number} {q.text}</summary>
           <div className="gx-converter__review-fields">
+            {q.source_number !== undefined && q.source_number !== q.number && <small>{t('rash2_review_source_number')} {q.source_number}</small>}
             {q.source_page && <button type="button" className="btn secondary sm" onClick={() => pick((q.source_document ?? 1) - 1, q.source_page)}>
               {t('next10_source_page')} {q.source_page}</button>}
-            <label className="gx-converter__subject">{t('studio_q_text')}<textarea value={q.text} rows={3} maxLength={8000}
-              onChange={(event) => edit(bi, qi, event.target.value, 'text')} /></label>
-            {q.options.length > 0 && <ol type="A">{q.options.map((option, i) => <li key={i}>{option}</li>)}</ol>}
-            {!['written', 'gap'].includes(block.type) && <label className="gx-converter__subject">{t('studio_correct')}
-              <input value={q.answer} maxLength={500} onChange={(event) => edit(bi, qi, event.target.value, 'answer')} /></label>}
+            {q.source_page && sourceFile?.can_reprocess && job.retries < 2 && <button type="button" className="btn secondary sm"
+              disabled={locked} onClick={() => {
+                pick(reviewedSource, q.source_page);
+                setConfirmPage(true);
+              }}>{t('rash2_review_question_page')}</button>}
+            {replacement && (replacement.text !== q.text || replacement.answer !== q.answer ||
+              replacement.options.join('\n') !== q.options.join('\n')) && <button type="button" className="btn secondary sm"
+              disabled={editingLocked} onClick={() => edit(bi, qi, { text: replacement.text, answer: replacement.answer,
+                options: replacement.options })}>{t('rash2_review_refresh_question')}</button>}
+            {qi === 0 && <div className="gx-converter__tools">
+              <label className="gx-converter__subject">{t(uploading === bi ? 'studio_uploading' : 'studio_image_upload')}
+                <input type="file" accept=".png,.jpg,.jpeg,.webp" disabled={editingLocked} onChange={(event) => {
+                  void attachImage(bi, event.currentTarget.files?.[0]);
+                  event.currentTarget.value = '';
+                }} />
+              </label>
+              {selectedDiagram && diagramImage && <button type="button" disabled={editingLocked} className="btn secondary sm"
+                onClick={() => void attachImage(bi, new File([diagramImage.blob], 'reviewed-diagram.jpg', { type: 'image/jpeg' }))}>
+                {t('rash2_diagram_attach')}
+              </button>}
+              {block.image_path && <button type="button" disabled={editingLocked} className="btn secondary sm"
+                onClick={() => update({ ...review, blocks: blocks.map((item, index) => index === bi
+                  ? { ...item, image_path: '', image_url: '' } : item) })}>
+                {t('studio_remove_media')}
+              </button>}
+            </div>}
+            {block.type !== 'gap' && <label className="gx-converter__subject">{t('studio_q_text')}<textarea value={q.text} rows={3} maxLength={3000}
+              disabled={editingLocked}
+              onSelect={(event) => setSplitAt({ block: bi, question: qi, offset: event.currentTarget.selectionStart })}
+              onChange={(event) => edit(bi, qi, { text: event.target.value })} /></label>}
+            {q.options.length > 0 && <ol type="A">{q.options.map((option, i) => <li key={i}>
+              <input aria-label={`${t('studio_option')} ${String.fromCharCode(65 + i)}`} value={option} maxLength={500} disabled={editingLocked}
+                onChange={(event) => edit(bi, qi, { options: q.options.map((item, index) => index === i ? event.target.value : item) })} />
+            </li>)}</ol>}
+            {block.type === 'mcq' && q.options.length < 12 && <button className="btn secondary sm" type="button"
+              disabled={editingLocked} onClick={() => edit(bi, qi, { options: [...q.options, ''] })}>{t('studio_add_option')}</button>}
+            {block.type !== 'written' && <label className="gx-converter__subject">{t('studio_correct')}
+              <input value={q.answer} maxLength={500} disabled={editingLocked} onChange={(event) => edit(bi, qi, { answer: event.target.value })} /></label>}
+            {block.type !== 'gap' && <div className="gx-converter__tools">
+              <button className="btn secondary sm" type="button" disabled={editingLocked || qi === 0} onClick={() => moveQuestion(bi, qi, -1)}>{t('rash2_review_move_up')}</button>
+              <button className="btn secondary sm" type="button" disabled={editingLocked || qi === block.questions.length - 1} onClick={() => moveQuestion(bi, qi, 1)}>{t('rash2_review_move_down')}</button>
+              <button className="btn secondary sm" type="button" disabled={editingLocked || !canMerge(bi, qi)} onClick={() => mergeNext(bi, qi)}>{t('rash2_review_merge_next')}</button>
+              <button className="btn secondary sm" type="button" aria-describedby={`split-hint-${bi}-${qi}`}
+                disabled={editingLocked || !offset || offset >= q.text.length || questions.length >= 300 || nextNumber > 999}
+                onClick={() => splitQuestion(bi, qi, offset)}>{t('rash2_review_split')}</button>
+              <small id={`split-hint-${bi}-${qi}`}>{t('rash2_review_split_hint')}</small>
+            </div>}
           </div>
-        </details>))}
+        </details>;
+        }))}
       </div>
     </div>
     <p>{t('converter_review_hint')}</p>
-    <button type="button" className="btn primary gx-converter__action" onClick={() => onDraft(blocks)} disabled={busy}>
+    <button type="button" className="btn primary gx-converter__action" onClick={() => onDraft(blocks)} disabled={locked}>
       {busy ? t('loading') : t('converter_open_builder')} <ArrowRight size={17} aria-hidden />
     </button>
   </section>;

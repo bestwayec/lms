@@ -12,7 +12,7 @@ import PermanentDeletionReview from './PermanentDeletionReview';
 const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
 type AccountOperation = 'transfer' | 'telegram' | 'quota';
-type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | AccountOperation; user: PanelUser };
+type Action = { kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | 'retire_service' | AccountOperation; user: PanelUser };
 type Lifecycle = { action: AccountLifecycleAction; ids: number[] };
 
 function displayName(user: PanelUser) {
@@ -77,6 +77,9 @@ export default function PanelUsers() {
   const accountItems = (user: PanelUser) => [
     { id: 'details', label: t('pu_account', 'Account details'), onClick: () => setAction({ kind: 'details', user }) },
     ...(user.is_system_account ? [] : [{ id: 'subscription', label: t('pu_subscription', 'Subscription'), onClick: () => setAction({ kind: 'subscription', user }) }]),
+    ...(user.is_system_account && actor?.is_superuser && actor.id !== user.id
+      ? [{ id: 'retire_service', danger: true, label: t('pu_retire_service', 'Retire / replace service account'), onClick: () => setAction({ kind: 'retire_service', user }) }]
+      : []),
     ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
     ...((eligible(user) || user.is_system_account) ? [{
       id: 'deletion', danger: !user.is_system_account, label: t('pu_delete_review', 'Review account deletion'), onClick: () => setAction({ kind: 'deletion', user }),
@@ -186,6 +189,8 @@ export default function PanelUsers() {
       kind={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
     {(action?.kind === 'transfer' || action?.kind === 'telegram' || action?.kind === 'quota') && <AccountOperationDialog key={`${action.kind}-${action.user.id}`}
       operation={action.kind} user={action.user} close={() => setAction(undefined)} done={changed} />}
+    {action?.kind === 'retire_service' && <RetireServiceAccountDialog key={`retire-${action.user.id}`}
+      user={action.user} close={() => setAction(undefined)} done={changed} />}
     <ConfirmDialog open={action?.kind === 'status'} title={t(action?.user.is_active ? 'panel_block' : 'panel_unblock')}
       message={t(action?.user.is_active ? 'panel_confirm_block' : 'panel_confirm_unblock')}
       danger={action?.user.is_active} loading={statusBusy} onClose={() => { if (!statusBusy) setAction(undefined); }}
@@ -423,3 +428,63 @@ function SubscriptionEditor({ user, close, done }: { user: PanelUser; close: () 
     </>}
   </Modal>;
 }
+
+function RetireServiceAccountDialog({ user, close, done }: { user: PanelUser; close: () => void; done: (message: string) => void }) {
+  const { t } = useLang();
+  const [replacementEmail, setReplacementEmail] = useState('');
+  const [reason, setReason] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const phrase = `RETIRE SERVICE ${user.id}`;
+  const ready = confirmation === phrase && password.length > 0 && reason.trim().length >= 10 && !busy;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await Panel.retireServiceAccount(user.id, {
+        replacement_email: replacementEmail.trim() || undefined,
+        reason: reason.trim(),
+        confirmation,
+        password,
+      });
+      done(t('pu_service_retired', 'Service account retired and ownership transferred.'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('error'));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+      setPassword('');
+    }
+  }
+
+  return <Modal open title={t('pu_retire_service', 'Retire / replace service account')} subtitle={displayName(user)}
+    onClose={() => { if (!busy) close(); }}
+    footer={<>
+      <button type="button" className="btn" disabled={busy} onClick={close}>{t('pt_cancel')}</button>
+      <button type="submit" form="pu-retire-service" className="btn danger" disabled={!ready}>
+        {busy ? t('pt_processing') : t('pu_retire_service_btn', 'Retire service account')}
+      </button>
+    </>}>
+    <Alert tone="warning">{t('pu_retire_service_warn', 'Sessions are revoked and this service account is deactivated while audit logs remain preserved. Optionally enter a replacement service identity email.')}</Alert>
+    {error && <Alert tone="danger">{error}</Alert>}
+    <form id="pu-retire-service" className="pu-form" onSubmit={(event) => { void submit(event); }}>
+      <label>{t('pu_replacement_email', 'Replacement service identity email (optional)')}
+        <input type="email" value={replacementEmail} disabled={busy} onChange={(e) => setReplacementEmail(e.target.value)}
+          placeholder={t('pu_replacement_placeholder', 'e.g. svc-worker-v2@example.com (optional)')} /></label>
+      <label>{t('pt_delete_reason', 'Administrative reason')}
+        <textarea required minLength={10} maxLength={500} rows={3} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} /></label>
+      <label>{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', phrase)}
+        <input type="text" required autoComplete="off" value={confirmation} disabled={busy} onChange={(e) => setConfirmation(e.target.value)} /></label>
+      <label>{t('pt_delete_password', 'Current password')}
+        <input type="password" required autoComplete="current-password" value={password} disabled={busy} onChange={(e) => setPassword(e.target.value)} /></label>
+    </form>
+  </Modal>;
+}
+

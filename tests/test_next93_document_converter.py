@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from apps.essays.ocr import OCRResult
@@ -36,6 +37,20 @@ def digital_pdf(pages, questions_per_page):
     return output.getvalue()
 
 
+
+def diagram_pdf():
+    drawing = Image.new("RGB", (220, 100), "white")
+    ImageDraw.Draw(drawing).rectangle((30, 20, 190, 80), outline="black", width=4)
+    document = io.BytesIO()
+    pdf = Canvas(document)
+    for page, count in enumerate((1, 2)):
+        for index, line in enumerate(exam_text(first=1 + page, count=count).splitlines()):
+            pdf.drawString(30, 780 - index * 14, line)
+        pdf.drawImage(ImageReader(drawing), 50, 470, 225, 100)
+        pdf.showPage()
+    pdf.save()
+    return document.getvalue()
+
 def docx(text):
     output = io.BytesIO()
     paragraphs = "".join(f"<w:p><w:r><w:t>{escape(line)}</w:t></w:r></w:p>" for line in text.splitlines())
@@ -52,7 +67,7 @@ def docx(text):
     ("text.pdf", digital_pdf(1, 2), 2),
     ("exam.docx", docx(exam_text(count=3)), 3),
     ("large-exam.pdf", digital_pdf(15, 8), 120),
-    ("limit-exam.pdf", digital_pdf(60, 1), 60),
+    ("limit-exam.pdf", digital_pdf(200, 1), 200),
 ])
 def test_documents_use_smart_builder_blocks_and_keep_last_page(name, data, expected):
     result = convert_document_to_test_data(data, name, "application/octet-stream", "english")
@@ -65,7 +80,7 @@ def test_documents_use_smart_builder_blocks_and_keep_last_page(name, data, expec
 
 def test_out_of_range_document_fails_explicitly():
     with pytest.raises(StudioError, match="pdf_too_many_pages"):
-        convert_document_to_test_data(digital_pdf(61, 1), "big.pdf", "application/pdf")
+        convert_document_to_test_data(digital_pdf(201, 1), "big.pdf", "application/pdf")
 
 
 def test_scanned_pdf_is_rasterized_and_recognition_returns_builder_blocks():
@@ -123,3 +138,27 @@ def test_recognizes_printed_image_and_scan_without_a_network_provider(filename, 
     result = convert_document_to_test_data(output.getvalue(), filename, mime, "english")
     assert result["questions_count"] == result["detected_answers"] == 2
     assert all(q["answer"] == "B" for b in result["blocks"] for q in b["questions"])
+
+
+def test_pdf_numbered_columns_use_reading_order_and_continuation():
+    stream = io.BytesIO()
+    pdf = Canvas(stream)
+    left = ("21. What increases with heat?", "A) Temperature", "B) Distance", "ANSWER: A",
+            "22. Which tool measures time?", "A) Scale", "B) Clock", "ANSWER: B")
+    right = ("23. What is a closed circuit?", "A) A complete path", "B) An open path", "ANSWER: A",
+             "24. Which quantity is measured", "in seconds?")
+    for index, (a, b) in enumerate(zip(left, (*right, "", ""), strict=True)):
+        pdf.drawString(40, 750 - index * 20, a)
+        if b:
+            pdf.drawString(318, 750 - index * 20, b)
+    pdf.showPage()
+    for index, line in enumerate(("A) Mass", "B) Time", "ANSWER: B")):
+        pdf.drawString(40, 750 - index * 20, line)
+    pdf.save()
+    output = convert_document_to_test_data(stream.getvalue(), "columns.pdf", "application/pdf", mode="quick")
+    questions = [question for block in output["blocks"] for question in block["questions"]]
+    assert [(q["number"], q["answer"], q["source_page"]) for q in questions] == [
+        (21, "A", 1), (22, "B", 1), (23, "A", 1), (24, "B", 1),
+    ]
+    assert questions[-1]["options"] == ["Mass", "Time"]
+    assert questions[-1]["text"] == "Which quantity is measured\nin seconds?"

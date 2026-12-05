@@ -126,14 +126,23 @@ def void_attempt(attempt_id: int, actor, *, reason: str, notify: bool = True) ->
     )
     if result is not None:
         Result.all_objects.filter(pk=result.pk).update(grading_status=VOIDED, is_passed=False)
+    from apps.tests.reconciliation import reconcile_academic_change
+
+    reconcile = reconcile_academic_change(
+        attempt_ids=[attempt.pk],
+        test_ids=[attempt.test_id],
+        student_ids=[attempt.student_id],
+        actor=actor,
+        reason=reason,
+    )
     AdministrativeAuditEvent.objects.create(
         actor_id=actor.pk, subject_id=attempt.pk, action="attempt.voided", reason=reason,
         details={"test_id": attempt.test_id, "student_id": attempt.student_id,
-                 "previous_status": previous_status, "result_before": before},
+                 "previous_status": previous_status, "result_before": before, "reconcile": reconcile},
     )
     if notify:
         _notify(attempt, "voided")
-    return {"voided": True, "result_before": before}
+    return {"voided": True, "result_before": before, "reconcile": reconcile}
 
 
 def _regrade_locked(attempt: TestAttempt) -> tuple[dict | None, dict | None]:
@@ -173,6 +182,15 @@ def regrade_attempt(attempt_id: int, actor, *, reason: str, notify: bool = True)
     if attempt.voided_at or attempt.is_preview or attempt.status not in FINISHED:
         raise AttemptAdminError("not_regradable", "Faqat yakunlangan, bekor qilinmagan urinishni qayta baholash mumkin.")
     before, after = _regrade_locked(attempt)
+    from apps.tests.reconciliation import reconcile_academic_change
+
+    reconcile = reconcile_academic_change(
+        attempt_ids=[attempt.pk],
+        test_ids=[attempt.test_id],
+        student_ids=[attempt.student_id],
+        actor=actor,
+        reason=reason,
+    )
     AdministrativeAuditEvent.objects.create(
         actor_id=actor.pk, subject_id=attempt.pk, action="attempt.regraded", reason=reason,
         details={"test_id": attempt.test_id, "student_id": attempt.student_id, "result_before": before, "result_after": after},
@@ -180,7 +198,7 @@ def regrade_attempt(attempt_id: int, actor, *, reason: str, notify: bool = True)
     changed = before != after
     if notify and changed:
         _notify(attempt, "regraded")
-    return {"changed": changed, "result_before": before, "result_after": after}
+    return {"changed": changed, "result_before": before, "result_after": after, "reconcile": reconcile}
 
 
 @transaction.atomic
@@ -220,9 +238,9 @@ def correct_answer_key(question_id: int, actor, *, reason: str, correct_choice_i
         actor_id=actor.pk, subject_id=question.pk, action="question.key_corrected", reason=reason,
         details={"test_id": test.pk, "key_before": before, "key_after": after},
     )
-    attempts = TestAttempt.objects.select_for_update().filter(
+    attempts = list(TestAttempt.objects.select_for_update().filter(
         test=test, is_preview=False, voided_at__isnull=True, status__in=FINISHED,
-    ).select_related("test", "student").order_by("pk")
+    ).select_related("test", "student").order_by("pk"))
     changed = 0
     for attempt in attempts:
         result_before, result_after = _regrade_locked(attempt)
@@ -235,4 +253,13 @@ def correct_answer_key(question_id: int, actor, *, reason: str, correct_choice_i
             changed += 1
             if notify:
                 _notify(attempt, "regraded")
-    return {"regraded": attempts.count(), "changed": changed, "key_before": before, "key_after": after}
+    from apps.tests.reconciliation import reconcile_academic_change
+
+    reconcile = reconcile_academic_change(
+        attempt_ids=[a.pk for a in attempts],
+        test_ids=[test.pk],
+        student_ids=[a.student_id for a in attempts],
+        actor=actor,
+        reason=reason,
+    )
+    return {"regraded": len(attempts), "changed": changed, "key_before": before, "key_after": after, "reconcile": reconcile}

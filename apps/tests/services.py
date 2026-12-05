@@ -266,7 +266,7 @@ class StartAttemptService:
             )
             raise ValueError("Test topilmadi yoki faol emas.")
 
-        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode
+        from apps.tests.rash_architecture import UzbekRashModeError, enforce_uzbek_attempt_mode, is_english_assessment
 
         try:
             enforce_uzbek_attempt_mode(test)
@@ -414,6 +414,12 @@ class StartAttemptService:
         # translate IntegrityError into the friendly active-attempt error.
         from django.db import IntegrityError
 
+        from apps.tests.rash_policy import package_for, scoring_policy_snapshot
+
+        package = package_for(test)
+        media_state = {}
+        if package and not is_english_assessment(test):
+            media_state["rash_scoring_policy"] = scoring_policy_snapshot(package)
         try:
             selected_mode = mode if mode in ["strict", "practice"] else "strict"
             attempt = TestAttempt.objects.create(
@@ -423,6 +429,7 @@ class StartAttemptService:
                 mode=selected_mode,
                 study_mode=selected_mode,
                 session_token=uuid.uuid4().hex,
+                media_state=media_state,
                 content_version=getattr(test, "content_version", 1) or 1,
                 # Teachers/admins only preview: kept out of stats and ratings;
                 # a free trial of one part is never a real result either.
@@ -568,7 +575,7 @@ class SaveAnswerService:
         try:
             attempt = (
                 TestAttempt.objects.select_related("test")
-                .select_for_update()
+                .select_for_update(of=("self",))
                 .get(
                     id=attempt_id,
                     student=student,
@@ -1387,7 +1394,19 @@ class SubmitAttemptService:
 
         profile = resolve_profile(test)
 
-        from apps.tests.scoring import QuestionScore
+        from apps.tests.scoring import QuestionScore, parse_matching_matrix
+        from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.rash_calibration import pcm_item_steps, question_rash_label
+        from apps.tests.rash_policy import package_for, resolve_scoring_policy
+        from apps.tests.rasch_core import MODEL_RASCH_PCM_1PL
+
+        english_assessment = is_english_assessment(test)
+        rash = None if english_assessment else package_for(test)
+        if rash and not rash.is_released:
+            rash = None
+        pcm = bool(rash and resolve_scoring_policy(rash, snapshot=attempt.media_state.get("rash_scoring_policy"))["model_type"]
+                   == MODEL_RASCH_PCM_1PL)
+        category_scores = {}
 
         total_questions = len(all_questions)
         to_update: list[StudentAnswer] = []
@@ -1405,7 +1424,7 @@ class SubmitAttemptService:
             section_id, section_code = _section_of(question)
             cfg = question.config or {}
             case_sensitive = bool(cfg.get("case_sensitive", False))
-            partial_credit = bool(cfg.get("partial_credit", False))
+            partial_credit = pcm or bool(cfg.get("partial_credit", False))
 
             # Speaking prompts inside Full Mocks resolve linked SpeakingSubmission records;
             # legacy standalone/non-English SPEAKING_PROMPT questions preserve 0 weight unless linked.
@@ -1512,7 +1531,7 @@ class SubmitAttemptService:
             if qtype in (Question.QuestionType.GAP_FILL, Question.QuestionType.INLINE_GAP_FILL):
                 accepted = gaps_by_qid.get(question.id, {})
                 student_gap_responses = gap_map.get(student_answer.id, {})
-                if accepted and student_gap_responses:
+                if accepted and (student_gap_responses or (pcm and len(accepted) > 1)):
                     gs = _grade_gap_fill(
                         accepted,
                         student_gap_responses,
@@ -1521,6 +1540,8 @@ class SubmitAttemptService:
                         case_sensitive=case_sensitive,
                     )
                     is_correct, earned = gs.fully_correct, gs.earned
+                    if pcm:
+                        category_scores[question.id] = gs.blanks_correct
                 else:
                     # Fallback to text_answer against question.correct_text or gap_blanks
                     raw_keys = [
@@ -1573,6 +1594,8 @@ class SubmitAttemptService:
                         partial_credit=partial_credit,
                     )
                     is_correct, earned = ms.fully_correct, ms.earned
+                    if pcm:
+                        category_scores[question.id] = ms.pairs_correct
                 question_scores.append(
                     QuestionScore(
                         question_id=question.id,
@@ -1618,6 +1641,8 @@ class SubmitAttemptService:
                 if b_ok:
                     earned += half_val
                 is_correct = (a_ok and b_ok)
+                if pcm:
+                    category_scores[question.id] = int(a_ok) + int(b_ok)
 
                 question_scores.append(
                     QuestionScore(
@@ -1639,22 +1664,8 @@ class SubmitAttemptService:
                 student_text = (student_answer.text_answer or "").strip()
                 correct_text = (question.correct_text or "").strip()
 
-                def _parse_matrix_map(s: str) -> dict[str, str]:
-                    pairs = {}
-                    items = [it.strip() for it in s.replace("|", ",").split(",") if it.strip()]
-                    for idx, it in enumerate(items, 1):
-                        if "-" in it:
-                            k, v = it.split("-", 1)
-                            pairs[k.strip().lower()] = v.strip().upper()
-                        elif ":" in it:
-                            k, v = it.split(":", 1)
-                            pairs[k.strip().lower()] = v.strip().upper()
-                        else:
-                            pairs[str(idx)] = it.strip().upper()
-                    return pairs
-
-                stud_pairs = _parse_matrix_map(student_text)
-                corr_pairs = _parse_matrix_map(correct_text)
+                stud_pairs = parse_matching_matrix(student_text)
+                corr_pairs = parse_matching_matrix(correct_text)
 
                 if not corr_pairs:
                     is_correct = _evaluate_text_answer(student_text, [correct_text]) if correct_text else False
@@ -1664,6 +1675,8 @@ class SubmitAttemptService:
                     total_p = len(corr_pairs)
                     earned = (Decimal(str(matched)) / Decimal(str(total_p))) * qmax
                     is_correct = (matched == total_p)
+                    if pcm:
+                        category_scores[question.id] = matched
 
                 question_scores.append(
                     QuestionScore(
@@ -1743,21 +1756,39 @@ class SubmitAttemptService:
 
             # -- Grading logic (semantika o'zgarmagan) ----------------------
             if qtype in (Question.QuestionType.TEXT_MATCH, Question.QuestionType.SHORT_ANSWER):
+                q_cfg = question.config or {}
                 raw_keys = [
                     k.strip()
                     for k in (question.correct_text or "").split("|")
                     if k.strip()
                 ]
-                if (question.config or {}).get("rash_revision"):
+                if q_cfg.get("rash_revision"):
                     from apps.tests.rash_policy import normalize_short_answer
 
                     entered = normalize_short_answer(student_answer.text_answer or "")
                     is_correct = bool(entered and entered in {normalize_short_answer(key) for key in raw_keys})
+                elif (test.subject or "").strip().lower() in ("chemistry", "biology", "law") and (
+                    test.exam_type not in (Test.ExamType.IELTS_ACADEMIC, Test.ExamType.IELTS_GENERAL, Test.ExamType.CEFR_MULTILEVEL)
+                ):
+                    from apps.tests.rash_subjects import check_subject_short_answer
+
+                    tol_raw = q_cfg.get("numeric_tolerance")
+                    try:
+                        tol_val = float(tol_raw) if tol_raw is not None and tol_raw != "" else None
+                    except (TypeError, ValueError):
+                        tol_val = None
+                    is_correct = check_subject_short_answer(
+                        student_answer.text_answer,
+                        raw_keys,
+                        subject=(test.subject or "uzbek").strip().lower(),
+                        case_sensitive=bool(q_cfg.get("case_sensitive")),
+                        numeric_tolerance=tol_val,
+                    )
                 else:
                     is_correct = _evaluate_text_answer(
                         student_answer.text_answer,
                         raw_keys,
-                        word_limit_rule=(question.config or {}).get("word_limit_rule"),
+                        word_limit_rule=q_cfg.get("word_limit_rule"),
                     )
                 question_scores.append(
                     QuestionScore(
@@ -1861,26 +1892,44 @@ class SubmitAttemptService:
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
 
-        # -- Rasch 1PL continuous dynamic evaluation -----------------------
+        # -- Rasch 1PL continuous evaluation (English excluded) ------------
         from apps.tests.rasch_engine import RaschEngine
-        from apps.tests.rash_policy import package_for
+        if english_assessment:
+            rasch_score, max_rasch_score, rasch_grade, rasch_explanation = Decimal("0.00"), Decimal("0.00"), "", ""
+            rasch_mode = ""
+        else:
+            rasch_outcome = RaschEngine.evaluate_attempt_rasch(attempt, all_questions, answers_by_qid)
+            rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
+            rasch_mode = rasch_outcome.mode
 
-        rash = package_for(test) if test.exam_type == Test.ExamType.NATIONAL_CERT else None
-        rasch_outcome = RaschEngine.evaluate_attempt_rasch(attempt, all_questions, answers_by_qid)
-        rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
-        rasch_mode = rasch_outcome.mode
-
-        extra_fields: dict[str, Any] = {}
+        extra_fields: dict[str, Any] = {"objective_awards": {
+            str(row.question_id): [str(row.earned), str(row.maximum)]
+            for row in question_scores if row.kind == "objective"
+        }}
         if rash:
-            written_ids = {q.pk for q in all_questions if q.question_type == Question.QuestionType.WRITTEN}
+            written_ids = {q.pk for q in all_questions if q.question_type in (
+                Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT,
+            )}
             objective = [row for row in question_scores if row.question_id not in written_ids]
             total_questions = len(objective)
             correct_count = sum(row.is_correct is True for row in objective)
             wrong_count = sum(row.answered and row.is_correct is False for row in objective)
             unanswered_count = sum(not row.answered for row in objective)
-            total_score = Decimal(correct_count)
-            max_score = Decimal(total_questions)
+            total_score = sum((row.earned for row in objective), Decimal("0")) if pcm else Decimal(correct_count)
+            max_score = sum((row.maximum for row in objective), Decimal("0")) if pcm else Decimal(total_questions)
             percentage = (total_score * 100 / max_score).quantize(Decimal("0.01")) if max_score else Decimal("0")
+            if pcm and not attempt.rash_objective_categories:
+                questions = {q.pk: q for q in all_questions}
+                for row in objective:
+                    question = questions[row.question_id]
+                    steps = pcm_item_steps(
+                        question, gap_count=len(gaps_by_qid.get(question.pk, {})),
+                        pair_count=sum(value is not None for value in pairs_by_qid.get(question.pk, {}).values()),
+                    )
+                    attempt.rash_objective_categories[question_rash_label(question)] = [
+                        category_scores.get(question.pk, steps if row.is_correct else 0), steps,
+                    ]
+                extra_fields["rash_objective_categories"] = attempt.rash_objective_categories
             band_val, cefr_val, is_passed = None, "", False
         elif attempt.trial_part_id:
             # One part is not a section: no 0–75 estimate, level or band.
@@ -1933,9 +1982,11 @@ class SubmitAttemptService:
             if band_val is None:
                 grading_status = "pending_grading"
                 new_status = TestAttempt.Status.PENDING_GRADING
-        else:
+        elif english_assessment:
             band_val = raw_to_ielts_band(correct_count, total_questions=total_questions)
             cefr_val, _ = raw_to_cefr_multilevel(correct_count, max_score=total_questions)
+        else:
+            band_val, cefr_val = None, ""
 
         TestAttempt.objects.filter(id=attempt.id).update(
             **extra_fields,
@@ -2051,6 +2102,11 @@ class SubmitAttemptService:
             scoring_profile=profile,
             scoring_version=version,
             rubric_version=ExamBridgeService._rubric_version(),
+            rasch_score=rasch_score,
+            max_rasch_score=max_rasch_score,
+            rasch_grade=rasch_grade,
+            rasch_mode=rasch_mode,
+            rasch_explanation=rasch_explanation,
         )
         # NOTE: no refresh_from_db() here — downstream code only needs
         # result.id, and callers/tests re-query for fresh values. Saves 1 query.

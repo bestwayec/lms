@@ -7,7 +7,6 @@ with the Unified Homework Engine while preventing test hijack across groups.
 
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 from django.db import transaction
 from django.db.models import Q
@@ -18,11 +17,10 @@ from apps.courses.homework_service import create_unified_homework
 from apps.courses.models import Homework
 from apps.tests.models import Test
 
-logger = logging.getLogger(__name__)
-
-
 class AssignmentError(Exception):
-    pass
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
 def available_tests(actor, group=None):
@@ -32,7 +30,7 @@ def available_tests(actor, group=None):
     """
     from apps.accounts.access import is_platform_admin
 
-    qs = Test.objects.filter(is_active=True).exclude(status="archived")
+    qs = Test.objects.filter(is_active=True, status=Test.Status.PUBLISHED)
     if not is_platform_admin(actor):
         qs = qs.filter(Q(created_by=actor) | Q(course__teacher=actor))
     if group is not None:
@@ -53,35 +51,38 @@ def assign_test(actor, group_id: int, test_id: int, due_days: int = 3):
         or not actor.telegram_identity_verified_at
         or not (actor.role == "teacher" or is_platform_admin(actor))
     ):
-        raise AssignmentError("Hisobingizni qayta tasdiqlang.")
+        raise AssignmentError("assignment_reverify")
 
     group = teacher_groups(actor).filter(pk=group_id).first()
     if group is None:
-        raise AssignmentError("Guruh topilmadi yoki sizga tegishli emas.")
+        raise AssignmentError("assignment_group_missing")
 
     test = (
         Test.objects.select_for_update(of=("self",))
-        .filter(pk=test_id, is_active=True)
+        .filter(pk=test_id, is_active=True, status=Test.Status.PUBLISHED)
         .filter(Q(created_by=actor) | Q(course__teacher=actor))
         .first()
     )
     if test is None:
-        raise AssignmentError("Test topilmadi yoki sizga tegishli emas.")
+        raise AssignmentError("assignment_test_missing")
 
-    if test.assigned_group_id == group.id:
+    if test.assigned_group_id is not None and test.assigned_group_id != group.id:
+        raise AssignmentError("assignment_other_group")
+
+    if test.assigned_group_id == group.id and Homework.objects.filter(
+        group=group, test=test, student__isnull=True, status=Homework.Status.ACTIVE,
+    ).exists():
         return test, False
 
-    if test.assigned_group_id is not None:
-        raise AssignmentError("Bu test boshqa guruhga biriktirilgan.")
-
-    test.assigned_group = group
-    test.save(update_fields=["assigned_group"])
+    if test.assigned_group_id is None:
+        test.assigned_group = group
+        test.save(update_fields=["assigned_group"])
 
     # Synchronize with Unified Homework Engine
     due_date = timezone.now() + timedelta(days=max(1, due_days))
     title = f"{test.title} (Vazifa)"[:200]
     try:
-        create_unified_homework(
+        _, created = create_unified_homework(
             actor,
             title=title,
             due_date=due_date,
@@ -89,7 +90,7 @@ def assign_test(actor, group_id: int, test_id: int, due_days: int = 3):
             test_id=test.id,
             description=test.description or "",
         )
-    except Exception as exc:
-        logger.warning("Unified homework sync warning during telegram assignment: %s", exc)
+    except (ValueError, PermissionError) as exc:
+        raise AssignmentError("assignment_rejected") from exc
 
-    return test, True
+    return test, created

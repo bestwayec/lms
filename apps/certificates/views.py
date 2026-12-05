@@ -185,6 +185,7 @@ class CertificateVerifyView(APIView):
                 "test",
                 "course",
                 "result",
+                "result__attempt",
             ).get(certificate_number=certificate_number)
         except Certificate.DoesNotExist:
             if certificate_number.startswith("GRA-") and RashCertificateHistory.objects.filter(certificate_number=certificate_number).exists():
@@ -196,7 +197,14 @@ class CertificateVerifyView(APIView):
             }
             return Response(result, status=status.HTTP_404_NOT_FOUND)
 
-        if certificate.result.certificate_withheld or certificate.status == Certificate.Status.REVOKED:
+        attempt_voided = bool(certificate.result.attempt_id and certificate.result.attempt.voided_at is not None)
+        if (
+            certificate.result.certificate_withheld
+            or certificate.status == Certificate.Status.REVOKED
+            or certificate.revoked_at is not None
+            or certificate.result.grading_status == "voided"
+            or attempt_voided
+        ):
             return Response({
                 "valid": False, "certificate_number": certificate.certificate_number, "status": Certificate.Status.REVOKED,
             }, status=status.HTTP_422_UNPROCESSABLE_ENTITY)

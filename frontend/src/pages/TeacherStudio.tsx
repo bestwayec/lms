@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BarChart3, Copy, Download, PenLine, Plus, Search, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { TeacherEssays, canReviewEssays, type TeacherEssayCard } from '../lib/api';
+import { TeacherEssays, canReviewEssays, type ApiError, type TeacherEssayCard } from '../lib/api';
 import {
   ASSESSMENT_CATEGORIES,
   STUDIO_SUBJECTS,
@@ -17,6 +17,7 @@ import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
 /** Teacher Studio hub & Test Bank: my tests (search, filter, duplicate, export, edit, assign, results) and essays waiting for review. */
 export default function TeacherStudio() {
   const { t } = useLang();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [tests, setTests] = useState<StudioListItem[] | null>(null);
   const [essays, setEssays] = useState<TeacherEssayCard[] | null>(null);
@@ -71,15 +72,20 @@ export default function TeacherStudio() {
     }
   };
 
-  const handleDuplicate = async (id: number) => {
+  const handleDuplicate = async (id: number, reorderQuestions = false) => {
     setBusyId(id);
     setErr(null);
     try {
-      await StudioApi.duplicate(id);
+      const variant = await StudioApi.duplicate(id, reorderQuestions);
+      if (reorderQuestions) {
+        navigate(`/teacher/studio/${variant.test.id}/edit`);
+        return;
+      }
       setNotice(t('studio_duplicated', 'Test nusxasi yaratildi (Qoralama)'));
       loadTests();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      const failure = e as ApiError;
+      setErr(t(`studio_err_${failure.code}`, failure.message || t('err_retry_js')));
     } finally {
       setBusyId(null);
     }
@@ -302,6 +308,10 @@ export default function TeacherStudio() {
                     >
                       <Copy size={14} aria-hidden="true" /> {t('studio_copy_btn', 'Nusxa')}
                     </button>
+                    {test.is_studio && <button type="button" className="btn sm secondary" disabled={busyId === test.id}
+                      onClick={() => void handleDuplicate(test.id, true)}>
+                      {t('studio_create_variant')}
+                    </button>}
                     {test.status === 'published' && (
                       <button type="button" className="btn sm primary" onClick={() => void openAssign(test.id)}>
                         <Share2 size={14} aria-hidden="true" /> {t('studio_assign', 'Biriktirish')}

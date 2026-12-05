@@ -366,3 +366,18 @@ def aggregate(
             Decimal("0.01")
         )
     return agg
+
+
+def parse_matching_matrix(value: str) -> dict[str, str]:
+    """Normalize the legacy numbered-pair response used by matrix items."""
+    pairs = {}
+    entries = [entry.strip() for entry in value.replace("|", ",").split(",") if entry.strip()]
+    for index, entry in enumerate(entries, 1):
+        if "-" in entry:
+            key, option = entry.split("-", 1)
+        elif ":" in entry:
+            key, option = entry.split(":", 1)
+        else:
+            key, option = str(index), entry
+        pairs[key.strip().lower()] = option.strip().upper()
+    return pairs

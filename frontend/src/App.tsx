@@ -87,7 +87,7 @@ const SpeakingTopics = lazyPage(() => import('./pages/SpeakingTopics'));
 const SpeakingPractice = lazyPage(() => import('./pages/SpeakingPractice'));
 const SpeakingResult = lazyPage(() => import('./pages/SpeakingResult'));
 const EnglishCenter = lazyPage(() => import('./pages/EnglishCenter'));
-const UzbekCenter = lazyPage(() => import('./pages/UzbekCenter'));
+const UzbekCenter = lazy(() => import('./pages/UzbekCenter'));
 const TeacherEnglishWorkspace = lazyPage(() => import('./pages/TeacherEnglishWorkspace'));
 const VocabularyStudio = lazyPage(() => import('./pages/VocabularyStudio'));
 const GrammarStudio = lazyPage(() => import('./pages/GrammarStudio'));
@@ -246,6 +246,9 @@ function AnimatedRoutes() {
             {/* AI Speaking Simulator & English Learning Center */}
             <Route path="/english" element={<EnglishCenter />} />
             <Route path="/uzbek" element={<UzbekCenter />} />
+            {(['chemistry', 'biology', 'law'] as const).map((subject) => (
+              <Route key={subject} path={`/${subject}`} element={<UzbekCenter key={subject} subject={subject} />} />
+            ))}
             <Route path="/vocabulary" element={<VocabularyStudio />} />
             <Route path="/grammar" element={<GrammarStudio />} />
             <Route path="/speaking" element={<SpeakingTopics />} />

@@ -55,12 +55,12 @@ export function useAnswerQueue(
     return readQueue(backupKey);
   });
   const queue = useRef<Record<number, SavePayload>>({ ...initial });
-  const revRef = useRef<number>(options.initialRevision || 0);
+  const revRef = useRef(Math.max(options.initialRevision || 0, ...Object.values(initial).map((item) => item.revision || 0)));
   const sessionTokenRef = useRef<string>(options.initialSessionToken || '');
   const [state, setState] = useState<SaveState>(Object.keys(initial).length ? 'unsaved' : 'saved');
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [justRestored, setJustRestored] = useState(false);
-  const flushing = useRef(false);
+  const inFlight = useRef<Promise<boolean> | null>(null);
 
   const persist = useCallback(() => {
     try {
@@ -78,10 +78,15 @@ export function useAnswerQueue(
     }
   }, [key, backupKey, attemptId]);
 
-  const setSessionToken = useCallback((token: string) => {
+  const takeOver = useCallback((token: string, serverRevision: number) => {
     sessionTokenRef.current = token;
+    revRef.current = Math.max(serverRevision, revRef.current);
+    for (const [id, payload] of Object.entries(queue.current)) {
+      queue.current[Number(id)] = { ...payload, session_token: token, revision: ++revRef.current };
+    }
+    persist();
     setState((prev) => (prev === 'conflict' ? (Object.keys(queue.current).length ? 'retrying' : 'saved') : prev));
-  }, []);
+  }, [persist]);
 
   const markSubmitted = useCallback(() => {
     queue.current = {};
@@ -89,14 +94,17 @@ export function useAnswerQueue(
     setState('submitted');
   }, [persist]);
 
-  const flush = useCallback(async (): Promise<boolean> => {
-    if (flushing.current) return Object.keys(queue.current).length === 0;
-    flushing.current = true;
-    try {
+  const flush = useCallback((): Promise<boolean> => {
+    if (inFlight.current) return inFlight.current;
+    const drain = async () => {
       for (;;) {
         const entry = Object.entries(queue.current)[0];
         if (!entry) break;
         const [qid, payload] = entry;
+        if (payload.session_token && payload.session_token !== sessionTokenRef.current) {
+          setState('conflict');
+          return false;
+        }
         setState(navigator.onLine ? 'saving' : 'offline');
         const outgoing: SavePayload = {
           ...payload,
@@ -118,15 +126,15 @@ export function useAnswerQueue(
       }
       setState((prev) => (prev === 'submitted' ? 'submitted' : 'saved'));
       return true;
-    } finally {
-      flushing.current = false;
-    }
+    };
+    inFlight.current = drain().finally(() => { inFlight.current = null; });
+    return inFlight.current;
   }, [send, persist]);
 
   const enqueue = useCallback(
     (payload: SavePayload) => {
-      revRef.current += 1;
-      const versioned: SavePayload = { ...payload, revision: payload.revision ?? revRef.current };
+      const revision = revRef.current = Math.max(revRef.current + 1, payload.revision ?? 0);
+      const versioned: SavePayload = { ...payload, revision, session_token: sessionTokenRef.current || undefined };
       queue.current[payload.question_id] = versioned;
       persist();
       setState('unsaved');
@@ -136,23 +144,24 @@ export function useAnswerQueue(
   );
 
   useEffect(() => {
+    const canRetry = state !== 'conflict' && state !== 'submitted';
     const goOnline = () => {
       setOnline(true);
       setJustRestored(true);
-      void flush().then((ok) => ok && window.setTimeout(() => setJustRestored(false), 3000));
+      if (canRetry) void flush().then((ok) => ok && window.setTimeout(() => setJustRestored(false), 3000));
     };
     const goOffline = () => {
       setOnline(false);
-      setState('offline');
+      if (canRetry) setState('offline');
     };
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
     const timer = window.setInterval(() => {
-      if (Object.keys(queue.current).length && state !== 'conflict' && state !== 'submitted') {
+      if (Object.keys(queue.current).length && canRetry && navigator.onLine) {
         void flush();
       }
     }, 6000);
-    if (Object.keys(queue.current).length) void flush();
+    if (Object.keys(queue.current).length && state === 'unsaved' && navigator.onLine) void flush();
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
@@ -167,7 +176,7 @@ export function useAnswerQueue(
     online,
     justRestored,
     initial,
-    setSessionToken,
+    takeOver,
     markSubmitted,
     pending: () => Object.keys(queue.current).length,
   };
