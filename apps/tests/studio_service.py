@@ -1192,9 +1192,14 @@ def topic_breakdown(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # Test Bank & Import / Export Extensions (Test Builder 3.0)
 # ---------------------------------------------------------------------------
 @transaction.atomic
-def duplicate_test(user, test: Test) -> Test:
+def duplicate_test(user, test: Test, *, reorder_questions=False) -> Test:
     """Duplicate an existing test as a DRAFT owned by user."""
     from apps.tests.mock_service import _get_or_create_mock_course, generate_unique_mock_code
+
+    if reorder_questions:
+        test = Test.objects.select_for_update().get(pk=test.pk)
+        if not is_studio_test(test):
+            raise StudioConflict("not_studio")
 
     if not owns_test(user, test):
         raise StudioError("unauthorized")
@@ -1206,7 +1211,28 @@ def duplicate_test(user, test: Test) -> Test:
     except ContentLocked as exc:
         raise StudioConflict(exc.code, str(exc)) from exc
     blocks = load_blocks(test)
-    new_title = f"{test.title} (Nusxa)"[:255]
+    if reorder_questions:
+        eligible = [block for block in blocks
+                    if block["type"] == "mcq" and block["section"] != "LISTENING" and len(block["questions"]) > 1]
+        if not eligible:
+            raise StudioError("variant_needs_choice_questions")
+        random_order = secrets.SystemRandom()
+        for block in eligible:
+            questions = block["questions"]
+            shuffled = questions.copy()
+            random_order.shuffle(shuffled)
+            if shuffled == questions:
+                shuffled = questions[1:] + questions[:1]
+            block["questions"] = [
+                {**question, "number": slot["number"], "source_number": question.get("source_number", question["number"])}
+                for slot, question in zip(questions, shuffled, strict=True)
+            ]
+
+        # The generated title identifies a distinct draft in the test bank.
+        suffix = f" · {secrets.token_hex(3).upper()}"
+        new_title = f"{test.title[:255 - len(suffix)]}{suffix}"
+    else:
+        new_title = f"{test.title} (Nusxa)"[:255]
     new_test = Test.objects.create(
         course=_get_or_create_mock_course(user),
         created_by=user,

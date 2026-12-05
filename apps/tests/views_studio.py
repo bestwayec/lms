@@ -218,7 +218,7 @@ def studio_draft_history_view(request, test_id: int):
 def studio_duplicate_view(request, test_id: int):
     test = _own_test(request, test_id)
     try:
-        new_test = svc.duplicate_test(request.user, test)
+        new_test = svc.duplicate_test(request.user, test, reorder_questions=request.data.get("reorder_questions") is True)
     except svc.StudioError as e:
         return _err(e)
     return Response(_detail(new_test), status=201)

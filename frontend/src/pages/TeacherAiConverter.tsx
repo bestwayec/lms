@@ -406,6 +406,19 @@ ${rows[questionIndex + 1].text.trimStart()}` },
     ]);
   }
 
+  function refreshedQuestion(block: StudioBlock, question: StudioBlock['questions'][number]) {
+    if (review.based_on_retry >= job.retries || block.type === 'gap' || !question.source_page) return undefined;
+    const sourceNumber = question.source_number ?? question.number;
+    const matches = (candidate: StudioBlock['questions'][number]) => (
+      candidate.source_page === question.source_page && candidate.source_document === question.source_document &&
+      (candidate.source_number ?? candidate.number) === sourceNumber
+    );
+    if (questions.filter(matches).length !== 1) return undefined;
+    const candidates = output.blocks.filter((item) => item.type === block.type)
+      .flatMap((item) => item.questions.filter(matches));
+    return candidates.length === 1 ? candidates[0] : undefined;
+  }
+
   async function attachImage(blockIndex: number, file?: File) {
     if (!file || uploading !== undefined) return;
     setUploading(blockIndex);
@@ -521,12 +534,24 @@ ${rows[questionIndex + 1].text.trimStart()}` },
         {mediaError && <p role="alert">{t('err_retry_js')}</p>}
         {blocks.map((block, bi) => block.questions.map((q, qi) => {
           const offset = splitAt?.block === bi && splitAt.question === qi ? splitAt.offset : 0;
+          const reviewedSource = (q.source_document ?? 1) - 1;
+          const sourceFile = job.sources?.[reviewedSource];
+          const replacement = refreshedQuestion(block, q);
           return <details key={`${bi}:${q.number}:${qi}`}>
           <summary>#{q.number} {q.text}</summary>
           <div className="gx-converter__review-fields">
             {q.source_number !== undefined && q.source_number !== q.number && <small>{t('rash2_review_source_number')} {q.source_number}</small>}
             {q.source_page && <button type="button" className="btn secondary sm" onClick={() => pick((q.source_document ?? 1) - 1, q.source_page)}>
               {t('next10_source_page')} {q.source_page}</button>}
+            {q.source_page && sourceFile?.can_reprocess && job.retries < 2 && <button type="button" className="btn secondary sm"
+              disabled={locked} onClick={() => {
+                pick(reviewedSource, q.source_page);
+                setConfirmPage(true);
+              }}>{t('rash2_review_question_page')}</button>}
+            {replacement && (replacement.text !== q.text || replacement.answer !== q.answer ||
+              replacement.options.join('\n') !== q.options.join('\n')) && <button type="button" className="btn secondary sm"
+              disabled={editingLocked} onClick={() => edit(bi, qi, { text: replacement.text, answer: replacement.answer,
+                options: replacement.options })}>{t('rash2_review_refresh_question')}</button>}
             {qi === 0 && <div className="gx-converter__tools">
               <label className="gx-converter__subject">{t(uploading === bi ? 'studio_uploading' : 'studio_image_upload')}
                 <input type="file" accept=".png,.jpg,.jpeg,.webp" disabled={editingLocked} onChange={(event) => {

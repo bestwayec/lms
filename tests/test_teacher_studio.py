@@ -495,3 +495,28 @@ def test_draft_history_restores_saved_content_and_detects_stale_updates(api):
     from apps.tests.models import StudioDraftRevision
 
     assert not StudioDraftRevision.objects.filter(pk=first["id"]).exists()
+
+
+@pytest.mark.django_db
+def test_reordered_variant_uses_its_own_order_and_keeps_keys_and_passages(api):
+    base = "/api/v1/teacher/studio/tests/"
+    source = _payload()
+    source["blocks"][0]["questions"][1]["answer"] = "A"
+    original = api.post(base, source, format="json")
+    assert original.status_code == 201
+    source_id = original.data["test"]["id"]
+    response = api.post(f"{base}{source_id}/duplicate/", {"reorder_questions": True}, format="json")
+    assert response.status_code == 201, response.data
+    variant = response.data
+    assert variant["test"]["id"] != source_id
+    assert variant["test"]["status"] == "draft"
+    first, second = variant["blocks"][0]["questions"]
+    assert (first["number"], first["source_number"], first["text"], first["answer"]) == (
+        1, 2, "What colour can bees not see?", "A",
+    )
+    assert (second["number"], second["source_number"], second["text"], second["answer"]) == (
+        2, 1, "How do bees communicate?", "B",
+    )
+    assert variant["blocks"][0]["passage"] == original.data["blocks"][0]["passage"]
+    assert variant["blocks"][3]["gap_text"] == original.data["blocks"][3]["gap_text"]
+    assert api.get(f"{base}{source_id}/").data["blocks"] == original.data["blocks"]

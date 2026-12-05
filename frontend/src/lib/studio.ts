@@ -283,7 +283,8 @@ export const StudioApi = {
   draftHistory: (id: number | string) => api.get<{ revisions: StudioDraftRevision[] }>(`${BASE}/tests/${id}/draft-history/`),
   restoreDraftRevision: (id: number | string, revisionId: number, expectedUpdatedAt: string) =>
     api.post<StudioDetail>(`${BASE}/tests/${id}/draft-history/`, { revision_id: revisionId, expected_updated_at: expectedUpdatedAt }),
-  duplicate: (id: number | string) => api.post<StudioDetail>(`${BASE}/tests/${id}/duplicate/`),
+  duplicate: (id: number | string, reorderQuestions = false) =>
+    api.post<StudioDetail>(`${BASE}/tests/${id}/duplicate/`, { reorder_questions: reorderQuestions }),
   delete: (id: number | string) => api<{ deleted: boolean }>(`${BASE}/tests/${id}/`, { method: 'DELETE' }),
   parse: (text: string, section: SectionCode = 'GENERAL') =>
     api.post<ParseResult>(`${BASE}/parse/`, { text, section }),

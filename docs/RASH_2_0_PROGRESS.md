@@ -46,6 +46,8 @@
 
 - Real mobile Chromium verified the owner center lifecycle. Active conversion jobs require password-confirmed cancellation before permanent deletion. The backend test proved a stale worker cannot resurrect a cancelled job.
 
+- Browser-tested two further teacher workflows through Django. An OCR retry can update one question without discarding other reviewed edits. A reordered Studio variant preserves question keys and shared passages, and leaves the source unchanged.
+
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).
 - Added [rash_subjects.py](apps/tests/rash_subjects.py) covering Uzbek, Chemistry, Biology, and Law profiles, `requires_written_essay`, and domain-specific short-answer normalizers/evaluators.

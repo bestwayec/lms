@@ -397,3 +397,68 @@ test('owner creates, edits and permanently removes a center through the mobile R
   expect(response.status()).toBe(404);
   await page.close();
 });
+
+test('teacher creates a reordered Studio variant without changing the source keys', async ({ browser, request }) => {
+  const teacher = await login(request, 'teacher');
+  const headers = auth(teacher.tokens);
+  const studio = `${api}/api/v1/teacher/studio/tests/`;
+  const title = `Variant source ${Date.now()}`;
+  const questions = [
+    { number: 1, text: 'First independent question?', answer: 'A', options: ['Correct', 'Incorrect'] },
+    { number: 2, text: 'Second independent question?', answer: 'B', options: ['Incorrect', 'Correct'] },
+  ];
+  const original = await request.post(studio, { headers, data: {
+    title, subject: 'biology', time_limit_minutes: 15,
+    blocks: [{ type: 'mcq', section: 'GENERAL', questions }],
+  } });
+  expect(original.status(), await original.text()).toBe(201);
+  const source = await original.json();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, teacher.tokens);
+  await page.goto('/teacher/studio');
+  const row = page.locator('.studio-list__item').filter({ has: page.getByText(title, { exact: true }) });
+  await row.getByRole('button', { name: 'Create reordered variant' }).click();
+  await expect(page).toHaveURL(/\/teacher\/studio\/\d+\/edit$/);
+  const variantId = page.url().split('/').at(-2)!;
+  expect(Number(variantId)).not.toBe(source.test.id);
+  const variant = await (await request.get(`${studio}${variantId}/`, { headers })).json();
+  expect(variant.test.status).toBe('draft');
+  const details = variant.blocks[0].questions;
+  expect(details.map(({ number, text, answer }: typeof questions[number]) => [number, text, answer])).toEqual([
+    [1, 'Second independent question?', 'B'], [2, 'First independent question?', 'A'],
+  ]);
+  const unchanged = await (await request.get(`${studio}${source.test.id}/`, { headers })).json();
+  expect(unchanged.blocks).toEqual(source.blocks);
+  await page.close();
+});
+
+test('teacher applies a refreshed extraction to one reviewed question', async ({ browser, request }) => {
+  const teacher = await login(request, 'teacher');
+  const fixture = shell('import uuid; from copy import deepcopy; '
+    + 'from apps.tests.models import ConversionJob, ConversionSource; '
+    + 'from apps.tests.ai_converter import convert_document_to_test_data; '
+    + 'from apps.tests.converter_batch import combine_converted; '
+    + 'from tests.test_next93_document_converter import digital_pdf; '
+    + 'data=digital_pdf(1,2); '
+    + 'output=combine_converted([convert_document_to_test_data(data, "sample.pdf", "application/pdf", mode="quick")]); '
+    + 'blocks=deepcopy(output["blocks"]); blocks[0]["questions"][1]["text"]="Keep my reviewed second question?"; '
+    + 'output["blocks"][0]["questions"][0]["text"]="Fresh OCR for the first question?"; '
+    + `job=ConversionJob.objects.create(owner_id=${teacher.user.id}, request_key=uuid.uuid4(), `
+    + 'subject="uzbek", mode="auto", status="complete", retries=1, total_sources=1, completed_sources=1, '
+    + 'output=output, review_draft={"revision":1,"based_on_retry":0,"blocks":blocks}); '
+    + 'ConversionSource.objects.create(job=job, position=0, filename="sample.pdf", size=len(data), content=data); print(job.pk)');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await authenticate(page, teacher.tokens);
+  await page.goto('/teacher/ai-converter');
+  await page.getByRole('button').filter({ hasText: new RegExp(`^#${fixture} ·`) }).click();
+  const extracted = page.locator('.gx-converter__extracted');
+  const first = extracted.locator('details').first();
+  await first.locator('summary').click();
+  await first.getByRole('button', { name: 'Apply the refreshed text and answers to this question' }).click();
+  await expect(extracted.locator('summary')).toHaveText(['#1 Fresh OCR for the first question?', '#2 Keep my reviewed second question?']);
+  await expect(page.getByText('Review draft is saved on the server', { exact: true })).toBeVisible();
+  const job = await (await request.get(`${api}/api/v1/tests/conversion-jobs/${fixture}/`, { headers: auth(teacher.tokens) })).json();
+  expect(job.review.blocks[0].questions.map(({ text }: { text: string }) => text))
+    .toEqual(['Fresh OCR for the first question?', 'Keep my reviewed second question?']);
+  await page.close();
+});
