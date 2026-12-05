@@ -1902,7 +1902,10 @@ class SubmitAttemptService:
             rasch_score, max_rasch_score, rasch_grade, rasch_explanation = rasch_outcome
             rasch_mode = rasch_outcome.mode
 
-        extra_fields: dict[str, Any] = {}
+        extra_fields: dict[str, Any] = {"objective_awards": {
+            str(row.question_id): [str(row.earned), str(row.maximum)]
+            for row in question_scores if row.kind == "objective"
+        }}
         if rash:
             written_ids = {q.pk for q in all_questions if q.question_type in (
                 Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT,

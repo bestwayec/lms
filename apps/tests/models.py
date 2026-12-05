@@ -1079,6 +1079,7 @@ class TestAttempt(models.Model):
         blank=True,
     )
     rash_objective_categories = models.JSONField(default=dict, db_default={}, blank=True)
+    objective_awards = models.JSONField(default=dict, db_default={}, blank=True)
     raw_score = models.PositiveIntegerField(
         _("xom ball (to'g'ri javoblar soni)"),
         default=0,

@@ -16,7 +16,7 @@ The repeat completed 6,370 operations for 910 learners and recorded 910 results.
 
 The workload is reproducible with [benchmark_rash_2_0_concurrency.py](../tests/benchmark_rash_2_0_concurrency.py). Use a localhost PostgreSQL database named `lms_pg_rash2_load`, a dedicated localhost Redis instance and a Celery worker subscribed to the default queue. Disable eager Celery and notification delivery then apply migrations. Run `python -m tests.benchmark_rash_2_0_concurrency` using those settings.
 
-Timer-expiry contention, production-style CPU and queue telemetry, concurrent PCM scoring, hosted AI cost, teacher traffic and real Telegram delivery still need separate measurements. The converter capacity limits remain unchanged. [Converter benchmark](RASH_2_0_CONVERTER_BENCHMARK.md)
+Timer-expiry contention, production-style CPU and queue telemetry, concurrent PCM scoring, hosted AI cost, teacher traffic and real Telegram delivery still need separate measurements. [Converter benchmark](RASH_2_0_CONVERTER_BENCHMARK.md)
 
 ## 24-thread continuation run
 
@@ -31,3 +31,19 @@ The same service-layer cohorts completed 6,370 operations across 910 synthetic l
 | 500 | 262 / 467 / 695 | 2,418 / 15,605 / 23,729 |
 
 The 500-learner cohort completed in 160.94 seconds. Other isolated verification ran on the same host. The sample captures database concurrency and service latency. Simultaneous HTTP traffic, separate grading time, and production capacity remain unverified.
+
+## V3 loopback HTTP workload
+
+The five cohorts used the ordinary Django API through Daphne with local PostgreSQL 16, Redis 7 and two Celery worker processes. Authenticated synthetic learners started a five-question Chemistry practice exam, saved each answer, and submitted. This run preceded the per-question award snapshot migration and exercised the same grading service. It completed 6,370 successful requests, returned 910 expected, perfect results, and recorded zero errors or PostgreSQL deadlocks.
+
+| Learners | Peak in-flight HTTP requests | Wall seconds | Start p50/p95/p99 (ms) | Save p50/p95/p99 (ms) | Submit including grading p50/p95/p99 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 10 | 2.69 | 709 / 731 / 731 | 278 / 308 / 317 | 445 / 591 / 591 |
+| 50 | 24 | 13.39 | 1,160 / 1,686 / 1,739 | 641 / 816 / 918 | 1,186 / 3,655 / 3,868 |
+| 100 | 24 | 28.18 | 1,179 / 1,445 / 1,693 | 742 / 1,030 / 1,174 | 1,484 / 3,570 / 4,603 |
+| 250 | 24 | 70.00 | 1,169 / 1,467 / 1,578 | 775 / 1,021 / 1,164 | 1,482 / 2,069 / 4,024 |
+| 500 | 24 | 136.41 | 1,125 / 1,473 / 1,707 | 768 / 969 / 1,079 | 1,445 / 1,976 / 3,209 |
+
+Sampling observed up to 20 active SQL sessions, 19 concurrent lock waits, 27 total database sessions and 20 queued tasks. Daphne peaked at 187,676 KiB RSS and used approximately 255 CPU seconds over its lifetime through sampling. The benchmark client peaked at 105,872 KiB RSS and used 4.60 CPU seconds. Scope is a maximum of 24 in-flight requests on this isolated host. Separate grading latency, sustained production traffic, mixed workload and 500 simultaneously active users were outside this measurement.
+
+To reproduce, apply migrations to a disposable loopback PostgreSQL database with a name beginning `lms_pg_rash3_load`. Run Daphne and the benchmark with the same settings using local Redis and Celery, eager mode disabled, and no outbox delivery. Run `python -m tests.benchmark_rash_2_0_http --port 8854`. [Benchmark driver](../tests/benchmark_rash_2_0_http.py)

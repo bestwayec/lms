@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes, permission_classes, throttle_classes
@@ -45,8 +46,6 @@ def _own_test(request, test_id: int) -> Test:
 
 
 def _report_test(request, test_id):
-    from django.db.models import Q
-
     owned = svc.teacher_tests(request.user).filter(id=test_id).first()
     if owned:
         return owned
@@ -62,10 +61,14 @@ def _reviewable_attempts(request, test, group=None):
     attempts = TestAttempt.objects.select_related("student").filter(
         test=test, is_preview=False, voided_at__isnull=True,
     ).exclude(status=TestAttempt.Status.CANCELLED)
-    if package_for(test) and not is_platform_admin(request.user):
+    protected = package_for(test) is not None
+    if protected and not is_platform_admin(request.user):
         attempts = attempts.filter(assigned_teacher_q(request.user))
     if group is not None:
-        attempts = attempts.filter(classroom_assignment__group=group)
+        group_attempts = Q(classroom_assignment__group=group)
+        if not protected:
+            group_attempts |= Q(classroom_assignment__isnull=True, student__in=group.students.all())
+        attempts = attempts.filter(group_attempts)
     return attempts
 
 
@@ -468,11 +471,18 @@ def studio_student_review_view(request, test_id: int, attempt_id: int):
     """Every question of one student's attempt with the student's answer and the key."""
     from apps.tests.exam_analytics import student_review
 
-    test = _report_test(request, test_id)
-    attempt = get_object_or_404(_reviewable_attempts(request, test), pk=attempt_id)
+    test, group, error = _analytics_scope(request, test_id)
+    if error:
+        return error
+    attempts = _reviewable_attempts(request, test, group)
+    attempt = get_object_or_404(attempts, pk=attempt_id)
     if attempt.status == TestAttempt.Status.IN_PROGRESS:
         return Response({"code": "rash_attempt_in_progress"}, status=409)
-    return Response(student_review(test, attempt))
+    recent = (
+        attempts.filter(student_id=attempt.student_id).exclude(status=TestAttempt.Status.IN_PROGRESS)
+        .order_by("-started_at", "-pk").values("id", "started_at")[:100]
+    )
+    return Response({**student_review(test, attempt), "recent_attempts": list(recent)})
 
 
 @api_view(["GET"])
@@ -507,6 +517,7 @@ def studio_exam_export_view(request, test_id: int):
         name = f"test-{test.pk}-report.{ext}"
     response = HttpResponse(content, content_type=ctype)
     response["Content-Disposition"] = f'attachment; filename="{name}"'
+    response["Cache-Control"] = "private, no-store"
     return response
 
 

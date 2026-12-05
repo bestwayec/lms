@@ -211,6 +211,7 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
         cfg = q.config or {}
         label = question_rash_label(q)
         category = attempt.rash_objective_categories.get(label)
+        award = attempt.objective_awards.get(str(q.pk))
         if category and 0 < category[0] < category[1]:
             state = "partial_multipart"
         feedback = answer.ai_feedback if answer else ""
@@ -226,6 +227,8 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             "passage_ref": q.reading_passage.stimulus_ref if q.reading_passage_id else "",
             "fragment": cfg.get("rash_fragment", ""),
             "points": q.points,
+            "awarded_points": award[0] if award else None,
+            "maximum_points": award[1] if award else None,
             "grading_contribution": float(difficulties[label]) if label in difficulties and not isinstance(difficulties[label], list) else q.points,
             "earned_steps": category[0] if category else None,
             "maximum_steps": category[1] if category else None,
@@ -242,6 +245,7 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
         "status": attempt.status,
         "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
         "teacher_comment": (attempt.teacher_comment or "")[:500],
+        "section_scores": attempt.section_scores,
         "rash_assessment": assessment_payload(latest_rev),
         "counts": {
             **{k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
@@ -498,8 +502,9 @@ def _group_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
 
 
 def _student_rows(review: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
-    header = ["No", "Section", "Topic", "Status", "Student answer", "Correct answer", "Points"]
-    rows = [[q["number"], q["section"], q["topic"], q["state"], q["answer"], q["key"], q["points"]]
+    header = ["No", "Section", "Topic", "Status", "Student answer", "Correct answer", "Maximum points", "Awarded points"]
+    rows = [[q["number"], q["section"], q["topic"], q["state"], q["answer"], q["key"],
+             q.get("maximum_points") or q["points"], q.get("awarded_points")]
             for q in review["questions"]]
     return header, rows
 

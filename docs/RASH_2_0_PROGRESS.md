@@ -2,7 +2,7 @@
 
 - **Branch**: `feat/rash-2-0-production-excellence`
 - **Baseline**: `v5.6.0` (`0c89baf2d06e337594d31a78575edf5e663379d3`)
-- **Last Updated**: 2026-12-04
+- **Last Updated**: 2026-12-05
 
 ## Workstream Checkpoints
 
@@ -47,6 +47,12 @@
 - Real mobile Chromium verified the owner center lifecycle. Active conversion jobs require password-confirmed cancellation before permanent deletion. The backend test proved a stale worker cannot resurrect a cancelled job.
 
 - Browser-tested two further teacher workflows through Django. An OCR retry can update one question without discarding other reviewed edits. A reordered Studio variant preserves question keys and shared passages, and leaves the source unchanged.
+
+- Teacher Telegram assignment flows now support Uzbek, Russian and English through confirmation. A failed Homework write rolls back the group assignment. Retrying a successful assignment uses its existing Homework record.
+
+- Teacher Studio review now includes objective points captured at grading, all questions and recent authorized attempts for the same student and test. Individual exports carry awarded points and share group scoping with the review. The v5.6.0 PostgreSQL upgrade preserved the synthetic historical IELTS result, answer identifiers and inherited Chemistry calibration. Historical attempts carry an empty objective-award snapshot.
+
+- The isolated real HTTP route completed all five cohorts through Daphne with PostgreSQL, Redis and Celery. A maximum of 24 requests overlapped. All 910 learners received the expected result and all 6,370 requests succeeded. [Performance report](RASH_2_0_PERFORMANCE_REPORT.md)
 
 ## Checkpoint A Scope
 - Added [rasch_core.py](apps/tests/rasch_core.py) (`estimate_1pl_ability`, `estimate_1pl_jmle`, `estimate_pcm_ability`, `person_fit_and_se`, `compute_item_diagnostics`, 5-tier `SCORING_TIERS`).

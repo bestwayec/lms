@@ -15,3 +15,14 @@ The final-continuation targeted PostgreSQL run passed 99 tests after migration. 
 | Visual QA | 396 measured subject-center and Mini App cases. See [Visual QA](RASH_2_0_VISUAL_QA.md). |
 
 A PostgreSQL run overlapped frontend edits and hit one translation parity failure after loading the previous locale dictionaries. The verification run on a fixed revision supersedes that mixed-file run. Hosted results are tied to their commit on draft [PR #161](https://github.com/bestwayec/lms/pull/161/checks).
+
+## V3 continuation
+
+| Scope | Evidence |
+| --- | --- |
+| Owner and teacher browser paths | Real Django and Chromium verified a center lifecycle, private diagram attachment, an independent Studio variant and targeted OCR review at mobile widths. The 360 px Uzbek DOCX journey graded the student 20/20, then the teacher opened the browser report and verified the points awarded to all 20 questions. |
+| Analytics and Telegram | 42 focused SQLite tests passed with one PostgreSQL-only concurrency test skipped. The cases include historical award handling, classroom authorization for review and export, CSV/XLSX/PDF and the monthly platform query-budget guard. |
+| Upgrade | PostgreSQL 16 migration from v5.6.0 through `tests.0044` preserved the synthetic historical IELTS result and original answer IDs. The inherited authorized Chemistry calibration remained approved. The historical attempt retained an empty objective-award snapshot. |
+| Backend checkpoint | Full local SQLite completed 2,380 tests with 15 skipped and 283 subtests passed during V3. See the draft PR checks for the exact pushed head. |
+| Frontend checkpoint | Lint, TypeScript and the production build passed. All 42 frontend unit tests passed. |
+| Isolated HTTP | All 6,370 requests succeeded and all 910 results matched the expected grade. [Performance report](RASH_2_0_PERFORMANCE_REPORT.md) |

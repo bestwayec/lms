@@ -191,6 +191,8 @@ def test_pcm_mock_grades_native_partial_credit_and_preserves_categories(superadm
     review = student_review(test, attempt)
     assert review["questions"][0]["state"] == "partial_multipart"
     assert review["counts"]["partial_multipart"] == 1
+    assert Decimal(review["questions"][0]["awarded_points"]) == 2
+    assert Decimal(review["questions"][0]["maximum_points"]) == 4
 
 
 @pytest.mark.parametrize("subject", ["chemistry", "biology", "law"])

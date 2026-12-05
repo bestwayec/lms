@@ -133,6 +133,7 @@ for (const teacherWidth of [1280, 360]) {
     await card.getByRole('button', { name: /Boshlash/ }).click();
     await expect(sp.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(sp).toHaveURL(/\/tests\/\d+/);
+    const testId = new URL(sp.url()).pathname.split('/').at(-1);
     await sp.getByRole('button', { name: 'Testni boshlash', exact: true }).click();
     const practice = sp.getByRole('button', { name: /mashq|practice/i });
     await practice.click();
@@ -181,6 +182,17 @@ for (const teacherWidth of [1280, 360]) {
     const roster = await (await request.get(`${API}/api/v1/school/teacher/homeworks/${hwId}/roster/`, { headers: T })).json();
     expect(roster.students.find((r: { student_id: number }) => r.student_id === student.user.id)).toMatchObject({ status: 'graded', score: 100 });
     await sp.context().close();
+
+    const report = await pageAs(browser, teacher.tokens, teacherWidth, 'en');
+    report.on('pageerror', (error) => errors.push(error.message));
+    await report.goto(`/teacher/studio/${testId}/results`);
+    await report.getByRole('button', { name: 'Review answers' }).click();
+    const review = report.getByRole('dialog', { name: 'Review answers' });
+    await expect(review.getByText('No incorrect or unanswered questions.')).toBeVisible();
+    await review.getByRole('checkbox', { name: 'Show all questions' }).check();
+    await expect(review.getByText(/^Awarded points 1(?:\.0+)?\/1(?:\.0+)?$/)).toHaveCount(20);
+    await noOverflow(report);
+    await report.context().close();
     expect(errors).toEqual([]);
   });
 }
