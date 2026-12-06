@@ -1,0 +1,503 @@
+<!DOCTYPE html><html lang="uz"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>GRANDEC TMA — Ustoz &amp; Admin tezkor boshqaruv</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Source+Code+Pro:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..700,0..1,-50..200" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#22C55E',
+        'on-primary': '#002109',
+        'emerald-lip': '#15803D',
+        'emerald-soft': '#DCFCE7',
+        'streak-amber': '#FF9900',
+        'streak-orange': '#F56200',
+        'on-streak': '#2C1600',
+        'indigo-ai': '#3B82F6',
+        'on-indigo-ai': '#1E1E1E',
+        'gold': '#D4AF37',
+        'gold-bright': '#E9C349',
+        'gold-dim': '#917400',
+        'vip-purple': '#A855F7',
+        'rose-accent': '#F43F5E',
+        'lime-accent': '#84CC16',
+        'success': '#22C55E',
+        'warning': '#F59E0B',
+        'error': '#EF4444',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#CBD5E1',
+        'light-outline-variant': '#E2E8F0',
+        'dark-surface': '#0B0D10',
+        'dark-surface-container-low': '#101318',
+        'dark-surface-container': '#13161C',
+        'dark-surface-container-high': '#1C212B',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#2A313D',
+        'dark-outline-variant': '#1E242E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Serif"', 'sans-serif'],
+        'headline': ['"Instrument Serif"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['60px', { lineHeight: '66px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <style>
+    .tactile-3d {
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+    }
+    .tactile-card-light {
+      box-shadow: 0 2px 10px -2px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .dark .tactile-card-light {
+      box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased min-h-[884px] transition-colors duration-surface-enter" data-stitch-vh="min-h-[884px]===min-h-screen">
+  <div class="max-w-[390px] mx-auto min-h-[884px] flex flex-col relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- STICKY TMA SAFE-AREA HEADER -->
+    <header class="sticky top-0 z-30 bg-light-surface-container/95 dark:bg-dark-surface-container/95 backdrop-blur-md border-b border-light-outline-variant dark:border-dark-outline-variant px-4 pt-3 pb-3">
+      <!-- Top Utility Row: Brand + Language + Theme Toggle -->
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCpnqSR-5JZnIkosQp4dK9JCRhIhzT-ocysaDMIG_AeE7fVslC5EbzB8ta1tkYvoynr0fQrLYAlLZv74mfrc15VJnEHVFosrapdSehi5BQ4KdVCyWrnICFDPUnzo8-uNk58didF5EH0SfWP2T5s8ZplG1Ow5r9FpWi4Zi1oO-bsFqjMGXywYLLPpj7eHJ-Rijv1UkQkKBtX-vVyq1fc1JYCK2afrkrUiJFgUJ76qYSmvjJVHQS8yAEDBREsmD_zZxU" alt="GRANDEC" class="w-7 h-7 rounded-sm object-cover border border-gold/50 shrink-0">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface truncate">GRANDEC</span>
+              <span class="px-1.5 py-0.5 rounded-sm bg-emerald-soft dark:bg-primary/15 text-emerald-700 dark:text-primary font-mono text-mono-sm">TMA</span>
+            </div>
+            <p id="role-subtitle" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Admin tezkor boshqaruvi</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Compact 3-Language Selector -->
+          <div class="inline-flex items-center p-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline" role="group" aria-label="Til tanlash">
+            <button type="button" data-lang="UZ" class="lang-btn px-2 py-1 rounded-full font-label text-label-sm bg-gold text-light-on-surface shadow-sm transition-all duration-state-change">UZ</button>
+            <button type="button" data-lang="RU" class="lang-btn px-2 py-1 rounded-full font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all duration-state-change">RU</button>
+            <button type="button" data-lang="EN" class="lang-btn px-2 py-1 rounded-full font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all duration-state-change">EN</button>
+          </div>
+
+          <!-- Theme Toggle Icon Button -->
+          <button id="theme-toggle" type="button" aria-label="Mavzuni almashtirish" data-design-component="button-icon" class="w-9 h-9 rounded-md flex items-center justify-center bg-amber-50 dark:bg-dark-surface-container-high text-amber-700 dark:text-gold border border-amber-300 dark:border-dark-outline border-b-2 active:translate-y-0.5 transition-all duration-state-change">
+            <span id="theme-icon" class="material-symbols-rounded text-[19px]">light_mode</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Role Switcher Pill: [Admin] | [Ustoz] | [O'quvchi] -->
+      <div class="grid grid-cols-3 gap-1 p-1 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant" role="tablist" aria-label="Rolni almashtirish">
+        <button type="button" role="tab" aria-selected="true" data-role="Admin" class="role-tab py-1.5 px-2 rounded-sm font-label text-label-md bg-primary text-on-primary border-b-2 border-emerald-lip tactile-3d transition-all duration-state-change">
+          Admin
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-role="Ustoz" class="role-tab py-1.5 px-2 rounded-sm font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all duration-state-change">
+          Ustoz
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-role="O&#39;quvchi" class="role-tab py-1.5 px-2 rounded-sm font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface transition-all duration-state-change">
+          O&#39;quvchi
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 px-4 pt-4 space-y-4">
+
+      <!-- 1. SWIPEABLE HORIZONTAL KPI STRIP -->
+      <section aria-label="Tezkor ko&#39;rsatkichlar">
+        <div class="flex items-center justify-between mb-2">
+          <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Jonli holat</h1>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Surib ko&#39;ring →</span>
+        </div>
+
+        <div class="flex overflow-x-auto gap-gutter-sm pb-1 snap-x snap-mandatory no-scrollbar">
+          <!-- KPI 1: 3 tekshiruv kutmoqda -->
+          <div data-design-component="card" class="snap-start shrink-0 w-[184px] p-3.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline tactile-card-light">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="w-8 h-8 rounded-md bg-amber-100 dark:bg-streak-amber/15 text-amber-800 dark:text-streak-amber flex items-center justify-center">
+                <span class="material-symbols-rounded text-[18px]">rate_review</span>
+              </span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-streak-amber/20 text-amber-800 dark:text-streak-amber font-label text-label-sm">Navbat</span>
+            </div>
+            <p class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">3</p>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">3 tekshiruv kutmoqda</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">Ona tili &amp; IELTS</p>
+          </div>
+
+          <!-- KPI 2: 60 foydalanuvchi -->
+          <div data-design-component="card" class="snap-start shrink-0 w-[172px] p-3.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline tactile-card-light">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="w-8 h-8 rounded-md bg-emerald-soft dark:bg-primary/15 text-emerald-700 dark:text-primary flex items-center justify-center">
+                <span class="material-symbols-rounded text-[18px]">group</span>
+              </span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-soft dark:bg-primary/20 text-emerald-700 dark:text-primary font-label text-label-sm tabular-nums">+8 hafta</span>
+            </div>
+            <p class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">60</p>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">60 foydalanuvchi</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">Faol o&#39;quvchilar</p>
+          </div>
+
+          <!-- KPI 3: AI xarajat: $0.0000 -->
+          <div data-design-component="card" class="snap-start shrink-0 w-[172px] p-3.5 rounded-lg bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline tactile-card-light">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="w-8 h-8 rounded-md bg-blue-100 dark:bg-indigo-ai/15 text-blue-700 dark:text-indigo-ai flex items-center justify-center">
+                <span class="material-symbols-rounded text-[18px]">memory</span>
+              </span>
+              <span class="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-indigo-ai/20 text-blue-700 dark:text-indigo-ai font-label text-label-sm">24 soat</span>
+            </div>
+            <p class="font-mono text-title-lg text-light-on-surface dark:text-dark-on-surface tabular-nums">$0.0000</p>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">AI xarajat: $0.0000</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">Token sarfi me&#39;yorda</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. FAST THUMB-ACTION CARDS -->
+      <section aria-label="Tezkor boshqaruv amallari" class="space-y-3">
+        <!-- Primary Action: Esselarni tekshirish (3) -->
+        <div data-design-component="card" class="p-4 rounded-xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline tactile-card-light">
+          <div class="flex items-start justify-between gap-3 mb-3">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-lg bg-gradient-to-br from-streak-amber to-streak-orange text-on-streak flex items-center justify-center shrink-0 tactile-3d">
+                <span class="material-symbols-rounded text-[22px]">edit_note</span>
+              </div>
+              <div class="min-w-0">
+                <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Esselarni tekshirish (3)</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">2 ta Milliy sertifikat · 1 ta IELTS Writing</p>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-accent/20 text-rose-700 dark:text-rose-accent font-label text-label-sm shrink-0">Shoshilinch</span>
+          </div>
+
+          <!-- Compact Pending Preview -->
+          <div class="space-y-2 mb-3">
+            <div class="flex items-center justify-between px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/70 dark:border-dark-outline-variant">
+              <div class="flex items-center gap-2 min-w-0">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDiv4c87Cte9MxowTso7xckCHf51k2_w1iOStGYPkWfUv9b3P37_9OpWUOEP8WDuAq-g39l79hn3Cmn0lrQ2B7SZNHfMqPgIxJ9ANuvkc47Ih-jJXbdq-_zNwYYOISnGQSerfsQR192S3nWP1gaELTgECz_aNbXi9RBoDKI-FVgTt0TY8EoPePD0GqhXLKblbFeXHjk3c9r_P87XMBmGTZi9DEGbYGcIgCVUDl-q_vib8v2wUOfkypY_aU" alt="Malika S." class="w-6 h-6 rounded-full object-cover shrink-0">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">Malika S. · Esse #14</span>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-amber-800 dark:text-streak-amber shrink-0">12 daq oldin</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/70 dark:border-dark-outline-variant">
+              <div class="flex items-center gap-2 min-w-0">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDS98Cxs7izByVEopayW076hF0xGQz3RQXTJoBPVUytYEAzaTK7cua8S-cXTtFBTBkEoIhlwtNhw-raI0ICQ95PfTc09EWuaSzJmTLF7o7WAsc6117cCayG7PrWNlR43b4QJ9B9y3UYnVBvNkojbAF9k2FW4guOovnOCEFS9jHxNUu0rEAaDgYlKZYC3BihpCMBuSXiG49sQLkzZ0EvFODj_z6FMIyrW06STLF4Cqm4yev8gsW_0yqRy5E" alt="Sardor K." class="w-6 h-6 rounded-full object-cover shrink-0">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface truncate">Sardor K. · Task 2</span>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-amber-800 dark:text-streak-amber shrink-0">28 daq oldin</span>
+            </div>
+          </div>
+
+          <button id="review-essays-btn" type="button" data-design-component="button-primary" class="w-full min-h-[44px] px-4 py-2.5 rounded-md bg-primary hover:bg-primary/95 text-on-primary font-label text-label-lg border-b-4 border-emerald-lip active:translate-y-0.5 active:border-b-2 tactile-3d flex items-center justify-center gap-2 transition-all duration-state-change">
+            <span>Tekshiruv navbatini ochish</span>
+            <span class="material-symbols-rounded text-[18px]">arrow_forward</span>
+          </button>
+        </div>
+
+        <!-- 2-Column Thumb Action Grid: Guruh kodi & Kurs to'lovlari -->
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <!-- Copyable Group Code Card -->
+          <button id="copy-group-btn" type="button" data-design-component="card" class="text-left p-3.5 rounded-xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline border-b-4 active:translate-y-0.5 active:border-b-2 tactile-card-light transition-all duration-state-change flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between w-full mb-2">
+              <span class="w-8 h-8 rounded-md bg-emerald-soft dark:bg-primary/15 text-emerald-700 dark:text-primary flex items-center justify-center">
+                <span class="material-symbols-rounded text-[18px]">qr_code_2</span>
+              </span>
+              <span id="copy-status" class="px-2 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">Nusxa</span>
+            </div>
+            <div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Guruh kodi</p>
+              <p class="font-mono text-mono-md text-emerald-700 dark:text-primary mt-0.5">#GR-204 📋</p>
+            </div>
+          </button>
+
+          <!-- Course Payments Card -->
+          <button id="payments-btn" type="button" data-design-component="card" class="text-left p-3.5 rounded-xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline border-b-4 active:translate-y-0.5 active:border-b-2 tactile-card-light transition-all duration-state-change flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between w-full mb-2">
+              <span class="w-8 h-8 rounded-md bg-amber-100 dark:bg-gold/15 text-amber-800 dark:text-gold flex items-center justify-center">
+                <span class="material-symbols-rounded text-[18px]">payments</span>
+              </span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-soft dark:bg-primary/15 text-emerald-700 dark:text-primary font-label text-label-sm tabular-nums">12 OK</span>
+            </div>
+            <div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Kurs to&#39;lovlari</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">Click · Payme · Stars</p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. AI GATEWAY (5/5 OK) HEALTH PILLS -->
+      <section aria-label="AI Gateway holati">
+        <div data-design-component="card" class="p-4 rounded-xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline tactile-card-light">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-primary animate-pulse shrink-0"></span>
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">AI Gateway (5/5 OK)</h2>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-soft dark:bg-primary/15 text-emerald-700 dark:text-primary font-label text-label-sm">Barqaror</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-soft/70 dark:bg-primary/10 border border-emerald-300 dark:border-primary/30 text-emerald-800 dark:text-primary font-mono text-mono-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              ESSAY_IELTS
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-soft/70 dark:bg-primary/10 border border-emerald-300 dark:border-primary/30 text-emerald-800 dark:text-primary font-mono text-mono-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              ESSAY
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-soft/70 dark:bg-primary/10 border border-emerald-300 dark:border-primary/30 text-emerald-800 dark:text-primary font-mono text-mono-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              SPEAKING
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-soft/70 dark:bg-primary/10 border border-emerald-300 dark:border-primary/30 text-emerald-800 dark:text-primary font-mono text-mono-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              VOCAB
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-soft/70 dark:bg-primary/10 border border-emerald-300 dark:border-primary/30 text-emerald-800 dark:text-primary font-mono text-mono-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              CONVERTER
+            </span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- TOAST FEEDBACK BANNER -->
+    <div id="tma-toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-light-on-surface dark:bg-dark-surface-container-high text-light-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline shadow-lg font-label text-label-md whitespace-nowrap">
+      Amal bajarildi
+    </div>
+
+    <!-- STICKY THUMB-FRIENDLY BOTTOM NAVIGATION BAR -->
+    <nav aria-label="Mobil boshqaruv menyusi" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 bg-light-surface-container/95 dark:bg-dark-surface-container/95 backdrop-blur-md border-t border-light-outline-variant dark:border-dark-outline-variant px-2 py-1.5">
+      <div class="grid grid-cols-5 gap-1">
+        <button type="button" data-nav="Asosiy" class="nav-item flex flex-col items-center justify-center py-1 rounded-md text-emerald-700 dark:text-primary bg-emerald-soft/60 dark:bg-primary/10 min-h-[48px]">
+          <span class="material-symbols-rounded text-[20px]">dashboard</span>
+          <span class="font-label text-label-sm mt-0.5">Asosiy</span>
+        </button>
+
+        <button type="button" data-nav="Esselar" class="nav-item relative flex flex-col items-center justify-center py-1 rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface min-h-[48px]">
+          <span class="material-symbols-rounded text-[20px]">rate_review</span>
+          <span class="absolute top-1 right-2.5 px-1 min-w-[16px] h-4 rounded-full bg-streak-amber text-on-streak font-label text-[10px] leading-4 text-center tabular-nums">3</span>
+          <span class="font-label text-label-sm mt-0.5">Esselar</span>
+        </button>
+
+        <button type="button" data-nav="Guruhlar" class="nav-item flex flex-col items-center justify-center py-1 rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface min-h-[48px]">
+          <span class="material-symbols-rounded text-[20px]">groups</span>
+          <span class="font-label text-label-sm mt-0.5">Guruhlar</span>
+        </button>
+
+        <button type="button" data-nav="To&#39;lovlar" class="nav-item flex flex-col items-center justify-center py-1 rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface min-h-[48px]">
+          <span class="material-symbols-rounded text-[20px]">account_balance_wallet</span>
+          <span class="font-label text-label-sm mt-0.5">To&#39;lovlar</span>
+        </button>
+
+        <button type="button" data-nav="Tizim" class="nav-item flex flex-col items-center justify-center py-1 rounded-md text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface min-h-[48px]">
+          <span class="material-symbols-rounded text-[20px]">tune</span>
+          <span class="font-label text-label-sm mt-0.5">Tizim</span>
+        </button>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      const htmlEl = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle');
+      const themeIcon = document.getElementById('theme-icon');
+      const toast = document.getElementById('tma-toast');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        if (!toast) return;
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('hidden');
+        }, 2000);
+      }
+
+      // Theme Toggle
+      function syncThemeIcon() {
+        const isDark = htmlEl.classList.contains('dark');
+        if (themeIcon) themeIcon.textContent = isDark ? 'dark_mode' : 'light_mode';
+      }
+      if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+          htmlEl.classList.toggle('dark');
+          syncThemeIcon();
+        });
+      }
+      syncThemeIcon();
+
+      // Role Switcher
+      const roleTabs = document.querySelectorAll('.role-tab');
+      const roleSubtitle = document.getElementById('role-subtitle');
+      const roleLabels = {
+        "Admin": "Admin tezkor boshqaruvi",
+        "Ustoz": "Ustoz tekshiruv paneli",
+        "O'quvchi": "O'quvchi ko'rinishi"
+      };
+      roleTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          roleTabs.forEach((t) => {
+            t.setAttribute('aria-selected', 'false');
+            t.classList.remove('bg-primary', 'text-on-primary', 'border-b-2', 'border-emerald-lip', 'tactile-3d');
+            t.classList.add('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          });
+          tab.setAttribute('aria-selected', 'true');
+          tab.classList.add('bg-primary', 'text-on-primary', 'border-b-2', 'border-emerald-lip', 'tactile-3d');
+          tab.classList.remove('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          const role = tab.getAttribute('data-role');
+          if (roleSubtitle && roleLabels[role]) roleSubtitle.textContent = roleLabels[role];
+          showToast(role + " rejimi faollashdi");
+        });
+      });
+
+      // Language Switcher
+      const langBtns = document.querySelectorAll('.lang-btn');
+      langBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          langBtns.forEach((b) => {
+            b.classList.remove('bg-gold', 'text-light-on-surface', 'shadow-sm');
+            b.classList.add('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          });
+          btn.classList.add('bg-gold', 'text-light-on-surface', 'shadow-sm');
+          btn.classList.remove('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          showToast("Til: " + btn.getAttribute('data-lang'));
+        });
+      });
+
+      // Copy Group Code
+      const copyBtn = document.getElementById('copy-group-btn');
+      const copyStatus = document.getElementById('copy-status');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText('#GR-204').catch(() => {});
+          }
+          if (copyStatus) {
+            copyStatus.textContent = 'Nusxalandi!';
+            copyStatus.classList.add('bg-emerald-soft', 'dark:bg-primary/20', 'text-emerald-700', 'dark:text-primary');
+            setTimeout(() => {
+              copyStatus.textContent = 'Nusxa';
+              copyStatus.classList.remove('bg-emerald-soft', 'dark:bg-primary/20', 'text-emerald-700', 'dark:text-primary');
+            }, 1800);
+          }
+          showToast('#GR-204 nusxalandi!');
+        });
+      }
+
+      // Quick Action Buttons
+      const reviewBtn = document.getElementById('review-essays-btn');
+      if (reviewBtn) {
+        reviewBtn.addEventListener('click', () => showToast('3 ta esse navbati ochildi'));
+      }
+      const paymentsBtn = document.getElementById('payments-btn');
+      if (paymentsBtn) {
+        paymentsBtn.addEventListener('click', () => showToast("Kurs to'lovlari: 12 ta tasdiqlangan"));
+      }
+
+      // Bottom Nav Active State
+      const navItems = document.querySelectorAll('.nav-item');
+      navItems.forEach((item) => {
+        item.addEventListener('click', () => {
+          navItems.forEach((n) => {
+            n.classList.remove('text-emerald-700', 'dark:text-primary', 'bg-emerald-soft/60', 'dark:bg-primary/10');
+            n.classList.add('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          });
+          item.classList.add('text-emerald-700', 'dark:text-primary', 'bg-emerald-soft/60', 'dark:bg-primary/10');
+          item.classList.remove('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          showToast(item.getAttribute('data-nav') + " bo'limi");
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

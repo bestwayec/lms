@@ -1,0 +1,383 @@
+<!DOCTYPE html><html lang="uz" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GRANDEC — AI Esse Studiyasi</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#22C55E',
+        'on-primary': '#002109',
+        'emerald-lip': '#15803D',
+        'emerald-soft': '#DCFCE7',
+        'streak-amber': '#FF9900',
+        'streak-orange': '#F56200',
+        'on-streak': '#2C1600',
+        'indigo-ai': '#3B82F6',
+        'on-indigo-ai': '#1E1E1E',
+        'gold': '#D4AF37',
+        'gold-bright': '#E9C349',
+        'gold-dim': '#917400',
+        'vip-purple': '#A855F7',
+        'rose-accent': '#F43F5E',
+        'lime-accent': '#84CC16',
+        'success': '#22C55E',
+        'warning': '#F59E0B',
+        'error': '#EF4444',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#CBD5E1',
+        'light-outline-variant': '#E2E8F0',
+        'dark-surface': '#0B0D10',
+        'dark-surface-container-low': '#101318',
+        'dark-surface-container': '#13161C',
+        'dark-surface-container-high': '#1C212B',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#2A313D',
+        'dark-outline-variant': '#1E242E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Serif"', 'sans-serif'],
+        'headline': ['"Instrument Serif"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['60px', { lineHeight: '66px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    .studio-ambient-glow {
+      background: radial-gradient(640px circle at 78% 18%, rgba(59, 130, 246, 0.08), transparent 55%),
+                  radial-gradient(560px circle at 22% 20%, rgba(34, 197, 94, 0.06), transparent 55%);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-primary selection:text-on-primary" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="studio-ambient-glow absolute inset-0 pointer-events-none"></div>
+
+    <!-- 1. TOP STUDIO BAR -->
+    <header class="relative z-20 px-6 h-16 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container/85 dark:bg-dark-surface-container/85 backdrop-blur-md flex items-center justify-between gap-gutter-md">
+      <!-- Left: Exit + Title + Exam Mode Switcher -->
+      <div class="flex items-center gap-gutter-md min-w-0">
+        <a href="../student-dashboard/OquvchiPaneli.html" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface font-label text-label-md hover:border-primary transition-colors duration-state-change shrink-0">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span>Chiqish</span>
+        </a>
+
+        <h1 data-design-text-token="title-lg" class="hidden sm:block font-title text-title-lg text-light-on-surface dark:text-dark-on-surface truncate">
+          ✍️ AI Esse Studiyasi
+        </h1>
+
+        <div role="group" aria-label="Esse formati" class="hidden md:inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline">
+          <button type="button" data-essay-mode="bmb" class="essay-mode-btn px-3 py-1 rounded-full bg-primary text-on-primary font-label text-label-sm font-bold">BMB Milliy sertifikat</button>
+          <button type="button" data-essay-mode="ielts" class="essay-mode-btn px-3 py-1 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-label-sm">IELTS Task 2</button>
+        </div>
+      </div>
+
+      <!-- Center: Live Word Count + AI Gateway Ready Dot -->
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <span id="word-count-pill" class="px-3 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+          118 / 250 so&#39;z
+        </span>
+        <span class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 text-primary font-mono text-mono-sm font-bold">
+          <span class="w-2 h-2 rounded-full bg-primary animate-pulse" aria-hidden="true"></span>
+          <span>AI Gateway: Tayyor</span>
+        </span>
+      </div>
+
+      <!-- Right: Theme Toggle + Primary Analyze CTA -->
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <button id="theme-toggle-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Mavzuni almashtirish" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline hover:border-gold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">
+          <span id="theme-icon" class="material-symbols-outlined text-title-lg text-gold" aria-hidden="true">light_mode</span>
+        </button>
+
+        <button id="analyze-essay-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2 rounded-md bg-primary text-on-primary border-b-4 border-emerald-lip shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] hover:brightness-105 active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">✨ AI Tahlil qilish</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. MAIN SPLIT WORKSPACE (7 Cols Editor / 5 Cols Rubric & Feedback) -->
+    <main class="relative z-10 flex-1 p-6 max-w-7xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- LEFT (7 Cols): Prompt & Interactive Essay Editor -->
+      <section class="lg:col-span-7 flex flex-col gap-gutter-md">
+        <!-- Prompt Card -->
+        <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-sm">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <span class="px-3 py-1 rounded-full bg-indigo-ai text-on-indigo-ai font-label text-label-sm font-bold">Mavzu #4 • Ona tili (BMB)</span>
+            <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Tavsiya: 250–300 so&#39;z</span>
+          </div>
+          <h2 class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface text-balance">
+            Raqamli texnologiyalar ta&#39;lim sifatini oshiradimi yoki o&#39;quvchilarning mustaqil fikrlashini susaytiradimi?
+          </h2>
+          <div class="flex flex-wrap items-center gap-gutter-xs pt-1">
+            <span class="px-2.5 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Argumentatsiya</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Imlo va tinish belgilari</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Xulosa yaxlitligi</span>
+          </div>
+        </article>
+
+        <!-- Editor Card -->
+        <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <label for="essay-editor" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Esse matni</label>
+            <span id="draft-status" class="font-mono text-mono-sm text-primary">Qoralama saqlandi • 14:22</span>
+          </div>
+
+          <textarea id="essay-editor" rows="14" class="w-full p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline text-body-lg text-light-on-surface dark:text-dark-on-surface leading-relaxed focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary">Bugungi globallashuv va raqamli transformatsiya davrida zamonaviy texnologiyalar ta&#39;lim tizimining ajralmas qismiga aylandi. Ayrim mutaxassislar gadjetlar o&#39;quvchilarning mustaqil fikrlashini susaytirishini ta&#39;kidlasalar-da, men texnologiyalardan maqsadli foydalanish ta&#39;lim sifatini sezilarli darajada oshiradi deb hisoblayman.
+
+Birinchidan, interaktiv platformalar va sun&#39;iy intellekt vositalari har bir o&#39;quvchining bilim darajasiga moslashgan shaxsiy trayektoriya yaratadi. Masalan, Milliy sertifikatga tayyorlanayotgan abituriyentlar xato qilgan mavzularini darhol aniqlab, qisqa vaqt ichida yaxshi natijaga erishishi mumkin.
+
+Biroq ko&#39;pchilik o&#39;quvchilar tayyor ma&#39;lumotlarni tahlil qilmasdan ko&#39;chirib olishga odatlanib qolmoqda. Shu sababli, raqamli vositalar ustoz rahbarligi va tanqidiy fikrlash mashqlari bilan uyg&#39;unlashtirilishi zarur. Xulosa qilib aytganda, texnologiya — bu vosita; uning samaradorligi esa ta&#39;limiy maqsad va intizomga bog&#39;liq.</textarea>
+
+          <footer class="flex flex-wrap items-center justify-between gap-gutter-md pt-2 border-t border-light-outline-variant dark:border-dark-outline-variant">
+            <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Guruh: <strong class="font-mono text-indigo-ai">#GR-204</strong> • Ustoz: Dilnoza Rahimova
+            </span>
+            <button id="send-teacher-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline border-b-4 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Ustozga yuborish →</span>
+            </button>
+          </footer>
+        </article>
+      </section>
+
+      <!-- RIGHT (5 Cols): AI Score Summary, 4-Criterion Rubric & Line Feedback -->
+      <aside class="lg:col-span-5 flex flex-col gap-gutter-md">
+        <!-- Score Summary Hero -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-primary/50 shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <div>
+              <span class="font-label text-label-sm text-primary uppercase font-bold">AI Dastlabki Bahosi</span>
+              <div class="flex items-baseline gap-gutter-sm mt-1">
+                <span id="essay-score-display" class="font-display text-display-md leading-none text-light-on-surface dark:text-dark-on-surface font-bold tabular-nums">68 / 75</span>
+                <span id="essay-grade-badge" class="px-2.5 py-0.5 rounded-full bg-primary text-on-primary font-label text-label-sm font-bold">Daraja: A</span>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="px-3 py-1 rounded-full bg-indigo-ai text-on-indigo-ai font-mono text-mono-sm font-bold tabular-nums">Rasch: 67.8 ball</span>
+              <p class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">Ustoz tasdig&#39;i kutilmoqda</p>
+            </div>
+          </div>
+
+          <!-- 4-Criterion Rubric Breakdown -->
+          <div class="flex flex-col gap-gutter-sm pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
+            <div>
+              <div class="flex items-center justify-between text-body-sm mb-1">
+                <span class="font-label text-label-md">Mazmun va argumentatsiya</span>
+                <span class="font-mono text-mono-sm text-primary font-bold tabular-nums">23 / 25</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                <div class="h-full bg-primary rounded-full" style="width: 92%;"></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between text-body-sm mb-1">
+                <span class="font-label text-label-md">Matn tuzilishi va mantiq</span>
+                <span class="font-mono text-mono-sm text-primary font-bold tabular-nums">18 / 20</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                <div class="h-full bg-primary rounded-full" style="width: 90%;"></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between text-body-sm mb-1">
+                <span class="font-label text-label-md">Leksik boylik va uslub</span>
+                <span class="font-mono text-mono-sm text-indigo-ai font-bold tabular-nums">14 / 15</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                <div class="h-full bg-indigo-ai rounded-full" style="width: 93%;"></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between text-body-sm mb-1">
+                <span class="font-label text-label-md">Imlo va punktuatsiya</span>
+                <span class="font-mono text-mono-sm text-streak-amber font-bold tabular-nums">13 / 15</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                <div class="h-full bg-streak-amber rounded-full" style="width: 87%;"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Actionable AI Feedback Cards -->
+        <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-sm">
+          <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">AI Tavsiyalar va Xatolar</h3>
+
+          <div class="p-3.5 rounded-xl bg-primary/10 border border-primary/40 flex flex-col gap-1">
+            <span class="font-label text-label-sm text-primary font-bold uppercase">Kuchli tomon</span>
+            <p class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">
+              Kirish qismida tezis aniq qo&#39;yilgan va ikki qarama-qarshi fikr muvozanatli yoritilgan.
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-streak-amber/10 border border-streak-amber/50 flex flex-col gap-1">
+            <span class="font-label text-label-sm text-streak-amber font-bold uppercase">Tinish belgisi</span>
+            <p class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">
+              3-abzasda <strong>&#34;Biroq ko&#39;pchilik...&#34;</strong> birikmasidan so&#39;ng kirish so&#39;z sifatida vergul qo&#39;ying.
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-indigo-ai/10 border border-indigo-ai/40 flex flex-col gap-1">
+            <span class="self-start px-2 py-0.5 rounded-full bg-indigo-ai text-on-indigo-ai font-label text-label-sm font-bold uppercase">Leksik tavsiya</span>
+            <p class="font-body text-body-sm text-light-on-surface dark:text-dark-on-surface">
+              2-abzasda <strong>&#34;yaxshi natijaga&#34;</strong> o&#39;rniga <strong>&#34;samarali va barqaror natijaga&#34;</strong> iborasini qo&#39;llang.
+            </p>
+          </div>
+        </article>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const htmlEl = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle-btn');
+      const themeIcon = document.getElementById('theme-icon');
+
+      function syncThemeIcon() {
+        if (themeIcon) {
+          themeIcon.textContent = htmlEl.classList.contains('dark') ? 'light_mode' : 'dark_mode';
+        }
+      }
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          htmlEl.classList.toggle('dark');
+          syncThemeIcon();
+        });
+      }
+      syncThemeIcon();
+
+      // Live Word Count
+      const editor = document.getElementById('essay-editor');
+      const wordPill = document.getElementById('word-count-pill');
+      function updateWordCount() {
+        if (!editor || !wordPill) return;
+        const words = editor.value.trim().split(/\s+/).filter(Boolean).length;
+        wordPill.textContent = words + ' / 250 so\'z';
+      }
+      if (editor) {
+        editor.addEventListener('input', updateWordCount);
+        updateWordCount();
+      }
+
+      // Essay Format Switcher (BMB vs IELTS)
+      const modeBtns = document.querySelectorAll('.essay-mode-btn');
+      const scoreDisplay = document.getElementById('essay-score-display');
+      const gradeBadge = document.getElementById('essay-grade-badge');
+      modeBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const mode = btn.getAttribute('data-essay-mode');
+          modeBtns.forEach(function (b) {
+            b.classList.remove('bg-primary', 'text-on-primary', 'font-bold');
+            b.classList.add('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+          });
+          btn.classList.add('bg-primary', 'text-on-primary', 'font-bold');
+          btn.classList.remove('text-light-on-surface-variant', 'dark:text-dark-on-surface-variant');
+
+          if (mode === 'ielts') {
+            if (scoreDisplay) scoreDisplay.textContent = '7.5 / 9.0';
+            if (gradeBadge) gradeBadge.textContent = 'Band 7.5 (C1)';
+          } else {
+            if (scoreDisplay) scoreDisplay.textContent = '68 / 75';
+            if (gradeBadge) gradeBadge.textContent = 'Daraja: A';
+          }
+        });
+      });
+
+      // Analyze & Send Feedback
+      const analyzeBtn = document.getElementById('analyze-essay-btn');
+      const draftStatus = document.getElementById('draft-status');
+      const sendBtn = document.getElementById('send-teacher-btn');
+      if (analyzeBtn && draftStatus) {
+        analyzeBtn.addEventListener('click', function () {
+          draftStatus.textContent = 'AI tahlil yangilandi ✓';
+        });
+      }
+      if (sendBtn) {
+        sendBtn.addEventListener('click', function () {
+          sendBtn.textContent = 'Ustozga yuborildi ✓';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

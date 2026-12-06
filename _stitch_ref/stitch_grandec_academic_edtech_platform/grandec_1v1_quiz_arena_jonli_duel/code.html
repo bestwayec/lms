@@ -1,0 +1,433 @@
+<!DOCTYPE html><html lang="uz" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GRANDEC — 1v1 Quiz Arena (Jonli duel)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#22C55E',
+        'on-primary': '#002109',
+        'emerald-lip': '#15803D',
+        'emerald-soft': '#DCFCE7',
+        'streak-amber': '#FF9900',
+        'streak-orange': '#F56200',
+        'on-streak': '#2C1600',
+        'indigo-ai': '#3B82F6',
+        'on-indigo-ai': '#1E1E1E',
+        'gold': '#D4AF37',
+        'gold-bright': '#E9C349',
+        'gold-dim': '#917400',
+        'vip-purple': '#A855F7',
+        'rose-accent': '#F43F5E',
+        'lime-accent': '#84CC16',
+        'success': '#22C55E',
+        'warning': '#F59E0B',
+        'error': '#EF4444',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#CBD5E1',
+        'light-outline-variant': '#E2E8F0',
+        'dark-surface': '#0B0D10',
+        'dark-surface-container-low': '#101318',
+        'dark-surface-container': '#13161C',
+        'dark-surface-container-high': '#1C212B',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#2A313D',
+        'dark-outline-variant': '#1E242E',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        '2xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Serif"', 'sans-serif'],
+        'headline': ['"Instrument Serif"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['60px', { lineHeight: '66px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['44px', { lineHeight: '50px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'display-md-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    .arena-ambient-glow {
+      background: radial-gradient(680px circle at 25% 18%, rgba(34, 197, 94, 0.09), transparent 55%),
+                  radial-gradient(600px circle at 80% 18%, rgba(244, 63, 94, 0.08), transparent 55%);
+    }
+    .streak-gradient {
+      background: linear-gradient(135deg, #FF9900 0%, #F56200 100%);
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased selection:bg-primary selection:text-on-primary" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="relative min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <div class="arena-ambient-glow absolute inset-0 pointer-events-none"></div>
+
+    <!-- 1. DISTRACTION-FREE TOP DUEL BAR -->
+    <header class="relative z-20 px-6 h-16 border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container/85 dark:bg-dark-surface-container/85 backdrop-blur-md flex items-center justify-between gap-gutter-md">
+      <!-- Left: Exit + Title + Live Online Badge -->
+      <div class="flex items-center gap-gutter-md min-w-0">
+        <a href="../student-dashboard/OquvchiPaneli.html" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline text-light-on-surface dark:text-dark-on-surface font-label text-label-md hover:border-primary transition-colors duration-state-change shrink-0">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span>Chiqish</span>
+        </a>
+
+        <div class="hidden sm:flex items-center gap-gutter-sm min-w-0">
+          <h1 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface truncate">
+            ⚔️ 1v1 Quiz Arena — Jonli duel
+          </h1>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/15 text-primary font-label text-label-sm font-bold tabular-nums shrink-0">
+            <span class="w-2 h-2 rounded-full bg-primary animate-pulse" aria-hidden="true"></span>
+            <span>24 o&#39;quvchi onlayn</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Center: Round Progress + Live Countdown Timer -->
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <span id="round-counter-pill" class="px-3 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">
+          4 / 10-raund
+        </span>
+        <div class="inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-full bg-streak-amber/15 border border-streak-amber/60 text-streak-amber font-mono text-mono-md font-bold tabular-nums">
+          <span class="w-2 h-2 rounded-full bg-streak-amber animate-pulse" aria-hidden="true"></span>
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">timer</span>
+          <span id="duel-timer">00:14</span>
+        </div>
+      </div>
+
+      <!-- Right: Theme Toggle + Leave Duel -->
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <button id="theme-toggle-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Mavzuni almashtirish" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline hover:border-gold transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">
+          <span id="theme-icon" class="material-symbols-outlined text-title-lg text-gold" aria-hidden="true">light_mode</span>
+        </button>
+
+        <a href="../student-dashboard/OquvchiPaneli.html" class="px-4 py-2 rounded-md border border-error/60 text-error font-label text-label-md font-bold hover:bg-error/10 transition-colors duration-state-change">
+          Duelni tark etish
+        </a>
+      </div>
+    </header>
+
+    <!-- MAIN ARENA CONTENT -->
+    <main class="relative z-10 flex-1 p-6 max-w-7xl w-full mx-auto flex flex-col gap-gutter-lg">
+
+      <!-- 2. PLAYER VS OPPONENT LIVE SCOREBOARD BANNER -->
+      <section aria-label="Jonli hisob" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-center">
+        <!-- Left: Aziza (You) -->
+        <div class="lg:col-span-4 flex items-center justify-between gap-gutter-md p-3.5 rounded-xl bg-primary/10 border border-primary/40">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDiv4c87Cte9MxowTso7xckCHf51k2_w1iOStGYPkWfUv9b3P37_9OpWUOEP8WDuAq-g39l79hn3Cmn0lrQ2B7SZNHfMqPgIxJ9ANuvkc47Ih-jJXbdq-_zNwYYOISnGQSerfsQR192S3nWP1gaELTgECz_aNbXi9RBoDKI-FVgTt0TY8EoPePD0GqhXLKblbFeXHjk3c9r_P87XMBmGTZi9DEGbYGcIgCVUDl-q_vib8v2wUOfkypY_aU" alt="Aziza Karimova" class="w-12 h-12 rounded-full object-cover ring-2 ring-primary shrink-0">
+            <div class="min-w-0">
+              <p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Aziza Karimova (Siz)</p>
+              <div class="flex items-center gap-gutter-xs mt-0.5">
+                <span class="px-2 py-0.5 rounded-full streak-gradient text-on-streak font-label text-label-sm font-bold tabular-nums">🔥 3x kombo</span>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">1,240 XP</span>
+              </div>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <span id="player-score" class="font-display text-display-md leading-none text-primary font-bold tabular-nums">360</span>
+            <p class="font-label text-label-sm text-primary uppercase">ball</p>
+          </div>
+        </div>
+
+        <!-- Center: VS & Tug-of-War Bar -->
+        <div class="lg:col-span-4 flex flex-col items-center gap-gutter-sm px-2">
+          <div class="flex items-center justify-between w-full">
+            <span class="font-mono text-mono-sm text-primary font-bold tabular-nums">55% ustunlik</span>
+            <span class="font-display text-headline-lg italic text-gold leading-none">VS</span>
+            <span class="font-mono text-mono-sm text-rose-accent font-bold tabular-nums">45%</span>
+          </div>
+          <div class="w-full h-3 rounded-full bg-rose-accent/25 overflow-hidden flex">
+            <div id="tug-bar-player" class="h-full bg-primary transition-all duration-300" style="width: 55%;"></div>
+          </div>
+          <span class="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Tezlik bonusi faol: birinchi to&#39;g&#39;ri javobga +15 ball
+          </span>
+        </div>
+
+        <!-- Right: Opponent (Jasur) -->
+        <div class="lg:col-span-4 flex items-center justify-between gap-gutter-md p-3.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-rose-accent/40">
+          <div class="text-left shrink-0">
+            <span id="opponent-score" class="font-display text-display-md leading-none text-rose-accent font-bold tabular-nums">290</span>
+            <p class="font-label text-label-sm text-rose-accent uppercase">ball</p>
+          </div>
+          <div class="flex items-center gap-gutter-sm min-w-0 text-right">
+            <div class="min-w-0">
+              <p class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">Jasur Toshmatov</p>
+              <div class="flex items-center justify-end gap-gutter-xs mt-0.5">
+                <span class="inline-flex items-center gap-1 font-label text-label-sm text-streak-amber font-semibold">
+                  <span class="w-1.5 h-1.5 rounded-full bg-streak-amber animate-pulse" aria-hidden="true"></span>
+                  <span>O&#39;ylamoqda...</span>
+                </span>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">1,580 XP</span>
+              </div>
+            </div>
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDS98Cxs7izByVEopayW076hF0xGQz3RQXTJoBPVUytYEAzaTK7cua8S-cXTtFBTBkEoIhlwtNhw-raI0ICQ95PfTc09EWuaSzJmTLF7o7WAsc6117cCayG7PrWNlR43b4QJ9B9y3UYnVBvNkojbAF9k2FW4guOovnOCEFS9jHxNUu0rEAaDgYlKZYC3BihpCMBuSXiG49sQLkzZ0EvFODj_z6FMIyrW06STLF4Cqm4yev8gsW_0yqRy5E" alt="Jasur Toshmatov" class="w-12 h-12 rounded-full object-cover ring-2 ring-rose-accent shrink-0">
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MAIN SPLIT WORKSPACE (8 Cols Question / 4 Cols Arena Telemetry) -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+        <!-- Left/Center (8 Cols): Active Duel Question & Tactile 3D Options -->
+        <div class="lg:col-span-8 flex flex-col gap-gutter-md">
+          <article class="p-6 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-md">
+            <!-- Question Meta -->
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="px-3 py-1 rounded-full bg-indigo-ai text-on-indigo-ai font-label text-label-sm font-bold">Ona tili • Sintaksis</span>
+                <span class="px-3 py-1 rounded-full bg-primary/15 text-primary font-mono text-mono-sm font-bold tabular-nums">+40 ball + Tezlik bonusi</span>
+              </div>
+              <span id="xp-toast" class="hidden px-3 py-1 rounded-full streak-gradient text-on-streak font-label text-label-sm font-bold tabular-nums">+40 ball qo&#39;shildi! ⚡</span>
+            </div>
+
+            <!-- Question Text -->
+            <div class="flex flex-col gap-gutter-sm">
+              <h2 id="question-text" class="font-title text-headline-md text-light-on-surface dark:text-dark-on-surface text-balance">
+                Qaysi gapda tire (—) ega va kesim orasida noto&#39;g&#39;ri qo&#39;llangan?
+              </h2>
+              <div class="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
+                  Eslatma: Milliy sertifikat BMB mezonlariga ko&#39;ra, kesimi ot bilan ifodalangan gaplarda bog&#39;lama tushib qolganda tire qo&#39;yiladi; biroq kesim olmosh yoki sifat bilan ifodalanganda istisnolar mavjud.
+                </p>
+              </div>
+            </div>
+
+            <!-- 4 Large Tactile 3D Answer Cards -->
+            <div id="duel-options" class="grid grid-cols-1 gap-gutter-sm">
+              <button type="button" data-option="A" data-correct="false" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="duel-option-btn w-full p-4 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline border-b-4 hover:border-indigo-ai active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change flex items-center justify-between gap-gutter-md text-left">
+                <div class="flex items-center gap-gutter-md min-w-0">
+                  <span class="w-8 h-8 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md font-bold flex items-center justify-center shrink-0">A</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">Kitob — bilim manbayidir.</span>
+                </div>
+                <span class="option-icon material-symbols-outlined text-title-md text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+
+              <button type="button" data-option="B" data-correct="true" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="duel-option-btn w-full p-4 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline border-b-4 hover:border-indigo-ai active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change flex items-center justify-between gap-gutter-md text-left">
+                <div class="flex items-center gap-gutter-md min-w-0">
+                  <span class="w-8 h-8 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md font-bold flex items-center justify-center shrink-0">B</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">Men — bugun maktabga erta bordim.</span>
+                </div>
+                <span class="option-icon material-symbols-outlined text-title-md text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+
+              <button type="button" data-option="C" data-correct="false" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="duel-option-btn w-full p-4 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline border-b-4 hover:border-indigo-ai active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change flex items-center justify-between gap-gutter-md text-left">
+                <div class="flex items-center gap-gutter-md min-w-0">
+                  <span class="w-8 h-8 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md font-bold flex items-center justify-center shrink-0">C</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">O&#39;qish — ulg&#39;ayishning asosiy kaliti.</span>
+                </div>
+                <span class="option-icon material-symbols-outlined text-title-md text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+
+              <button type="button" data-option="D" data-correct="false" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="duel-option-btn w-full p-4 rounded-md bg-light-surface-container dark:bg-dark-surface-container border border-light-outline dark:border-dark-outline border-b-4 hover:border-indigo-ai active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change flex items-center justify-between gap-gutter-md text-left">
+                <div class="flex items-center gap-gutter-md min-w-0">
+                  <span class="w-8 h-8 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md font-bold flex items-center justify-center shrink-0">D</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">Besh karra besh — yigirma besh.</span>
+                </div>
+                <span class="option-icon material-symbols-outlined text-title-md text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+            </div>
+
+            <!-- Action Footer -->
+            <footer class="pt-2 flex flex-wrap items-center justify-between gap-gutter-md">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Tezkor tugmalar: [A] [B] [C] [D]
+              </span>
+              <button id="next-round-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-md bg-primary text-on-primary border-b-4 border-emerald-lip shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] hover:brightness-105 active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Keyingi raund →</span>
+              </button>
+            </footer>
+          </article>
+        </div>
+
+        <!-- Right Sidebar (4 Cols): Round Tracker, Quick Reactions, Matchmaking -->
+        <aside class="lg:col-span-4 flex flex-col gap-gutter-md">
+          <!-- Round History 2x5 Grid -->
+          <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Raundlar tarixi</h3>
+              <span class="font-mono text-mono-sm text-primary font-bold tabular-nums">3/3 aniq</span>
+            </div>
+            <div class="grid grid-cols-5 gap-gutter-xs">
+              <span class="h-10 rounded-md bg-primary text-on-primary font-mono text-mono-md font-bold flex items-center justify-center tabular-nums">1 ✓</span>
+              <span class="h-10 rounded-md bg-primary text-on-primary font-mono text-mono-md font-bold flex items-center justify-center tabular-nums">2 ✓</span>
+              <span class="h-10 rounded-md bg-primary text-on-primary font-mono text-mono-md font-bold flex items-center justify-center tabular-nums">3 ✓</span>
+              <span class="h-10 rounded-md bg-streak-amber text-on-streak ring-2 ring-streak-amber/60 font-mono text-mono-md font-bold flex items-center justify-center tabular-nums">4</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">5</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">6</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">7</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">8</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">9</span>
+              <span class="h-10 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline font-mono text-mono-md text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center tabular-nums">10</span>
+            </div>
+          </article>
+
+          <!-- Quick Live Reactions -->
+          <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface dark:text-dark-on-surface">Tezkor reaksiyalar</h3>
+              <span id="reaction-status" class="font-label text-label-sm text-indigo-ai font-semibold">Raqibga yuborish</span>
+            </div>
+            <div class="grid grid-cols-2 gap-gutter-xs">
+              <button type="button" class="reaction-btn px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline dark:border-dark-outline border-b-4 font-label text-label-md hover:border-streak-amber active:translate-y-0.5 transition-transform duration-state-change">🔥 Zo&#39;r!</button>
+              <button type="button" class="reaction-btn px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline dark:border-dark-outline border-b-4 font-label text-label-md hover:border-gold active:translate-y-0.5 transition-transform duration-state-change">⚡ Tez!</button>
+              <button type="button" class="reaction-btn px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline dark:border-dark-outline border-b-4 font-label text-label-md hover:border-primary active:translate-y-0.5 transition-transform duration-state-change">👏 Barakalla!</button>
+              <button type="button" class="reaction-btn px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline dark:border-dark-outline border-b-4 font-label text-label-md hover:border-indigo-ai active:translate-y-0.5 transition-transform duration-state-change">🎯 Aniq!</button>
+            </div>
+          </article>
+
+          <!-- Today's Duel Streak & New Match -->
+          <article class="p-5 rounded-2xl bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase">Bugungi g&#39;alabalar</p>
+                <p class="font-title text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">4 / 5 duel</p>
+              </div>
+              <span class="px-3 py-1 rounded-full bg-gold/15 text-gold font-label text-label-sm font-bold">+120 XP</span>
+            </div>
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-md bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline dark:border-dark-outline border-b-4 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high active:translate-y-0.5 active:border-b-2 transition-transform duration-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">🔄 Yangi raqib topish</span>
+            </button>
+          </article>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const htmlEl = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle-btn');
+      const themeIcon = document.getElementById('theme-icon');
+
+      function syncThemeIcon() {
+        if (themeIcon) {
+          themeIcon.textContent = htmlEl.classList.contains('dark') ? 'light_mode' : 'dark_mode';
+        }
+      }
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          htmlEl.classList.toggle('dark');
+          syncThemeIcon();
+        });
+      }
+      syncThemeIcon();
+
+      // Interactive Duel Answer Selection
+      const optionBtns = document.querySelectorAll('.duel-option-btn');
+      const playerScoreEl = document.getElementById('player-score');
+      const xpToastEl = document.getElementById('xp-toast');
+      const tugBarEl = document.getElementById('tug-bar-player');
+      let playerScore = 360;
+      let answered = false;
+
+      optionBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (answered) return;
+          answered = true;
+          const isCorrect = btn.getAttribute('data-correct') === 'true';
+          const icon = btn.querySelector('.option-icon');
+
+          if (isCorrect) {
+            btn.classList.add('border-primary', 'bg-primary/15');
+            if (icon) {
+              icon.textContent = 'check_circle';
+              icon.classList.add('text-primary');
+            }
+            playerScore += 40;
+            if (playerScoreEl) playerScoreEl.textContent = String(playerScore);
+            if (xpToastEl) xpToastEl.classList.remove('hidden');
+            if (tugBarEl) tugBarEl.style.width = '62%';
+          } else {
+            btn.classList.add('border-error', 'bg-error/15');
+            if (icon) {
+              icon.textContent = 'cancel';
+              icon.classList.add('text-error');
+            }
+          }
+        });
+      });
+
+      // Quick Reactions Feedback
+      const reactionStatus = document.getElementById('reaction-status');
+      document.querySelectorAll('.reaction-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (reactionStatus) {
+            reactionStatus.textContent = 'Yuborildi: ' + btn.textContent;
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
