@@ -434,43 +434,57 @@ def _tma_user_cache_key(user) -> str:
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def tma_tests_view(request: Request) -> Response:
-    """GET /api/telegram/tests/ — Available tests for TMA with access policy enforcement."""
+    """GET /api/telegram/tests/[?subject=uzbek|chemistry|biology|law|english] — All-subject TMA tests."""
     from django.core.cache import cache
     from django.db.models import Count
     from apps.tests.models import Test
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
     from apps.tests.views import visible_tests
 
     user = request.user
+    subject_filter = (request.query_params.get("subject") or "").strip().lower()
     cache_key = _tma_user_cache_key(user)
     tests_payload = cache.get(cache_key)
 
     if tests_payload is None:
         qs = visible_tests(
             Test.objects.filter(is_active=True)
-            .select_related("course")
+            .select_related("course", "rash_package")
             .annotate(total_questions=Count("questions", filter=Test.counted_questions_q())),
             user,
         ).order_by("-created_at")[:100]
 
-        tests_payload = [
-            {
-                "id": t.id,
-                "title": t.title,
-                "description": t.description,
-                "course": t.course.title if t.course else "",
-                "time_limit_minutes": t.time_limit_minutes,
-                "is_timed": bool(t.time_limit_minutes and t.time_limit_minutes > 0),
-                "assessment_category": t.assessment_category or "classroom_quiz",
-                "subject": t.subject,
-                "total_questions": t.total_questions,
-                "difficulty": t.difficulty,
-                "audience_mode": t.audience_mode,
-            }
-            for t in qs
-        ]
+        tests_payload = []
+        for t in qs:
+            english = is_english_assessment(t)
+            canon_subject = assessment_subject(t)
+            has_rash_pkg = (not english) and getattr(t, "rash_package", None) is not None
+            tests_payload.append(
+                {
+                    "id": t.id,
+                    "title": t.title,
+                    "description": t.description,
+                    "course": t.course.title if t.course else "",
+                    "time_limit_minutes": t.time_limit_minutes,
+                    "is_timed": bool(t.time_limit_minutes and t.time_limit_minutes > 0),
+                    "assessment_category": t.assessment_category or "classroom_quiz",
+                    "subject": canon_subject,
+                    "exam_type": t.exam_type,
+                    "is_english": english,
+                    "scoring_mode": "english_skill" if english else ("rasch" if has_rash_pkg else "standard"),
+                    "total_questions": t.total_questions,
+                    "difficulty": t.difficulty,
+                    "audience_mode": t.audience_mode,
+                }
+            )
         cache.set(cache_key, tests_payload, timeout=30)
 
-    return Response({"tests": tests_payload})
+    if subject_filter and subject_filter != "all":
+        filtered = [t for t in tests_payload if t.get("subject") == subject_filter]
+    else:
+        filtered = tests_payload
+
+    return Response({"tests": filtered})
 
 
 # -----------------------------------------------------------------------
@@ -481,35 +495,92 @@ def tma_tests_view(request: Request) -> Response:
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def tma_results_view(request: Request) -> Response:
-    """GET /api/telegram/results/ — User's recent results for TMA."""
+    """GET /api/telegram/results/[?subject=...] — All-subject TMA result cards (Rasch vs English skill)."""
+    from django.db.models import Prefetch
     from apps.results.models import Result
+    from apps.tests.models import RashResultRevision
+    from apps.tests.rasch_core import resolve_scoring_state
+    from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter, is_english_assessment
+    from apps.tests.rash_results import assessment_payload
 
-    results = (
-        Result.objects.filter(student=request.user)
-        .select_related("test", "course")
-        .order_by("-calculated_at")[:20]
+    subject_filter = (request.query_params.get("subject") or "").strip().lower()
+    revisions_prefetch = Prefetch(
+        "rash_revisions",
+        queryset=RashResultRevision.objects.select_related("calibration").order_by("-number", "-pk"),
+        to_attr="ordered_rash_revisions",
     )
+    qs = (
+        Result.objects.filter(
+            student=request.user,
+            attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
+        )
+        .select_related("test", "course", "attempt")
+        .prefetch_related(revisions_prefetch)
+        .order_by("-calculated_at")
+    )
+    if subject_filter and subject_filter != "all":
+        qs = qs.filter(assessment_subject_filter(subject_filter, "test__"))
+    results = list(qs[:20])
 
-    return Response(
-        {
-            "results": [
-                {
-                    "id": r.id,
-                    "is_rash": r.scoring_version.startswith("rash:"),
-                    "test_title": r.test.title if r.test else "",
-                    "course_title": r.course.title if r.course else "",
-                    "percentage": r.percentage,
-                    "is_passed": r.is_passed,
-                    "correct_answers": r.correct_answers,
-                    "total_questions": r.total_questions,
-                    "calculated_at": r.calculated_at.isoformat()
-                    if r.calculated_at
-                    else None,
-                }
-                for r in results
-            ],
-        }
-    )
+    payload = []
+    for r in results:
+        test_obj = r.test
+        english = bool(test_obj and is_english_assessment(test_obj))
+        canon_subject = assessment_subject(test_obj) if test_obj else ""
+        revs = getattr(r, "ordered_rash_revisions", [])
+        latest_rev = None if english else (revs[0] if revs else None)
+        is_rash = (not english) and (r.scoring_version.startswith("rash:") or latest_rev is not None)
+
+        if english:
+            scoring_state = None
+            rash_assessment = None
+            att = r.attempt
+            english_skills = {
+                "band_score": float(att.band_score) if (att and att.band_score is not None) else None,
+                "cefr_level": (att.cefr_level or "") if att else "",
+                "section_scores": dict(att.section_scores or {}) if att else {},
+            }
+            card_type = "english_skill"
+        else:
+            if latest_rev is not None:
+                scoring_state = resolve_scoring_state(
+                    scoring_tier=latest_rev.scoring_tier or "",
+                    official_national_equivalence=bool(latest_rev.official_national_equivalence),
+                )
+            else:
+                scoring_state = resolve_scoring_state(
+                    rasch_mode=r.rasch_mode or "",
+                    official_national_equivalence=False,
+                    has_rasch_score=bool(float(r.rasch_score or 0) > 0),
+                )
+            rash_assessment = assessment_payload(latest_rev)
+            english_skills = None
+            card_type = "rash" if is_rash else "standard"
+
+        payload.append(
+            {
+                "id": r.id,
+                "attempt_id": r.attempt_id,
+                "subject": canon_subject,
+                "is_english": english,
+                "is_rash": is_rash,
+                "result_card_type": card_type,
+                "grading_status": r.grading_status,
+                "scoring_state": scoring_state,
+                "rash_assessment": rash_assessment,
+                "english_skills": english_skills,
+                "test_title": test_obj.title if test_obj else "",
+                "course_title": r.course.title if r.course else "",
+                "percentage": r.percentage,
+                "is_passed": r.is_passed,
+                "correct_answers": r.correct_answers,
+                "total_questions": r.total_questions,
+                "calculated_at": r.calculated_at.isoformat() if r.calculated_at else None,
+            }
+        )
+
+    return Response({"results": payload})
 
 
 # -----------------------------------------------------------------------

@@ -1359,14 +1359,18 @@ RASH_OUTBOX_EVENTS = (
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def panel_rash_telegram_outbox_view(request):
-    """Admin diagnostics for RASH Telegram outbox delivery state, errors, and retry status."""
+    """Admin diagnostics for Telegram outbox delivery state, errors, and retry status."""
+    from apps.notifications.outbox import outbox_enabled
+
     if not _require_superuser(request.user):
         return Response(status=403)
     status_filter = str(request.query_params.get("status") or "").strip().lower()
     event_filter = str(request.query_params.get("event") or "").strip().lower()
+    scope = str(request.query_params.get("scope") or "rash").strip().lower()
 
-    base = OutboxMessage.objects.filter(event__in=RASH_OUTBOX_EVENTS)
+    base = OutboxMessage.objects.all() if scope == "all" else OutboxMessage.objects.filter(event__in=RASH_OUTBOX_EVENTS)
     counts = dict(base.values_list("status").annotate(n=Count("pk")))
+    counts_by_event = dict(base.values_list("event").annotate(n=Count("pk")))
 
     qs = base.select_related("recipient").order_by("-created_at", "-pk")
     if status_filter:
@@ -1393,16 +1397,26 @@ def panel_rash_telegram_outbox_view(request):
         }
         for m in qs[:100]
     ]
-    return Response({"counts_by_status": counts, "results": rows})
+    return Response({
+        "outbox_enabled": outbox_enabled(),
+        "scope": scope,
+        "counts_by_status": counts,
+        "counts_by_event": counts_by_event,
+        "results": rows,
+    })
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
-    """Safely re-queue a failed/dead/suppressed RASH outbox message for worker delivery."""
+    """Safely re-queue a failed/dead/suppressed Telegram outbox message for worker delivery."""
     if not _require_superuser(request.user):
         return Response(status=403)
-    msg = get_object_or_404(OutboxMessage, pk=msg_id, event__in=RASH_OUTBOX_EVENTS)
+    scope = str(request.query_params.get("scope") or request.data.get("scope") or "rash").strip().lower()
+    if scope == "all":
+        msg = get_object_or_404(OutboxMessage, pk=msg_id)
+    else:
+        msg = get_object_or_404(OutboxMessage, pk=msg_id, event__in=RASH_OUTBOX_EVENTS)
     if msg.status == OutboxMessage.Status.SENT:
         return Response({"code": "already_sent", "detail": "Xabar allaqachon yuborilgan."}, status=409)
     now = timezone.now()
@@ -1418,7 +1432,7 @@ def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
         subject_id=msg.pk,
         action="rash.telegram_outbox_retry",
         reason=str(request.data.get("reason") or "Manual admin retry")[:500],
-        details={"event": msg.event, "dedup_key": msg.dedup_key},
+        details={"event": msg.event, "dedup_key": msg.dedup_key, "scope": scope},
     )
     return Response({
         "id": msg.pk,

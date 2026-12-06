@@ -16,6 +16,21 @@ TEXT: dict[str, dict[str, str]] = {
         "ru": "Завершили: {completed}/{total} · Средний первичный балл: {average}",
         "en": "Completed: {completed}/{total} · Average raw score: {average}",
     },
+    "english_group_summary": {
+        "uz": "Yakunlaganlar: {completed}/{total} · O‘rtacha foiz: {average}%",
+        "ru": "Завершили: {completed}/{total} · Средний процент: {average}%",
+        "en": "Completed: {completed}/{total} · Average score: {average}%",
+    },
+    "english_group_avg_band": {
+        "uz": "O‘rtacha IELTS/CEFR band: {band}",
+        "ru": "Средний балл IELTS/CEFR: {band}",
+        "en": "Average IELTS/CEFR band: {band}",
+    },
+    "group_privacy_footer": {
+        "uz": "🔒 Shaxsiy baholar va xatolar faqat o‘quvchining shaxsiy kabinetida ko‘rsatiladi.",
+        "ru": "🔒 Личные оценки и ошибки доступны только в личном кабинете ученика.",
+        "en": "🔒 Individual grades and question mistakes remain private in each student's account.",
+    },
     "rash_submitted": {"uz": "RASH sinovi topshirildi", "ru": "Пробный экзамен RASH завершён", "en": "RASH mock submitted"},
     "rash_review_required": {"uz": "RASH essesini tekshirish kerak", "ru": "Эссе RASH ожидает проверки", "en": "RASH essay review pending"},
     "rash_review_rejected": {"uz": "Tashqi esse bahosi tasdiqlanmadi", "ru": "Внешняя оценка эссе отклонена", "en": "External essay score rejected"},

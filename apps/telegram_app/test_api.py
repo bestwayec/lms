@@ -540,6 +540,7 @@ def tma_test_submit_view(request, test_id: int) -> JsonResponse:
 
     # Award idempotent educational XP only for verified, non-preview, graded attempts
     award_attempt_completion_xp(user, outcome.attempt_id, outcome)
+    card_meta = _tma_result_card_meta(attempt, result)
 
     return JsonResponse(
         {
@@ -551,8 +552,68 @@ def tma_test_submit_view(request, test_id: int) -> JsonResponse:
             "total_questions": result.total_questions if result else 0,
             "score": str(result.score) if result else "0",
             "max_score": str(result.max_score) if result else "0",
+            **card_meta,
         }
     )
+
+
+def _tma_result_card_meta(attempt, result) -> dict:
+    """Build distinct all-subject TMA result card metadata (Rasch vs English skills)."""
+    from apps.tests.rasch_core import resolve_scoring_state
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+    from apps.tests.rash_results import assessment_payload
+
+    test_obj = attempt.test
+    english = is_english_assessment(test_obj)
+    canon_subject = assessment_subject(test_obj)
+    if english:
+        return {
+            "subject": canon_subject,
+            "is_english": True,
+            "is_rash": False,
+            "result_card_type": "english_skill",
+            "grading_status": result.grading_status if result else "graded",
+            "scoring_state": None,
+            "rash_assessment": None,
+            "english_skills": {
+                "band_score": float(attempt.band_score) if attempt.band_score is not None else None,
+                "cefr_level": attempt.cefr_level or "",
+                "section_scores": dict(attempt.section_scores or {}),
+            },
+        }
+    latest_rev = (
+        result.rash_revisions.select_related("calibration").order_by("-number", "-pk").first()
+        if result is not None
+        else None
+    )
+    is_rash = bool(
+        (result is not None and result.scoring_version.startswith("rash:"))
+        or latest_rev is not None
+    )
+    if latest_rev is not None:
+        scoring_state = resolve_scoring_state(
+            scoring_tier=latest_rev.scoring_tier or "",
+            official_national_equivalence=bool(latest_rev.official_national_equivalence),
+        )
+    else:
+        scoring_state = resolve_scoring_state(
+            rasch_mode=(result.rasch_mode if result else attempt.rasch_mode) or "",
+            official_national_equivalence=False,
+            has_rasch_score=bool(
+                (result is not None and float(result.rasch_score or 0) > 0)
+                or float(attempt.rasch_score or 0) > 0
+            ),
+        )
+    return {
+        "subject": canon_subject,
+        "is_english": False,
+        "is_rash": is_rash,
+        "result_card_type": "rash" if is_rash else "standard",
+        "grading_status": result.grading_status if result else "graded",
+        "scoring_state": scoring_state,
+        "rash_assessment": assessment_payload(latest_rev),
+        "english_skills": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -572,12 +633,12 @@ def tma_attempt_result_view(request, attempt_id: int) -> JsonResponse:
     if err_resp is not None:
         return err_resp
 
-    from apps.tests.models import TestAttempt
+    from apps.tests.models import StudentAnswer, TestAttempt
 
     try:
-        attempt = TestAttempt.objects.get(
-            id=attempt_id,
-            student=user,
+        attempt = (
+            TestAttempt.objects.select_related("test")
+            .get(id=attempt_id, student=user, voided_at__isnull=True)
         )
     except TestAttempt.DoesNotExist:
         return JsonResponse({"error": "Attempt topilmadi"}, status=404)
@@ -590,21 +651,17 @@ def tma_attempt_result_view(request, attempt_id: int) -> JsonResponse:
     # This endpoint is for the taking student, never a staff review surface.
     reveal_answers = attempt.test.show_results_immediately
 
-    # Get question details
-    questions = attempt.test.questions.prefetch_related("choices").order_by("position")
+    # Prefetch all questions, choices, and student answers in bounded queries (zero N+1)
+    questions = list(attempt.test.questions.prefetch_related("choices").order_by("position"))
+    answers_by_qid = {
+        sa.question_id: sa
+        for sa in StudentAnswer.objects.filter(attempt=attempt).prefetch_related("selected_choices")
+    }
     question_details = []
     for q in questions:
-        try:
-            from apps.tests.models import StudentAnswer
-
-            sa = StudentAnswer.objects.filter(attempt=attempt, question=q).first()
-            selected_ids = (
-                set(sa.selected_choices.values_list("id", flat=True)) if sa else set()
-            )
-            is_correct = sa.is_correct if sa else None
-        except Exception:
-            selected_ids = set()
-            is_correct = None
+        sa = answers_by_qid.get(q.pk)
+        selected_ids = {c.id for c in sa.selected_choices.all()} if sa else set()
+        is_correct = sa.is_correct if sa else None
 
         choices = []
         for c in q.choices.all():
@@ -647,6 +704,7 @@ def tma_attempt_result_view(request, attempt_id: int) -> JsonResponse:
             }
         )
 
+    card_meta = _tma_result_card_meta(attempt, result)
     return JsonResponse(
         {
             "result_id": result.id,
@@ -658,6 +716,7 @@ def tma_attempt_result_view(request, attempt_id: int) -> JsonResponse:
             "score": str(result.score),
             "max_score": str(result.max_score),
             "time_taken_seconds": result.time_taken_seconds,
+            **card_meta,
             "question_details": question_details,
         }
     )

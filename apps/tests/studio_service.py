@@ -1405,10 +1405,10 @@ def item_analysis(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
             }
         )
 
-    # Count assigned students from all homework for this test
-    from apps.courses.models import Homework
+    # Count assigned students from all homework for this test (batched — zero N+1)
+    from apps.courses.models import Homework, StudentGroup
 
-    assigned_hws = Homework.objects.filter(test=test).select_related("group")
+    assigned_hws = Homework.objects.filter(test=test)
     if managed_rash:
         from django.db.models import Q
 
@@ -1417,12 +1417,14 @@ def item_analysis(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
             assigned_hws = assigned_hws.filter(group=group)
         if teacher is not None:
             assigned_hws = assigned_hws.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
-    assigned_students_set: set[int] = set()
-    for h in assigned_hws:
-        if h.group:
-            assigned_students_set.update(h.group.students.values_list("id", flat=True))
-        if h.student_id:
-            assigned_students_set.add(h.student_id)
+    hw_pairs = list(assigned_hws.values_list("group_id", "student_id"))
+    assigned_students_set: set[int] = {sid for _, sid in hw_pairs if sid}
+    hw_group_ids = {gid for gid, _ in hw_pairs if gid}
+    if hw_group_ids:
+        assigned_students_set.update(
+            StudentGroup.students.through.objects.filter(studentgroup_id__in=hw_group_ids)
+            .values_list("user_id", flat=True)
+        )
     total_assigned = len(assigned_students_set) if assigned_students_set else n
     submitted_count = n
     unsubmitted_count = max(0, total_assigned - submitted_count)

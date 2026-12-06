@@ -383,56 +383,115 @@ class TelegramService:
         attempt: Any = None,
         subject: str | None = None,
         dedup_key: str = "",
+        lang: str | None = None,
     ) -> dict[str, Any]:
         """
-        Test natijasi haqida xabar yuborish.
+        Test natijasi haqida xabar yuborish (UZ/RU/EN, Rasch vs English skill-distinct).
 
-        Xabar formati:
-            Tabriklaymiz, Jasur! 🎉
-            Siz "Django Quiz 1" testidan 90% oldingiz. ✅
-            Ball: 9/10
-            Status: O'tdi ✅
-
-        Args:
-            chat_id: Telegram chat ID.
-            student_name: O'quvchi ismi.
-            test_title: Test nomi.
-            percentage: Foiz (0-100).
-            is_passed: O'tdimi?
-            score: Ball (format: "9.00").
-            max_score: Maks ball (format: "10.00").
-            recipient: User instance (NotificationLog uchun).
-            attempt: TestAttempt instance (NotificationLog uchun).
-            subject: Optional explicit subject override.
-
-        Returns:
-            {"success": bool, "message_id": int|None, "error": str|None}
+        Preserves Phase 2C NotificationLog.dedup_key idempotency.
         """
-        from apps.tests.rash_architecture import assessment_subject
+        from apps.notifications.card_i18n import lang_of
+        from apps.tests.rash_architecture import assessment_subject, is_english_assessment
         from apps.tests.rash_subjects import subject_telegram_header
 
-        resolved_subject = subject
-        if not resolved_subject:
-            test_obj = getattr(attempt, "test", None)
-            resolved_subject = assessment_subject(test_obj) if test_obj is not None else ""
+        test_obj = getattr(attempt, "test", None)
+        resolved_subject = subject or (assessment_subject(test_obj) if test_obj is not None else "")
+        english = (
+            is_english_assessment(test_obj)
+            if test_obj is not None
+            else (str(resolved_subject or "").strip().lower() == "english")
+        )
+        eff_lang = (lang or (lang_of(recipient) if recipient is not None else "uz") or "uz").lower()[:2]
+        if eff_lang not in ("uz", "ru", "en"):
+            eff_lang = "uz"
+
+        labels = {
+            "uz": {
+                "pass": "O'tdi",
+                "fail": "O'tmadi",
+                "greet_pass": "Tabriklaymiz",
+                "greet_fail": "Afsuski",
+                "test": "Test",
+                "score": "Ball",
+                "pct": "Foiz",
+                "status": "Status",
+                "band": "IELTS Band",
+                "cefr": "CEFR darajasi",
+                "skills": "Ko'nikmalar",
+                "cert": "🏆 Sertifikatingiz tayyorlanmoqda!",
+                "retry": "📚 Keyingi safar yaxshiroq tayyorlang!",
+            },
+            "ru": {
+                "pass": "Сдан",
+                "fail": "Не сдан",
+                "greet_pass": "Поздравляем",
+                "greet_fail": "К сожалению",
+                "test": "Тест",
+                "score": "Баллы",
+                "pct": "Процент",
+                "status": "Статус",
+                "band": "IELTS Band",
+                "cefr": "Уровень CEFR",
+                "skills": "Навыки",
+                "cert": "🏆 Ваш сертификат готовится!",
+                "retry": "📚 Попробуйте ещё раз после подготовки!",
+            },
+            "en": {
+                "pass": "Passed",
+                "fail": "Not passed",
+                "greet_pass": "Congratulations",
+                "greet_fail": "Keep practicing",
+                "test": "Test",
+                "score": "Score",
+                "pct": "Percentage",
+                "status": "Status",
+                "band": "IELTS Band",
+                "cefr": "CEFR Level",
+                "skills": "Skills",
+                "cert": "🏆 Your certificate is being prepared!",
+                "retry": "📚 Review your mistakes and try again!",
+            },
+        }[eff_lang]
 
         status_emoji = "✅" if is_passed else "❌"
-        status_text = "O'tdi" if is_passed else "O'tmadi"
-        greeting = "Tabriklaymiz" if is_passed else "Afsuski"
+        status_text = labels["pass"] if is_passed else labels["fail"]
+        greeting = labels["greet_pass"] if is_passed else labels["greet_fail"]
 
-        text = (
-            f"{subject_telegram_header(resolved_subject)}\n\n"
-            f"{greeting}, *{student_name}*!\n\n"
-            f"📝 Test: *{test_title}*\n"
-            f"📊 Ball: *{score}/{max_score}*\n"
-            f"📈 Foiz: *{percentage:.1f}%*\n"
-            f"📋 Status: {status_text} {status_emoji}\n\n"
+        header = (
+            "🇬🇧 *English Assessment Result*"
+            if (english and eff_lang == "en")
+            else ("🇬🇧 *Результат теста по английскому*" if (english and eff_lang == "ru") else subject_telegram_header(resolved_subject))
         )
 
-        if is_passed:
-            text += "🏆 Sertifikatingiz tayyorlanmoqda!"
-        else:
-            text += "📚 Keyingi safar yaxshiroq tayyorlang!"
+        lines = [
+            header,
+            "",
+            f"{greeting}, *{student_name}*!",
+            "",
+            f"📝 {labels['test']}: *{test_title}*",
+            f"📊 {labels['score']}: *{score}/{max_score}*",
+            f"📈 {labels['pct']}: *{percentage:.1f}%*",
+        ]
+        if english and attempt is not None:
+            if getattr(attempt, "band_score", None) is not None:
+                lines.append(f"🎯 {labels['band']}: *{attempt.band_score}*")
+            if getattr(attempt, "cefr_level", ""):
+                lines.append(f"🏅 {labels['cefr']}: *{attempt.cefr_level}*")
+            sec = getattr(attempt, "section_scores", None) or {}
+            if isinstance(sec, dict) and sec:
+                skill_parts = []
+                for sk, sv in sorted(sec.items()):
+                    val = sv.get("band") if isinstance(sv, dict) and sv.get("band") is not None else (
+                        sv.get("percentage") if isinstance(sv, dict) else sv
+                    )
+                    if val is not None:
+                        skill_parts.append(f"{sk}: {val}")
+                if skill_parts:
+                    lines.append(f"🧭 {labels['skills']}: " + ", ".join(skill_parts))
+        lines.append(f"📋 {labels['status']}: {status_text} {status_emoji}")
+        lines.append("")
+        lines.append(labels["cert"] if is_passed else labels["retry"])
+        text = "\n".join(lines)
 
         effective_dedup = (
             dedup_key

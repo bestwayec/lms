@@ -40,7 +40,8 @@ def learning_overview_view(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def review_due_view(request):
-    subject = _subject(request)
+    raw_subject = (request.GET.get("subject") or "").strip().lower()
+    subject = "" if raw_subject == "all" else _subject(request)
     svc.sync_review_cards(request.user, subject)
     return Response({"results": svc.due_cards(request.user, subject)})
 

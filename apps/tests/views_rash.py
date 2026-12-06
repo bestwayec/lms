@@ -221,7 +221,14 @@ def group_summary_view(request, assignment_id):
             request.user,
             include_topics=bool(request.data.get("include_topics", True)),
             include_pending=bool(request.data.get("include_pending", True)),
+            share_mode=str(request.data.get("share_mode") or "aggregate").strip().lower(),
+            include_individual_grades=bool(request.data.get("include_individual_grades", False)),
+            include_mistakes=bool(request.data.get("include_mistakes", False)),
+            language=request.data.get("language"),
+            allow_all_subjects=bool(request.data.get("allow_all_subjects", False)),
         )
+    except PermissionError as exc:
+        return Response({"code": "group_privacy_blocked", "detail": str(exc)}, status=403)
     except ValueError:
         return Response({"code": "rash_group_summary_unavailable"}, status=409)
     return Response({"queued": queued is not None}, status=202)

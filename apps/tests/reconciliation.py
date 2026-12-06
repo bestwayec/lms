@@ -74,7 +74,7 @@ def reconcile_academic_change(
     from apps.accounts.models import EducationalXPEvent, Profile
     from apps.courses.models import HomeworkSubmission, StudentGroup
     from apps.results.models import Certificate, Result
-    from apps.tests.learning_service import ENGLISH_EXAM_TYPES, released_answers
+    from apps.tests.learning_service import released_answers
     from apps.tests.models import (
         Question,
         RashCalibration,
@@ -275,10 +275,9 @@ def reconcile_academic_change(
     review_cards_removed = 0
     review_cards_created = 0
     if sids and tids:
-        test_meta = {
-            row["pk"]: (row["subject"], row["exam_type"])
-            for row in Test.objects.filter(pk__in=tids).values("pk", "subject", "exam_type")
-        }
+        from apps.tests.rash_architecture import assessment_subject
+
+        tests_by_id = {t.pk: t for t in Test.objects.filter(pk__in=tids)}
         q_to_test = dict(
             Question.objects.filter(test_id__in=tids).values_list("pk", "test_id")
         )
@@ -305,8 +304,8 @@ def reconcile_academic_change(
                     if missing_qids:
                         new_cards = []
                         for qid in missing_qids:
-                            subj, exam_type = test_meta.get(q_to_test[qid], ("uzbek", "standard"))
-                            card_subject = "english" if exam_type in ENGLISH_EXAM_TYPES else subj
+                            test_obj = tests_by_id.get(q_to_test[qid])
+                            card_subject = assessment_subject(test_obj) if test_obj is not None else "uzbek"
                             new_cards.append(
                                 ReviewCard(
                                     student_id=sid,

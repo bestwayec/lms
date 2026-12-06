@@ -881,14 +881,20 @@ async def group_results_leaderboard_command(update: Update, context: ContextType
         if not actor or not (is_platform_admin(actor) or (actor.role == "teacher" and group.teacher_id == actor.id)):
             return "forbidden", None
 
+        from apps.tests.rash_architecture import is_english_assessment
+
         students = list(group.students.filter(is_active=True))
         st_ids = [s.id for s in students]
 
         results = (
-            Result.objects.filter(student_id__in=st_ids)
+            Result.objects.filter(
+                student_id__in=st_ids,
+                attempt__is_preview=False,
+                attempt__voided_at__isnull=True,
+            )
             .filter(Q(test__assigned_group=group) | Q(test__homework_assignments__group=group))
             .distinct()
-            .select_related("student")
+            .select_related("student", "test", "attempt")
             .order_by("-percentage")
         )
 
@@ -900,7 +906,16 @@ async def group_results_leaderboard_command(update: Update, context: ContextType
             seen_students.add(r.student_id)
             uname = r.student.get_full_name() or r.student.email
             pct = round(float(r.percentage or 0), 1)
-            grd = calculate_bmb_grade(pct)["grade"]
+            if r.test_id and is_english_assessment(r.test):
+                att = r.attempt
+                if att and att.band_score is not None:
+                    grd = f"Band {att.band_score}"
+                elif att and att.cefr_level:
+                    grd = att.cefr_level
+                else:
+                    grd = "English"
+            else:
+                grd = calculate_bmb_grade(pct)["grade"]
             board.append({"name": uname, "score": pct, "grade": grd})
 
         avg_pct = 0.0
@@ -934,17 +949,17 @@ async def group_results_leaderboard_command(update: Update, context: ContextType
     actor = update.effective_user
     result, stats = await _run_db(_calc_group_stats, chat.id, actor.id if actor else None)
     if result == "unbound":
-        await _send_group_reply(update, context, "Bu guruh LMS guruhiga bog'lanmagan.")
+        await _send_group_reply(update, context, bt("group_leaderboard_unbound"))
         return
     if result != "ok":
-        await _send_group_reply(update, context, "Bu batafsil hisobot faqat guruhning tasdiqlangan ustoziga shaxsiy yuboriladi.")
+        await _send_group_reply(update, context, bt("group_leaderboard_forbidden"))
         return
 
     medals = ["🥇 1.", "🥈 2.", "🥉 3.", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
     rows = []
     for i, item in enumerate(stats["board"]):
         prefix = medals[i] if i < len(medals) else f"{i + 1}."
-        rows.append(f"{prefix} {escape(item['name'])} — <b>{item['score']} ball</b> ({item['grade']})")
+        rows.append(f"{prefix} {escape(item['name'])} — <b>{item['score']}%</b> ({escape(str(item['grade']))})")
 
     leaderboard_content = "\n".join(rows) if rows else "<i>Hozircha test topshirganlar yo'q</i>"
     b_name = stats.get("branch_name", "Grand Education Bosh Filiali")
@@ -960,10 +975,10 @@ async def group_results_leaderboard_command(update: Update, context: ContextType
 
     try:
         await context.bot.send_message(chat_id=actor.id, text=text, parse_mode=ParseMode.HTML)
-        await _send_group_reply(update, context, "📊 Batafsil hisobot ustozning shaxsiy chatiga yuborildi.")
+        await _send_group_reply(update, context, bt("group_leaderboard_sent_privately"))
     except Exception:
         logger.exception("Could not send group leaderboard privately")
-        await _send_group_reply(update, context, "Hisobotni olish uchun bot bilan shaxsiy suhbatni boshlang.")
+        await _send_group_reply(update, context, bt("group_leaderboard_dm_required"))
 
 
 cmd_reyting = group_results_leaderboard_command

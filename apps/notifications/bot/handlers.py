@@ -513,6 +513,8 @@ async def _reply_account_state(update: Update, state: str) -> None:
 
 async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Handle /start command — welcome + auto-link + auth token support + RBAC onboarding."""
+    from .bot_i18n import bt
+
     args = list(context.args) if getattr(context, "args", None) else []
     if (
         not args
@@ -779,9 +781,9 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             except Exception as exc:
                 logger.warning("Bot group join failed: %s", exc)
 
-    # --- Test deep-link flow: /start test_<id> ---
-    if args and args[0].startswith("test_"):
-        test_id_str = args[0].removeprefix("test_")
+    # --- Exam / Test deep-link flow: /start test_<id> or /start exam_<id> ---
+    if args and (args[0].startswith("test_") or args[0].startswith("exam_")):
+        test_id_str = args[0].split("_", 1)[1]
         test_obj = None
         if test_id_str.isdigit():
             from apps.tests.models import Test
@@ -801,26 +803,114 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         if test_obj:
             q_count = await _run_db(lambda: test_obj.questions.count())
             subject_label = await _run_db(lambda: test_obj.get_subject_display())
+            duration = (
+                bt("deep_link_minutes", minutes=test_obj.time_limit_minutes)
+                if test_obj.has_time_limit
+                else bt("deep_link_unlimited")
+            )
             await update.message.reply_text(
-                f"📝 <b>{html.escape(test_obj.title)}</b>\n\n"
-                f"📚 Fan: <b>{html.escape(str(subject_label))}</b>\n"
-                f"❓ Savollar soni: <b>{q_count} ta</b>\n"
-                f"⏱ Ajratilgan vaqt: <b>{(str(test_obj.time_limit_minutes) + ' daqiqa') if test_obj.has_time_limit else 'cheklanmagan'}</b>\n\n"
-                f"Testni boshlash uchun quyidagi tugmani bosing:",
+                bt(
+                    "deep_link_test_prompt",
+                    title=html.escape(test_obj.title),
+                    subject=html.escape(str(subject_label)),
+                    count=q_count,
+                    duration=html.escape(duration),
+                ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
                     [
                         InlineKeyboardButton(
-                            "⚡️ Testni Telegramda boshlash",
+                            bt("deep_link_test_open"),
                             web_app=WebAppInfo(url=f"{_site_url()}/tma/?test={test_obj.id}"),
                         )
                     ]
                 ]),
             )
             return
-        await update.message.reply_text(
-            "ℹ️ Havoladagi test topilmadi yoki sizga ochiq emas. Asosiy menyu ochiladi."
-        )
+        await update.message.reply_text(bt("deep_link_test_not_found"))
+
+    # --- Homework deep-link flow: /start hw_<id> or /start homework_<id> ---
+    if args and (args[0].startswith("hw_") or args[0].startswith("homework_")):
+        hw_id_str = args[0].split("_", 1)[1]
+        hw_obj = None
+        if hw_id_str.isdigit():
+            from apps.courses.homework_service import _is_current_recipient
+            from apps.courses.models import Homework
+
+            tg_sender = update.effective_user
+            viewer = None
+            if tg_sender and await _run_db(_start_account_state, tg_sender.id) == "ok":
+                viewer = await _get_or_create_user_async(update)
+
+            def _load_hw():
+                if viewer is None:
+                    return None
+                hw = Homework.objects.select_related("test", "group").filter(
+                    id=int(hw_id_str), status=Homework.Status.ACTIVE,
+                ).first()
+                if hw is None:
+                    return None
+                if _is_current_recipient(hw, viewer) or (hw.group_id and hw.group.teacher_id == viewer.pk):
+                    return hw
+                return None
+
+            hw_obj = await _run_db(_load_hw)
+        if hw_obj:
+            due_str = hw_obj.due_date.strftime("%d.%m.%Y %H:%M") if hw_obj.due_date else "—"
+            target_url = f"{_site_url()}/tma/?test={hw_obj.test_id}" if hw_obj.test_id else f"{_site_url()}/tma/"
+            await update.message.reply_text(
+                bt("deep_link_hw_prompt", title=html.escape(hw_obj.title), due=html.escape(due_str)),
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton(bt("deep_link_hw_open"), web_app=WebAppInfo(url=target_url))
+                ]]),
+            )
+            return
+        await update.message.reply_text(bt("deep_link_hw_not_found"))
+        return
+
+    # --- Essay assignment / topic deep-link flow: /start essay_<id> ---
+    if args and args[0].startswith("essay_"):
+        essay_id_str = args[0].removeprefix("essay_")
+        essay_info = None
+        if essay_id_str.isdigit():
+            from apps.essays.models import EssayAssignment, EssayTopic
+
+            tg_sender = update.effective_user
+            viewer = None
+            if tg_sender and await _run_db(_start_account_state, tg_sender.id) == "ok":
+                viewer = await _get_or_create_user_async(update)
+
+            def _load_essay():
+                eid = int(essay_id_str)
+                if viewer is not None:
+                    assign = EssayAssignment.objects.select_related("topic", "group").filter(pk=eid).first()
+                    if assign and assign.group_id and (
+                        assign.group.teacher_id == viewer.pk
+                        or assign.group.students.filter(pk=viewer.pk).exists()
+                    ):
+                        return (assign.topic.title if assign.topic_id else f"#{assign.pk}", assign.topic_id or eid)
+                topic = EssayTopic.objects.filter(pk=eid, is_active=True).first()
+                if topic:
+                    return (topic.title, topic.pk)
+                return None
+
+            essay_info = await _run_db(_load_essay)
+        if essay_info:
+            e_title, e_topic_id = essay_info
+            await update.message.reply_text(
+                bt("deep_link_essay_prompt", title=html.escape(e_title)),
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[
+                    InlineKeyboardButton(
+                        bt("deep_link_essay_open"),
+                        web_app=WebAppInfo(url=f"{_site_url()}/tma/?essay={e_topic_id}"),
+                    )
+                ]]),
+            )
+            return
+        await update.message.reply_text(bt("deep_link_essay_not_found"))
+        return
 
     # --- Referral deep-link flow: /start ref_<code> ---
     if args and args[0].startswith("ref_"):
