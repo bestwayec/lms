@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from apps.tests.rash_policy import normalize_short_answer
+from apps.tests.rash_policy import APOSTROPHES, normalize_short_answer
 
 _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 _SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
@@ -127,11 +127,11 @@ def normalize_uzbek_answer(text: Any) -> str:
 
 
 def normalize_chemistry_answer(text: Any, *, case_sensitive: bool = False) -> str:
-    """Normalize chemical formulas, reaction equations, ionic charges, and numeric values."""
+    """Normalize chemical formulas, reaction equations, ionic charges, apostrophes, and numeric values."""
     s = unicodedata.normalize("NFC", str(text or "")).strip()
     if not s:
         return ""
-    s = s.translate(_SUBSCRIPTS).translate(_SUPERSCRIPTS)
+    s = s.translate(_SUBSCRIPTS).translate(_SUPERSCRIPTS).translate(APOSTROPHES)
     # Collapse LaTeX braces/commands commonly seen in chemical formulas: H_{2}O -> H2O, ^{3+} -> 3+
     s = re.sub(r"\\rightarrow|\\longrightarrow|\\to", "->", s)
     s = re.sub(r"\\rightleftharpoons|\\leftrightharpoons", "<->", s)
@@ -151,7 +151,7 @@ def normalize_chemistry_answer(text: Any, *, case_sensitive: bool = False) -> st
     s = re.sub(r"\s*\+\s*", "+", s)
     s = re.sub(r"(?<=\d),(?=\d)", ".", s)
     s = " ".join(s.split())
-    return s if case_sensitive else s.lower()
+    return s if case_sensitive else s.casefold()
 
 
 def normalize_biology_answer(text: Any, *, case_sensitive: bool = False) -> str:
