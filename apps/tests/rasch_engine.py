@@ -1,7 +1,12 @@
 """
-apps/tests/services/rasch_engine.py
+apps/tests/rasch_engine.py
 
-Continuous 1PL Rasch IRT (Item Response Theory) Scoring Engine.
+Legacy Experimental Dynamic Weighted Practice Scoring Engine (``EXPERIMENTAL_DYNAMIC_WEIGHTED``).
+
+NOTE: This module implements heuristic online difficulty-weighted practice scoring,
+NOT full 1PL JMLE Rasch estimation or official UZBMB/Milliy Sertifikat equivalence.
+Genuine 1PL Rasch / PCM mathematics live in ``apps/tests/rasch_core.py``, and
+governed calibration/scoring live in ``rash_calibration.py`` and ``rash_results.py``.
 
 Calculates:
 1. Laplace-smoothed correct probability:
@@ -13,19 +18,17 @@ Calculates:
    beta_i = ln((1 - P_i) / P_i)
    Positive when hard (few students correct), negative when easy (most students correct).
 
-3. Continuous Dynamic Weight (W_i):
+3. Dynamic Weight (W_i):
    W_i = clamp(B * exp(k * beta_i), min_weight, max_weight)
    where B = baseline points (default 2.0), k = sensitivity coefficient (default 0.40).
-   Hard questions scale up to 3.0 - 10.0 points.
-   Easy questions scale down to 0.5 - 1.0 points.
 
-4. Dual Scoring:
+4. Practice Scoring:
    - raw_score: Count of correctly answered questions (e.g. 12 / 15).
    - rasch_score: Sum of W_i for all correctly answered questions.
    - max_rasch_score: Sum of W_i for all questions in the test.
    - rasch_percentage: (rasch_score / max_rasch_score) * 100.
-   - rasch_grade: Legacy practice band when the profile uses internal band labels.
-   - rasch_explanation: Personalized feedback explaining which questions earned high dynamic weights.
+   - rasch_grade: Legacy internal practice band label (NOT official BMB equivalence).
+   - rasch_explanation: Feedback explaining which questions earned higher dynamic weights.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 
 class RaschEngine:
-    """Continuous 1PL Rasch IRT Scoring & Dynamic Calibration Engine."""
+    """Legacy Experimental Dynamic Weighted Practice Scoring Engine."""
 
     DEFAULT_BASELINE: float = 2.0
     DEFAULT_K: float = 0.40
@@ -93,7 +96,7 @@ class RaschEngine:
     @classmethod
     def grade_from_percentage(cls, percentage: float | Decimal) -> str:
         """
-        Map Rasch percentage to official BMB Grade:
+        Map legacy dynamic-weighted practice percentage to an internal GRANDEC practice band:
         86%+ -> A+
         75%-85.99% -> A
         68%-74.99% -> B+
@@ -160,10 +163,18 @@ class RaschEngine:
     @transaction.atomic
     def update_test_question_stats(cls, test_id: int) -> dict[str, Any]:
         """
-        Recount and update all Question Rasch parameters for a given Test
-        based on all completed StudentAnswers.
+        Recount and update dynamic weighted practice Question parameters for a given
+        non-English Test based on completed, non-preview, non-voided StudentAnswers.
         """
-        from apps.tests.models import Question, StudentAnswer, TestAttempt
+        from apps.results.models import Result
+        from apps.tests.models import Question, StudentAnswer, Test, TestAttempt
+        from apps.tests.rash_architecture import is_english_assessment
+
+        test = Test.objects.only("id", "subject", "exam_type").filter(pk=test_id).first()
+        if test is None:
+            return {"questions_updated": 0}
+        if is_english_assessment(test):
+            return {"questions_updated": 0, "skipped": True, "reason": "english_excluded"}
 
         questions = list(
             Question.objects.filter(test_id=test_id).order_by("position", "id")
@@ -172,18 +183,29 @@ class RaschEngine:
             return {"questions_updated": 0}
 
         q_ids = [q.id for q in questions]
+        voided_attempt_ids = set(
+            Result.all_objects.filter(
+                test_id=test_id,
+                grading_status="voided",
+                attempt_id__isnull=False,
+            ).values_list("attempt_id", flat=True)
+        )
 
-        # Aggregate attempts per question from completed attempts
+        # Aggregate attempts per question from completed valid attempts
+        ans_qs = StudentAnswer.objects.filter(
+            question_id__in=q_ids,
+            attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
+            attempt__status__in=[
+                TestAttempt.Status.COMPLETED,
+                TestAttempt.Status.TIMEOUT,
+            ],
+        ).exclude(attempt__access_source="revision")
+        if voided_attempt_ids:
+            ans_qs = ans_qs.exclude(attempt_id__in=voided_attempt_ids)
+
         agg_rows = (
-            StudentAnswer.objects.filter(
-                question_id__in=q_ids,
-                attempt__is_preview=False,
-                attempt__status__in=[
-                    TestAttempt.Status.COMPLETED,
-                    TestAttempt.Status.TIMEOUT,
-                ],
-            )
-            .values("question_id")
+            ans_qs.values("question_id")
             .annotate(
                 total=Count("id"),
                 correct=Count("id", filter=Q(is_correct=True)),
@@ -233,13 +255,20 @@ class RaschEngine:
     @transaction.atomic
     def recalculate_test_rasch(cls, test_id: int) -> dict[str, Any]:
         """
-        Item calibration update for a test:
-        1. Recalculates question logits & weights from student responses.
+        Experimental dynamic weight update for a non-English legacy practice test:
+        1. Recalculates question logits & dynamic weights from eligible responses.
         2. Preserves historical attempt results (immutable snapshots).
         """
         from apps.tests.models import Test
+        from apps.tests.rasch_core import (
+            SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED,
+            SCORING_TIER_DYNAMIC_PRACTICE,
+        )
+        from apps.tests.rash_architecture import is_english_assessment
 
         test = Test.objects.get(id=test_id)
+        if is_english_assessment(test):
+            raise ValueError("English assessments are excluded from Rasch estimation.")
         stats_result = cls.update_test_question_stats(test_id)
 
         # Questions have been updated with new item difficulty parameters for future attempts.
@@ -252,6 +281,9 @@ class RaschEngine:
             "questions_updated": stats_result["questions_updated"],
             # Historical attempts are immutable snapshots: never re-scored.
             "attempts_updated": 0,
+            "scoring_state": SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED,
+            "scoring_tier": SCORING_TIER_DYNAMIC_PRACTICE,
+            "official_national_equivalence": False,
             "questions": stats_result.get("questions", []),
         }
 

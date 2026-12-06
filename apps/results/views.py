@@ -77,6 +77,7 @@ class MyResultsView(generics.ListAPIView):
                 "course",
                 "student",
             )
+            .prefetch_related("rash_revisions")
         )
 
     def list(self, request: Request, *args, **kwargs) -> Response:
@@ -125,9 +126,10 @@ class ResultDetailView(generics.RetrieveAPIView):
         return (
             result_queryset_for_user(self.request.user)
             .select_related(
+                "test",
                 "scoring_profile",
             )
-            .prefetch_related("section_scores")
+            .prefetch_related("section_scores", "rash_revisions")
         )
 
     def retrieve(self, request: Request, *args, **kwargs):

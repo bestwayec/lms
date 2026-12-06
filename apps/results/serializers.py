@@ -20,6 +20,36 @@ from .models import Certificate, Result
 # ---------------------------------------------------------------------------
 
 
+def _result_scoring_metadata(obj: Result) -> tuple[str, bool]:
+    """Return canonical (scoring_state, official_national_equivalence) without triggering N+1."""
+    from apps.tests.rasch_core import SCORING_STATE_RAW, resolve_scoring_state
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if is_english_assessment(obj.test):
+        return SCORING_STATE_RAW, False
+    if (obj.scoring_version or "").startswith("rash:"):
+        cache = getattr(obj, "_prefetched_objects_cache", {})
+        if "rash_revisions" in cache:
+            revs = list(cache["rash_revisions"])
+            rev = revs[0] if revs else None
+        else:
+            rev = obj.rash_revisions.first()
+        if rev is not None:
+            official = bool(rev.official_national_equivalence)
+            return (
+                resolve_scoring_state(
+                    scoring_tier=rev.scoring_tier,
+                    official_national_equivalence=official,
+                ),
+                official,
+            )
+    has_rasch_score = bool(obj.max_rasch_score and obj.max_rasch_score > 0)
+    return (
+        resolve_scoring_state(rasch_mode=obj.rasch_mode, has_rasch_score=has_rasch_score),
+        False,
+    )
+
+
 class ResultListSerializer(serializers.ModelSerializer):
     """
     Natija list serializer — tez yuklash uchun lightweight.
@@ -37,6 +67,8 @@ class ResultListSerializer(serializers.ModelSerializer):
     certificate_status = serializers.SerializerMethodField()
     bmb_grade = serializers.CharField(read_only=True)
     bmb_info = serializers.DictField(read_only=True)
+    scoring_state = serializers.SerializerMethodField()
+    official_national_equivalence = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -58,6 +90,8 @@ class ResultListSerializer(serializers.ModelSerializer):
             "calculated_at",
             "grading_status",
             "scoring_version",
+            "scoring_state",
+            "official_national_equivalence",
             "certificate_status",
             "bmb_grade",
             "bmb_info",
@@ -68,6 +102,12 @@ class ResultListSerializer(serializers.ModelSerializer):
             "rasch_grade_label",
             "rasch_explanation",
         ]
+
+    def get_scoring_state(self, obj: Result) -> str:
+        return _result_scoring_metadata(obj)[0]
+
+    def get_official_national_equivalence(self, obj: Result) -> bool:
+        return _result_scoring_metadata(obj)[1]
 
     def get_certificate_status(self, obj: Result) -> str:
         from apps.certificates.services.generation import (
@@ -120,6 +160,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     subject_analysis = serializers.SerializerMethodField()
     branch_info = serializers.SerializerMethodField()
     share_data = serializers.SerializerMethodField()
+    scoring_state = serializers.SerializerMethodField()
+    official_national_equivalence = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -151,6 +193,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "objective_score",
             "writing_score",
             "scoring_version",
+            "scoring_state",
+            "official_national_equivalence",
             "rubric_version",
             "question_details",
             "section_scores",
@@ -168,12 +212,24 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
 
+    def get_scoring_state(self, obj: Result) -> str:
+        return _result_scoring_metadata(obj)[0]
+
+    def get_official_national_equivalence(self, obj: Result) -> bool:
+        return _result_scoring_metadata(obj)[1]
+
     def get_rash_assessment(self, obj: Result):
         if not obj.scoring_version.startswith("rash:"):
             return None
         from apps.tests.rash_results import assessment_payload
 
-        return assessment_payload(obj.rash_revisions.first())
+        cache = getattr(obj, "_prefetched_objects_cache", {})
+        if "rash_revisions" in cache:
+            revs = list(cache["rash_revisions"])
+            rev = revs[0] if revs else None
+        else:
+            rev = obj.rash_revisions.first()
+        return assessment_payload(rev)
 
     def get_section_scores(self, obj: Result) -> list[dict[str, Any]]:
         """Bo'lim kesimidagi ballar (obyektiv + yozma)."""

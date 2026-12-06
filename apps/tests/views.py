@@ -1948,7 +1948,26 @@ class RecalculateRaschView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.rash_policy import package_for
         from apps.tests.rasch_engine import RaschEngine
+
+        if is_english_assessment(test):
+            return Response(
+                {
+                    "code": "english_excluded",
+                    "detail": "Ingliz tili (IELTS / CEFR) testlari Rasch hisoblashidan mustasno.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if package_for(test) is not None:
+            return Response(
+                {
+                    "code": "use_rash_calibration_governance",
+                    "detail": "Boshqariladigan RASH paketlari uchun Calibration Governance 2.0 dan foydalaning.",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
 
         data = RaschEngine.recalculate_test_rasch(test.id)
         return Response(data, status=status.HTTP_200_OK)

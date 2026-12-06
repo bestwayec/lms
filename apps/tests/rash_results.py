@@ -19,11 +19,13 @@ from apps.tests.rasch_core import (
     MODEL_RASCH_PCM_1PL,
     SCORING_TIER_CALIBRATED_MOCK,
     SCORING_TIER_CALIBRATED_PCM,
-    SCORING_TIER_DYNAMIC_PRACTICE,
+    SCORING_TIER_RAW,
     SCORING_TIER_UNCALIBRATED_RASCH,
     estimate_pcm_ability,
-    pcm_person_se,
+    pcm_person_fit_and_se,
     person_fit_and_se,
+    resolve_scoring_state,
+    transform_ability_to_scale,
 )
 from apps.tests.rash_policy import (
     POLICY_VERSION,
@@ -61,9 +63,15 @@ def scale_mock_result(
     theta = estimate_pcm_ability(responses, calibration.difficulties) if pcm else estimate_ability(responses, calibration.difficulties)
     if theta is None:
         raise ValueError("The approved calibration does not match this response vector.")
-    objective = Decimal("50") + Decimal("10") * (Decimal(str(theta)) - calibration.mean) / calibration.standard_deviation
-    if not 0 <= objective <= 100:
-        raise ValueError("The standardized objective result is outside the current reporting range.")
+    objective = transform_ability_to_scale(
+        theta,
+        calibration.mean,
+        calibration.standard_deviation,
+        scale_mean=resolved.get("scale_mean", Decimal("50")),
+        scale_sd=resolved.get("scale_sd", Decimal("10")),
+        scale_min=resolved.get("scale_min", Decimal("0")),
+        scale_max=resolved.get("scale_max", Decimal("100")),
+    )
     quant = Decimal("1").scaleb(-resolved["decimal_places"])
     rounding_mode = resolved.get("rounding_mode") or ALLOWED_ROUNDING_MODES.get(resolved.get("rounding", "ROUND_HALF_UP"), ROUND_HALF_UP)
 
@@ -85,7 +93,11 @@ def scale_mock_result(
         "level": level,
     }
     if include_psychometrics:
-        se_val = pcm_person_se(theta, calibration.difficulties) if pcm else person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+        se_val = (
+            pcm_person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+            if pcm
+            else person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+        )
         payload["theta"] = Decimal(f"{theta:.4f}")
         payload["person_se"] = Decimal(f"{se_val:.4f}")
     return payload
@@ -146,7 +158,7 @@ def update_rash_result(attempt_id, *, calibration_override=None):
         "level": "",
         "objective_standardized": None,
         "essay_standardized": None,
-        "scoring_tier": SCORING_TIER_UNCALIBRATED_RASCH if pcm or package.mode == package.Mode.FULL else SCORING_TIER_DYNAMIC_PRACTICE,
+        "scoring_tier": SCORING_TIER_UNCALIBRATED_RASCH if (pcm or package.mode == package.Mode.FULL) else SCORING_TIER_RAW,
         "theta": None,
         "person_se": None,
         "official_national_equivalence": False,
@@ -435,6 +447,10 @@ def assessment_payload(revision):
         "revision": revision.number,
         "policy_version": revision.policy_version,
         "scoring_tier": revision.scoring_tier,
+        "scoring_state": resolve_scoring_state(
+            scoring_tier=revision.scoring_tier,
+            official_national_equivalence=bool(revision.official_national_equivalence),
+        ),
         "official_national_equivalence": bool(revision.official_national_equivalence),
         "objective_raw": revision.objective_raw,
         "objective_steps": revision.objective_steps,
