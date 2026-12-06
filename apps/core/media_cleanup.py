@@ -26,11 +26,13 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 from typing import Iterable
 
 from django.apps import apps
 from django.conf import settings
+from django.core import signing
 from django.db import models
 
 #: Columns that may contain media paths as text (URLs, JSON configs). A hit keeps the file.
@@ -49,6 +51,7 @@ TEXT_REFERENCES: tuple[tuple[str, str], ...] = (
 )
 DEFAULT_MIN_AGE_DAYS = 7
 DEFAULT_LIMIT = 500
+CLEANUP_TOKEN_SALT = "reviewed-media-cleanup"
 
 
 @dataclass
@@ -63,9 +66,28 @@ class CleanupReport:
     deleted: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     truncated: bool = False
+    min_age_days: int = DEFAULT_MIN_AGE_DAYS
+    limit: int = DEFAULT_LIMIT
+
+    def impact_digest(self) -> str:
+        h = sha256()
+        for name in sorted(self.eligible):
+            h.update(f"|{name}".encode("utf-8"))
+        return h.hexdigest()
+
+    def review_token(self) -> str:
+        return signing.dumps(
+            {
+                "digest": self.impact_digest(),
+                "count": len(self.eligible),
+                "min_age_days": self.min_age_days,
+                "limit": self.limit,
+            },
+            salt=CLEANUP_TOKEN_SALT,
+        )
 
     def summary(self) -> dict:
-        return {
+        data = {
             "dry_run": self.dry_run,
             "scanned": self.scanned,
             "eligible": len(self.eligible),
@@ -76,8 +98,27 @@ class CleanupReport:
             "deleted": len(self.deleted),
             "errors": len(self.errors),
             "truncated": self.truncated,
+            "impact_digest": self.impact_digest(),
             "samples": {"eligible": self.eligible[:20], "uncertain": self.uncertain[:20], "errors": self.errors[:20]},
         }
+        if self.dry_run:
+            data["review_token"] = self.review_token()
+        return data
+
+
+def verify_cleanup_review_token(token: str, report: CleanupReport, *, max_age: int = 900) -> bool:
+    """Verify that a signed media cleanup preview token matches the live eligible file set."""
+    if not isinstance(token, str) or not token:
+        return False
+    try:
+        payload = signing.loads(token, salt=CLEANUP_TOKEN_SALT, max_age=max_age)
+    except (signing.BadSignature, TypeError, ValueError):
+        return False
+    return (
+        isinstance(payload, dict)
+        and payload.get("digest") == report.impact_digest()
+        and payload.get("count") == len(report.eligible)
+    )
 
 
 def file_fields() -> list[tuple[type[models.Model], models.FileField]]:
@@ -85,7 +126,7 @@ def file_fields() -> list[tuple[type[models.Model], models.FileField]]:
 
 
 def managed_roots() -> list[str]:
-    roots = set()
+    roots = {"exams/images"}
     for _model, fld in file_fields():
         upload_to = fld.upload_to if isinstance(fld.upload_to, str) else ""
         first = upload_to.split("%", 1)[0].strip("/").split("/")
@@ -152,15 +193,19 @@ def _safe(root: Path, path: Path) -> bool:
 
 
 def scan(*, min_age_days: int = DEFAULT_MIN_AGE_DAYS, limit: int = DEFAULT_LIMIT, dry_run: bool = True,
-         actor_id: int = 0, now: float | None = None) -> CleanupReport:
-    report = CleanupReport(dry_run=dry_run)
+         actor_id: int = 0, now: float | None = None, reason: str = "",
+         selected_files: Iterable[str] | None = None) -> CleanupReport:
+    report = CleanupReport(dry_run=dry_run, min_age_days=int(min_age_days), limit=int(limit))
     root = _media_root()
     if not root.is_dir():
         report.errors.append("MEDIA_ROOT does not exist")
         return report
+    selected_set = {str(item).strip().lstrip("/") for item in selected_files} if selected_files is not None else None
     references = referenced_names()
     cutoff = (now or time.time()) - max(int(min_age_days), 0) * 86400
     for name, path in _iter_candidates(root, managed_roots()):
+        if selected_set is not None and name not in selected_set:
+            continue
         report.scanned += 1
         if not _safe(root, path):
             report.protected.append(name)
@@ -185,11 +230,11 @@ def scan(*, min_age_days: int = DEFAULT_MIN_AGE_DAYS, limit: int = DEFAULT_LIMIT
         report.eligible.append(name)
         report.eligible_bytes += stat.st_size
     if not dry_run:
-        _delete(report, root, actor_id)
+        _delete(report, root, actor_id, reason=reason)
     return report
 
 
-def _delete(report: CleanupReport, root: Path, actor_id: int) -> None:
+def _delete(report: CleanupReport, root: Path, actor_id: int, *, reason: str = "") -> None:
     from apps.accounts.models import AdministrativeAuditEvent
 
     for name in report.eligible:
@@ -208,7 +253,7 @@ def _delete(report: CleanupReport, root: Path, actor_id: int) -> None:
         report.deleted.append(name)
     AdministrativeAuditEvent.objects.create(
         actor_id=actor_id, subject_id=0, action="media.orphan_cleanup",
-        reason="Orphan media cleanup (explicitly confirmed)",
+        reason=(reason or "Orphan media cleanup (explicitly confirmed)")[:500],
         details={"deleted": len(report.deleted), "bytes": report.eligible_bytes, "sample": report.deleted[:50],
                  "errors": report.errors[:20]},
     )

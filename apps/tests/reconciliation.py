@@ -35,6 +35,7 @@ def _invalidate_caches(
     student_ids: set[int],
     test_ids: set[int],
     result_ids: set[int],
+    package_ids: set[int] | None = None,
 ) -> None:
     try:
         from apps.accounts.gamification import _invalidate_gamification_caches
@@ -52,6 +53,12 @@ def _invalidate_caches(
         logger.warning("Failed mock leaderboard cache invalidation", exc_info=True)
     if result_ids:
         cache.delete_many([f"ai_tutor_diagnostics_r{rid}" for rid in result_ids])
+    if package_ids:
+        keys = []
+        for pid in package_ids:
+            keys.append(f"rash_calibration_readiness_{pid}")
+            keys.append(f"rash_cohort_stats_{pid}")
+        cache.delete_many(keys)
 
 
 def reconcile_academic_change(
@@ -67,7 +74,16 @@ def reconcile_academic_change(
     from apps.accounts.models import EducationalXPEvent, Profile
     from apps.courses.models import HomeworkSubmission, StudentGroup
     from apps.results.models import Certificate, Result
-    from apps.tests.models import Question, StudentAnswer, TestAttempt
+    from apps.tests.learning_service import ENGLISH_EXAM_TYPES, released_answers
+    from apps.tests.models import (
+        Question,
+        RashCalibration,
+        RashExamPackage,
+        ReviewCard,
+        StudentAnswer,
+        Test,
+        TestAttempt,
+    )
     from apps.weekly_reports.models import WeeklyGroupReport, WeeklyStudentReport
 
     aids = _to_id_set(attempt_ids)
@@ -254,6 +270,98 @@ def reconcile_academic_change(
                 except Exception:
                     logger.warning("Homework sync failed during reconciliation: attempt=%s", aid, exc_info=True)
 
+    # 3b. Reconcile Smart Revision cards (prune stale cards from voided/now-correct answers,
+    #     and create cards for newly-wrong released answers after key corrections/regrades).
+    review_cards_removed = 0
+    review_cards_created = 0
+    if sids and tids:
+        test_meta = {
+            row["pk"]: (row["subject"], row["exam_type"])
+            for row in Test.objects.filter(pk__in=tids).values("pk", "subject", "exam_type")
+        }
+        q_to_test = dict(
+            Question.objects.filter(test_id__in=tids).values_list("pk", "test_id")
+        )
+        if q_to_test:
+            scoped_qids = set(q_to_test.keys())
+            for sid in sorted(sids):
+                still_wrong_qids = set(
+                    released_answers(sid)
+                    .filter(is_correct=False, question_id__in=scoped_qids)
+                    .values_list("question_id", flat=True)
+                )
+                removed_count, _ = (
+                    ReviewCard.objects.filter(student_id=sid, question_id__in=scoped_qids)
+                    .exclude(question_id__in=still_wrong_qids)
+                    .delete()
+                )
+                review_cards_removed += removed_count
+                if still_wrong_qids:
+                    existing_qids = set(
+                        ReviewCard.objects.filter(student_id=sid, question_id__in=still_wrong_qids)
+                        .values_list("question_id", flat=True)
+                    )
+                    missing_qids = sorted(still_wrong_qids - existing_qids)
+                    if missing_qids:
+                        new_cards = []
+                        for qid in missing_qids:
+                            subj, exam_type = test_meta.get(q_to_test[qid], ("uzbek", "standard"))
+                            card_subject = "english" if exam_type in ENGLISH_EXAM_TYPES else subj
+                            new_cards.append(
+                                ReviewCard(
+                                    student_id=sid,
+                                    question_id=qid,
+                                    subject=card_subject,
+                                    due_at=now,
+                                )
+                            )
+                        ReviewCard.objects.bulk_create(new_cards, ignore_conflicts=True)
+                        review_cards_created += len(new_cards)
+
+    # 3c. Reconcile Rash calibration eligibility for affected non-English packages
+    calibration_packages_checked = 0
+    calibration_drafts_flagged = 0
+    package_ids: set[int] = set()
+    if tids:
+        from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.rash_calibration import build_eligible_cohort
+
+        packages = list(
+            RashExamPackage.objects.select_related("test").filter(test_id__in=tids).order_by("pk")
+        )
+        for pkg in packages:
+            if is_english_assessment(pkg.test):
+                continue
+            package_ids.add(pkg.pk)
+            calibration_packages_checked += 1
+            try:
+                _rows, stats = build_eligible_cohort(pkg.pk)
+                live_eligible = int(stats.get("eligible", 0))
+            except Exception:
+                logger.warning("Calibration eligibility check failed for package=%s", pkg.pk, exc_info=True)
+                continue
+            draft_cals = list(
+                RashCalibration.objects.select_for_update().filter(
+                    package_id=pkg.pk,
+                    status=RashCalibration.Status.DRAFT,
+                    approved_at__isnull=True,
+                )
+            )
+            for cal in draft_cals:
+                diag = dict(cal.diagnostics or {})
+                drifted = cal.eligible_count != live_eligible
+                prev_drifted = bool(diag.get("cohort_drifted", False))
+                prev_live = diag.get("live_eligible_count")
+                if prev_drifted != drifted or prev_live != live_eligible:
+                    diag["cohort_drifted"] = drifted
+                    diag["live_eligible_count"] = live_eligible
+                    if drifted:
+                        diag["drift_reason"] = stale_note
+                    cal.diagnostics = diag
+                    cal.save(update_fields=["diagnostics"])
+                    if drifted:
+                        calibration_drafts_flagged += 1
+
     # 4. Mark affected persisted weekly reports stale
     group_reports_stale = 0
     student_reports_stale = 0
@@ -267,8 +375,8 @@ def reconcile_academic_change(
         ).update(is_stale=True, stale_reason=stale_note)
 
     # 5. Cache invalidations on commit
-    s_copy, t_copy, r_copy = set(sids), set(tids), set(result_ids)
-    transaction.on_commit(lambda: _invalidate_caches(s_copy, t_copy, r_copy))
+    s_copy, t_copy, r_copy, p_copy = set(sids), set(tids), set(result_ids), set(package_ids)
+    transaction.on_commit(lambda: _invalidate_caches(s_copy, t_copy, r_copy, p_copy))
 
     return {
         "questions_recomputed": questions_recomputed,
@@ -276,6 +384,10 @@ def reconcile_academic_change(
         "homework_reset": homework_reset,
         "homework_resynced": homework_resynced,
         "certificates_revoked": certs_revoked,
+        "review_cards_removed": review_cards_removed,
+        "review_cards_created": review_cards_created,
+        "calibration_packages_checked": calibration_packages_checked,
+        "calibration_drafts_flagged": calibration_drafts_flagged,
         "weekly_group_reports_marked_stale": group_reports_stale,
         "weekly_student_reports_marked_stale": student_reports_stale,
     }

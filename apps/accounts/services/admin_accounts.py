@@ -190,8 +190,53 @@ def account_dependency_report(target, *, code):
         } if system else None,
     }
 
-def account_removal_review(target):
-    """Allow removal of inactive, unused teacher/student accounts only."""
+def account_removal_digest(target, impact, code) -> str:
+    """Deterministic digest over the target account's state and deletion impact."""
+    from hashlib import sha256
+
+    report = account_dependency_report(target, code=code)
+    h = sha256(
+        f"user:{target.pk}:{target.role}:{int(target.is_active)}:{int(target.is_staff)}:"
+        f"{int(target.is_superuser)}:{target.session_version}:{code}".encode("utf-8")
+    )
+    for key in sorted(impact):
+        h.update(f"|imp:{key}={impact[key]}".encode("utf-8"))
+    for row in sorted(report["dependencies"], key=lambda r: r["type"]):
+        h.update(f"|dep:{row['type']}={row['count']}:{row['policy']}".encode("utf-8"))
+    return h.hexdigest()
+
+
+ACCOUNT_REMOVAL_SALT = "reviewed-account-removal"
+
+
+def account_removal_review_token(target, impact, code) -> str:
+    from django.core import signing
+
+    return signing.dumps(
+        {"user_id": target.pk, "code": code, "digest": account_removal_digest(target, impact, code)},
+        salt=ACCOUNT_REMOVAL_SALT,
+    )
+
+
+def verify_account_removal_review_token(token: str, target, impact, code, *, max_age: int = 900) -> bool:
+    from django.core import signing
+
+    if not isinstance(token, str) or not token:
+        return False
+    try:
+        payload = signing.loads(token, salt=ACCOUNT_REMOVAL_SALT, max_age=max_age)
+    except (signing.BadSignature, TypeError, ValueError):
+        return False
+    return (
+        isinstance(payload, dict)
+        and payload.get("user_id") == target.pk
+        and payload.get("code") == code
+        and payload.get("digest") == account_removal_digest(target, impact, code)
+    )
+
+
+def account_removal_review(target, *, actor=None):
+    """Allow removal of inactive, unused teacher/student accounts, and eligible unused admin accounts by superuser."""
     from apps.courses.models import Homework, StudentGroup
     from apps.tests.models import Test
 
@@ -204,10 +249,18 @@ def account_removal_review(target):
     }
     if is_system_account(target):
         return None, impact, "system_account"
-    if target.is_superuser or target.is_staff or target.role not in (User.Role.TEACHER, User.Role.STUDENT):
+    is_privileged = target.is_superuser or target.is_staff or target.role == User.Role.ADMIN
+    if is_privileged:
+        if actor is None or not getattr(actor, "is_superuser", False) or actor.pk == target.pk:
+            return None, impact, "protected_account"
+        if target.is_superuser and not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists():
+            return None, impact, "last_superadmin"
+    elif target.role not in (User.Role.TEACHER, User.Role.STUDENT):
         return None, impact, "protected_account"
     if target.is_active:
         return None, impact, "account_active"
+    if is_privileged and AdministrativeAuditEvent.objects.filter(actor_id=target.pk).exists():
+        return None, impact, "retained_audit_actor"
     if any(impact.values()):
         return None, impact, "retained_history"
 
