@@ -224,11 +224,22 @@ def get_profile(key: str) -> ExamProfile | None:
 
 def profile_for_test(test) -> ExamProfile | None:
     """The profile a test is checked against, chosen from its category and subject."""
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+
     category = getattr(test, "assessment_category", "") or ""
+    exam_type = (getattr(test, "exam_type", "") or "").strip().lower()
+    if is_english_assessment(test):
+        if exam_type == "cefr_multilevel":
+            return PROFILES["ms_english"]
+        if category == "attestation":
+            return PROFILES["attestation_general"]
+        if category in ("national_cert", "full_mock") and exam_type not in ("ielts_academic", "ielts_general"):
+            return PROFILES["ms_english"]
+        return None
     if category == "attestation":
         return PROFILES["attestation_general"]
-    if category in ("national_cert", "full_mock") or getattr(test, "exam_type", "") == "national_cert":
-        return PROFILES.get(_SUBJECT_TO_MS.get(getattr(test, "subject", ""), ""))
+    if category in ("national_cert", "full_mock") or exam_type == "national_cert":
+        return PROFILES.get(_SUBJECT_TO_MS.get(assessment_subject(test), ""))
     return None
 
 
@@ -275,5 +286,6 @@ def practice_notice(test) -> dict[str, Any] | None:
         "version": profile.version,
         "status": profile.status,
         "kind": "practice_estimate",
+        "official_national_equivalence": False,
         "official_levels": profile.scoring.get("official_levels") if profile.track == "national_certificate" else None,
     }

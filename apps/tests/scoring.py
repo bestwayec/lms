@@ -157,9 +157,25 @@ def answers_match(given: str, key: str, *, case_sensitive: bool = False) -> bool
 
 
 def blank_is_correct(
-    response_text: Any, accepted: list[str], *, case_sensitive: bool = False
+    response_text: Any,
+    accepted: list[str],
+    *,
+    case_sensitive: bool = False,
+    subject: str | None = None,
+    numeric_tolerance: float | None = None,
 ) -> bool:
     """True when the response matches ANY accepted answer for the blank."""
+    subj = (subject or "").strip().lower()
+    if subj in ("chemistry", "biology", "law"):
+        from apps.tests.rash_subjects import check_subject_short_answer
+
+        return check_subject_short_answer(
+            response_text,
+            accepted,
+            subject=subj,
+            case_sensitive=case_sensitive,
+            numeric_tolerance=numeric_tolerance,
+        )
     return any(
         answers_match(str(response_text or ""), str(a), case_sensitive=case_sensitive)
         for a in accepted
@@ -182,6 +198,8 @@ def grade_gap_fill(
     *,
     partial_credit: bool = False,
     case_sensitive: bool = False,
+    subject: str | None = None,
+    numeric_tolerance: float | None = None,
 ) -> GapScore:
     """Deterministic gap-fill scoring over relational blanks (no JSON blobs)."""
     total = len(blanks_by_position)
@@ -192,7 +210,11 @@ def grade_gap_fill(
         1
         for pos, accepted in blanks_by_position.items()
         if blank_is_correct(
-            responses.get(pos, ""), accepted, case_sensitive=case_sensitive
+            responses.get(pos, ""),
+            accepted,
+            case_sensitive=case_sensitive,
+            subject=subject,
+            numeric_tolerance=numeric_tolerance,
         )
     )
     fully = correct == total

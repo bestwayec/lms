@@ -34,6 +34,7 @@ class SubjectRaschSpec:
     default_time_minutes: int
     expected_objective_fields: int | None  # None = variable practice/mock count (>=2)
     scale_type: str = "rasch_t50_10"
+    official_certificate_claimed: bool = False
     official_note: str = (
         "GRANDEC Rasch amaliy/mock baholash konfiguratsiyasi. "
         "Davlat (UZBMB) rasmiy ekvivalenti alohida ruxsatisiz berilmaydi."
@@ -50,6 +51,7 @@ SUBJECT_RASCH_SPECS: dict[str, SubjectRaschSpec] = {
         supports_partial_credit=True,
         default_time_minutes=180,
         expected_objective_fields=49,
+        official_certificate_claimed=False,
     ),
     "chemistry": SubjectRaschSpec(
         subject="chemistry",
@@ -60,6 +62,7 @@ SUBJECT_RASCH_SPECS: dict[str, SubjectRaschSpec] = {
         supports_partial_credit=True,
         default_time_minutes=180,
         expected_objective_fields=None,
+        official_certificate_claimed=False,
     ),
     "biology": SubjectRaschSpec(
         subject="biology",
@@ -70,6 +73,7 @@ SUBJECT_RASCH_SPECS: dict[str, SubjectRaschSpec] = {
         supports_partial_credit=True,
         default_time_minutes=180,
         expected_objective_fields=None,
+        official_certificate_claimed=False,
     ),
     "law": SubjectRaschSpec(
         subject="law",
@@ -80,8 +84,33 @@ SUBJECT_RASCH_SPECS: dict[str, SubjectRaschSpec] = {
         supports_partial_credit=True,
         default_time_minutes=90,
         expected_objective_fields=None,
+        official_certificate_claimed=False,
     ),
 }
+
+
+_CERTIFICATE_SUBTITLES = {
+    "uzbek": "O‘ZBEK TILI VA ADABIYOTI · ICHKI SINOV BAHOLASH",
+    "chemistry": "KIMYO · ICHKI SINOV BAHOLASH",
+    "biology": "BIOLOGIYA · ICHKI SINOV BAHOLASH",
+    "law": "HUQUQSHUNOSLIK · ICHKI AMALIY BAHOLASH",
+}
+
+_TELEGRAM_HEADERS = {
+    "uzbek": "🎓 *Ona Tili & Adabiyot*",
+    "chemistry": "🧪 *Kimyo*",
+    "biology": "🧬 *Biologiya*",
+    "law": "⚖️ *Huquqshunoslik*",
+    "english": "🇬🇧 *Ingliz tili*",
+}
+
+
+def subject_certificate_subtitle(subject: str | None) -> str:
+    return _CERTIFICATE_SUBTITLES.get((subject or "").strip().lower(), "GRANDEC · ICHKI SINOV BAHOLASH")
+
+
+def subject_telegram_header(subject: str | None) -> str:
+    return _TELEGRAM_HEADERS.get((subject or "").strip().lower(), "📘 *GRANDEC Imtihon*")
 
 
 def spec_for_subject(subject: str | None) -> SubjectRaschSpec | None:
@@ -109,6 +138,8 @@ def normalize_chemistry_answer(text: Any, *, case_sensitive: bool = False) -> st
     s = re.sub(r"\^\{([^}]*)\}", r"\1", s)
     s = re.sub(r"_\{([^}]*)\}", r"\1", s)
     s = s.replace("^", "").replace("_", "")
+    # Collapse spaces before ionic charge tokens such as 'Fe 3+' -> 'Fe3+', 'SO4 2-' -> 'SO42-'
+    s = re.sub(r"([A-Za-z0-9\)])\s+(\d*[+-])(?=$|[\s,+=>-])", r"\1\2", s)
     # Reaction arrows -> canonical '->' (keep reversible '<->' distinct)
     s = s.replace("⇌", "<->").replace("⇄", "<->").replace("<=>", "<->")
     for arrow in ("⟹", "⟶", "→", "=>"):
@@ -117,21 +148,23 @@ def normalize_chemistry_answer(text: Any, *, case_sensitive: bool = False) -> st
     s = re.sub(r"\s*<->\s*", "<->", s)
     s = re.sub(r"\s*->\s*", "->", s)
     s = re.sub(r"\s*=\s*", "=", s)
-    s = re.sub(r"(?<!\d)\s*\+\s*", "+", s)
+    s = re.sub(r"\s*\+\s*", "+", s)
     s = re.sub(r"(?<=\d),(?=\d)", ".", s)
     s = " ".join(s.split())
     return s if case_sensitive else s.lower()
 
 
 def normalize_biology_answer(text: Any, *, case_sensitive: bool = False) -> str:
-    """Normalize biological ratios (3:1), taxonomy/genetics terms, and list formatting."""
+    """Normalize biological ratios (3:1), genetics crosses, decimals, and list formatting."""
     s = unicodedata.normalize("NFC", str(text or "")).strip()
     if not s:
         return ""
     s = s.translate(_SUBSCRIPTS).translate(_SUPERSCRIPTS)
+    # Normalize decimal commas (e.g. '2,5' -> '2.5') BEFORE splitting list commas!
+    s = re.sub(r"(?<=\d),(?=\d)", ".", s)
+    s = re.sub(r"\s*[×✕]\s*", " x ", s)
     s = re.sub(r"\s*:\s*", ":", s)
     s = re.sub(r"\s*[;,]\s*", ", ", s)
-    s = re.sub(r"(?<=\d),(?=\d)", ".", s)
     s = normalize_short_answer(s) if not case_sensitive else " ".join(s.split())
     return s
 

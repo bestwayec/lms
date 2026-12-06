@@ -247,6 +247,7 @@ def generate_certificate_pdf(
     verify_url: str,
     *,
     rash_level: str = "",
+    subject: str = "uzbek",
 ) -> bytes:
     """
     Professional PDF sertifikat generatsiya qilish.
@@ -263,6 +264,8 @@ def generate_certificate_pdf(
     Returns:
         PDF faylning byte content.
     """
+    from apps.tests.rash_subjects import subject_certificate_subtitle
+
     buffer = BytesIO()
 
     # -- Document setup -----------------------------------------------------
@@ -290,7 +293,7 @@ def generate_certificate_pdf(
     )
     elements.append(
         Paragraph(
-            "O‘ZBEK TILI VA ADABIYOTI · ICHKI SINOV BAHOLASH" if rash_level else "O‘QUVNI TAMOMLASH HAQIDA",
+            subject_certificate_subtitle(subject) if rash_level else "O‘QUVNI TAMOMLASH HAQIDA",
             styles["subtitle"],
         )
     )

@@ -127,6 +127,7 @@ class ResultDetailView(generics.RetrieveAPIView):
             result_queryset_for_user(self.request.user)
             .select_related(
                 "test",
+                "attempt",
                 "scoring_profile",
             )
             .prefetch_related("section_scores", "rash_revisions")

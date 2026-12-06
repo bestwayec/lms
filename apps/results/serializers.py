@@ -506,18 +506,45 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             )
             earned_points = 0.0
             qmax = float(q.points or 1.0)
+            award = (getattr(obj.attempt, "objective_awards", None) or {}).get(str(q.id)) if obj.attempt_id else None
             if not reveal_answers:
                 pass  # partial credit would reveal correctness while answers are withheld
+            elif isinstance(award, (list, tuple)) and len(award) >= 1:
+                try:
+                    earned_points = float(award[0])
+                except (TypeError, ValueError):
+                    earned_points = qmax if is_correct else 0.0
             elif is_correct:
                 earned_points = qmax
             elif q.question_type == "dual_open_calc" and student_text_answer:
                 corr_parts = [p.strip() for p in (q.correct_text or "").split("|", 1)]
                 stud_parts = [p.strip() for p in student_text_answer.split("|", 1)]
-                a_ok = bool(len(stud_parts) > 0 and len(corr_parts) > 0 and stud_parts[0].replace(",", ".").lower() == corr_parts[0].replace(",", ".").lower())
-                b_ok = bool(len(stud_parts) > 1 and len(corr_parts) > 1 and stud_parts[1].replace(",", ".").lower() == corr_parts[1].replace(",", ".").lower())
-                if a_ok:
+                subj = (getattr(obj.test, "subject", "") or "").strip().lower()
+                from apps.tests.rash_architecture import is_english_assessment
+
+                use_subj_eval = not is_english_assessment(obj.test) and subj in ("chemistry", "biology", "law")
+                tol_raw = (q.config or {}).get("numeric_tolerance")
+                try:
+                    tol_val = float(tol_raw) if tol_raw is not None and tol_raw != "" else None
+                except (TypeError, ValueError):
+                    tol_val = None
+
+                def _part_ok(part_idx: int) -> bool:
+                    if len(stud_parts) <= part_idx or len(corr_parts) <= part_idx:
+                        return False
+                    s_part, c_part = stud_parts[part_idx], corr_parts[part_idx]
+                    if use_subj_eval:
+                        from apps.tests.rash_subjects import check_subject_short_answer
+
+                        opts = [opt.strip() for opt in c_part.split(";") if opt.strip()]
+                        return check_subject_short_answer(
+                            s_part, opts, subject=subj, numeric_tolerance=tol_val,
+                        )
+                    return s_part.replace(",", ".").lower() == c_part.replace(",", ".").lower()
+
+                if _part_ok(0):
                     earned_points += qmax / 2.0
-                if b_ok:
+                if _part_ok(1):
                     earned_points += qmax / 2.0
             elif q.question_type == "matching_matrix" and student_text_answer:
                 corr_items = [it.strip().lower() for it in (q.correct_text or "").replace("|", ",").split(",") if it.strip()]

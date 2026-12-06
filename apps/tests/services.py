@@ -1401,6 +1401,16 @@ class SubmitAttemptService:
         from apps.tests.rasch_core import MODEL_RASCH_PCM_1PL
 
         english_assessment = is_english_assessment(test)
+        subject_key = (test.subject or "uzbek").strip().lower()
+        subject_eval = subject_key if (not english_assessment and subject_key in ("chemistry", "biology", "law")) else None
+
+        def _parse_tol(q_cfg: dict) -> float | None:
+            tol_raw = q_cfg.get("numeric_tolerance")
+            try:
+                return float(tol_raw) if tol_raw is not None and tol_raw != "" else None
+            except (TypeError, ValueError):
+                return None
+
         rash = None if english_assessment else package_for(test)
         if rash and not rash.is_released:
             rash = None
@@ -1538,6 +1548,8 @@ class SubmitAttemptService:
                         question.points,
                         partial_credit=partial_credit,
                         case_sensitive=case_sensitive,
+                        subject=subject_eval,
+                        numeric_tolerance=_parse_tol(cfg),
                     )
                     is_correct, earned = gs.fully_correct, gs.earned
                     if pcm:
@@ -1551,11 +1563,22 @@ class SubmitAttemptService:
                     ]
                     for pos_keys in accepted.values():
                         raw_keys.extend(pos_keys)
-                    is_correct = _evaluate_text_answer(
-                    student_answer.text_answer,
-                    raw_keys,
-                    word_limit_rule=(question.config or {}).get("word_limit_rule"),
-                )
+                    if subject_eval:
+                        from apps.tests.rash_subjects import check_subject_short_answer
+
+                        is_correct = check_subject_short_answer(
+                            student_answer.text_answer,
+                            raw_keys,
+                            subject=subject_eval,
+                            case_sensitive=case_sensitive,
+                            numeric_tolerance=_parse_tol(cfg),
+                        )
+                    else:
+                        is_correct = _evaluate_text_answer(
+                            student_answer.text_answer,
+                            raw_keys,
+                            word_limit_rule=cfg.get("word_limit_rule"),
+                        )
                     earned = qmax if is_correct else Decimal("0")
 
                 question_scores.append(
@@ -1626,9 +1649,20 @@ class SubmitAttemptService:
                 def _eval_subpart(given: str, expected: str) -> bool:
                     if not given or not expected:
                         return False
+                    opts = [opt.strip() for opt in expected.split(";") if opt.strip()]
+                    if subject_eval:
+                        from apps.tests.rash_subjects import check_subject_short_answer
+
+                        return check_subject_short_answer(
+                            given,
+                            opts,
+                            subject=subject_eval,
+                            case_sensitive=case_sensitive,
+                            numeric_tolerance=_parse_tol(cfg),
+                        )
                     return any(
                         _answers_match(given, opt, case_sensitive=case_sensitive)
-                        for opt in expected.split(";") if opt.strip()
+                        for opt in opts
                     )
 
                 a_ok = _eval_subpart(stud_a, corr_a)
@@ -1762,28 +1796,21 @@ class SubmitAttemptService:
                     for k in (question.correct_text or "").split("|")
                     if k.strip()
                 ]
-                if q_cfg.get("rash_revision"):
+                if subject_eval:
+                    from apps.tests.rash_subjects import check_subject_short_answer
+
+                    is_correct = check_subject_short_answer(
+                        student_answer.text_answer,
+                        raw_keys,
+                        subject=subject_eval,
+                        case_sensitive=case_sensitive,
+                        numeric_tolerance=_parse_tol(q_cfg),
+                    )
+                elif q_cfg.get("rash_revision"):
                     from apps.tests.rash_policy import normalize_short_answer
 
                     entered = normalize_short_answer(student_answer.text_answer or "")
                     is_correct = bool(entered and entered in {normalize_short_answer(key) for key in raw_keys})
-                elif (test.subject or "").strip().lower() in ("chemistry", "biology", "law") and (
-                    test.exam_type not in (Test.ExamType.IELTS_ACADEMIC, Test.ExamType.IELTS_GENERAL, Test.ExamType.CEFR_MULTILEVEL)
-                ):
-                    from apps.tests.rash_subjects import check_subject_short_answer
-
-                    tol_raw = q_cfg.get("numeric_tolerance")
-                    try:
-                        tol_val = float(tol_raw) if tol_raw is not None and tol_raw != "" else None
-                    except (TypeError, ValueError):
-                        tol_val = None
-                    is_correct = check_subject_short_answer(
-                        student_answer.text_answer,
-                        raw_keys,
-                        subject=(test.subject or "uzbek").strip().lower(),
-                        case_sensitive=bool(q_cfg.get("case_sensitive")),
-                        numeric_tolerance=tol_val,
-                    )
                 else:
                     is_correct = _evaluate_text_answer(
                         student_answer.text_answer,

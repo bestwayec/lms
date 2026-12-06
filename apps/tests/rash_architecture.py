@@ -54,11 +54,26 @@ def is_uzbek_subject(subject: str | None) -> bool:
     return (subject or "").strip().lower() == UZBEK_SUBJECT
 
 
+_ENGLISH_ALIASES = frozenset({
+    "english",
+    "ielts",
+    "ielts_academic",
+    "ielts_general",
+    "cefr",
+    "multilevel",
+    "cefr_multilevel",
+    "english_reading",
+    "english_listening",
+    "english_writing",
+    "english_speaking",
+})
+
+
 def is_english_assessment(test_or_subject: Any, *, exam_type: str | None = None) -> bool:
     """Identify English examinations even when historical Tests defaulted subject='uzbek'.
 
     Never convert IELTS Academic, IELTS General, CEFR Multilevel, or English
-    assessments to Rasch automatically.
+    skill assessments to Rasch automatically.
     """
     if isinstance(test_or_subject, str) or test_or_subject is None:
         norm_subj = (test_or_subject or "").strip().lower()
@@ -66,9 +81,9 @@ def is_english_assessment(test_or_subject: Any, *, exam_type: str | None = None)
     else:
         norm_subj = (getattr(test_or_subject, "subject", "") or "").strip().lower()
         norm_exam = (exam_type or getattr(test_or_subject, "exam_type", "") or "").strip().lower()
-    if norm_exam in ENGLISH_EXAM_TYPES:
+    if norm_exam in ENGLISH_EXAM_TYPES or norm_exam in _ENGLISH_ALIASES:
         return True
-    return norm_subj == "english"
+    return norm_subj in _ENGLISH_ALIASES or norm_subj.startswith("english_")
 
 
 def assessment_subject(test: Test) -> str:
@@ -105,6 +120,11 @@ def resolve_uzbek_rash_mode(
     norm_mode = (rash_mode or "").strip().lower() or None
 
     if not is_uzbek_subject(subject):
+        if is_english_assessment(subject, exam_type=norm_exam) and norm_mode in UZBEK_RASH_MODES:
+            raise UzbekRashModeError(
+                "english_excluded_from_rasch",
+                "Ingliz tili (IELTS / CEFR / Multilevel) avtomatik Rasch hisoblashiga kiritilmaydi.",
+            )
         return norm_exam or Test.ExamType.GENERAL, norm_cat or Test.AssessmentCategory.CLASSROOM_QUIZ, None
 
     if norm_exam in FORBIDDEN_UZBEK_EXAM_TYPES:
@@ -221,15 +241,15 @@ def enforce_uzbek_attempt_mode(test: Test) -> None:
     pkg = package_for(test)
     if pkg is None:
         return
-    if test.subject == UZBEK_SUBJECT and (test.exam_type != Test.ExamType.NATIONAL_CERT or pkg.mode not in UZBEK_RASH_MODES):
-        raise UzbekRashModeError(
-            "uzbek_rash_mode_only",
-            "Ona tili va adabiyot imtihoni noto'g'ri formatda sozlangan; faqat RASH rejimi ruxsat etiladi.",
-        )
     if is_english_assessment(test):
         raise UzbekRashModeError(
             "english_excluded_from_rasch",
             "Ingliz tili (IELTS / CEFR) imtihoniga Rasch paketi biriktirilishi mumkin emas.",
+        )
+    if test.subject == UZBEK_SUBJECT and (test.exam_type != Test.ExamType.NATIONAL_CERT or pkg.mode not in UZBEK_RASH_MODES):
+        raise UzbekRashModeError(
+            "uzbek_rash_mode_only",
+            "Ona tili va adabiyot imtihoni noto'g'ri formatda sozlangan; faqat RASH rejimi ruxsat etiladi.",
         )
     if pkg.mode not in UZBEK_RASH_MODES or test.subject not in RASCH_ELIGIBLE_SUBJECTS:
         raise UzbekRashModeError(
@@ -295,6 +315,11 @@ def convert_legacy_uzbek_test_to_rash(
     The original legacy Test and all of its historical TestAttempt / Result records
     remain completely untouched and readable.
     """
+    if is_english_assessment(legacy_test):
+        raise UzbekRashModeError(
+            "english_excluded_from_rasch",
+            "Ingliz tili (IELTS / CEFR) testlari RASH formatiga avtomatik o'tkazilmaydi.",
+        )
     if not is_uzbek_subject(legacy_test.subject):
         raise UzbekRashModeError("not_uzbek_test", "Faqat ona tili va adabiyot testlarini RASH formatiga o'tkazish mumkin.")
     if mode not in UZBEK_RASH_MODES:
@@ -678,3 +703,28 @@ def list_rash_revisions(test: Test) -> list[dict[str, Any]]:
         }
         for row in packages
     ]
+
+
+def audit_historical_english_subject_ambiguities() -> dict[str, Any]:
+    """Read-only audit of legacy Tests whose subject='uzbek' conflicts with an English exam_type."""
+    mislabeled_tests = list(
+        Test.objects.filter(
+            subject=UZBEK_SUBJECT,
+            exam_type__in=ENGLISH_EXAM_TYPES,
+        )
+        .values("id", "title", "subject", "exam_type", "assessment_category", "status")
+        .order_by("id")
+    )
+    english_packages = list(
+        RashExamPackage.objects.filter(
+            Q(test__exam_type__in=ENGLISH_EXAM_TYPES) | Q(test__subject="english") | Q(subject="english")
+        )
+        .values("id", "identifier", "test_id", "subject", "test__exam_type", "mode")
+        .order_by("id")
+    )
+    return {
+        "mislabeled_uzbek_english_tests_count": len(mislabeled_tests),
+        "mislabeled_uzbek_english_tests": mislabeled_tests,
+        "english_linked_rash_packages_count": len(english_packages),
+        "english_linked_rash_packages": english_packages,
+    }

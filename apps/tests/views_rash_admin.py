@@ -685,10 +685,23 @@ def panel_rash_register_package_view(request):
             status=400,
         )
 
-    mode = str(data.get("mode") or RashExamPackage.Mode.FULL).strip().lower()
-    if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
-        mode = RashExamPackage.Mode.FULL
-    profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
+    if test.assessment_category == Test.AssessmentCategory.ATTESTATION:
+        raw_mode = str(data.get("mode") or RashExamPackage.Mode.PRACTICE).strip().lower()
+        if raw_mode == RashExamPackage.Mode.FULL:
+            return Response(
+                {
+                    "code": "attestation_practice_only",
+                    "detail": "Attestatsiya imtihonlari faqat mustaqil sozlanadigan 'practice' Rasch rejimida qo'llaniladi.",
+                },
+                status=400,
+            )
+        mode = RashExamPackage.Mode.PRACTICE
+        profile_key = str(data.get("profile_key") or "attestation_general").strip()[:48]
+    else:
+        mode = str(data.get("mode") or RashExamPackage.Mode.FULL).strip().lower()
+        if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
+            mode = RashExamPackage.Mode.FULL
+        profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
     identifier = str(data.get("identifier") or f"{subj}-test-{test.pk}").strip().lower()[:64]
     confirm_review = confirmed if studio_subject else bool(data.get("confirm_review", True))
 
@@ -864,10 +877,19 @@ def rash_teacher_workspace_view(request):
     from apps.essays.models import EssaySubmission
     from apps.tests.models import ExamWrittenBridge, RashExternalEssayScore
 
+    from apps.tests.rash_architecture import ENGLISH_EXAM_TYPES, RASCH_ELIGIBLE_SUBJECTS, assessment_subject_filter
+
     user = request.user
     is_admin = _require_superuser(user)
+    req_subject = str(request.query_params.get("subject") or "").strip().lower()
+    if req_subject and req_subject in RASCH_ELIGIBLE_SUBJECTS:
+        test_filter = assessment_subject_filter(req_subject)
+        hw_filter = assessment_subject_filter(req_subject, prefix="test__")
+    else:
+        test_filter = Q(subject__in=RASCH_ELIGIBLE_SUBJECTS) & ~Q(exam_type__in=ENGLISH_EXAM_TYPES)
+        hw_filter = Q(test__subject__in=RASCH_ELIGIBLE_SUBJECTS) & ~Q(test__exam_type__in=ENGLISH_EXAM_TYPES)
 
-    my_exams_qs = Test.objects.filter(subject="uzbek").annotate(
+    my_exams_qs = Test.objects.filter(test_filter).annotate(
         annotated_questions_count=Count("questions", distinct=True),
     )
     if not is_admin:
@@ -875,6 +897,7 @@ def rash_teacher_workspace_view(request):
     my_exams = [
         {
             "id": t.pk,
+            "subject": t.subject,
             "title": t.title,
             "status": t.status,
             "mode": getattr(getattr(t, "rash_package", None), "mode", None),
@@ -885,7 +908,7 @@ def rash_teacher_workspace_view(request):
         for t in my_exams_qs.select_related("rash_package").order_by("-updated_at")[:50]
     ]
 
-    hw_qs = Homework.objects.filter(test__subject="uzbek").exclude(status=Homework.Status.CANCELLED).select_related("test", "group")
+    hw_qs = Homework.objects.filter(hw_filter).exclude(status=Homework.Status.CANCELLED).select_related("test", "group")
     if not is_admin:
         hw_qs = hw_qs.filter(Q(group__teacher=user) | Q(group__isnull=True, created_by=user))
     assigned_exams = [

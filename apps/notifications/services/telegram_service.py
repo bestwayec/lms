@@ -381,6 +381,7 @@ class TelegramService:
         max_score: str,
         recipient: Any = None,
         attempt: Any = None,
+        subject: str | None = None,
     ) -> dict[str, Any]:
         """
         Test natijasi haqida xabar yuborish.
@@ -401,16 +402,25 @@ class TelegramService:
             max_score: Maks ball (format: "10.00").
             recipient: User instance (NotificationLog uchun).
             attempt: TestAttempt instance (NotificationLog uchun).
+            subject: Optional explicit subject override.
 
         Returns:
             {"success": bool, "message_id": int|None, "error": str|None}
         """
+        from apps.tests.rash_architecture import assessment_subject
+        from apps.tests.rash_subjects import subject_telegram_header
+
+        resolved_subject = subject
+        if not resolved_subject:
+            test_obj = getattr(attempt, "test", None)
+            resolved_subject = assessment_subject(test_obj) if test_obj is not None else ""
+
         status_emoji = "✅" if is_passed else "❌"
         status_text = "O'tdi" if is_passed else "O'tmadi"
         greeting = "Tabriklaymiz" if is_passed else "Afsuski"
 
         text = (
-            f"🎓 *Ona Tili & Adabiyot*\n\n"
+            f"{subject_telegram_header(resolved_subject)}\n\n"
             f"{greeting}, *{student_name}*!\n\n"
             f"📝 Test: *{test_title}*\n"
             f"📊 Ball: *{score}/{max_score}*\n"
