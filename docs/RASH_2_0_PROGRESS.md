@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production scoring code supports explicitly configured and calibrated PCM across four subjects. Genuine authorized cohorts and official equivalents remain open. |
 | **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `PARTIAL` | Existing backend checks cover void, XP, homework, certificates, weekly reports, calibration, manual results, media cleanup and teacher resources. Real Chromium verified selected group, individual result and account removals. Complete per-resource lifecycle acceptance remains open. |
-| **C. Universal Import 3.0 & Smart Builder 3.0** | `VERIFIED (BACKEND)` | **Phase 2A (Universal Import 3.0 & Intelligent Converter, `a2a1f0f`) + Phase 2B (Teacher Fast Paster Engine & Smart Builder 3.0, `994d0d5`) complete and verified**: `<100ms` deterministic Word/Telegram fast paster reusing Phase 2A canonical key/parser helpers, Chemistry auto-formatter, EXIF-stripped direct clipboard image upload, atomic shared passage range linker, all-5-subject templates & topics, reorder/duplicate/bulk-edit/undo-redo, Validation Inspector 1-click jump targets, zero-leak Live Student Preview, versioned publication, and seamless Converter review draft -> Studio handoff (`67 passed, 0 failed` Phase 2B exit gate). Phase 4 UI polish & Phase 2C Exam Reliability remain next. |
-| **D. Exam Reliability 5.0 & Universal CBT 5.0** | `PARTIAL` | The shared CBT submit path waits for an in-flight answer save. Pending writes retain session identity and their revision after refresh. The Mini App retries queued answers on reconnect. Real Django Chromium verifies the delayed-save submission path. Native client and full Listening, Writing and Speaking device coverage remain open. |
+| **C. Universal Import 3.0 & Smart Builder 3.0** | `VERIFIED (BACKEND)` | **Phase 2A (Universal Import 3.0 & Intelligent Converter, `a2a1f0f`) + Phase 2B (Teacher Fast Paster Engine & Smart Builder 3.0, `994d0d5`) complete and verified**: `<100ms` deterministic Word/Telegram fast paster reusing Phase 2A canonical key/parser helpers, Chemistry auto-formatter, EXIF-stripped direct clipboard image upload, atomic shared passage range linker, all-5-subject templates & topics, reorder/duplicate/bulk-edit/undo-redo, Validation Inspector 1-click jump targets, zero-leak Live Student Preview, versioned publication, and seamless Converter review draft -> Studio handoff (`67 passed, 0 failed` Phase 2B exit gate). Phase 4 UI polish next. |
+| **D. Exam Reliability 5.0 & Universal CBT 5.0** | `VERIFIED (BACKEND)` | **Phase 2C (Exam Reliability 5.0, `dede6e2`) complete — Phase 2 (2A + 2B + 2C) COMPLETE**: Server-authoritative timer expiry & scheduled deadline enforcement (`ATTEMPT_EXPIRED` / `DEADLINE_EXCEEDED` / `ATTEMPT_CLOSED`), heartbeat endpoint (`POST /api/tests/attempts/<id>/heartbeat/`), explicit server-confirmed ACK payloads & idempotent offline batch sync (`save-answer`, `save-batch`, TMA `answer`), atomic row-locked finalization with zero duplicate Attempts/Results/Certificates/XP/Notifications (`dedup_key` enforced on Telegram & Email), multi-device takeover & Web↔Telegram continuation, all-5-subject `pending_grading -> completed` / teacher review / admin regrade / result deletion consistency, and read-only-by-default `backfill_inconsistent_results` management command (`105 passed, 0 failed` combined Phase 2C exit gate). Native device / Phase 4 UI polish remain scheduled for later phases. |
 | **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `PARTIAL` | All five centers are discoverable on the web. Four Rasch centers work inside the Mini App and link to the dedicated English center. Legacy IELTS records are grouped by exam profile without rewriting historical subject fields. Focused backend run passed 47 tests. Real Django Chromium verified center switching and a subject-scoped Learning Path. Broader analytics acceptance, bot translation and native Telegram testing remain open. |
 | **F. Independent Math, Security, Concurrency Benchmark & Premium Ops** | `PARTIAL` | Reference tests cover PCM extremes and the approved-calibration and policy cutover. The paired converter benchmark covers 468 rows. Larger PostgreSQL cohorts exposed deadlocks in shared question statistics, prompting ordered no-key locks. All four Premium draft fingerprints and structures were checked in a disposable copy. |
 | **G. Full Acceptance, 11-Viewport Visual QA, 17 Docs & Draft PR** | `PARTIAL` | The requested documents and draft PR are in place. The subject surfaces completed 396 layout checks. SQLite fresh and v5.6.0 upgrade rehearsals preserved the synthetic historical IELTS result. Hardware, full media and all-family integrated acceptance remain open. |
@@ -275,7 +275,73 @@
   - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
 
 ### Readiness Handoff for Phase 2C (Exam Reliability 5.0)
-- All Phase 1, Phase 2A (Universal Import 3.0), and Phase 2B (Teacher Fast Paster & Smart Builder 3.0) contracts are verified, zero-migration, and pushed on `feat/rash-2-0-production-excellence`.
-- Phase 2C can proceed immediately in a fresh chat on Exam Reliability 5.0 (authoritative deadlines, lock-safe timeout & offline batch acknowledgement, multi-device takeover, Web↔Telegram continuation, all-5-subject `pending_grading -> completed`, zero-duplicate XP/notifications, and safe `--dry-run` historical integrity audit command).
+- Completed below (`dede6e2b30c180727c86e90c0c4093daf26eac5c`).
+
+---
+
+## Phase 2C & Phase 2 Final Completion — Exam Reliability 5.0 (`2026-12-06`) — **PHASE 2 (2A + 2B + 2C) COMPLETE**
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 2C Code Commit SHA:** `dede6e2b30c180727c86e90c0c4093daf26eac5c` (`dede6e2`)
+- **Previous Verified Phase 2B HEAD:** `365e40e64633ed5fc80adbdbcb1d5317ed0e1b74`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Preservation:** Verified completely untouched vs `116e5b40d18fbe42222f8c78ab691eb6096e8717`
+
+### Completed Phase 2C Deliverables (Exam Reliability 5.0)
+
+1. **Full Attempt Lifecycle Hardening (All 5 Subjects: Uzbek, Chemistry, Biology, Law, English)** — [models.py](apps/tests/models.py), [services.py](apps/tests/services.py), [views.py](apps/tests/views.py), [urls.py](apps/tests/urls.py), [test_api.py](apps/telegram_app/test_api.py)
+   - Added `TestAttempt.expiry_reason` and structured `ValueError`-compatible exceptions (`AttemptExpiredError` -> `ATTEMPT_EXPIRED` / `DEADLINE_EXCEEDED`, `AttemptClosedError` -> `ATTEMPT_CLOSED`, `SectionExpiredError` -> `SECTION_EXPIRED`) so late mutations/submissions after timer expiry or scheduled `available_until` deadlines are rejected with explicit HTTP status codes (`408` / `400`) and machine-readable codes while preserving all previously server-confirmed answers.
+   - Fixed `SaveBatchAnswerView` rollback bug on expired attempts so timeout finalization commits cleanly instead of rolling back with the batch error.
+   - Added explicit **server-confirmed acknowledgement payloads** (`SaveAnswerService.build_confirmation_payload`: `confirmed`, `acknowledged_at`, `server_time`, `revision`, `attempt_last_revision`, `confirmed_blank_keys`, `confirmed_matching_prompt_ids`, `confirmed_keys`, `remaining_seconds`, `deadline`) on `save-answer`, `save-batch`, and Telegram Mini App `answer`, plus idempotent offline queue batch replay and optional `ignore_stale=True` partial-sync mode.
+   - Added server-authoritative **Heartbeat Endpoint** (`POST /api/tests/attempts/<attempt_id>/heartbeat/`, `AttemptHeartbeatService` / `AttemptHeartbeatView`) for clock sync, deadline expiry enforcement, and session lease validation (`409 SESSION_TAKEN_OVER`).
+   - Enforced `session_token` lease checks on `SubmitAttemptService`, `SubmitAttemptView`, and `tma_test_submit_view`; hardened `TakeoverSessionService` (atomic `select_for_update`, zero-loss confirmation list, channel tracking, explicit `previous_token_invalidated=True`) and `tma_test_start_view` (`takeover=True`, `confirmed_question_ids`, `attempt_last_revision`, `deadline`) for seamless **Web ↔ Telegram** continuation without duplicate attempts.
+
+2. **Transactional & Idempotent Finalization (Zero Duplicates)** — [services.py](apps/tests/services.py), [telegram_service.py](apps/notifications/services/telegram_service.py), [email_service.py](apps/notifications/services/email_service.py), [notifications/tasks.py](apps/notifications/tasks.py)
+   - Hardened `SubmitAttemptService._timeout_attempt()` and `_finalize_pending_grading()` with `select_for_update(of=("self",))` and voided/cancelled attempt guards so manual submit + server timeout races never double-grade or duplicate Results.
+   - Consolidated `award_attempt_completion_xp()` across `SubmitAttemptView`, `FinalizeAttemptView`, and `tma_test_submit_view` with pre-check short-circuiting so retries never create duplicate `EducationalXPEvent`s or burn daily XP cache caps.
+   - Implemented atomic `dedup_key` claiming (`TelegramService._claim_log_entry` backed by `NotificationLog.uniq_notification_dedup_key`) across `TelegramService.send_test_result`, `send_certificate`, `_send_message`, `_send_document`, and `EmailService.send_test_result` / `_send_email`, plus voided/pending/preview guards in `process_test_result_task` so Celery worker retries never send duplicate notifications or generate duplicate certificates.
+
+3. **All-Subject Grading Transitions & Safe Dry-Run Backfill Command** — [essays/services.py](apps/essays/services.py), [speaking/services.py](apps/speaking/services.py), [views_teacher_inspector.py](apps/tests/views_teacher_inspector.py), [attempt_admin_service.py](apps/tests/attempt_admin_service.py), [reconciliation.py](apps/tests/reconciliation.py), [record_removal.py](apps/tests/record_removal.py), [backfill_inconsistent_results.py](apps/results/management/commands/backfill_inconsistent_results.py)
+   - Preserved the RASH 1.1 `pending_grading -> completed` fix on Uzbek essay review and generalized exam-bridged teacher essay review & re-review across ALL 5 subjects (`uzbek`, `chemistry`, `biology`, `law`, `english`) while strictly honoring `EssaySubmission.STATUS_TRANSITIONS`.
+   - Upgraded `_try_finalize_linked_mock_attempts()` (removed arbitrary `[:50]` cap, added re-sync on completed attempts after teacher re-review + `reconcile_academic_change`), wrapped `TeacherUpdateAttemptScoreView` in atomic `select_for_update()` with voided/in-progress guards & reconciliation, fixed `_regrade_locked()` status alignment with `grading_status`, enforced certificate revocation on regrade/override failure in `reconcile_academic_change()`, and hardened `discard_derived_outcomes()` result voiding.
+   - Added safe read-only-by-default Django management command `python manage.py backfill_inconsistent_results` (`--dry-run` default with 0 DB writes, `--format=json|text`, `--subject`, `--limit`, explicit `--apply` confirmation) detecting `stale_pending_grading`, `status_mismatch`, `orphaned_completed_attempts`, `score_mismatch`, and `invalid_active_certificates`.
+
+### Verified Phase 2C & Phase 2 Combined Exit Gate Commands & Results
+
+- **Pytest Batch 1 (new Phase 2C reliability suite + server finalization):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase2_reliability.py \
+    tests/test_exam_finalization.py
+  ```
+  Result: **`27 passed, 12 warnings in 84.45s`** (0 failed).
+- **Pytest Batch 2 (attempt admin, result review, Phase 2B Smart Builder 3.0):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_attempt_administration.py \
+    tests/test_result_review.py \
+    tests/test_rash_2_0_phase2_builder.py
+  ```
+  Result: **`40 passed, 25 warnings in 83.75s`** (0 failed).
+- **Pytest Batch 3 (Phase 2A Universal Import 3.0 + Phase 1 core/subjects/calibration):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase2_import.py \
+    tests/test_rash_2_0_phase1_core.py \
+    tests/test_rash_2_0_phase1_subjects.py \
+    tests/test_rash_2_0_phase1_calibration.py
+  ```
+  Result: **`38 passed, 8 warnings in 84.07s`** (0 failed).
+- **Combined Phase 2C Exit Gate Total:** **`105 passed, 0 failed`**.
+- **Django, Migration, Lint & `_stitch_ref/` Checks:**
+  - `.venv/bin/python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `.venv/bin/python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `.venv/bin/ruff check .` -> `All checks passed!`
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
+
+### Readiness Handoff for Phase 3A (Superadmin 6.0)
+- **Phase 1 (Universal Rasch 2.0, All 5 Subjects, Strict English Exclusion, Calibration Governance 2.0)** and **Phase 2 (2A Universal Import 3.0 + 2B Teacher Fast Paster & Smart Builder 3.0 + 2C Exam Reliability 5.0)** are all **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
+- Phase 3A (Superadmin 6.0) can proceed cleanly in a dedicated chat building on the hardened `reconcile_academic_change()`, `discard_derived_outcomes()`, `attempt_admin_service`, `backfill_inconsistent_results`, and zero-duplicate notification/XP/certificate primitives.
+
 
 

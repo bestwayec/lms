@@ -64,3 +64,19 @@ Classification legend: `VERIFIED` | `PARTIAL` | `MISSING` | `DEFECT` | `EXTERNAL
 | W4-06 | Historical calibration version inspection & mock certificate restriction preservation | `PARTIAL` | `VERIFIED` | Added `GET /api/v1/panel/rash/calibrations/<id>/` (`panel_rash_calibration_detail_view`), `result_revisions_count` annotation, and preserved `RASH_MOCK_CERTIFICATES_ENABLED=False`. |
 | W4-07 | Independent owner operations (actual UZBMB calibration datasets, official rubric sign-off) | `EXTERNALLY BLOCKED` | `EXTERNALLY BLOCKED` | Requires real non-synthetic cohorts and owner/regulator sign-off. |
 
+---
+
+## 3. Phase 2 (2A + 2B + 2C) Completion Traceability Matrix — **COMPLETE (`2026-12-06`)**
+
+| ID | Phase & Workstream | Status | Verified Code Commit(s) | Verified Evidence / Exit Gate |
+| --- | --- | --- | --- | --- |
+| P2A-01 | **Phase 2A — Universal Import 3.0 & Intelligent Converter** (unified DOCX/PDF/XLSX/CSV/JSON pipeline, OMML formulas, 2-col PDF reflow, Cyrillic/conflict key parsing, Vision hardening, checkpoints, per-page retry, quota refund, persistent review-confirmed Studio handoff) | `VERIFIED` | `a2a1f0f` | `191 passed, 0 failed` (`test_rash_2_0_phase2_import.py` + converter/OCR/Studio suites); 468-row benchmark `468/468` matched, `99.15%` exact stems; zero DB migrations. |
+| P2B-01 | **Phase 2B — Teacher Fast Paster Engine & Smart Builder 3.0** (`<100ms` deterministic Word/Telegram fast paster, IUPAC Chemistry auto-formatter, EXIF-stripped clipboard image upload, atomic shared passage range linker, all-5-subject templates/topics, reorder/duplicate/bulk-edit/undo-redo, Validation Inspector 1-click targets, zero-leak Live Student Preview, `Test.content_version`) | `VERIFIED` | `994d0d5`, `365e40e` | `67 passed, 0 failed` (`test_rash_2_0_phase2_builder.py`, `test_teacher_studio.py`, `test_rash_2_0_phase2_import.py`, `test_rash_2_0_phase1_subjects.py`); zero DB migrations. |
+| P2C-01 | **Phase 2C — Full Attempt Lifecycle Hardening (All 5 Subjects)** (server-authoritative timer expiry & scheduled `available_until` deadlines with explicit `ATTEMPT_EXPIRED`/`DEADLINE_EXCEEDED`/`ATTEMPT_CLOSED`, heartbeat endpoint `/api/tests/attempts/<id>/heartbeat/`, server-confirmed ACK payloads, idempotent offline queue batch sync, multi-device takeover & Web↔Telegram continuation) | `VERIFIED` | `dede6e2` | Verified across `uzbek`, `chemistry`, `biology`, `law`, `english` in `tests/test_rash_2_0_phase2_reliability.py` & `tests/test_exam_finalization.py` (Batch 1: `27 passed`). |
+| P2C-02 | **Phase 2C — Transactional & Idempotent Finalization (Zero Duplicates)** (row-locked `_timeout_attempt`/`_finalize_pending_grading`, idempotent `award_attempt_completion_xp`, atomic `NotificationLog.dedup_key` claiming on Telegram & Email, voided/pending guards on `process_test_result_task`) | `VERIFIED` | `dede6e2` | Verified exact counts `1 Attempt / 1 Result / 1 Certificate / 1 EducationalXPEvent / 1 Telegram NotificationLog / 1 Email NotificationLog` across duplicate submits, timeout races & 3× Celery retries. |
+| P2C-03 | **Phase 2C — All-Subject Grading Transitions & Safe Dry-Run Backfill** (RASH 1.1 Uzbek fix preserved + Chemistry/Biology/Law/English `pending_grading -> completed`, teacher essay review & re-review, atomic `TeacherUpdateAttemptScoreView`, aligned `_regrade_locked`, certificate revocation on regrade/override/deletion, `backfill_inconsistent_results` read-only default `--dry-run` with explicit `--apply`) | `VERIFIED` | `dede6e2` | Combined Phase 2C Exit Gate: **Batch 1 (`27 passed`) + Batch 2 (`40 passed`) + Batch 3 (`38 passed`) = `105 passed, 0 failed`**; `manage.py check` clean; `makemigrations --check --dry-run` clean; `ruff check .` clean; `_stitch_ref/` untouched. |
+
+### Phase 3A Handoff
+- **Phase 2 (2A + 2B + 2C) is COMPLETE.** Ready for **Phase 3A — Superadmin 6.0** in a dedicated chat starting from this verified `feat/rash-2-0-production-excellence` HEAD.
+
+
