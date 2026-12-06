@@ -9,10 +9,10 @@
 | Workstream | Status | Verification Summary |
 | --- | --- | --- |
 | **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production scoring code supports explicitly configured and calibrated PCM across four subjects. Genuine authorized cohorts and official equivalents remain open. |
-| **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `PARTIAL` | Existing backend checks cover void, XP, homework, certificates, weekly reports, calibration, manual results, media cleanup and teacher resources. Real Chromium verified selected group, individual result and account removals. Complete per-resource lifecycle acceptance remains open. |
+| **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `VERIFIED (BACKEND)` | **Phase 3A (`723fab4`, `584298f`) complete & verified**: full allowlisted CRUD + eligible permanent delete across users & business resources, mandatory impact preview + signed `review_token`, `reassign`/`detach`/`cascade` dependency modes, atomic bulk-delete rollback, idempotent `reconcile_academic_change`, and hard safeguards for last superadmin, financials, immutable audits, auth secrets, and active exams (`86 passed, 0 failed`). |
 | **C. Universal Import 3.0 & Smart Builder 3.0** | `VERIFIED (BACKEND)` | **Phase 2A (Universal Import 3.0 & Intelligent Converter, `a2a1f0f`) + Phase 2B (Teacher Fast Paster Engine & Smart Builder 3.0, `994d0d5`) complete and verified**: `<100ms` deterministic Word/Telegram fast paster reusing Phase 2A canonical key/parser helpers, Chemistry auto-formatter, EXIF-stripped direct clipboard image upload, atomic shared passage range linker, all-5-subject templates & topics, reorder/duplicate/bulk-edit/undo-redo, Validation Inspector 1-click jump targets, zero-leak Live Student Preview, versioned publication, and seamless Converter review draft -> Studio handoff (`67 passed, 0 failed` Phase 2B exit gate). Phase 4 UI polish next. |
 | **D. Exam Reliability 5.0 & Universal CBT 5.0** | `VERIFIED (BACKEND)` | **Phase 2C (Exam Reliability 5.0, `dede6e2`) complete — Phase 2 (2A + 2B + 2C) COMPLETE**: Server-authoritative timer expiry & scheduled deadline enforcement (`ATTEMPT_EXPIRED` / `DEADLINE_EXCEEDED` / `ATTEMPT_CLOSED`), heartbeat endpoint (`POST /api/tests/attempts/<id>/heartbeat/`), explicit server-confirmed ACK payloads & idempotent offline batch sync (`save-answer`, `save-batch`, TMA `answer`), atomic row-locked finalization with zero duplicate Attempts/Results/Certificates/XP/Notifications (`dedup_key` enforced on Telegram & Email), multi-device takeover & Web↔Telegram continuation, all-5-subject `pending_grading -> completed` / teacher review / admin regrade / result deletion consistency, and read-only-by-default `backfill_inconsistent_results` management command (`105 passed, 0 failed` combined Phase 2C exit gate). Native device / Phase 4 UI polish remain scheduled for later phases. |
-| **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `PARTIAL` | All five centers are discoverable on the web. Four Rasch centers work inside the Mini App and link to the dedicated English center. Legacy IELTS records are grouped by exam profile without rewriting historical subject fields. Focused backend run passed 47 tests. Real Django Chromium verified center switching and a subject-scoped Learning Path. Broader analytics acceptance, bot translation and native Telegram testing remain open. |
+| **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `VERIFIED (BACKEND)` | **Phase 3B (`a7f7a8c`) complete — Phase 3 (3A + 3B) COMPLETE**: All-5-subject Student × Question matrix & drill-down with honest Phase 1 `scoring_state`, strict English non-Rasch isolation, bounded SQL queries (zero N+1), cross-subject Mistake Notebook & Leitner revision (`check_subject_short_answer`), Unicode PDF/XLSX/CSV exports with leading-whitespace formula-injection sanitization and stale-report auto-rebuilds, plus Telegram 6.0 (group linking/permissions/join-leave sync, exam/homework/essay deep links, all-subject TMA HMAC-SHA256 + replay protection, distinct Rasch vs English cards, `UZ`/`RU`/`EN` localized group summaries, outbox diagnostics/retry safety, webhook+polling compatibility, and default group privacy guard). Combined exit gate: **`61 passed, 0 failed`**. Note: Telegram Bot API delivery was verified via mocked/integration tests rather than live native Telegram client acceptance; Phase 4 UI polish next. |
 | **F. Independent Math, Security, Concurrency Benchmark & Premium Ops** | `PARTIAL` | Reference tests cover PCM extremes and the approved-calibration and policy cutover. The paired converter benchmark covers 468 rows. Larger PostgreSQL cohorts exposed deadlocks in shared question statistics, prompting ordered no-key locks. All four Premium draft fingerprints and structures were checked in a disposable copy. |
 | **G. Full Acceptance, 11-Viewport Visual QA, 17 Docs & Draft PR** | `PARTIAL` | The requested documents and draft PR are in place. The subject surfaces completed 396 layout checks. SQLite fresh and v5.6.0 upgrade rehearsals preserved the synthetic historical IELTS result. Hardware, full media and all-family integrated acceptance remain open. |
 
@@ -401,8 +401,69 @@
   - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
 
 ### Readiness Handoff for Phase 3B (Teacher Analytics 3.0 & Telegram 6.0)
-- **Phase 3A (Superadmin Full Control 6.0)** is **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
-- **Phase 3B (Teacher Analytics 3.0 & Telegram 6.0)** can proceed cleanly in its own dedicated chat from this verified HEAD, building directly on the reconciled academic state (`reconcile_academic_change`, `WeeklyGroupReport`/`WeeklyStudentReport` staleness, `telegram_destinations`, and zero-duplicate notification/outbox guarantees).
+- Completed below (`a7f7a8c34d183eb9343d8a0e7f1257178863c658`).
+
+---
+
+## Phase 3B & Phase 3 Final Completion — Teacher Analytics 3.0, Safe Exports & Telegram 6.0 (`2026-12-06`) — **PHASE 3 (3A + 3B) COMPLETE**
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 3B Code Commit SHA:** `a7f7a8c34d183eb9343d8a0e7f1257178863c658` (`a7f7a8c`)
+- **Previous Verified Phase 3A HEAD:** `584298fd77fa33ff4c8026748e4db9a9158a2535`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Preservation:** Verified completely untouched vs `116e5b40d18fbe42222f8c78ab691eb6096e8717`
+
+### Completed Phase 3B Deliverables
+
+1. **Teacher Analytics 3.0, Cross-Subject Revision & Safe Exports** — [exam_analytics.py](apps/tests/exam_analytics.py), [studio_service.py](apps/tests/studio_service.py), [learning_service.py](apps/tests/learning_service.py), [views_learning.py](apps/tests/views_learning.py), [views_mistakes.py](apps/tests/views_mistakes.py), [reconciliation.py](apps/tests/reconciliation.py), [spreadsheet.py](apps/core/spreadsheet.py), [views_reports.py](apps/webapi/views_reports.py)
+   - Generalized Student × Question matrix and per-student drill-down across **ALL 5 subjects** (`uzbek`, `chemistry`, `biology`, `law`, `english`) with honest Phase 1 `scoring_state` (`RAW`, `EXPERIMENTAL_DYNAMIC_WEIGHTED`, `UNCALIBRATED_RASCH`, `CALIBRATED_GRANDEC_MOCK`, `OFFICIAL_EQUIVALENT`), strict English non-Rasch isolation (`is_english=True`, `scoring_mode="english_skill"`, `scoring_state=None`, `rash_assessment=None`, independent `english_summary` & `english_skills`), question difficulty (`difficulty_p`, `difficulty_label`, calibrated `difficulty_logit`), `time_spent_seconds`/`average_time_seconds`, `pending_grading_queue`, `essay_criterion_averages`, and `historical_progress`.
+   - Eliminated N+1 queries across `item_analysis`, `_assigned_students`, and `_rash_group_summary` (batched `StudentGroup.students.through` membership lookups and prefetched `RashResultRevision.select_related("calibration")` via `Prefetch(..., to_attr="ordered_rash_revisions")`, verified bounded SQL query count as cohort scales).
+   - Completed cross-subject Mistake Notebook (`subject` & `subject_counts`) and Leitner spaced repetition (`ReviewCard`) across all 5 subjects with `?subject=all` cross-subject queue, resolved-card retirement, domain-specific short-answer evaluation (`check_subject_short_answer`: `H2SO4 == H₂SO₄`, `Fe3+ == Fe³⁺`, `2,5 == 2.5`, Uzbek apostrophes), and canonical `assessment_subject` alignment in `reconcile_academic_change`.
+   - Hardened CSV/XLSX/PDF exports: `safe_cell` neutralizes leading `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, and leading-whitespace formula payloads (`"  =HYPERLINK(...)"`, `"\u00a0+1+1"`); PDF renders full Unicode (`Oʻzbekiston`, Cyrillic `Қўқон`, `H₂SO₄`, `Fe³⁺`, verified via `pypdf`); stale `WeeklyGroupReport` / `WeeklyStudentReport` rows marked by `reconcile_academic_change` automatically rebuild on `?auto_rebuild=1`, before delivery (`weekly_report_send_view`), and via `POST /api/v1/school/weekly-reports/rebuild-stale/`.
+
+2. **Telegram 6.0 (Group Linking, All-Subject TMA APIs, Localization & Safe Delivery)** — [views.py](apps/telegram_app/views.py), [test_api.py](apps/telegram_app/test_api.py), [rash_cards.py](apps/notifications/rash_cards.py), [card_i18n.py](apps/notifications/card_i18n.py), [telegram_service.py](apps/notifications/services/telegram_service.py), [bot_i18n.py](apps/notifications/bot/bot_i18n.py), [handlers.py](apps/notifications/bot/handlers.py), [group_assistant.py](apps/notifications/bot/group_assistant.py), [views_rash.py](apps/tests/views_rash.py), [views_rash_admin.py](apps/tests/views_rash_admin.py)
+   - Verified end-to-end group linking, bot administrator permission verification (`check_connection`), idempotent membership join/leave synchronization (`sync_chat_member`), and authorized localized deep links (`/start test_<id>`, `/start exam_<id>`, `/start hw_<id>`, `/start essay_<id>`).
+   - Upgraded all-subject TMA endpoints (`/tma/api/auth/`, `/tma/api/tests/?subject=...`, `/tma/api/results/?subject=...`, `/tma/api/attempts/<id>/result/`) with strict HMAC-SHA256 `initData` validation + atomic single-use replay rejection, distinct Rasch vs English skill result cards (`result_card_type`, `scoring_state`, `rash_assessment` vs `english_skills`), voided attempt rejection, and zero N+1 queries.
+   - Enforced strict English exclusion on `enqueue_rash_result`/`render_rash_card` and distinct English skill-based rendering in `TelegramService.send_test_result` (`UZ`/`RU`/`EN`, preserving `NotificationLog.dedup_key` idempotency).
+   - Enforced **Default Group Privacy Guard** (`group_public_privacy_allows_individual_data()`, disabled by default): public/linked Telegram group summaries (`UZ`/`RU`/`EN` across RASH and English classrooms) strictly block `share_mode="individual"` / `include_individual_grades=True` / `include_mistakes=True` (`403 group_privacy_blocked`), enforce `completed >= 3` k-anonymity, and never expose private grades or individual question mistakes; `group_results_leaderboard_command` sends detailed rankings privately to the teacher only.
+   - Expanded Telegram outbox diagnostics & retry (`?scope=all`, `outbox_enabled`, `counts_by_status`, `counts_by_event`) and verified both webhook configuration (`drop_pending_updates=False`, secret redaction) and polling compatibility (`skipped_polling`).
+   - **Verification Scope Note:** Telegram Bot API delivery, webhook calls, and bot updates were verified via mocked/integration tests in this environment rather than live native Telegram client acceptance.
+
+### Verified Phase 3B & Phase 3 Combined Exit Gate Commands & Results
+
+- **Pytest Batch 1 (new Phase 3B suite + Teacher Analytics 3.0):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase3_analytics_telegram.py \
+    tests/test_exam_analytics.py
+  ```
+  Result: **`13 passed, 12 warnings in 92.06s`** (0 failed).
+- **Pytest Batch 2 (Telegram Group & Exam Platform + Learning Path / Leitner):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_stage5_telegram_group_and_exam_platform.py \
+    tests/test_learning_path.py
+  ```
+  Result: **`15 passed, 5 warnings in 80.10s`** (0 failed).
+- **Pytest Batch 3 (Phase 3A Superadmin + Phase 1 All-Subject + Phase 2C Reliability regressions):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase3_superadmin.py \
+    tests/test_rash_2_0_phase1_subjects.py \
+    tests/test_rash_2_0_phase2_reliability.py
+  ```
+  Result: **`33 passed, 21 warnings in 88.58s`** (0 failed).
+- **Combined Phase 3B Exit Gate Total:** **`61 passed, 0 failed`** (combined Phase 3A + 3B verified backend total: **`147 passed, 0 failed`** across Phases 3A & 3B gates).
+- **Django, Migration, Lint & `_stitch_ref/` Checks:**
+  - `.venv/bin/python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `.venv/bin/python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `.venv/bin/ruff check .` -> `All checks passed!`
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
+
+### Readiness Handoff for Phase 4 (Stitch UI 2.0, Teacher Fast Paster UI & Universal CBT 5.0)
+- **Phase 3 (3A Superadmin 6.0 + 3B Teacher Analytics 3.0, Safe Exports & Telegram 6.0)** is **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
+- `_stitch_ref/` design exports are 100% intact and ready for **Phase 4 (Stitch UI 2.0, Teacher Fast Paster UI & Universal CBT 5.0)** in dedicated chats.
+
 
 
 
