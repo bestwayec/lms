@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production scoring code supports explicitly configured and calibrated PCM across four subjects. Genuine authorized cohorts and official equivalents remain open. |
 | **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `PARTIAL` | Existing backend checks cover void, XP, homework, certificates, weekly reports, calibration, manual results, media cleanup and teacher resources. Real Chromium verified selected group, individual result and account removals. Complete per-resource lifecycle acceptance remains open. |
-| **C. Universal Import 3.0 & Smart Builder 3.0** | `PARTIAL` | **Phase 2A (Universal Import 3.0 & Intelligent Converter) complete and verified (`191 passed, 0 failed`)**: unified pipeline across Universal Import, Intelligent Converter, RASH Import & Bulk CSV; explicit `quick`/`ocr`/`vision`/`auto` modes; page-level checkpoints, per-page retry/reprocess & quota refunds; DOCX OMML/sub-sup, XLSX XXE/zip-bomb guard, 2-col PDF+footer, `rash-manifest-1.0` JSON multipart, Cyrillic+conflict key reconciliation, and mandatory `review_confirmed` handoff gate. Phase 2B (Fast Paster & Smart Builder 3.0) remains next. |
+| **C. Universal Import 3.0 & Smart Builder 3.0** | `VERIFIED (BACKEND)` | **Phase 2A (Universal Import 3.0 & Intelligent Converter, `a2a1f0f`) + Phase 2B (Teacher Fast Paster Engine & Smart Builder 3.0, `994d0d5`) complete and verified**: `<100ms` deterministic Word/Telegram fast paster reusing Phase 2A canonical key/parser helpers, Chemistry auto-formatter, EXIF-stripped direct clipboard image upload, atomic shared passage range linker, all-5-subject templates & topics, reorder/duplicate/bulk-edit/undo-redo, Validation Inspector 1-click jump targets, zero-leak Live Student Preview, versioned publication, and seamless Converter review draft -> Studio handoff (`67 passed, 0 failed` Phase 2B exit gate). Phase 4 UI polish & Phase 2C Exam Reliability remain next. |
 | **D. Exam Reliability 5.0 & Universal CBT 5.0** | `PARTIAL` | The shared CBT submit path waits for an in-flight answer save. Pending writes retain session identity and their revision after refresh. The Mini App retries queued answers on reconnect. Real Django Chromium verifies the delayed-save submission path. Native client and full Listening, Writing and Speaking device coverage remain open. |
 | **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `PARTIAL` | All five centers are discoverable on the web. Four Rasch centers work inside the Mini App and link to the dedicated English center. Legacy IELTS records are grouped by exam profile without rewriting historical subject fields. Focused backend run passed 47 tests. Real Django Chromium verified center switching and a subject-scoped Learning Path. Broader analytics acceptance, bot translation and native Telegram testing remain open. |
 | **F. Independent Math, Security, Concurrency Benchmark & Premium Ops** | `PARTIAL` | Reference tests cover PCM extremes and the approved-calibration and policy cutover. The paired converter benchmark covers 468 rows. Larger PostgreSQL cohorts exposed deadlocks in shared question statistics, prompting ordered no-key locks. All four Premium draft fingerprints and structures were checked in a disposable copy. |
@@ -219,6 +219,63 @@
 - **Django & Migration Check:** `.venv/bin/python manage.py check` -> `0 issues`; `makemigrations --check --dry-run` -> `No changes detected`.
 
 ### Next Handoff
-- **Phase 2B:** Teacher Fast Paster Engine & Smart Builder 3.0 (separate chat).
+- **Phase 2B:** Completed below (`994d0d5b62634cd0e0744451a5065ab642d148b4`).
 - **Phase 2C:** Exam Reliability 5.0 (separate chat).
+
+---
+
+## Phase 2B Completion — Teacher Fast Paster Engine & Smart Builder 3.0 (`2026-12-06`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 2B Code Commit SHA:** `994d0d5b62634cd0e0744451a5065ab642d148b4` (`994d0d5`)
+- **Previous Verified Phase 2A HEAD:** `a2a1f0f43cc374e67df163cc1cf7f53bcb5bddbc`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Preservation:** Verified completely untouched vs `116e5b40d18fbe42222f8c78ab691eb6096e8717`
+
+### Completed Phase 2B Deliverables
+
+1. **Deterministic Teacher Fast Paster Engine (<100ms, 0 AI Calls)** — [fast_paster.py](apps/tests/fast_paster.py), [studio_parser.py](apps/tests/studio_parser.py), [views_studio.py](apps/tests/views_studio.py)
+   - Reused Phase 2A canonical helpers (`parse_unified_answer_key`, `reconcile_source_blocks`, `parse_smart_paste`) without creating an incompatible parallel parser.
+   - Extended `studio_parser.py` for messy Word & Telegram copy-paste: mixed numbering (`1.`, `2)`, `3-savol:`, `#4`, `№5`), mixed Latin/Cyrillic options (`A)` / `А)` / `a.` / `а)`), Uzbek apostrophe variants (`['’‘ʻʼ\`´′ʹ]`), inline key markers (`*A)`, `+B)`, `[to'g'ri]`/`[to‘g‘ri]`, `[correct]`, `(+)`, `✓`), Cyrillic TFNG (`ТЎҒРИ`/`НОТЎҒРИ`/`БЕРИЛМАГАН`), and explicit `text_truncated` warnings.
+   - Added `POST /api/v1/teacher/studio/fast-paste/preview/` reconciling dedicated bulk answer keys (`1-A, 2-C`, `1.A 2.B`, tabular `1\tA`, Cyrillic Russian-order keys) while explicitly flagging `missing_questions`, `conflicting_questions`, `invalid_key_options`, and `unmatched_keys` without guessing.
+   - Added `build_validation_diagnostics()` returning exact 1-click UI jump targets (`item_index`, `block_index`, `question_index`, `question_number`, `question_id`, `field`, `error_code`, `ready_count`, `issue_count`, `ready_to_publish`).
+
+2. **Subject-Specific Teacher Helpers (All 5 Subjects)** — [chemistry_formatter.py](apps/tests/chemistry_formatter.py), [studio_service.py](apps/tests/studio_service.py), [views_studio.py](apps/tests/views_studio.py)
+   - **Chemistry Auto-Formatter (`POST /api/v1/teacher/studio/format-chemistry/`):** IUPAC 118-element whitelisted converter (`H2SO4 -> H₂SO₄`, `Fe3+ -> Fe³⁺`, `SO4 2- / SO4^2- -> SO₄²⁻`, `Ca(OH)2 -> Ca(OH)₂`, `-> -> →`, `<=> -> ⇌`) preserving reaction `+` operators, CEFR levels (`A1`–`C2`), grades (`A+`, `B+`, `C+`), vitamins (`B12`), years (`2026`), decimals, question labels (`Q15`, `3-savol`), and HTML comments.
+   - **Direct Clipboard Image Upload (`POST /api/v1/teacher/studio/clipboard-image/`):** Strict magic-byte validation (`ocr.validate_image_bytes`), 5 MB size cap, Pillow pixel verification & EXIF metadata stripping, teacher-scoped storage (`exams/images/clipboard/t<teacher_id>/...`), and ownership isolation on optional `test_id`.
+   - **Atomic Shared Passage Linker (`POST /api/v1/teacher/studio/tests/<test_id>/link-passage/`):** Attaches ONE `ReadingPassage` row (deduplicated by `stimulus_ref`) to any question range (`from_question..to_question` or `question_numbers`) across Uzbek literary texts, IELTS Reading, or Law cases in a single atomic transaction with undo snapshot & `content_version` bump, rolling back cleanly on invalid ranges.
+
+3. **Smart Builder 3.0 Authoring Contracts (All 5 Subjects)** — [studio_service.py](apps/tests/studio_service.py), [serializers.py](apps/tests/serializers.py), [views_studio.py](apps/tests/views_studio.py), [urls.py](apps/webapi/urls.py)
+   - Added all-5-subject topic registries (`TOPICS_BY_SUBJECT`) and distinct subject templates (`GET /api/v1/teacher/studio/templates/`) for `uzbek`, `chemistry`, `biology`, `law`, and `english`.
+   - Added atomic question authoring endpoints: `POST .../reorder-questions/`, `POST .../duplicate-question/`, `POST .../bulk-edit/` (points/topic/explanation/section/delete) with automatic `StudioDraftRevision` undo/redo snapshots and `Test.content_version` increments on edit and publish.
+   - Preserved rich authoring payloads (`table`, per-question `image_path`/`image_url`, `option_images`, `audio_play_limit`, `transcript`, `multiple_answers`, `multipart` `DUAL_OPEN_CALC`, `stimulus_ref`) through save/load, Question Bank (`topic` filter + `multiple_answers`), Validation Inspector (`POST .../validate/`), and zero-leak Live Student Preview (`GET .../tests/<test_id>/preview/`).
+   - Verified end-to-end Phase 2A Converter review draft (`POST /api/v1/tests/conversion-jobs/<id>/handoff/`) -> Smart Builder 3.0 editing (`link-passage/`, `bulk-edit/`) -> versioned publication.
+
+### Verified Phase 2B Exit Gate Commands & Results
+
+- **Pytest Batch 1 (new Phase 2B suite + Studio regression):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase2_builder.py \
+    tests/test_teacher_studio.py
+  ```
+  Result: **`43 passed, 27 warnings in 75.73s`** (0 failed).
+- **Pytest Batch 2 (Phase 2A import + Phase 1 all-subject regressions):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase2_import.py \
+    tests/test_rash_2_0_phase1_subjects.py
+  ```
+  Result: **`24 passed, 4 warnings in 73.31s`** (0 failed).
+- **Combined Phase 2B Verified Total:** **`67 passed, 0 failed`**.
+- **Django, Migration, Lint & `_stitch_ref/` Checks:**
+  - `.venv/bin/python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `.venv/bin/python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `.venv/bin/ruff check .` -> `All checks passed!`
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
+
+### Readiness Handoff for Phase 2C (Exam Reliability 5.0)
+- All Phase 1, Phase 2A (Universal Import 3.0), and Phase 2B (Teacher Fast Paster & Smart Builder 3.0) contracts are verified, zero-migration, and pushed on `feat/rash-2-0-production-excellence`.
+- Phase 2C can proceed immediately in a fresh chat on Exam Reliability 5.0 (authoritative deadlines, lock-safe timeout & offline batch acknowledgement, multi-device takeover, Web↔Telegram continuation, all-5-subject `pending_grading -> completed`, zero-duplicate XP/notifications, and safe `--dry-run` historical integrity audit command).
+
 
