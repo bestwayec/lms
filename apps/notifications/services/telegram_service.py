@@ -382,6 +382,7 @@ class TelegramService:
         recipient: Any = None,
         attempt: Any = None,
         subject: str | None = None,
+        dedup_key: str = "",
     ) -> dict[str, Any]:
         """
         Test natijasi haqida xabar yuborish.
@@ -433,6 +434,14 @@ class TelegramService:
         else:
             text += "📚 Keyingi safar yaxshiroq tayyorlang!"
 
+        effective_dedup = (
+            dedup_key
+            or (
+                f"tg:test_result:attempt:{attempt.pk}"
+                if attempt is not None and getattr(attempt, "pk", None)
+                else ""
+            )
+        )
         return cls._send_message(
             chat_id=chat_id,
             text=text,
@@ -441,6 +450,7 @@ class TelegramService:
             recipient=recipient,
             attempt=attempt,
             title=f"Test natijasi: {test_title}",
+            dedup_key=effective_dedup,
         )
 
     @classmethod
@@ -453,6 +463,7 @@ class TelegramService:
         pdf_file_path: str | None = None,
         recipient: Any = None,
         certificate: Any = None,
+        dedup_key: str = "",
     ) -> dict[str, Any]:
         """
         Sertifikat haqida xabar + PDF fayl yuborish.
@@ -481,6 +492,10 @@ class TelegramService:
             f"PDF fayl quyida yuborilmoqda..."
         )
 
+        cert_id = getattr(certificate, "pk", None)
+        msg_dedup = dedup_key or (f"tg:cert:msg:{cert_id}" if cert_id else "")
+        doc_dedup = f"{dedup_key}:pdf" if dedup_key else (f"tg:cert:pdf:{cert_id}" if cert_id else "")
+
         # Matn xabarini yuborish
         result = cls._send_message(
             chat_id=chat_id,
@@ -490,6 +505,7 @@ class TelegramService:
             recipient=recipient,
             certificate=certificate,
             title=f"Sertifikat: {certificate_number}",
+            dedup_key=msg_dedup,
         )
 
         # Agar PDF fayl bo'lsa, document sifatida yuborish
@@ -500,6 +516,7 @@ class TelegramService:
                 caption=f"Sertifikat: {certificate_number}",
                 recipient=recipient,
                 certificate=certificate,
+                dedup_key=doc_dedup,
             )
 
         return result
@@ -507,6 +524,87 @@ class TelegramService:
     # -----------------------------------------------------------------------
     # Internal methods
     # -----------------------------------------------------------------------
+
+    @classmethod
+    def _claim_log_entry(
+        cls,
+        *,
+        recipient: Any,
+        channel: str,
+        notification_type: str,
+        title: str,
+        message: str,
+        attempt: Any = None,
+        certificate: Any = None,
+        dedup_key: str = "",
+    ) -> tuple[Any, bool]:
+        """Atomically claim or reuse a NotificationLog row.
+
+        Returns (log_entry, should_send). When ``dedup_key`` already has a
+        SENT or PENDING log entry, returns (existing, False) so retries never
+        duplicate notifications.
+        """
+        from django.db import IntegrityError, transaction
+        from apps.notifications.models import NotificationLog
+
+        if recipient is None:
+            return None, True
+
+        clean_key = (dedup_key or "").strip()[:120]
+        if not clean_key:
+            try:
+                entry = NotificationLog.objects.create(
+                    recipient=recipient,
+                    channel=channel,
+                    notification_type=notification_type,
+                    title=title,
+                    message=message,
+                    status=NotificationLog.Status.PENDING,
+                    related_test_attempt=attempt,
+                    related_certificate=certificate,
+                )
+                return entry, True
+            except Exception as e:
+                logger.warning("Could not create NotificationLog: %s", e)
+                return None, True
+
+        try:
+            with transaction.atomic():
+                existing = (
+                    NotificationLog.objects.select_for_update()
+                    .filter(dedup_key=clean_key)
+                    .first()
+                )
+                if existing is not None:
+                    if existing.status in (
+                        NotificationLog.Status.SENT,
+                        NotificationLog.Status.PENDING,
+                    ):
+                        return existing, False
+                    existing.status = NotificationLog.Status.PENDING
+                    existing.error_message = ""
+                    existing.title = title
+                    existing.message = message
+                    existing.save(update_fields=["status", "error_message", "title", "message"])
+                    return existing, True
+                entry = NotificationLog.objects.create(
+                    recipient=recipient,
+                    channel=channel,
+                    notification_type=notification_type,
+                    title=title,
+                    message=message,
+                    status=NotificationLog.Status.PENDING,
+                    related_test_attempt=attempt,
+                    related_certificate=certificate,
+                    dedup_key=clean_key,
+                )
+                return entry, True
+        except IntegrityError:
+            existing = NotificationLog.objects.filter(dedup_key=clean_key).first()
+            return existing, False
+        except Exception as e:
+            logger.warning("Could not claim NotificationLog (%s): %s", clean_key, e)
+            return None, True
 
     @classmethod
     def _send_message(
@@ -519,6 +617,7 @@ class TelegramService:
         attempt: Any = None,
         certificate: Any = None,
         title: str = "",
+        dedup_key: str = "",
     ) -> dict[str, Any]:
         """
         Telegram API orqali matn xabar yuborish.
@@ -533,21 +632,23 @@ class TelegramService:
             User = get_user_model()
             recipient = User.objects.filter(telegram_chat_id=chat_id).first()
 
-        log_entry = None
-        if recipient is not None:
-            try:
-                log_entry = NotificationLog.objects.create(
-                    recipient=recipient,
-                    channel=NotificationLog.Channel.TELEGRAM,
-                    notification_type=notification_type,
-                    title=title,
-                    message=text,
-                    status=NotificationLog.Status.PENDING,
-                    related_test_attempt=attempt,
-                    related_certificate=certificate,
-                )
-            except Exception as e:
-                logger.warning("Could not create NotificationLog: %s", e)
+        log_entry, should_send = cls._claim_log_entry(
+            recipient=recipient,
+            channel=NotificationLog.Channel.TELEGRAM,
+            notification_type=notification_type,
+            title=title,
+            message=text,
+            attempt=attempt,
+            certificate=certificate,
+            dedup_key=dedup_key,
+        )
+        if not should_send:
+            return {
+                "success": True,
+                "deduplicated": True,
+                "message_id": getattr(log_entry, "external_id", None) or None,
+                "error": None,
+            }
 
         try:
             url = cls._get_api_url("sendMessage")
@@ -613,6 +714,7 @@ class TelegramService:
         recipient: Any = None,
         certificate: Any = None,
         parse_mode: str = "HTML",
+        dedup_key: str = "",
     ) -> dict[str, Any]:
         """
         Telegram API orqali fayl (document) yuborish.
@@ -621,15 +723,22 @@ class TelegramService:
         """
         from apps.notifications.models import NotificationLog
 
-        log_entry = NotificationLog.objects.create(
+        log_entry, should_send = cls._claim_log_entry(
             recipient=recipient,
             channel=NotificationLog.Channel.TELEGRAM,
             notification_type="certificate",
             title=f"Certificate PDF: {caption[:100]}",
             message=f"PDF fayl yuborildi: {file_path}",
-            status=NotificationLog.Status.PENDING,
-            related_certificate=certificate,
+            certificate=certificate,
+            dedup_key=dedup_key,
         )
+        if not should_send:
+            return {
+                "success": True,
+                "deduplicated": True,
+                "message_id": getattr(log_entry, "external_id", None) or None,
+                "error": None,
+            }
 
         try:
             url = cls._get_api_url("sendDocument")
@@ -646,27 +755,30 @@ class TelegramService:
 
             if result.get("ok"):
                 message_id = result["result"]["message_id"]
-                log_entry.status = NotificationLog.Status.SENT
-                log_entry.external_id = str(message_id)
-                log_entry.sent_at = timezone.now()
-                log_entry.save(
-                    update_fields=[
-                        "status",
-                        "external_id",
-                        "sent_at",
-                    ]
-                )
+                if log_entry:
+                    log_entry.status = NotificationLog.Status.SENT
+                    log_entry.external_id = str(message_id)
+                    log_entry.sent_at = timezone.now()
+                    log_entry.save(
+                        update_fields=[
+                            "status",
+                            "external_id",
+                            "sent_at",
+                        ]
+                    )
                 return {"success": True, "message_id": message_id, "error": None}
             else:
                 error_msg = result.get("description", "Unknown error")
-                log_entry.status = NotificationLog.Status.FAILED
-                log_entry.error_message = error_msg
-                log_entry.save(update_fields=["status", "error_message"])
+                if log_entry:
+                    log_entry.status = NotificationLog.Status.FAILED
+                    log_entry.error_message = error_msg
+                    log_entry.save(update_fields=["status", "error_message"])
                 return {"success": False, "message_id": None, "error": error_msg}
 
         except Exception as e:
-            log_entry.status = NotificationLog.Status.FAILED
-            log_entry.error_message = str(e)
-            log_entry.save(update_fields=["status", "error_message"])
+            if log_entry:
+                log_entry.status = NotificationLog.Status.FAILED
+                log_entry.error_message = str(e)
+                log_entry.save(update_fields=["status", "error_message"])
             logger.exception("Telegram document send failed: chat_id=%s", chat_id)
             return {"success": False, "message_id": None, "error": str(e)}

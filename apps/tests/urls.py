@@ -112,6 +112,11 @@ urlpatterns = [
         name="session-takeover",
     ),
     path(
+        "attempts/<int:attempt_id>/heartbeat/",
+        views.AttemptHeartbeatView.as_view(),
+        name="attempt-heartbeat",
+    ),
+    path(
         "attempts/<int:attempt_id>/listening/<int:part_id>/play/",
         views.ListeningScheduleView.as_view(),
         name="listening-schedule-play",

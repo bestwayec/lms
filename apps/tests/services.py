@@ -190,33 +190,275 @@ class SessionLockConflictError(ValueError):
         self.server_revision = server_revision
 
 
+class AttemptExpiredError(ValueError):
+    """Raised when server-authoritative timer or scheduled exam deadline has elapsed."""
+
+    def __init__(
+        self,
+        message: str = "Vaqt tugadi! Test avtomatik yakunlandi.",
+        *,
+        deadline_reason: str = "timer_expired",
+        attempt_status: str = "timeout",
+    ) -> None:
+        super().__init__(message)
+        self.deadline_reason = deadline_reason or "timer_expired"
+        self.code = (
+            "DEADLINE_EXCEEDED"
+            if self.deadline_reason == "scheduled_deadline_passed"
+            else "ATTEMPT_EXPIRED"
+        )
+        self.attempt_status = attempt_status
+
+
+class AttemptClosedError(ValueError):
+    """Raised when mutating or re-submitting an attempt that is no longer IN_PROGRESS."""
+
+    def __init__(
+        self,
+        message: str = "Bu attempt allaqachon yakunlangan. Javob o'zgartirib bo'lmaydi.",
+        *,
+        attempt_status: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.code = "ATTEMPT_CLOSED"
+        self.attempt_status = attempt_status
+
+
+class SectionExpiredError(ValueError):
+    """Raised when a timed exam section has expired on the server."""
+
+    def __init__(
+        self,
+        message: str = "Bo'lim vaqti tugadi! Bu bo'limga javob yozib bo'lmaydi.",
+    ) -> None:
+        super().__init__(message)
+        self.code = "SECTION_EXPIRED"
+
+
+def award_attempt_completion_xp(
+    user: Any,
+    attempt_id: int,
+    result: Any,
+) -> dict[str, Any] | None:
+    """Idempotently award test-completion XP and streak info (at most once per attempt)."""
+    try:
+        from apps.accounts.gamification import award_educational_xp, get_user_streak_info
+        from apps.accounts.models import EducationalXPEvent
+        from apps.tests.xp_rules import award_test_xp
+
+        attempt_row = TestAttempt.objects.filter(pk=attempt_id).first()
+        if (
+            attempt_row is None
+            or attempt_row.is_preview
+            or getattr(attempt_row, "trial_part_id", None)
+            or getattr(attempt_row, "voided_at", None) is not None
+            or attempt_row.status
+            not in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
+            or getattr(result, "grading_status", "graded") != "graded"
+        ):
+            return None
+
+        ref_id = f"attempt_{attempt_id}"
+        if EducationalXPEvent.objects.filter(
+            user=user,
+            event_type="test_completed",
+            reference_id=ref_id,
+        ).exists():
+            streak_result = get_user_streak_info(user)
+            streak_result["already_awarded"] = True
+            streak_result["xp_earned"] = 0
+            return streak_result
+
+        xp = award_test_xp(user, result, attempt_row)
+        if xp <= 0:
+            return None
+
+        _event, is_new = award_educational_xp(
+            user,
+            event_type="test_completed",
+            reference_id=ref_id,
+            xp_amount=xp,
+            metadata={
+                "test_id": attempt_row.test_id,
+                "score": str(getattr(result, "score", 0)),
+            },
+        )
+        streak_result = get_user_streak_info(user)
+        streak_result["already_awarded"] = not is_new
+        streak_result["xp_earned"] = xp if is_new else 0
+        return streak_result
+    except Exception as exc:
+        logger.warning("Attempt XP award notice for attempt=%s: %s", attempt_id, exc)
+        return None
+
+
 class TakeoverSessionService:
     """Atomically transfers active attempt ownership to a fresh session token."""
 
     @staticmethod
+    def execute(
+        attempt_id: int,
+        student: Any,
+        *,
+        channel: str = "",
+    ) -> dict[str, Any]:
+        payload, expired_reason = TakeoverSessionService._execute_atomic(
+            attempt_id=attempt_id,
+            student=student,
+            channel=channel,
+        )
+        if expired_reason:
+            raise AttemptExpiredError(
+                "Vaqt tugadi! Test avtomatik yakunlandi.",
+                deadline_reason=expired_reason,
+                attempt_status=TestAttempt.Status.TIMEOUT,
+            )
+        return payload
+
+    @staticmethod
     @transaction.atomic
-    def execute(attempt_id: int, student: Any) -> dict[str, Any]:
+    def _execute_atomic(
+        attempt_id: int,
+        student: Any,
+        *,
+        channel: str = "",
+    ) -> tuple[dict[str, Any], str]:
         try:
-            attempt = TestAttempt.objects.select_for_update().get(
-                id=attempt_id,
-                student=student,
+            attempt = (
+                TestAttempt.objects.select_related("test")
+                .select_for_update(of=("self",))
+                .get(id=attempt_id, student=student)
             )
         except TestAttempt.DoesNotExist:
             raise ValueError("Attempt topilmadi.")
 
         if attempt.status != TestAttempt.Status.IN_PROGRESS:
-            raise ValueError("Yakunlangan urinish sessiyasini almashtirib bo'lmaydi.")
+            raise AttemptClosedError(
+                "Yakunlangan urinish sessiyasini almashtirib bo'lmaydi.",
+                attempt_status=attempt.status,
+            )
 
+        if attempt.is_time_expired:
+            reason = attempt.expiry_reason or "timer_expired"
+            SubmitAttemptService._timeout_attempt(attempt)
+            return {}, reason
+
+        now = timezone.now()
         new_token = uuid.uuid4().hex
+        state = dict(attempt.media_state or {})
+        clean_channel = str(channel or "").strip().lower()[:32]
+        if clean_channel:
+            state["active_channel"] = clean_channel
+        state["takeover_count"] = int(state.get("takeover_count") or 0) + 1
+        state["last_takeover_at"] = now.isoformat()
+        state["last_heartbeat_at"] = now.isoformat()
+
         attempt.session_token = new_token
-        attempt.save(update_fields=["session_token"])
+        attempt.media_state = state
+        attempt.save(update_fields=["session_token", "media_state"])
+
+        confirmed_qids = list(
+            StudentAnswer.objects.filter(attempt=attempt)
+            .order_by("question_id")
+            .values_list("question_id", flat=True)
+        )
+        deadline = attempt.deadline
+        return (
+            {
+                "attempt_id": attempt.id,
+                "status": attempt.status,
+                "session_token": new_token,
+                "previous_token_invalidated": True,
+                "last_revision": int(attempt.last_revision or 0),
+                "confirmed_question_ids": confirmed_qids,
+                "confirmed_answers_count": len(confirmed_qids),
+                "channel": state.get("active_channel", ""),
+                "takeover_count": state["takeover_count"],
+                "remaining_seconds": attempt.remaining_seconds,
+                "deadline": deadline.isoformat() if deadline else None,
+                "server_time": now.isoformat(),
+            },
+            "",
+        )
+
+
+class AttemptHeartbeatService:
+    """Server-authoritative heartbeat for clock sync, deadline expiry, and session lease check."""
+
+    @staticmethod
+    @transaction.atomic
+    def execute(
+        attempt_id: int,
+        student: Any,
+        *,
+        session_token: str | None = None,
+        channel: str = "",
+    ) -> dict[str, Any]:
+        try:
+            attempt = (
+                TestAttempt.objects.select_related("test")
+                .select_for_update(of=("self",))
+                .get(id=attempt_id, student=student)
+            )
+        except TestAttempt.DoesNotExist:
+            raise ValueError("Attempt topilmadi.")
+
+        now = timezone.now()
+        clean_token = (session_token or "").strip()
+        if (
+            attempt.status == TestAttempt.Status.IN_PROGRESS
+            and clean_token
+            and attempt.session_token
+            and clean_token != attempt.session_token
+        ):
+            raise SessionLockConflictError(
+                "Boshqa oyna yoki qurilma ushbu urinish sessiyasini boshqaruvga oldi.",
+                server_revision=int(attempt.last_revision or 0),
+            )
+
+        deadline_reason = ""
+        time_expired = False
+        if attempt.status == TestAttempt.Status.IN_PROGRESS:
+            if attempt.is_time_expired:
+                deadline_reason = attempt.expiry_reason or "timer_expired"
+                time_expired = True
+                SubmitAttemptService._timeout_attempt(attempt)
+                attempt.refresh_from_db()
+            else:
+                state = dict(attempt.media_state or {})
+                state["last_heartbeat_at"] = now.isoformat()
+                clean_channel = str(channel or "").strip().lower()[:32]
+                if clean_channel:
+                    state["active_channel"] = clean_channel
+                attempt.media_state = state
+                attempt.save(update_fields=["media_state"])
+        elif attempt.status == TestAttempt.Status.TIMEOUT:
+            time_expired = True
+            deadline_reason = attempt.expiry_reason or "timer_expired"
+
+        confirmed_qids = list(
+            StudentAnswer.objects.filter(attempt=attempt)
+            .order_by("question_id")
+            .values_list("question_id", flat=True)
+        )
+        deadline = attempt.deadline
         return {
             "attempt_id": attempt.id,
-            "session_token": new_token,
+            "status": attempt.status,
+            "session_valid": True,
             "last_revision": int(attempt.last_revision or 0),
-            "remaining_seconds": attempt.remaining_seconds,
-            "server_time": timezone.now().isoformat(),
+            "remaining_seconds": (
+                0 if attempt.status != TestAttempt.Status.IN_PROGRESS else attempt.remaining_seconds
+            ),
+            "deadline": deadline.isoformat() if deadline else None,
+            "time_expired": time_expired,
+            "deadline_exceeded": deadline_reason == "scheduled_deadline_passed",
+            "deadline_reason": deadline_reason,
+            "confirmed_question_ids": confirmed_qids,
+            "confirmed_answers_count": len(confirmed_qids),
+            "server_time": now.isoformat(),
         }
+
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +754,64 @@ class SaveAnswerService:
 
     _CLEARED = object()
     _SECTION_EXPIRED = object()
+    _EXPIRED_TIMER = object()
+    _EXPIRED_SCHEDULED = object()
+
+    @staticmethod
+    def build_confirmation_payload(
+        answer: StudentAnswer | None,
+        *,
+        attempt: TestAttempt | None = None,
+        question_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Build explicit server-confirmed acknowledgement for offline/online clients."""
+        now_iso = timezone.now().isoformat()
+        att = attempt or (getattr(answer, "attempt", None) if answer is not None else None)
+        qid = (
+            getattr(answer, "question_id", None)
+            if answer is not None
+            else question_id
+        )
+        saved_choices = (
+            list(answer.selected_choices.values_list("id", flat=True))
+            if answer is not None and hasattr(answer, "selected_choices")
+            else []
+        )
+        saved_gaps = (
+            sorted(answer.gap_responses.values_list("blank_position", flat=True))
+            if answer is not None and hasattr(answer, "gap_responses")
+            else []
+        )
+        matching_prompt_ids = (
+            sorted(answer.matching_responses.values_list("prompt_id", flat=True))
+            if answer is not None and hasattr(answer, "matching_responses")
+            else []
+        )
+        confirmed_blank_keys = [f"{qid}:{pos}" for pos in saved_gaps] if qid is not None else []
+        confirmed_keys: list[str] = []
+        if qid is not None:
+            confirmed_keys.append(f"q:{qid}")
+            confirmed_keys.extend(f"q:{qid}:blank:{pos}" for pos in saved_gaps)
+            confirmed_keys.extend(f"q:{qid}:match:{pid}" for pid in matching_prompt_ids)
+        deadline = att.deadline if att is not None else None
+        return {
+            "confirmed": True,
+            "acknowledged_at": now_iso,
+            "server_time": now_iso,
+            "question_id": qid,
+            "saved_choices": saved_choices,
+            "saved_gap_positions": saved_gaps,
+            "confirmed_blank_keys": confirmed_blank_keys,
+            "confirmed_matching_prompt_ids": matching_prompt_ids,
+            "saved_matching_count": len(matching_prompt_ids),
+            "text_answer_saved": bool(getattr(answer, "text_answer", "") if answer is not None else False),
+            "written_word_count": (getattr(answer, "written_word_count", 0) or 0) if answer is not None else 0,
+            "confirmed_keys": confirmed_keys,
+            "revision": (getattr(answer, "revision", 0) or 0) if answer is not None else 0,
+            "attempt_last_revision": int(att.last_revision or 0) if att is not None else 0,
+            "remaining_seconds": att.remaining_seconds if att is not None else None,
+            "deadline": deadline.isoformat() if deadline else None,
+        }
 
     @staticmethod
     def execute(
@@ -548,9 +848,19 @@ class SaveAnswerService:
         if answer is SaveAnswerService._CLEARED:
             return None
         if answer is SaveAnswerService._SECTION_EXPIRED:
-            raise ValueError("Bo'lim vaqti tugadi! Bu bo'limga javob yozib bo'lmaydi.")
-        if answer is None:
-            raise ValueError("Vaqt tugadi! Test avtomatik yakunlandi.")
+            raise SectionExpiredError("Bo'lim vaqti tugadi! Bu bo'limga javob yozib bo'lmaydi.")
+        if answer is SaveAnswerService._EXPIRED_SCHEDULED:
+            raise AttemptExpiredError(
+                "Vaqt tugadi! Imtihonning belgilangan muddati tugadi va test avtomatik yakunlandi.",
+                deadline_reason="scheduled_deadline_passed",
+                attempt_status=TestAttempt.Status.TIMEOUT,
+            )
+        if answer is SaveAnswerService._EXPIRED_TIMER or answer is None:
+            raise AttemptExpiredError(
+                "Vaqt tugadi! Test avtomatik yakunlandi.",
+                deadline_reason="timer_expired",
+                attempt_status=TestAttempt.Status.TIMEOUT,
+            )
         return answer
 
     @staticmethod
@@ -596,8 +906,9 @@ class SaveAnswerService:
                 attempt.id,
                 attempt.status,
             )
-            raise ValueError(
-                "Bu attempt allaqachon yakunlangan. Javob o'zgartirib bo'lmaydi."
+            raise AttemptClosedError(
+                "Bu attempt allaqachon yakunlangan. Javob o'zgartirib bo'lmaydi.",
+                attempt_status=attempt.status,
             )
 
         # -- Session lease check -------------------------------------------
@@ -608,12 +919,17 @@ class SaveAnswerService:
                 server_revision=int(attempt.last_revision or 0),
             )
 
-        # -- Timer tekshirish ----------------------------------------------
+        # -- Timer / scheduled deadline tekshirish -------------------------
         if attempt.is_time_expired:
             # Timeout — avtomatik yakunlash
-            logger.info("Timeout during save-answer: attempt=%d", attempt.id)
+            reason = attempt.expiry_reason or "timer_expired"
+            logger.info("Timeout during save-answer: attempt=%d reason=%s", attempt.id, reason)
             SubmitAttemptService._timeout_attempt(attempt)
-            return None
+            return (
+                SaveAnswerService._EXPIRED_SCHEDULED
+                if reason == "scheduled_deadline_passed"
+                else SaveAnswerService._EXPIRED_TIMER
+            )
 
         # -- Savol tekshirish ----------------------------------------------
         try:
@@ -1167,6 +1483,7 @@ class SubmitAttemptService:
         attempt_id: int,
         student: Any,
         idempotency_key: str | None = None,
+        session_token: str | None = None,
     ) -> AttemptResult:
         """Testni yakunlash va natijani hisoblash.
 
@@ -1175,7 +1492,10 @@ class SubmitAttemptService:
         A failure there is logged and never affects the grade.
         """
         outcome = SubmitAttemptService._execute(
-            attempt_id, student, idempotency_key=idempotency_key
+            attempt_id,
+            student,
+            idempotency_key=idempotency_key,
+            session_token=session_token,
         )
         try:
             from apps.courses.homework_service import homework_pending_for_attempt, sync_homework_for_attempt
@@ -1192,6 +1512,7 @@ class SubmitAttemptService:
         attempt_id: int,
         student: Any,
         idempotency_key: str | None = None,
+        session_token: str | None = None,
     ) -> AttemptResult:
         # -- Attempt ni olish (SELECT FOR UPDATE — double-submit lock) -----
         try:
@@ -1239,7 +1560,18 @@ class SubmitAttemptService:
                 attempt.id,
                 attempt.status,
             )
-            raise ValueError("Bu attempt allaqachon yakunlangan.")
+            raise AttemptClosedError(
+                "Bu attempt allaqachon yakunlangan.",
+                attempt_status=attempt.status,
+            )
+
+        # -- Session lease check (reject stale device submit after takeover) -
+        clean_token = (session_token or "").strip()
+        if clean_token and attempt.session_token and clean_token != attempt.session_token:
+            raise SessionLockConflictError(
+                "Boshqa oyna yoki qurilma ushbu urinish sessiyasini boshqaruvga oldi.",
+                server_revision=int(attempt.last_revision or 0),
+            )
 
         if clean_idem:
             state = dict(attempt.media_state or {})
@@ -1250,35 +1582,50 @@ class SubmitAttemptService:
         # -- Vaqt tekshirish -----------------------------------------------
         if attempt.is_time_expired:
             logger.info("Timeout on submit: attempt=%d", attempt.id)
-            return SubmitAttemptService._timeout_attempt(attempt)
+            return SubmitAttemptService._timeout_attempt(attempt, locked=True)
 
         return SubmitAttemptService._grade_attempt(attempt)
 
     @staticmethod
     @transaction.atomic
-    def _timeout_attempt(attempt: TestAttempt) -> AttemptResult:
+    def _timeout_attempt(attempt: TestAttempt, *, locked: bool = False) -> AttemptResult:
         """
-        Timeout — avtomatik yakunlash.
+        Timeout — avtomatik yakunlash (row-locked & strictly idempotent).
 
         Vaqt tugaganda ishlaydi: status TIMEOUT qilinadi,
         lekin javoblar hali hisoblanadi (qisman topshirilgan bo'lsa).
         """
-        # Use F() to avoid race condition on status update
-        updated = TestAttempt.objects.filter(
+        if not locked:
+            attempt = (
+                TestAttempt.objects.select_related(
+                    "test",
+                    "test__course",
+                    "test__rash_package",
+                )
+                .select_for_update(of=("self",))
+                .get(pk=attempt.pk)
+            )
+
+        if attempt.voided_at is not None or attempt.status == TestAttempt.Status.CANCELLED:
+            if Result.all_objects.filter(attempt=attempt).exists():
+                return SubmitAttemptService._build_result_from_attempt(attempt)
+            raise AttemptClosedError(
+                "Bekor qilingan urinishni yakunlab bo'lmaydi.",
+                attempt_status=attempt.status,
+            )
+
+        if attempt.status != TestAttempt.Status.IN_PROGRESS:
+            existing = Result.all_objects.filter(attempt=attempt).first()
+            if existing is not None:
+                return SubmitAttemptService._build_result_from_attempt(attempt)
+
+        TestAttempt.objects.filter(
             id=attempt.id,
             status=TestAttempt.Status.IN_PROGRESS,
         ).update(
             status=TestAttempt.Status.TIMEOUT,
             completed_at=timezone.now(),
         )
-
-        if updated == 0:
-            # Already completed/timed out by another request
-            attempt.refresh_from_db()
-            existing = Result.objects.filter(attempt=attempt).first()
-            if existing:
-                return SubmitAttemptService._build_result_from_attempt(attempt)
-
         attempt.refresh_from_db()
         logger.info("Attempt timed out: id=%d", attempt.id)
 
@@ -2352,11 +2699,16 @@ class SubmitAttemptService:
         try:
             attempt = (
                 TestAttempt.objects.select_related("test", "test__course")
-                .select_for_update()
+                .select_for_update(of=("self",))
                 .get(id=attempt_id, student=student)
             )
         except TestAttempt.DoesNotExist:
             raise ValueError("Attempt topilmadi.")
+        if attempt.voided_at is not None or attempt.status == TestAttempt.Status.CANCELLED:
+            raise AttemptClosedError(
+                "Bekor qilingan urinishni yakunlab bo'lmaydi.",
+                attempt_status=attempt.status,
+            )
         if attempt.status != TestAttempt.Status.PENDING_GRADING:
             if attempt.status in (
                 TestAttempt.Status.COMPLETED,

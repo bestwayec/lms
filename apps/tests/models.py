@@ -1209,6 +1209,24 @@ class TestAttempt(models.Model):
         delta = deadline - timezone.now()
         return max(0, int(delta.total_seconds()))
 
+    @property
+    def expiry_reason(self) -> str:
+        """Distinguish scheduled exam window expiry from per-attempt timer expiry."""
+        now = timezone.now()
+        timer_deadline = (
+            self.started_at + timezone.timedelta(minutes=self.test.time_limit_minutes)
+            if self.test.has_time_limit and self.started_at
+            else None
+        )
+        window_deadline = self.test.available_until
+        if window_deadline is not None and now > window_deadline:
+            if timer_deadline is None or window_deadline <= timer_deadline:
+                return "scheduled_deadline_passed"
+        if timer_deadline is not None and now > timer_deadline:
+            return "timer_expired"
+        return ""
+
+
 
 # ---------------------------------------------------------------------------
 # StudentAnswer  (individual answer to a question within an attempt)

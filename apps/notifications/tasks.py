@@ -67,6 +67,22 @@ def process_test_result_task(
             "attempt",
         ).get(id=result_id)
 
+        attempt = getattr(result, "attempt", None)
+        if (
+            getattr(result, "grading_status", "graded") != "graded"
+            or getattr(attempt, "voided_at", None) is not None
+            or getattr(attempt, "is_preview", False)
+        ):
+            logger.info(
+                "Skipping process_test_result_task for non-graded/voided/preview result: id=%d",
+                result_id,
+            )
+            return {
+                "status": "skipped",
+                "result_id": result_id,
+                "certificate_generated": False,
+            }
+
         logger.info(
             "Processing result: id=%d, student=%s, passed=%s",
             result_id,

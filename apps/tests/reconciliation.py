@@ -203,7 +203,7 @@ def reconcile_academic_change(
             ev.delete()
             xp_reversed += 1
 
-    # 3. Non-voided finished attempts -> re-sync linked homework grades
+    # 3. Non-voided finished attempts -> re-sync linked homework grades & certificate validity
     homework_resynced = 0
     active_aids = [
         r["pk"]
@@ -211,6 +211,32 @@ def reconcile_academic_change(
         if r["voided_at"] is None
         and r["status"] in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
     ]
+    non_voided_aids = [r["pk"] for r in affected_attempts if r["voided_at"] is None]
+    if non_voided_aids:
+        ineligible_rids = list(
+            Result.all_objects.filter(attempt_id__in=non_voided_aids)
+            .filter(
+                Q(grading_status="pending_grading")
+                | (
+                    Q(is_passed=False)
+                    & ~Q(scoring_version__startswith="rash:")
+                )
+            )
+            .values_list("pk", flat=True)
+        )
+        if ineligible_rids:
+            Result.all_objects.filter(pk__in=ineligible_rids, certificate_withheld=False).update(
+                certificate_withheld=True
+            )
+            certs_revoked += Certificate.objects.filter(
+                result_id__in=ineligible_rids,
+                rash_revision__isnull=True,
+            ).exclude(status=Certificate.Status.REVOKED).update(
+                status=Certificate.Status.REVOKED,
+                revoked_at=now,
+                revoked_by=actor if getattr(actor, "pk", None) else None,
+                revocation_reason=(reason or "Result no longer eligible after regrade")[:500],
+            )
     if active_aids:
         linked_aids = list(
             HomeworkSubmission.objects.filter(test_attempt_id__in=active_aids)

@@ -55,6 +55,7 @@ class EmailService:
         max_score: str,
         recipient: Any = None,
         attempt: Any = None,
+        dedup_key: str = "",
     ) -> dict[str, Any]:
         """Test natijasi haqida HTML email yuborish."""
         lang = cls._recipient_language(recipient)
@@ -84,6 +85,14 @@ class EmailService:
             f"Batafsil: {context['site_url']}/results/"
         )
 
+        effective_dedup = (
+            dedup_key
+            or (
+                f"email:test_result:attempt:{attempt.pk}"
+                if attempt is not None and getattr(attempt, "pk", None)
+                else ""
+            )
+        )
         return cls._send_email(
             to_email=to_email,
             subject=f"Test natijasi: {test_title} — {status_text}",
@@ -92,6 +101,7 @@ class EmailService:
             notification_type="test_result",
             recipient=recipient,
             attempt=attempt,
+            dedup_key=effective_dedup,
         )
 
     @classmethod
@@ -231,20 +241,24 @@ class EmailService:
         recipient: Any = None,
         attempt: Any = None,
         certificate: Any = None,
+        dedup_key: str = "",
     ) -> dict[str, Any]:
-        """Email yuborish + NotificationLog ga yozish."""
+        """Email yuborish + NotificationLog ga yozish (dedup_key orqali idempotent)."""
         from apps.notifications.models import NotificationLog
+        from apps.notifications.services.telegram_service import TelegramService
 
-        log_entry = NotificationLog.objects.create(
+        log_entry, should_send = TelegramService._claim_log_entry(
             recipient=recipient,
             channel=NotificationLog.Channel.EMAIL,
             notification_type=notification_type,
             title=subject,
             message=text_content[:1000],
-            status=NotificationLog.Status.PENDING,
-            related_test_attempt=attempt,
-            related_certificate=certificate,
+            attempt=attempt,
+            certificate=certificate,
+            dedup_key=dedup_key,
         )
+        if not should_send:
+            return {"success": True, "deduplicated": True, "error": None}
 
         try:
             msg = EmailMultiAlternatives(
@@ -256,17 +270,19 @@ class EmailService:
             msg.attach_alternative(html_content, "text/html")
             msg.send(fail_silently=False)
 
-            log_entry.status = NotificationLog.Status.SENT
-            log_entry.sent_at = timezone.now()
-            log_entry.save(update_fields=["status", "sent_at"])
+            if log_entry:
+                log_entry.status = NotificationLog.Status.SENT
+                log_entry.sent_at = timezone.now()
+                log_entry.save(update_fields=["status", "sent_at"])
 
             logger.info("Email sent: to=%s, subject=%s", to_email, subject)
             return {"success": True, "error": None}
 
         except Exception as e:
-            log_entry.status = NotificationLog.Status.FAILED
-            log_entry.error_message = str(e)
-            log_entry.save(update_fields=["status", "error_message"])
+            if log_entry:
+                log_entry.status = NotificationLog.Status.FAILED
+                log_entry.error_message = str(e)
+                log_entry.save(update_fields=["status", "error_message"])
 
             logger.error("Email send failed: to=%s, error=%s", to_email, e)
             return {"success": False, "error": str(e)}

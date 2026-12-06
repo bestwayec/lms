@@ -124,9 +124,33 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
+    from django.utils import timezone
+
+    try:
+        req_body = json.loads(request.body) if request.body else {}
+    except Exception:
+        req_body = {}
+    if not isinstance(req_body, dict):
+        req_body = {}
+
+    if req_body.get("takeover") and attempt.status == TestAttempt.Status.IN_PROGRESS:
+        from apps.tests.services import AttemptExpiredError, TakeoverSessionService
+
+        try:
+            TakeoverSessionService.execute(
+                attempt_id=attempt.id,
+                student=user,
+                channel="telegram",
+            )
+            attempt.refresh_from_db()
+        except AttemptExpiredError:
+            attempt.refresh_from_db()
+
     if structured_rash:
         result = getattr(attempt, "result", None)
         return JsonResponse({"attempt_id": attempt.pk, "attempt_status": attempt.status, "structured_exam": True,
+                             "session_token": attempt.session_token if attempt.status == TestAttempt.Status.IN_PROGRESS else "",
+                             "attempt_last_revision": int(attempt.last_revision or 0),
                              "result_id": result.pk if result else None})
 
     # Get questions
@@ -172,11 +196,14 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
             }
         )
 
+    deadline = attempt.deadline
     return JsonResponse(
         {
             "attempt_id": attempt.id,
             "attempt_status": attempt.status,
             "session_token": attempt.session_token if attempt.status == TestAttempt.Status.IN_PROGRESS else "",
+            "attempt_last_revision": int(attempt.last_revision or 0),
+            "confirmed_question_ids": sorted(saved_answers_by_qid.keys()),
             "test_title": test.title,
             "test_description": test.description,
             "time_limit_minutes": test.time_limit_minutes,
@@ -186,6 +213,8 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
             if attempt.started_at
             else None,
             "remaining_seconds": attempt.remaining_seconds,
+            "deadline": deadline.isoformat() if deadline else None,
+            "server_time": timezone.now().isoformat(),
             "questions": questions_data,
         }
     )
@@ -210,28 +239,39 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
     if err_resp is not None:
         return err_resp
 
+    from django.utils import timezone
+
     from apps.tests.models import TestAttempt
-    from apps.tests.services import SaveAnswerService, SessionLockConflictError, StaleRevisionError
+    from apps.tests.services import (
+        AttemptClosedError,
+        AttemptExpiredError,
+        SaveAnswerService,
+        SessionLockConflictError,
+        StaleRevisionError,
+    )
 
     try:
         data = json.loads(request.body)
     except Exception:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+        return JsonResponse({"error": "Invalid JSON", "confirmed": False}, status=400)
 
     if not isinstance(data, dict):
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+        return JsonResponse({"error": "Invalid JSON", "confirmed": False}, status=400)
     attempt_id = data.get("attempt_id")
     question_id = data.get("question_id")
     choice_ids = data.get("choice_ids", [])
     expected = data.get("expected_revision")
-    session_token = data.get("session_token")
+    revision = data.get("revision")
+    session_token = data.get("session_token") or request.headers.get("X-Attempt-Session-Token")
     if expected is not None and (type(expected) is not int or expected < 0):
-        return JsonResponse({"error": "Invalid revision"}, status=400)
+        return JsonResponse({"error": "Invalid revision", "confirmed": False}, status=400)
+    if revision is not None and (type(revision) is not int or revision < 0):
+        return JsonResponse({"error": "Invalid revision", "confirmed": False}, status=400)
     if session_token is not None and not isinstance(session_token, str):
-        return JsonResponse({"error": "Invalid session"}, status=400)
+        return JsonResponse({"error": "Invalid session", "confirmed": False}, status=400)
 
     if not attempt_id or not question_id:
-        return JsonResponse({"error": "attempt_id va question_id kerak"}, status=400)
+        return JsonResponse({"error": "attempt_id va question_id kerak", "confirmed": False}, status=400)
 
     try:
         attempt = TestAttempt.objects.get(
@@ -260,6 +300,7 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
                 {
                     "error": "Bu savol turi TMA da qo'llab-quvvatlanmaydi.",
                     "code": "unsupported_question_type",
+                    "confirmed": False,
                 },
                 status=400,
             )
@@ -270,24 +311,57 @@ def tma_test_answer_view(request, test_id: int) -> JsonResponse:
             text_answer=str(data.get("text_answer", "")),
             student=user,
             allow_clear=True,
+            revision=revision,
             expected_revision=expected,
             session_token=session_token,
         )
     except TestAttempt.DoesNotExist:
-        return JsonResponse({"error": "Attempt topilmadi"}, status=404)
+        return JsonResponse({"error": "Attempt topilmadi", "confirmed": False}, status=404)
     except (SessionLockConflictError, StaleRevisionError) as exc:
         return JsonResponse(
-            {"error": str(exc), "code": exc.code, "server_revision": exc.server_revision},
+            {"error": str(exc), "code": exc.code, "server_revision": exc.server_revision, "confirmed": False},
             status=409,
+        )
+    except AttemptExpiredError as exc:
+        return JsonResponse(
+            {
+                "error": str(exc),
+                "code": exc.code,
+                "deadline_reason": exc.deadline_reason,
+                "time_expired": True,
+                "deadline_exceeded": exc.deadline_reason == "scheduled_deadline_passed",
+                "attempt_status": exc.attempt_status,
+                "confirmed": False,
+                "server_time": timezone.now().isoformat(),
+            },
+            status=408,
+        )
+    except AttemptClosedError as exc:
+        return JsonResponse(
+            {
+                "error": str(exc),
+                "code": exc.code,
+                "attempt_status": exc.attempt_status,
+                "time_expired": False,
+                "confirmed": False,
+                "server_time": timezone.now().isoformat(),
+            },
+            status=400,
         )
     except (TypeError, ValueError) as exc:
         is_timeout = "Vaqt tugadi" in str(exc)
         return JsonResponse(
-            {"error": str(exc), "time_expired": is_timeout},
+            {"error": str(exc), "time_expired": is_timeout, "confirmed": False},
             status=408 if is_timeout else 400,
         )
 
-    return JsonResponse({"success": True, "saved": True, "revision": answer.revision if answer else 0})
+    attempt.refresh_from_db()
+    ack = SaveAnswerService.build_confirmation_payload(
+        answer,
+        attempt=attempt,
+        question_id=int(question_id),
+    )
+    return JsonResponse({"success": True, "saved": True, **ack})
 
 
 # ---------------------------------------------------------------------------
@@ -311,15 +385,28 @@ def tma_test_submit_view(request, test_id: int) -> JsonResponse:
 
     from apps.results.models import Result
     from apps.tests.models import TestAttempt
-    from apps.tests.services import SaveAnswerService, SubmitAttemptService
+    from apps.tests.services import (
+        AttemptClosedError,
+        AttemptExpiredError,
+        SaveAnswerService,
+        SessionLockConflictError,
+        StaleRevisionError,
+        SubmitAttemptService,
+        award_attempt_completion_xp,
+    )
 
     try:
         data = json.loads(request.body)
     except Exception:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
 
+    if not isinstance(data, dict):
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+
     attempt_id = data.get("attempt_id")
     answers = data.get("answers", {})
+    session_token = data.get("session_token") or request.headers.get("X-Attempt-Session-Token")
+    idem_key = request.headers.get("Idempotency-Key") or data.get("idempotency_key")
 
     if not attempt_id:
         return JsonResponse({"error": "attempt_id kerak"}, status=400)
@@ -333,60 +420,102 @@ def tma_test_submit_view(request, test_id: int) -> JsonResponse:
                 student=user,
                 test_id=test_id,
             )
-            if attempt.status != TestAttempt.Status.IN_PROGRESS:
-                raise ValueError("Attempt allaqachon yakunlangan")
-
-            from apps.tests.models import Question as _Question2
-
+            clean_idem = (str(idem_key or "")).strip()
             if (
-                _Question2.objects.filter(test_id=test_id)
-                .exclude(
-                    question_type__in=(
-                        _Question2.QuestionType.SINGLE_CHOICE,
-                        _Question2.QuestionType.MULTIPLE_CHOICE,
-                        _Question2.QuestionType.TEXT_MATCH,
-                    )
-                )
-                .exists()
+                clean_idem
+                and attempt.status != TestAttempt.Status.IN_PROGRESS
+                and isinstance(attempt.media_state, dict)
+                and attempt.media_state.get("submit_idempotency_key") == clean_idem
             ):
-                return JsonResponse(
-                    {
-                        "error": "Bu testda TMA qo'llab-quvvatlamaydigan savol turlari bor.",
-                        "code": "unsupported_question_type",
-                    },
-                    status=400,
-                )
+                outcome = SubmitAttemptService._build_result_from_attempt(attempt)
+                result = Result.objects.get(attempt_id=outcome.attempt_id)
+            else:
+                if attempt.status != TestAttempt.Status.IN_PROGRESS:
+                    raise AttemptClosedError("Attempt allaqachon yakunlangan", attempt_status=attempt.status)
 
-            for q_id_str, c_ids in answers.items():
-                q_id = int(q_id_str)
-                if isinstance(c_ids, dict):
-                    choice_ids = c_ids.get("choice_ids", [])
-                    text_answer = str(c_ids.get("text_answer", ""))
-                else:
-                    choice_ids = c_ids
-                    text_answer = ""
-                if not isinstance(choice_ids, list):
-                    raise ValueError("choice_ids ro'yxat bo'lishi kerak")
-                SaveAnswerService.execute(
+                from apps.tests.models import Question as _Question2
+
+                if (
+                    _Question2.objects.filter(test_id=test_id)
+                    .exclude(
+                        question_type__in=(
+                            _Question2.QuestionType.SINGLE_CHOICE,
+                            _Question2.QuestionType.MULTIPLE_CHOICE,
+                            _Question2.QuestionType.TEXT_MATCH,
+                        )
+                    )
+                    .exists()
+                ):
+                    return JsonResponse(
+                        {
+                            "error": "Bu testda TMA qo'llab-quvvatlamaydigan savol turlari bor.",
+                            "code": "unsupported_question_type",
+                        },
+                        status=400,
+                    )
+
+                for q_id_str, c_ids in answers.items():
+                    q_id = int(q_id_str)
+                    if isinstance(c_ids, dict):
+                        choice_ids = c_ids.get("choice_ids", [])
+                        text_answer = str(c_ids.get("text_answer", ""))
+                    else:
+                        choice_ids = c_ids
+                        text_answer = ""
+                    if not isinstance(choice_ids, list):
+                        raise ValueError("choice_ids ro'yxat bo'lishi kerak")
+                    SaveAnswerService.execute(
+                        attempt_id=attempt.id,
+                        question_id=q_id,
+                        choice_ids=choice_ids,
+                        text_answer=text_answer,
+                        student=user,
+                        allow_clear=True,
+                        session_token=session_token,
+                    )
+
+                outcome = SubmitAttemptService.execute(
                     attempt_id=attempt.id,
-                    question_id=q_id,
-                    choice_ids=choice_ids,
-                    text_answer=text_answer,
                     student=user,
-                    allow_clear=True,
+                    idempotency_key=clean_idem or None,
+                    session_token=session_token,
                 )
-
-            outcome = SubmitAttemptService.execute(
-                attempt_id=attempt.id,
-                student=user,
-            )
-            result = Result.objects.get(attempt_id=outcome.attempt_id)
+                result = Result.objects.get(attempt_id=outcome.attempt_id)
     except TestAttempt.DoesNotExist:
         return JsonResponse({"error": "Attempt topilmadi"}, status=404)
+    except (SessionLockConflictError, StaleRevisionError) as exc:
+        return JsonResponse(
+            {"error": str(exc), "code": exc.code, "server_revision": exc.server_revision},
+            status=409,
+        )
+    except AttemptExpiredError as exc:
+        # The failed batch has rolled back. Finalize in a fresh transaction
+        # so a timeout cannot be rolled back with its response.
+        try:
+            outcome = SubmitAttemptService.execute(
+                attempt_id=attempt_id,
+                student=user,
+            )
+            return JsonResponse(
+                {
+                    "error": str(exc),
+                    "code": exc.code,
+                    "deadline_reason": exc.deadline_reason,
+                    "time_expired": True,
+                    "deadline_exceeded": exc.deadline_reason == "scheduled_deadline_passed",
+                    "result_id": Result.objects.get(attempt_id=outcome.attempt_id).id,
+                },
+                status=408,
+            )
+        except ValueError:
+            return JsonResponse({"error": str(exc), "code": exc.code, "time_expired": True}, status=408)
+    except AttemptClosedError as exc:
+        return JsonResponse(
+            {"error": str(exc), "code": exc.code, "attempt_status": exc.attempt_status},
+            status=400,
+        )
     except (TypeError, ValueError) as exc:
         if isinstance(exc, ValueError) and "Vaqt tugadi" in str(exc):
-            # The failed batch has rolled back. Finalize in a fresh transaction
-            # so a timeout cannot be rolled back with its response.
             try:
                 outcome = SubmitAttemptService.execute(
                     attempt_id=attempt_id,
@@ -406,33 +535,11 @@ def tma_test_submit_view(request, test_id: int) -> JsonResponse:
                 pass
         return JsonResponse({"error": str(exc)}, status=400)
     except Exception:
-        logger.exception("TMA submit failed: attempt=%s", attempt.id)
+        logger.exception("TMA submit failed: attempt=%s", attempt_id)
         return JsonResponse({"error": "Topshirishda ichki xatolik."}, status=500)
 
     # Award idempotent educational XP only for verified, non-preview, graded attempts
-    try:
-        attempt_row = TestAttempt.objects.filter(pk=outcome.attempt_id).first()
-        if (
-            attempt_row is not None
-            and not attempt_row.is_preview
-            and not getattr(attempt_row, "trial_part_id", None)
-            and attempt_row.status in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
-            and getattr(outcome, "grading_status", "graded") == "graded"
-        ):
-            from apps.accounts.gamification import award_educational_xp
-            from apps.tests.xp_rules import award_test_xp
-
-            xp = award_test_xp(user, outcome, attempt_row)
-            if xp > 0:
-                award_educational_xp(
-                    user,
-                    event_type="test_completed",
-                    reference_id=f"attempt_{attempt_row.id}",
-                    xp_amount=xp,
-                    metadata={"test_id": attempt_row.test_id, "score": str(getattr(outcome, "score", 0))},
-                )
-    except Exception as xp_err:
-        logger.warning("TMA educational XP notice: %s", xp_err)
+    award_attempt_completion_xp(user, outcome.attempt_id, outcome)
 
     return JsonResponse(
         {

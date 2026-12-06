@@ -580,22 +580,38 @@ def _try_finalize_linked_mock_attempts(
     speaking_submission_id: int | None = None,
     essay_submission_id: int | None = None,
 ) -> None:
-    """Best-effort finalization of PENDING_GRADING mock attempts when a rated section completes."""
+    """Finalize PENDING_GRADING attempts or re-sync completed attempts across all subjects when a written/speaking review completes."""
+    from django.db import transaction
+
     from apps.tests.models import ExamWrittenBridge, TestAttempt
+    from apps.tests.reconciliation import reconcile_academic_change
     from apps.tests.services import SubmitAttemptService
 
     target_attempts: list[TestAttempt] = []
+    finished_statuses = (
+        TestAttempt.Status.PENDING_GRADING,
+        TestAttempt.Status.COMPLETED,
+        TestAttempt.Status.TIMEOUT,
+    )
     if essay_submission_id is not None:
         att_ids = list(
             ExamWrittenBridge.objects.filter(essay_submission_id=essay_submission_id).values_list("attempt_id", flat=True)
         )
         target_attempts.extend(
-            TestAttempt.objects.select_related("student").filter(
-                id__in=att_ids, status=TestAttempt.Status.PENDING_GRADING
+            TestAttempt.objects.select_related("student", "test").filter(
+                id__in=att_ids,
+                voided_at__isnull=True,
+                status__in=finished_statuses,
             )
         )
     if speaking_submission_id is not None:
-        for att in TestAttempt.objects.select_related("student").filter(status=TestAttempt.Status.PENDING_GRADING)[:50]:
+        pending_qs = (
+            TestAttempt.objects.select_related("student", "test")
+            .filter(voided_at__isnull=True, status__in=finished_statuses)
+            .exclude(media_state={})
+            .order_by("id")
+        )
+        for att in pending_qs.iterator(chunk_size=200):
             mapping = (att.media_state or {}).get("speaking_submissions") or {}
             if speaking_submission_id in _extract_speaking_sub_ids(mapping):
                 target_attempts.append(att)
@@ -606,9 +622,41 @@ def _try_finalize_linked_mock_attempts(
             continue
         seen.add(att.id)
         try:
-            SubmitAttemptService.finalize_pending_grading(attempt_id=att.id, student=att.student)
+            if att.status == TestAttempt.Status.PENDING_GRADING:
+                SubmitAttemptService.finalize_pending_grading(attempt_id=att.id, student=att.student)
+            elif not att.is_preview:
+                # Re-sync scores/pass-status/certificates when a teacher updates an already graded essay/speaking review.
+                with transaction.atomic():
+                    locked = (
+                        TestAttempt.objects.select_related("test", "test__course", "test__rash_package")
+                        .select_for_update(of=("self",))
+                        .get(pk=att.pk)
+                    )
+                    if locked.voided_at is not None or locked.status == TestAttempt.Status.CANCELLED:
+                        continue
+                    orig_status = locked.status
+                    orig_completed_at = locked.completed_at
+                    locked.is_preview = True
+                    try:
+                        outcome = SubmitAttemptService._grade_attempt(locked)
+                    finally:
+                        locked.is_preview = False
+                    if outcome.grading_status == "graded":
+                        restore = {}
+                        if orig_status == TestAttempt.Status.TIMEOUT:
+                            restore["status"] = TestAttempt.Status.TIMEOUT
+                        if orig_completed_at is not None:
+                            restore["completed_at"] = orig_completed_at
+                        if restore:
+                            TestAttempt.objects.filter(pk=locked.pk).update(**restore)
+                    reconcile_academic_change(
+                        attempt_ids=[locked.pk],
+                        test_ids=[locked.test_id],
+                        student_ids=[locked.student_id],
+                        reason="written_or_speaking_review_updated",
+                    )
         except ValueError:
             # Other sections (Writing or Speaking) are still pending grading.
             pass
         except Exception:
-            logger.exception("Auto-finalize attempt=%s failed cleanly", att.id)
+            logger.exception("Auto-finalize/resync attempt=%s failed cleanly", att.id)
