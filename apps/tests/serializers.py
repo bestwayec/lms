@@ -184,13 +184,35 @@ def _student_question_payload(
     if not passage_obj and getattr(q, "passage", None):
         passage_obj = q.passage
 
+    from django.core.files.storage import default_storage
+
     raw_config = getattr(q, "config", {}) or {}
     safe_config = _student_safe_config(raw_config) if isinstance(raw_config, dict) else {}
+
+    q_image_url = ""
+    if safe_config.get("image_path"):
+        try:
+            q_image_url = default_storage.url(str(safe_config["image_path"]))
+        except Exception:
+            q_image_url = ""
+    option_image_urls: list[str] = []
+    if isinstance(safe_config.get("option_images"), list):
+        for p in safe_config["option_images"]:
+            if p:
+                try:
+                    option_image_urls.append(default_storage.url(str(p)))
+                except Exception:
+                    option_image_urls.append("")
+            else:
+                option_image_urls.append("")
+
+    raw_qtype = getattr(q, "question_type", "single") or "single"
+    qtype_norm = raw_qtype.lower()
 
     payload: dict[str, Any] = {
         "id": getattr(q, "id", 0),
         "text": getattr(q, "text", "") or "",
-        "question_type": getattr(q, "question_type", "single") or "single",
+        "question_type": raw_qtype,
         "points": getattr(q, "points", 1) or 1,
         "position": getattr(q, "position", 1) or 1,
         "section_id": getattr(q, "section_id", None),
@@ -205,6 +227,15 @@ def _student_question_payload(
             for c in choices
         ],
         "config": safe_config,
+        "multi_select": bool(safe_config.get("multiple_answers")) or qtype_norm == "multiple",
+        **({"image_url": q_image_url} if q_image_url else {}),
+        **({"option_images": option_image_urls} if any(option_image_urls) else {}),
+        **({"table": safe_config["table"]} if isinstance(safe_config.get("table"), dict) else {}),
+        **(
+            {"subparts": [str(sp) for sp in safe_config["subparts"]]}
+            if isinstance(safe_config.get("subparts"), list) and safe_config["subparts"]
+            else {}
+        ),
         **(
             {"audio_start_sec": getattr(q, "audio_start_sec", None)}
             if allow_listening_hints and getattr(q, "audio_start_sec", None) is not None
@@ -212,8 +243,7 @@ def _student_question_payload(
         ),
     }
 
-    raw_qtype = getattr(q, "question_type", "single") or "single"
-    qtype = raw_qtype.lower()
+    qtype = qtype_norm
     if qtype in ("gap_fill", "inline_gap_fill"):
         gap_blanks = getattr(q, "gap_blanks", None)
         try:

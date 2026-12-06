@@ -83,6 +83,10 @@ urlpatterns = [
 
     # -- Teacher Studio (test builder, assignment, item analysis) -----------
     path("teacher/studio/parse/", views_studio.studio_parse_view, name="studio-parse"),
+    path("teacher/studio/fast-paste/preview/", views_studio.studio_fast_paste_preview_view, name="studio-fast-paste-preview"),
+    path("teacher/studio/format-chemistry/", views_studio.studio_format_chemistry_view, name="studio-format-chemistry"),
+    path("teacher/studio/clipboard-image/", views_studio.studio_clipboard_image_view, name="studio-clipboard-image"),
+    path("teacher/studio/templates/", views_studio.studio_templates_view, name="studio-templates"),
     path("teacher/studio/validate/", views_studio.studio_validate_view, name="studio-validate"),
     path("teacher/studio/package/validate/", views_studio.studio_package_validate_view, name="studio-package-validate"),
     path("teacher/studio/package/import/", views_studio.studio_package_import_view, name="studio-package-import"),
@@ -97,6 +101,11 @@ urlpatterns = [
     path("subjects/<str:subject>/center/", views_learning.subject_center_view, name="subject-center"),
     path("teacher/studio/tests/", views_studio.studio_tests_view, name="studio-tests"),
     path("teacher/studio/tests/<int:test_id>/", views_studio.studio_test_detail_view, name="studio-test-detail"),
+    path("teacher/studio/tests/<int:test_id>/preview/", views_studio.studio_live_preview_view, name="studio-test-live-preview"),
+    path("teacher/studio/tests/<int:test_id>/link-passage/", views_studio.studio_link_passage_view, name="studio-test-link-passage"),
+    path("teacher/studio/tests/<int:test_id>/reorder-questions/", views_studio.studio_reorder_questions_view, name="studio-test-reorder-questions"),
+    path("teacher/studio/tests/<int:test_id>/duplicate-question/", views_studio.studio_duplicate_question_view, name="studio-test-duplicate-question"),
+    path("teacher/studio/tests/<int:test_id>/bulk-edit/", views_studio.studio_bulk_edit_view, name="studio-test-bulk-edit"),
     path("teacher/studio/rash-library/", views_studio.studio_rash_library_view, name="studio-rash-library"),
     path("teacher/studio/tests/<int:test_id>/draft-history/", views_studio.studio_draft_history_view, name="studio-draft-history"),
     path("teacher/studio/tests/<int:test_id>/package/", views_studio.studio_package_export_view, name="studio-test-package"),

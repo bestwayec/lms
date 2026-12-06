@@ -70,8 +70,9 @@ MAX_AUDIO_BYTES = 40 * 1024 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 AUDIO_PREFIX = "exams/audio/"
 IMAGE_PREFIX = "exams/images/"
+CLIPBOARD_IMAGE_PREFIX = "exams/images/clipboard/"
 STUDIO_SUBJECTS = {"uzbek", "english", "biology", "chemistry", "law"}
-# Ona tili & Adabiyot topic taxonomy (stable codes; labels are translated in the UI).
+# Subject topic taxonomy (stable codes; labels are translated in the UI).
 # Stored per question in Question.config["topic"] — no schema change.
 TOPICS_BY_SUBJECT: dict[str, tuple[str, ...]] = {
     "uzbek": (
@@ -90,13 +91,66 @@ TOPICS_BY_SUBJECT: dict[str, tuple[str, ...]] = {
         "milliy_sertifikat",
         "aralash",
     ),
+    "chemistry": (
+        "umumiy_kimyo",
+        "anorganik_kimyo",
+        "organik_kimyo",
+        "stexiometriya",
+        "eritmalar",
+        "kimyoviy_muvozanat",
+        "elektrokimyo",
+        "termokimyo",
+        "aralash",
+    ),
+    "biology": (
+        "sitologiya",
+        "genetika",
+        "botanika",
+        "zoologiya",
+        "anatomiya",
+        "ekologiya",
+        "evolyutsiya",
+        "biokimyo",
+        "aralash",
+    ),
+    "law": (
+        "konstitutsiyaviy_huquq",
+        "fuqarolik_huquqi",
+        "jinoyat_huquqi",
+        "mehnat_huquqi",
+        "mamuriy_huquq",
+        "oila_huquqi",
+        "davlat_nazariyasi",
+        "xalqaro_huquq",
+        "aralash",
+    ),
+    "english": (
+        "reading",
+        "listening",
+        "writing",
+        "speaking",
+        "grammar",
+        "vocabulary",
+        "use_of_english",
+        "aralash",
+    ),
 }
-# Topic areas for analytics roll-up (Learning Path, Uzbek subject center).
+# Topic areas for analytics roll-up (Learning Path, Subject Centers).
 TOPIC_AREAS: dict[str, str] = {
     "fonetika": "grammar", "leksikologiya": "grammar", "morfologiya": "grammar", "sintaksis": "grammar",
     "grammatika": "grammar", "imlo": "spelling", "punktuatsiya": "spelling", "uslubiyat": "grammar",
     "matn_tahlili": "reading", "adabiyot": "literature", "sheriy_tahlil": "literature",
     "yozma_nutq": "writing", "milliy_sertifikat": "mixed", "aralash": "mixed",
+    "umumiy_kimyo": "general", "anorganik_kimyo": "inorganic", "organik_kimyo": "organic",
+    "stexiometriya": "calculation", "eritmalar": "calculation", "kimyoviy_muvozanat": "physical",
+    "elektrokimyo": "physical", "termokimyo": "physical",
+    "sitologiya": "cell", "genetika": "genetics", "botanika": "botany", "zoologiya": "zoology",
+    "anatomiya": "human", "ekologiya": "ecology", "evolyutsiya": "evolution", "biokimyo": "cell",
+    "konstitutsiyaviy_huquq": "public", "fuqarolik_huquqi": "civil", "jinoyat_huquqi": "criminal",
+    "mehnat_huquqi": "civil", "mamuriy_huquq": "public", "oila_huquqi": "civil",
+    "davlat_nazariyasi": "theory", "xalqaro_huquq": "public",
+    "reading": "reading", "listening": "listening", "writing": "writing", "speaking": "speaking",
+    "grammar": "grammar", "vocabulary": "vocabulary", "use_of_english": "grammar",
 }
 ALL_TOPICS = frozenset(t for ts in TOPICS_BY_SUBJECT.values() for t in ts)
 SECTION_NAMES = {"GENERAL": "Test", "READING": "Reading", "LISTENING": "Listening"}
@@ -183,6 +237,20 @@ def _media_path(value: Any, prefix: str) -> str:
     return path
 
 
+def _normalize_table(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    headers = [_s(h, 200) for h in (raw.get("headers") or [])[:12]] if isinstance(raw.get("headers"), list) else []
+    rows_raw = raw.get("rows") if isinstance(raw.get("rows"), list) else []
+    rows: list[list[str]] = []
+    for r in rows_raw[:40]:
+        if isinstance(r, list):
+            rows.append([_s(c, 300) for c in r[:12]])
+    if not headers and not rows:
+        return None
+    return {"headers": headers, "rows": rows}
+
+
 def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
     """Clean editor blocks. Gap questions are always re-derived from the gap text."""
     if not isinstance(raw_blocks, list):
@@ -217,6 +285,16 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
         sref = _s(raw.get("stimulus_ref"), 80)
         if sref:
             block["stimulus_ref"] = sref
+        if raw.get("audio_play_limit") is not None:
+            try:
+                apl = int(raw.get("audio_play_limit"))
+                if 0 <= apl <= 10:
+                    block["audio_play_limit"] = apl
+            except (TypeError, ValueError):
+                pass
+        transcript = _s(raw.get("transcript"), 20000)
+        if transcript:
+            block["transcript"] = transcript
         if btype == "tfng":
             block["options"] = list(YN_LABELS if block["options"][:1] == ["YES"] else TF_LABELS)
         if btype == "gap":
@@ -255,7 +333,7 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                         points = 1
                 except (TypeError, ValueError):
                     points = 1
-                item = {
+                item: dict[str, Any] = {
                     "number": number,
                     "text": _s(q.get("text"), 3000),
                     "options": [_s(o, 500) for o in opts][:MAX_OPTIONS],
@@ -263,6 +341,22 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                     "points": points,
                     "explanation": _s(q.get("explanation"), 3000),
                 }
+                q_img = _media_path(q.get("image_path"), IMAGE_PREFIX)
+                if q_img:
+                    item["image_path"] = q_img
+                raw_opt_imgs = q.get("option_images")
+                if isinstance(raw_opt_imgs, list) and any(raw_opt_imgs):
+                    item["option_images"] = [
+                        _media_path(p, IMAGE_PREFIX) if p else ""
+                        for p in raw_opt_imgs[:MAX_OPTIONS]
+                    ]
+                q_table = _normalize_table(q.get("table"))
+                if q_table:
+                    item["table"] = q_table
+                if q.get("topic") in ALL_TOPICS:
+                    item["topic"] = q["topic"]
+                if btype == "mcq" and (q.get("multiple_answers") or "," in item["answer"]):
+                    item["multiple_answers"] = True
                 if btype == "written":
                     item["min_words"] = _word_bound(q.get("min_words"))
                     item["max_words"] = _word_bound(q.get("max_words"))
@@ -500,12 +594,17 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
             )
             sections[code] = section
         part_counter[code] += 1
-        part = ExamPart.objects.create(
-            section=section,
-            number=str(part_counter[code]),
-            title=b["title"],
-            order=bi,
-        )
+        part_kwargs: dict[str, Any] = {
+            "section": section,
+            "number": str(part_counter[code]),
+            "title": b["title"],
+            "order": bi,
+        }
+        if b.get("audio_play_limit") is not None:
+            part_kwargs["audio_play_limit"] = int(b["audio_play_limit"])
+        if b.get("transcript"):
+            part_kwargs["transcript"] = b["transcript"]
+        part = ExamPart.objects.create(**part_kwargs)
         if b["audio_path"]:
             part.audio.name = b["audio_path"]
             part.save(update_fields=["audio"])
@@ -546,8 +645,17 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
         for qi, q in enumerate(b["questions"]):
             config: dict[str, Any] = {"number": q["number"], "studio_type": b["type"]}
             config.update({key: q[key] for key in IMPORT_COORDINATES if key in q})
-            if b.get("topic"):
-                config["topic"] = b["topic"]
+            q_topic = q.get("topic") or b.get("topic")
+            if q_topic:
+                config["topic"] = q_topic
+            if q.get("image_path"):
+                config["image_path"] = q["image_path"]
+            if q.get("option_images"):
+                config["option_images"] = list(q["option_images"])
+            if q.get("table"):
+                config["table"] = q["table"]
+            if b["type"] == "mcq" and (q.get("multiple_answers") or "," in str(q.get("answer") or "")):
+                config["multiple_answers"] = True
             if b["type"] == "written":
                 for bound in ("min_words", "max_words"):
                     if q.get(bound):
@@ -683,6 +791,7 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
         test.available_from = meta.available_from
         test.available_until = meta.available_until
         test.status = Test.Status.DRAFT
+        test.content_version = (test.content_version or 1) + 1
         test.save()
     else:
         from apps.tests.mock_service import _get_or_create_mock_course
@@ -721,11 +830,24 @@ def restore_draft_revision(user, test, revision_id, expected_updated_at):
     return save_test(user, {**revision.snapshot, "expected_updated_at": expected_updated_at}, test=draft)
 
 
+def _strip_block_urls(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for block in blocks:
+        cleaned = {k: v for k, v in block.items() if k not in ("audio_url", "image_url")}
+        if isinstance(cleaned.get("questions"), list):
+            cleaned["questions"] = [
+                {qk: qv for qk, qv in q.items() if qk not in ("image_url", "option_image_urls", "id")}
+                for q in cleaned["questions"]
+            ]
+        out.append(cleaned)
+    return out
+
+
 def studio_package_digest(test: Test, blocks: list[dict[str, Any]]) -> str:
     payload = {
         "test": test.pk, "title": test.title, "subject": test.subject, "exam_type": test.exam_type,
         "category": test.assessment_category, "minutes": test.time_limit_minutes,
-        "blocks": [{k: v for k, v in block.items() if k not in ("audio_url", "image_url")} for block in blocks],
+        "blocks": _strip_block_urls(blocks),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -757,6 +879,7 @@ def publish_test(test: Test, *, actor=None) -> tuple[bool, list[dict[str, Any]]]
 
         test.mock_code = generate_unique_mock_code()
     test.status = Test.Status.PUBLISHED
+    test.content_version = (test.content_version or 1) + 1
     test.save()
     if studio_rasch and not package.published_at:
         package.published_at = timezone.now()
@@ -849,9 +972,14 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                 block["passage"] = passage
             if group.passage and getattr(group.passage, "stimulus_ref", ""):
                 block["stimulus_ref"] = group.passage.stimulus_ref
+            if getattr(part, "audio_play_limit", 0):
+                block["audio_play_limit"] = int(part.audio_play_limit)
+            if getattr(part, "transcript", ""):
+                block["transcript"] = part.transcript
             for q in qs:
                 choices = sorted(q.choices.all(), key=lambda c: c.position)
-                num = q.config.get("number") or q.position
+                cfg = q.config or {}
+                num = cfg.get("number") or q.position
                 answer = ""
                 if btype in ("mcq", "matching"):
                     correct_letters = [LETTERS[i] for i, c in enumerate(choices) if c.is_correct]
@@ -873,7 +1001,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     answer = "|".join(g.answer_text for g in q.gap_blanks.all())
                 if btype in ("matching", "tfng") and not block["options"]:
                     block["options"] = [c.text.strip() for c in choices]
-                item = {
+                item: dict[str, Any] = {
+                    "id": q.pk,
                     "number": num,
                     "text": q.text,
                     "options": [c.text.strip() for c in choices] if btype == "mcq" else [],
@@ -881,12 +1010,36 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     "points": q.points,
                     "explanation": q.explanation or "",
                 }
-                item.update({key: q.config[key] for key in IMPORT_COORDINATES if key in q.config})
+                item.update({key: cfg[key] for key in IMPORT_COORDINATES if key in cfg})
+                if cfg.get("image_path"):
+                    item["image_path"] = cfg["image_path"]
+                    try:
+                        item["image_url"] = default_storage.url(cfg["image_path"])
+                    except Exception:
+                        item["image_url"] = ""
+                if cfg.get("option_images"):
+                    item["option_images"] = list(cfg["option_images"])
+                    urls = []
+                    for p in cfg["option_images"]:
+                        if p:
+                            try:
+                                urls.append(default_storage.url(p))
+                            except Exception:
+                                urls.append("")
+                        else:
+                            urls.append("")
+                    item["option_image_urls"] = urls
+                if cfg.get("table"):
+                    item["table"] = cfg["table"]
+                if cfg.get("topic") and cfg["topic"] != block.get("topic"):
+                    item["topic"] = cfg["topic"]
+                if btype == "mcq" and (cfg.get("multiple_answers") or "," in answer):
+                    item["multiple_answers"] = True
                 if btype == "written":
-                    item["min_words"] = int((q.config or {}).get("min_words") or 0)
-                    item["max_words"] = int((q.config or {}).get("max_words") or 0)
+                    item["min_words"] = int(cfg.get("min_words") or 0)
+                    item["max_words"] = int(cfg.get("max_words") or 0)
                 elif btype == "multipart":
-                    item["subparts"] = list((q.config or {}).get("subparts") or [])
+                    item["subparts"] = list(cfg.get("subparts") or [])
                     item["answers"] = [ans_a, ans_b]
                 block["questions"].append(item)
             if btype == "gap":
@@ -899,6 +1052,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
 
 def _infer_type(qs: list[Question]) -> str:
     qtypes = {q.question_type for q in qs}
+    if Question.QuestionType.DUAL_OPEN_CALC in qtypes:
+        return "multipart"
     if Question.QuestionType.WRITTEN in qtypes:
         return "written"
     if Question.QuestionType.TRUE_FALSE_NOT_GIVEN in qtypes:
@@ -917,6 +1072,7 @@ def summarize_test(test: Test) -> dict[str, Any]:
         "subject": test.subject,
         "assessment_category": getattr(test, "assessment_category", "classroom_quiz") or "classroom_quiz",
         "status": test.status,
+        "content_version": int(getattr(test, "content_version", 1) or 1),
         "time_limit_minutes": test.time_limit_minutes,
         "is_timed": bool(getattr(test, "has_time_limit", test.time_limit_minutes > 0)),
         "available_from": test.available_from.isoformat() if getattr(test, "available_from", None) else None,
@@ -932,7 +1088,7 @@ def summarize_test(test: Test) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Media
+# Media & Direct Clipboard Image Upload
 # ---------------------------------------------------------------------------
 def store_media(upload, kind: str) -> dict[str, str]:
     import os
@@ -949,8 +1105,101 @@ def store_media(upload, kind: str) -> dict[str, str]:
         raise StudioError("bad_media_type")
     if (getattr(upload, "size", 0) or 0) > limit:
         raise StudioError("media_too_large")
+    if kind == "image":
+        from apps.essays import ocr
+
+        raw = upload.read()
+        if len(raw) > limit:
+            raise StudioError("media_too_large")
+        try:
+            ocr.validate_image_bytes(raw, max_bytes=limit)
+        except ocr.OCRValidationError as exc:
+            raise StudioError("bad_media_type", str(exc)) from None
+        if hasattr(upload, "seek"):
+            upload.seek(0)
     path = default_storage.save(f"{prefix}studio/{secrets.token_hex(12)}{ext}", upload)
     return {"path": path, "url": default_storage.url(path)}
+
+
+def store_clipboard_image(
+    teacher,
+    upload,
+    *,
+    test_id: int | None = None,
+    target: str = "question",
+) -> dict[str, Any]:
+    """Validate, EXIF-strip, and store a Ctrl+V clipboard screenshot/diagram for a teacher."""
+    import io
+
+    from django.core.files.base import ContentFile
+    from PIL import Image
+
+    from apps.essays import ocr
+
+    if target not in ("question", "option", "block"):
+        target = "question"
+
+    if test_id is not None:
+        test = Test.objects.filter(pk=test_id).first()
+        if test is None or not owns_test(teacher, test):
+            raise StudioError("not_found")
+
+    size = getattr(upload, "size", 0) or 0
+    if size > MAX_IMAGE_BYTES:
+        raise StudioError("media_too_large", max_mb=MAX_IMAGE_BYTES // (1024 * 1024))
+
+    raw = upload.read(MAX_IMAGE_BYTES + 1)
+    if not raw:
+        raise StudioError("bad_media_type")
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise StudioError("media_too_large", max_mb=MAX_IMAGE_BYTES // (1024 * 1024))
+
+    try:
+        detected_mime = ocr.validate_image_bytes(raw, max_bytes=MAX_IMAGE_BYTES)
+    except ocr.OCRValidationError as exc:
+        raise StudioError("bad_media_type", str(exc)) from None
+
+    # Re-encode through Pillow to strip EXIF/metadata and confirm intact pixels
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            img.load()
+            width, height = img.size
+            if width <= 0 or height <= 0 or width * height > 25_000_000:
+                raise StudioError("bad_media_type")
+            out_buf = io.BytesIO()
+            if detected_mime == "image/jpeg":
+                clean_img = img.convert("RGB")
+                clean_img.save(out_buf, format="JPEG", quality=90, optimize=True)
+                ext = ".jpg"
+            elif detected_mime == "image/webp":
+                clean_img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+                clean_img.save(out_buf, format="WEBP", quality=90)
+                ext = ".webp"
+            else:
+                clean_img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+                clean_img.save(out_buf, format="PNG", optimize=True)
+                ext = ".png"
+                detected_mime = "image/png"
+    except StudioError:
+        raise
+    except Exception:
+        raise StudioError("bad_media_type") from None
+
+    clean_bytes = out_buf.getvalue()
+    if len(clean_bytes) > MAX_IMAGE_BYTES:
+        raise StudioError("media_too_large")
+
+    rel_path = f"{CLIPBOARD_IMAGE_PREFIX}t{teacher.pk}/{secrets.token_hex(12)}{ext}"
+    saved_path = default_storage.save(rel_path, ContentFile(clean_bytes))
+    return {
+        "path": saved_path,
+        "url": default_storage.url(saved_path),
+        "mime": detected_mime,
+        "width": width,
+        "height": height,
+        "size": len(clean_bytes),
+        "target": target,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1616,7 +1865,15 @@ BANK_TEST_LIMIT = 40
 BANK_ITEM_LIMIT = 200
 
 
-def question_bank(user, *, subject: str = "", query: str = "", block_type: str = "", exclude_test: int | None = None):
+def question_bank(
+    user,
+    *,
+    subject: str = "",
+    query: str = "",
+    block_type: str = "",
+    topic: str = "",
+    exclude_test: int | None = None,
+):
     """Questions from the teacher's own Studio tests (platform admins: all), newest tests first.
 
     Each item carries the block context it needs (type, shared options for
@@ -1631,14 +1888,24 @@ def question_bank(user, *, subject: str = "", query: str = "", block_type: str =
     if exclude_test:
         tests = tests.exclude(pk=exclude_test)
     needle = (query or "").strip().lower()[:100]
+    topic_filter = (topic or "").strip().lower()
     items: list[dict[str, Any]] = []
     for test in tests[:BANK_TEST_LIMIT]:
         for block in load_blocks(test):
             if block["type"] == "gap" or (block_type and block["type"] != block_type):
                 continue
             for q in block["questions"]:
+                q_topic = q.get("topic") or block.get("topic") or ""
+                if topic_filter and q_topic != topic_filter:
+                    continue
                 if needle and needle not in (q.get("text") or "").lower():
                     continue
+                q_payload = {
+                    k: q.get(k)
+                    for k in ("text", "options", "answer", "points", "explanation", "table", "image_path", "image_url", "subparts", "answers")
+                    if q.get(k) is not None
+                }
+                q_payload["multiple_answers"] = bool(q.get("multiple_answers") or "," in str(q.get("answer") or ""))
                 items.append({
                     "id": f"{test.pk}:{q['number']}",
                     "test_id": test.pk,
@@ -1646,11 +1913,564 @@ def question_bank(user, *, subject: str = "", query: str = "", block_type: str =
                     "subject": test.subject,
                     "type": block["type"],
                     "section": block.get("section") or "GENERAL",
-                    "topic": block.get("topic") or "",
+                    "topic": q_topic,
                     "block_options": block.get("options") or [],
                     "passage": (block.get("passage") or "")[:2000],
-                    "question": {k: q.get(k) for k in ("text", "options", "answer", "multiple_answers", "points", "explanation")},
+                    "question": q_payload,
                 })
                 if len(items) >= BANK_ITEM_LIMIT:
                     return items
     return items
+
+
+# ---------------------------------------------------------------------------
+# Smart Builder 3.0 — Validation Inspector, Atomic Authoring, Templates & Preview
+# ---------------------------------------------------------------------------
+def validate_blocks_detailed(blocks: list[dict[str, Any]], *, subject: str = "uzbek") -> dict[str, Any]:
+    """Return both legacy validate_blocks issues and 1-click Validation Inspector diagnostics."""
+    from apps.tests.fast_paster import build_validation_diagnostics
+
+    legacy_issues = validate_blocks(blocks)
+    diagnostics = build_validation_diagnostics(blocks)
+    return {
+        "issues": legacy_issues,
+        "diagnostics": diagnostics,
+        "ready_count": diagnostics["ready_count"],
+        "issue_count": diagnostics["issue_count"],
+        "ready_to_publish": diagnostics["ready_to_publish"],
+        "subject": subject,
+    }
+
+
+def _lock_editable_studio_test(teacher, test_id: int) -> Test:
+    test = Test.objects.select_for_update().filter(pk=test_id).first()
+    if test is None or not owns_test(teacher, test):
+        raise StudioError("not_found")
+    if not is_studio_test(test):
+        raise StudioConflict("not_studio")
+    if has_real_answers(test):
+        raise StudioConflict("has_attempts")
+    if has_live_assignments(test):
+        raise StudioConflict("has_assignments")
+    return test
+
+
+def _rebuild_studio_blocks(teacher, test: Test, blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Atomically replace blocks on an already-locked editable Studio Test, recording undo snapshot."""
+    clean_blocks = normalize_blocks(_strip_block_urls(blocks))
+    if test.status == Test.Status.DRAFT and not test.studio_draft_revisions.exists():
+        _record_draft_revision(test, teacher, _strip_block_urls(load_blocks(test)))
+    _clear_content(test)
+    test.status = Test.Status.DRAFT
+    test.content_version = (test.content_version or 1) + 1
+    test.save(update_fields=["status", "content_version", "updated_at"])
+    _build_content(test, clean_blocks)
+    _record_draft_revision(test, teacher, clean_blocks)
+    return load_blocks(test)
+
+
+@transaction.atomic
+def link_shared_passage(
+    teacher,
+    test_id: int,
+    *,
+    passage_title: str = "",
+    passage_text: str,
+    question_numbers: list[int] | None = None,
+    from_question: int | None = None,
+    to_question: int | None = None,
+    stimulus_ref: str = "",
+    section: str | None = None,
+) -> dict[str, Any]:
+    """Attach ONE shared ReadingPassage to a question range (e.g. Q15–Q20) atomically without duplicating text."""
+    text = _s(passage_text, 30000)
+    if not text:
+        raise StudioError("passage_required")
+    title = _s(passage_title, 255) or "Umumiy matn"
+    sref = _s(stimulus_ref, 80) or f"passage-{secrets.token_hex(4)}"
+
+    target_nums: set[int] = set()
+    if question_numbers is not None:
+        if not isinstance(question_numbers, list) or not question_numbers:
+            raise StudioError("invalid_question_range")
+        for val in question_numbers:
+            try:
+                num = int(val)
+            except (TypeError, ValueError):
+                raise StudioError("invalid_question_range") from None
+            if num < 1:
+                raise StudioError("invalid_question_range")
+            target_nums.add(num)
+    elif from_question is not None and to_question is not None:
+        try:
+            start_n, end_n = int(from_question), int(to_question)
+        except (TypeError, ValueError):
+            raise StudioError("invalid_question_range") from None
+        if start_n < 1 or end_n < start_n or (end_n - start_n) > MAX_QUESTIONS:
+            raise StudioError("invalid_question_range")
+        target_nums = set(range(start_n, end_n + 1))
+    else:
+        raise StudioError("invalid_question_range")
+
+    test = _lock_editable_studio_test(teacher, test_id)
+    blocks = _strip_block_urls(load_blocks(test))
+    existing_nums = {
+        int(q["number"])
+        for b in blocks
+        for q in b.get("questions", [])
+        if isinstance(q.get("number"), int)
+    }
+    missing = sorted(target_nums - existing_nums)
+    if missing:
+        raise StudioError("invalid_question_range", missing=missing[:20])
+
+    resolved_section = section if section in SECTIONS else None
+    rebuilt_blocks: list[dict[str, Any]] = []
+    for block in blocks:
+        qs = block.get("questions") or []
+        if not qs:
+            rebuilt_blocks.append(block)
+            continue
+        # Partition contiguous runs by membership in target_nums so non-target siblings keep their own passage
+        run: list[dict[str, Any]] = []
+        run_targeted: bool | None = None
+
+        def _flush_run(curr_run: list[dict[str, Any]], targeted: bool) -> None:
+            if not curr_run:
+                return
+            cloned = {**block, "questions": curr_run}
+            if targeted:
+                cloned["passage"] = text
+                cloned["title"] = title
+                cloned["stimulus_ref"] = sref
+                if resolved_section:
+                    cloned["section"] = resolved_section
+            rebuilt_blocks.append(cloned)
+
+        for q in qs:
+            is_t = int(q["number"]) in target_nums
+            if run_targeted is None or run_targeted == is_t:
+                run.append(q)
+                run_targeted = is_t
+            else:
+                _flush_run(run, run_targeted)
+                run = [q]
+                run_targeted = is_t
+        if run_targeted is not None:
+            _flush_run(run, run_targeted)
+
+    _rebuild_studio_blocks(teacher, test, rebuilt_blocks)
+    passage = ReadingPassage.objects.filter(test=test, stimulus_ref=sref).first()
+    linked_qs = list(
+        test.questions.filter(reading_passage=passage).order_by("position").values_list("id", "config")
+    ) if passage else []
+    linked_ids = [qid for qid, _cfg in linked_qs]
+    linked_numbers = sorted(int((cfg or {}).get("number") or 0) for _qid, cfg in linked_qs if (cfg or {}).get("number"))
+    return {
+        "passage_id": passage.pk if passage else None,
+        "stimulus_ref": sref,
+        "title": title,
+        "linked_question_ids": linked_ids,
+        "linked_numbers": linked_numbers,
+        "passage_count": ReadingPassage.objects.filter(test=test, stimulus_ref=sref).count(),
+        "content_version": test.content_version,
+    }
+
+
+@transaction.atomic
+def reorder_test_questions(teacher, test_id: int, *, order: list[int]) -> dict[str, Any]:
+    """Reorder questions (drag-and-drop / keyboard move) preserving keys, passages, and options."""
+    if not isinstance(order, list) or not order:
+        raise StudioError("invalid_order")
+    try:
+        requested = [int(n) for n in order]
+    except (TypeError, ValueError):
+        raise StudioError("invalid_order") from None
+    if len(requested) != len(set(requested)):
+        raise StudioError("invalid_order")
+
+    test = _lock_editable_studio_test(teacher, test_id)
+    blocks = _strip_block_urls(load_blocks(test))
+    by_num: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for b in blocks:
+        if b["type"] == "gap":
+            raise StudioError("reorder_unsupported_for_gap")
+        for q in b["questions"]:
+            by_num[int(q["number"])] = (b, q)
+    if set(requested) != set(by_num.keys()):
+        raise StudioError("invalid_order")
+
+    new_blocks: list[dict[str, Any]] = []
+    for new_num, old_num in enumerate(requested, start=1):
+        src_block, src_q = by_num[old_num]
+        q_copy = {**src_q, "number": new_num}
+        if new_blocks and (
+            new_blocks[-1]["type"] == src_block["type"]
+            and new_blocks[-1]["section"] == src_block["section"]
+            and new_blocks[-1]["passage"] == src_block["passage"]
+            and new_blocks[-1].get("stimulus_ref", "") == src_block.get("stimulus_ref", "")
+            and new_blocks[-1]["options"] == src_block["options"]
+            and new_blocks[-1]["title"] == src_block["title"]
+            and new_blocks[-1]["topic"] == src_block["topic"]
+            and new_blocks[-1]["audio_path"] == src_block["audio_path"]
+            and new_blocks[-1]["image_path"] == src_block["image_path"]
+        ):
+            new_blocks[-1]["questions"].append(q_copy)
+        else:
+            new_blocks.append({**src_block, "questions": [q_copy]})
+
+    loaded = _rebuild_studio_blocks(teacher, test, new_blocks)
+    return {
+        "blocks": loaded,
+        "content_version": test.content_version,
+        "question_count": sum(len(b["questions"]) for b in loaded),
+    }
+
+
+@transaction.atomic
+def duplicate_test_question(teacher, test_id: int, *, question_number: int) -> dict[str, Any]:
+    """Duplicate a single question card right after the source and renumber sequentially."""
+    import copy
+
+    try:
+        target_num = int(question_number)
+    except (TypeError, ValueError):
+        raise StudioError("bad_question_number") from None
+
+    test = _lock_editable_studio_test(teacher, test_id)
+    blocks = _strip_block_urls(load_blocks(test))
+    found = False
+    for b in blocks:
+        for idx, q in enumerate(b["questions"]):
+            if int(q["number"]) == target_num:
+                if b["type"] == "gap":
+                    raise StudioError("duplicate_unsupported_for_gap")
+                dup = copy.deepcopy(q)
+                b["questions"].insert(idx + 1, dup)
+                found = True
+                break
+        if found:
+            break
+    if not found:
+        raise StudioError("question_not_found")
+
+    seq = 1
+    for b in blocks:
+        if b["type"] == "gap":
+            seq += len(b["questions"])
+            continue
+        for q in b["questions"]:
+            q["number"] = seq
+            seq += 1
+
+    loaded = _rebuild_studio_blocks(teacher, test, blocks)
+    return {
+        "blocks": loaded,
+        "duplicated_from": target_num,
+        "content_version": test.content_version,
+        "question_count": sum(len(b["questions"]) for b in loaded),
+    }
+
+
+@transaction.atomic
+def bulk_edit_test_questions(
+    teacher,
+    test_id: int,
+    *,
+    question_numbers: list[int],
+    updates: dict[str, Any],
+) -> dict[str, Any]:
+    """Atomically apply points, topic, explanation, section, or deletion to selected questions."""
+    if not isinstance(question_numbers, list) or not question_numbers:
+        raise StudioError("invalid_question_range")
+    if not isinstance(updates, dict) or not updates:
+        raise StudioError("invalid_bulk_updates")
+    try:
+        targets = {int(n) for n in question_numbers}
+    except (TypeError, ValueError):
+        raise StudioError("invalid_question_range") from None
+
+    test = _lock_editable_studio_test(teacher, test_id)
+    blocks = _strip_block_urls(load_blocks(test))
+    delete_flag = bool(updates.get("delete", False))
+    new_points = updates.get("points")
+    if new_points is not None:
+        try:
+            new_points = int(new_points)
+        except (TypeError, ValueError):
+            raise StudioError("bad_points") from None
+        if not 1 <= new_points <= 100:
+            raise StudioError("bad_points")
+    new_topic = updates.get("topic")
+    if new_topic is not None and new_topic != "" and new_topic not in ALL_TOPICS:
+        raise StudioError("bad_topic")
+    new_section = updates.get("section")
+    if new_section is not None and new_section not in SECTIONS:
+        raise StudioError("bad_section")
+    new_explanation = updates.get("explanation")
+
+    affected = 0
+    out_blocks: list[dict[str, Any]] = []
+    for b in blocks:
+        kept_qs: list[dict[str, Any]] = []
+        block_touched = False
+        for q in b["questions"]:
+            if int(q["number"]) in targets:
+                affected += 1
+                block_touched = True
+                if delete_flag:
+                    continue
+                if new_points is not None:
+                    q["points"] = new_points
+                if new_topic is not None:
+                    q["topic"] = new_topic
+                if new_explanation is not None:
+                    q["explanation"] = _s(new_explanation, 3000)
+            kept_qs.append(q)
+        if not kept_qs:
+            continue
+        if block_touched and new_section is not None:
+            b["section"] = new_section
+        if block_touched and new_topic is not None and all(int(q["number"]) in targets for q in kept_qs):
+            b["topic"] = new_topic
+        b["questions"] = kept_qs
+        out_blocks.append(b)
+
+    if affected == 0:
+        raise StudioError("question_not_found")
+
+    # Renumber sequentially after deletion so numbering never develops gaps
+    if delete_flag:
+        seq = 1
+        for b in out_blocks:
+            for q in b["questions"]:
+                q["number"] = seq
+                seq += 1
+
+    loaded = _rebuild_studio_blocks(teacher, test, out_blocks)
+    return {
+        "affected_count": affected,
+        "deleted": delete_flag,
+        "blocks": loaded,
+        "content_version": test.content_version,
+    }
+
+
+def subject_templates(subject: str | None = None) -> dict[str, Any]:
+    """Return subject-specific authoring templates across all 5 subjects without forcing identical layouts."""
+    all_templates: dict[str, list[dict[str, Any]]] = {
+        "uzbek": [
+            {
+                "id": "uzbek-rash-literary",
+                "name": "Ona tili — Badiiy matn + Ko'p qismli topshiriq",
+                "subject": "uzbek",
+                "time_limit_minutes": 90,
+                "blocks": [
+                    {
+                        "type": "mcq",
+                        "section": "READING",
+                        "title": "Badiiy matn tahlili",
+                        "topic": "matn_tahlili",
+                        "passage": "Matnni diqqat bilan o'qing va savollarga javob bering.",
+                        "stimulus_ref": "uzbek-matn-1",
+                        "questions": [
+                            {"number": 1, "text": "Matnning asosiy g'oyasi nima?", "options": ["A varianti", "B varianti", "C varianti", "D varianti"], "answer": "A", "points": 1},
+                        ],
+                    },
+                    {
+                        "type": "multipart",
+                        "section": "GENERAL",
+                        "title": "40–44 ochiq ko'p qismli topshiriq",
+                        "topic": "grammatika",
+                        "questions": [
+                            {"number": 2, "text": "Berilgan gapni sintaktik tahlil qiling.", "subparts": ["a) Ega", "b) Kesim"], "answers": ["ega", "kesim"], "answer": "ega|kesim", "points": 2},
+                        ],
+                    },
+                    {
+                        "type": "written",
+                        "section": "GENERAL",
+                        "title": "Yozma ish (Esse)",
+                        "topic": "yozma_nutq",
+                        "questions": [
+                            {"number": 3, "text": "Mavzu yuzasidan asosli esse yozing.", "options": [], "answer": "", "points": 24, "min_words": 150, "max_words": 400},
+                        ],
+                    },
+                ],
+            },
+        ],
+        "chemistry": [
+            {
+                "id": "chemistry-stoichiometry",
+                "name": "Kimyo — Formula jadvali + Reaksiya masalalari",
+                "subject": "chemistry",
+                "time_limit_minutes": 90,
+                "blocks": [
+                    {
+                        "type": "mcq",
+                        "section": "GENERAL",
+                        "title": "Anorganik reaksiya va eritmalar",
+                        "topic": "stexiometriya",
+                        "questions": [
+                            {
+                                "number": 1,
+                                "text": "H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O reaksiyasida 98 g kislota bilan qancha mol ishqor reaksiyaga kirishadi?",
+                                "options": ["1 mol", "2 mol", "3 mol", "4 mol"],
+                                "answer": "B",
+                                "points": 1,
+                                "table": {"headers": ["Modda", "Molyar massa (g/mol)"], "rows": [["H₂SO₄", "98"], ["NaOH", "40"]]},
+                            },
+                        ],
+                    },
+                    {
+                        "type": "multipart",
+                        "section": "GENERAL",
+                        "title": "Ikki qismli hisoblash masalasi",
+                        "topic": "kimyoviy_muvozanat",
+                        "questions": [
+                            {"number": 2, "text": "Fe³⁺ ionining gidroliz tenglamasi bo'yicha hisoblang:", "subparts": ["a) Muhit turi", "b) pH diapazoni"], "answers": ["kislotali", "<7"], "answer": "kislotali|<7", "points": 2},
+                        ],
+                    },
+                ],
+            },
+        ],
+        "biology": [
+            {
+                "id": "biology-diagram-matching",
+                "name": "Biologiya — Organoidlar moslashtirish + Genetika",
+                "subject": "biology",
+                "time_limit_minutes": 90,
+                "blocks": [
+                    {
+                        "type": "matching",
+                        "section": "GENERAL",
+                        "title": "Hujayra organoidlari va funksiyalari",
+                        "topic": "sitologiya",
+                        "options": ["ATF sintezi", "Oqsil sintezi", "Fotosintez"],
+                        "questions": [
+                            {"number": 1, "text": "Mitoxondriya", "answer": "A", "points": 1},
+                            {"number": 2, "text": "Ribosoma", "answer": "B", "points": 1},
+                        ],
+                    },
+                    {
+                        "type": "short",
+                        "section": "GENERAL",
+                        "title": "Genetika masalasi",
+                        "topic": "genetika",
+                        "questions": [
+                            {"number": 3, "text": "Aa × Aa chatishtirishda retsessiv fenotip ulushi (%) qancha?", "answer": "25", "points": 2},
+                        ],
+                    },
+                ],
+            },
+        ],
+        "law": [
+            {
+                "id": "law-case-study",
+                "name": "Huquqshunoslik — Kazus tahlili + Ko'p javobli test",
+                "subject": "law",
+                "time_limit_minutes": 90,
+                "blocks": [
+                    {
+                        "type": "mcq",
+                        "section": "READING",
+                        "title": "Huquqiy kazus tahlili",
+                        "topic": "fuqarolik_huquqi",
+                        "passage": "Fuqaro A. va B. o'rtasida yozma shaklda ijara shartnomasi tuzildi...",
+                        "stimulus_ref": "law-case-1",
+                        "questions": [
+                            {"number": 1, "text": "Mazkur vaziyatda qaysi huquqiy me'yorlar qo'llaniladi?", "options": ["Fuqarolik kodeksi", "Mehnat kodeksi", "Shartnoma shartlari", "Jinoyat kodeksi"], "answer": "A,C", "multiple_answers": True, "points": 2},
+                        ],
+                    },
+                    {
+                        "type": "written",
+                        "section": "GENERAL",
+                        "title": "Yuridik asoslantirish",
+                        "topic": "konstitutsiyaviy_huquq",
+                        "questions": [
+                            {"number": 2, "text": "Kazus bo'yicha asosli huquqiy xulosa yozing.", "options": [], "answer": "", "points": 5, "min_words": 50, "max_words": 250},
+                        ],
+                    },
+                ],
+            },
+        ],
+        "english": [
+            {
+                "id": "english-ielts-reading-listening",
+                "name": "English (IELTS / CEFR) — Reading Passage + TFNG + Gap Fill",
+                "subject": "english",
+                "time_limit_minutes": 60,
+                "blocks": [
+                    {
+                        "type": "tfng",
+                        "section": "READING",
+                        "title": "Reading Passage 1",
+                        "topic": "reading",
+                        "passage": "Urban forests reduce summer street temperatures by up to 4 degrees Celsius.",
+                        "stimulus_ref": "ielts-reading-1",
+                        "options": ["TRUE", "FALSE", "NOT GIVEN"],
+                        "questions": [
+                            {"number": 1, "text": "Urban trees can lower city street temperatures in summer.", "answer": "TRUE", "points": 1},
+                        ],
+                    },
+                    {
+                        "type": "gap",
+                        "section": "READING",
+                        "title": "Summary Completion",
+                        "topic": "reading",
+                        "gap_text": "City trees lower summer heat by up to [2:4] degrees.",
+                        "questions": [],
+                    },
+                ],
+            },
+        ],
+    }
+    if subject:
+        norm = subject.strip().lower()
+        if norm not in STUDIO_SUBJECTS:
+            raise StudioError("bad_subject")
+        return {
+            "subject": norm,
+            "topics": list(TOPICS_BY_SUBJECT.get(norm, ())),
+            "templates": all_templates.get(norm, []),
+        }
+    return {
+        "subjects": sorted(STUDIO_SUBJECTS),
+        "topics_by_subject": {k: list(v) for k, v in TOPICS_BY_SUBJECT.items()},
+        "templates": [tpl for tpls in all_templates.values() for tpl in tpls],
+    }
+
+
+def live_student_preview(teacher, test_id: int) -> dict[str, Any]:
+    """Build exact student-facing Live Preview payload (zero answer keys or is_correct flags leaked)."""
+    from apps.tests.serializers import _student_question_payload
+
+    test = Test.objects.filter(pk=test_id).first()
+    if test is None or not owns_test(teacher, test):
+        raise StudioError("not_found")
+
+    qs = (
+        test.questions.select_related("section", "group", "reading_passage")
+        .prefetch_related("choices", "gap_blanks", "matching_prompts", "matching_options")
+        .order_by("position", "id")
+    )
+    student_questions = [_student_question_payload(q, shuffle_choices=False) for q in qs]
+    passages = [
+        {
+            "id": p.pk,
+            "title": p.title,
+            "content": p.content,
+            "stimulus_ref": p.stimulus_ref or "",
+            "section_id": p.section_id,
+        }
+        for p in test.passages.order_by("order", "id")
+    ]
+    blocks = load_blocks(test)
+    validation = validate_blocks_detailed(blocks, subject=test.subject)
+    return {
+        "test": summarize_test(test),
+        "passages": passages,
+        "questions": student_questions,
+        "question_count": len(student_questions),
+        "diagnostics": validation["diagnostics"],
+    }
+
