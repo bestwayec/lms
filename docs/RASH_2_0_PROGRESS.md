@@ -340,8 +340,69 @@
   - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
 
 ### Readiness Handoff for Phase 3A (Superadmin 6.0)
-- **Phase 1 (Universal Rasch 2.0, All 5 Subjects, Strict English Exclusion, Calibration Governance 2.0)** and **Phase 2 (2A Universal Import 3.0 + 2B Teacher Fast Paster & Smart Builder 3.0 + 2C Exam Reliability 5.0)** are all **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
-- Phase 3A (Superadmin 6.0) can proceed cleanly in a dedicated chat building on the hardened `reconcile_academic_change()`, `discard_derived_outcomes()`, `attempt_admin_service`, `backfill_inconsistent_results`, and zero-duplicate notification/XP/certificate primitives.
+- Completed below (`723fab4cac6072cb433381bc21362277f5cb103c`).
+
+---
+
+## Phase 3A Completion — Superadmin Full Control 6.0 (`2026-12-06`) — **PHASE 3A COMPLETE**
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 3A Code Commit SHA:** `723fab4cac6072cb433381bc21362277f5cb103c` (`723fab4`)
+- **Previous Verified Phase 2 HEAD:** `f7ca5bdba4a6168ccec49243306dd5433fdf03a8`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Preservation:** Verified completely untouched vs `116e5b40d18fbe42222f8c78ab691eb6096e8717`
+
+### Completed Phase 3A Deliverables (Superadmin Full Control 6.0)
+
+1. **Full Business Resource Lifecycle Coverage (Explicit Allowlist Only)** — [resource_center.py](apps/panel/resource_center.py), [views_resources.py](apps/webapi/views_resources.py), [views_panel.py](apps/webapi/views_panel.py), [admin_accounts.py](apps/accounts/services/admin_accounts.py), [RASH_2_0_SUPERADMIN_MATRIX.md](docs/RASH_2_0_SUPERADMIN_MATRIX.md)
+   - Added real, authorized Create (`POST /api/v1/panel/users/`), Read (`GET /api/v1/panel/users/<id>/` with audit trail and zero secret/password leakage), Update (`PATCH`), and eligible Permanent-Delete (`GET/POST /api/v1/panel/users/<id>/permanent-delete/`) across **Students, Teachers, and Administrators** (superuser-only for admin creation & unused inactive non-last-superuser admin deletion; strictly protects last active superadmin & `retained_audit_actor` admins).
+   - Closed remaining gaps from `NEXT_10_0_SUPERADMIN_MATRIX.md` across all business resource groups: **Groups/Classrooms, Centers, Branches, Courses, Modules, Lessons, Subjects, Topics, Tests, Questions (guarded edit), Examination Scoring Profiles (`exam_templates` C/R/U/D\*), Attempts, Results, Manual Results, Student Answers (`student_answers`), Certificates, Essay Topics/Assignments/Submissions, Speaking Topics, Homework & Homework Submissions, Attendance Sessions & Attendance Records, Telegram Members & Group Notification Destinations (`telegram_destinations` with 64-bit signed supergroup `chat_id`), Vocabulary Packs & Grammar Categories/Exercises, Arena Rooms/Questions/Tournaments, Conversion Jobs, Calibration Records (`rash_calibrations`), Generated Weekly Reports, and Eligible Orphan Media Files**.
+   - Never exposed arbitrary SQL, generic unrestricted CRUD, financial tables, audit tables, or authentication secrets/tokens.
+
+2. **Mandatory Impact Preview, Reviewed Dependency Modes, Administrative Actions & Academic Reconciliation** — [resource_center.py](apps/panel/resource_center.py), [views_resources.py](apps/webapi/views_resources.py), [reconciliation.py](apps/tests/reconciliation.py), [media_cleanup.py](apps/core/media_cleanup.py)
+   - Every destructive endpoint exposes exact dependency breakdown, `impact_summary`, `impact_digest`, and signed, timestamped `review_token` (`max_age=900s`) validated inside `transaction.atomic()` with `select_for_update()` (rejecting missing/stale/forged tokens with `409 review_changed`).
+   - Added owner-selected dependency handling modes (`dependency_mode`): **`reassign`** (Centers, Branches with same-center enforcement, Courses, Modules, Topics with cycle guard, Grammar Categories), **`detach`** (Groups, Tests, Branches, Topics, Lessons), **`cascade`** (superuser-only for eligible non-financial/non-audit/non-identity links on assessments, stale/superseded reports, non-live tournaments, and essays), and atomic **`bulk-review` / `bulk-delete` / `bulk-action`** (full rollback on any stale token in batch).
+   - Extended `reconcile_academic_change()` in `apps/tests/reconciliation.py` to idempotently reconcile **Question counters, XP & rankings (`grandec:platform_lb_ver`), Homework, Certificates, Smart Revision cards (`ReviewCard` prune/create), and Rash calibration eligibility** (live `build_eligible_cohort` check + `DRAFT` `RashCalibration` drift flagging without ever mutating frozen `APPROVED` snapshots).
+   - Hardened `apps/core/media_cleanup.py` with `exams/images` clipboard root coverage, signed `review_token`/`impact_digest`, and live double-checking against all `FileField`s and `TEXT_REFERENCES` so shared files referenced by active resources are strictly preserved.
+
+3. **Non-Negotiable Safety Guards & Governance** — Verified across all destructive routes:
+   - Strictly protects **last active superadmin**, **financial records** (`PaymentHistory`, `UserSubscription`, `StudentTuition`, etc. — blocked even in `cascade` mode), **immutable audit logs** (`AdministrativeAuditEvent`, `AttendanceAuditLog` — model/queryset `.delete()`/`.update()` raise `ValueError`, preserved on `SET_NULL`), **auth secrets/tokens**, **shared active files**, **unrelated users**, and **active `IN_PROGRESS` exams** (blocked until explicitly terminated via superuser `terminate_attempt`).
+   - Enforces live password re-authentication, fresh impact preview token, exact confirmation phrase, mandatory 10–500 char reason, atomic transactions, and immutable `AdministrativeAuditEvent` logging.
+
+### Verified Phase 3A Exit Gate Commands & Results
+
+- **Pytest Batch 1 (new Phase 3A suite + existing Superadmin suite):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase3_superadmin.py \
+    tests/test_rash_2_0_superadmin.py
+  ```
+  Result: **`19 passed, 19 warnings in 86.67s`** (0 failed).
+- **Pytest Batch 2 (attempt admin, Phase 2C reliability, Phase 1 calibration regressions):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_attempt_administration.py \
+    tests/test_rash_2_0_phase2_reliability.py \
+    tests/test_rash_2_0_phase1_calibration.py
+  ```
+  Result: **`28 passed, 20 warnings in 84.43s`** (0 failed).
+- **Extra Regression Batch (Resource Center + Account Lifecycle suites):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_resource_center.py \
+    tests/test_superadmin_account_lifecycle.py
+  ```
+  Result: **`39 passed, 37 warnings in 83.62s`** (0 failed).
+- **Combined Phase 3A Verified Total:** **`86 passed, 0 failed`**.
+- **Django, Migration, Lint & `_stitch_ref/` Checks:**
+  - `.venv/bin/python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `.venv/bin/python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `.venv/bin/ruff check .` -> `All checks passed!`
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (untouched).
+
+### Readiness Handoff for Phase 3B (Teacher Analytics 3.0 & Telegram 6.0)
+- **Phase 3A (Superadmin Full Control 6.0)** is **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
+- **Phase 3B (Teacher Analytics 3.0 & Telegram 6.0)** can proceed cleanly in its own dedicated chat from this verified HEAD, building directly on the reconciled academic state (`reconcile_academic_change`, `WeeklyGroupReport`/`WeeklyStudentReport` staleness, `telegram_destinations`, and zero-duplicate notification/outbox guarantees).
 
 
 
