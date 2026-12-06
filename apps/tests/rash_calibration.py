@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import math
 import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -11,7 +12,16 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
-from apps.tests.models import Question, RashCalibration, RashExamPackage, StudentAnswer, TestAttempt
+from apps.results.models import Result
+from apps.tests.models import (
+    GapBlank,
+    MatchingPrompt,
+    Question,
+    RashCalibration,
+    RashExamPackage,
+    StudentAnswer,
+    TestAttempt,
+)
 from apps.tests.rasch_core import (
     MODEL_RASCH_1PL,
     MODEL_RASCH_PCM_1PL,
@@ -55,6 +65,39 @@ def item_diagnostics(rows, difficulties, *, subject: str = "uzbek"):
     return compute_item_diagnostics(rows, difficulties, subject=subject)
 
 
+def detect_partial_credit_items(package, *, questions=None) -> list[str]:
+    """Return labels of objective items with multi-step or explicit partial-credit semantics."""
+    q_list = list(questions) if questions is not None else list(objective_questions(package).order_by("position", "pk"))
+    pc_labels: list[str] = []
+    gap_qids: list[int] = []
+    match_qids: list[int] = []
+    for q in q_list:
+        cfg = q.config or {}
+        if q.question_type in (Question.QuestionType.DUAL_OPEN_CALC, Question.QuestionType.MATCHING_MATRIX) or bool(cfg.get("partial_credit")):
+            pc_labels.append(question_rash_label(q))
+        elif q.question_type in (Question.QuestionType.GAP_FILL, Question.QuestionType.INLINE_GAP_FILL):
+            gap_qids.append(q.pk)
+        elif q.question_type in (Question.QuestionType.MATCHING, Question.QuestionType.LEGACY_MATCHING):
+            match_qids.append(q.pk)
+    if gap_qids:
+        gap_positions: dict[int, set[int]] = {}
+        for qid, pos in GapBlank.objects.filter(question_id__in=gap_qids).values_list("question_id", "position"):
+            gap_positions.setdefault(qid, set()).add(pos)
+        for q in q_list:
+            if q.pk in gap_positions and len(gap_positions[q.pk]) > 1:
+                pc_labels.append(question_rash_label(q))
+    if match_qids:
+        pair_counts: dict[int, int] = {}
+        for qid in MatchingPrompt.objects.filter(
+            question_id__in=match_qids, correct_pair__isnull=False,
+        ).values_list("question_id", flat=True):
+            pair_counts[qid] = pair_counts.get(qid, 0) + 1
+        for q in q_list:
+            if pair_counts.get(q.pk, 0) > 1:
+                pc_labels.append(question_rash_label(q))
+    return list(dict.fromkeys(pc_labels))
+
+
 def pcm_item_steps(question, *, gap_count=0, pair_count=0):
     if question.question_type == Question.QuestionType.MATCHING_MATRIX:
         return max(1, len(parse_matching_matrix(question.correct_text or "")))
@@ -90,10 +133,20 @@ def parse_calibration_parameters(data, package):
     if model_type != resolve_scoring_policy(package)["model_type"]:
         raise ValueError("Calibration model must match the assessment scoring policy.")
     subject = (package.subject or package.test.subject or "uzbek").strip().lower()
+    supplied_subject = data.get("subject")
+    if supplied_subject is not None and str(supplied_subject).strip().lower() != subject:
+        raise ValueError("Calibration subject must match the package subject; never pool unrelated subjects.")
     raw = data.get("difficulties")
     pcm = model_type == MODEL_RASCH_PCM_1PL
+    q_list = list(objective_questions(package).order_by("position", "pk"))
+    if not pcm:
+        pc_items = detect_partial_credit_items(package, questions=q_list)
+        if pc_items:
+            raise ValueError(
+                f"Partial-credit/multipart items ({', '.join(pc_items[:5])}) require explicit '{MODEL_RASCH_PCM_1PL}' calibration."
+            )
     steps = pcm_package_steps(package) if pcm else {}
-    labels = set(steps) if pcm else {question_rash_label(question) for question in objective_questions(package)}
+    labels = set(steps) if pcm else {question_rash_label(question) for question in q_list}
     strict_49 = (package.profile_key or "") == "ms_uzbek" or (
         subject == "uzbek" and package.source_origin == RashExamPackage.SourceOrigin.MANIFEST
     )
@@ -148,7 +201,7 @@ def estimate_rasch_calibration(
     labels: list[str],
     *,
     subject: str = "uzbek",
-    max_iter: int = 40,
+    max_iter: int = 80,
     tol: float = 1e-5,
 ) -> dict:
     """Statistically estimate 1PL Rasch item difficulties (JMLE, mean-centered) from real cohort responses."""
@@ -161,6 +214,88 @@ def estimate_rasch_calibration(
     )
 
 
+def validate_cross_form_equating(
+    target_package,
+    source_calibration,
+    target_difficulties: dict[str, Decimal | float | str],
+    anchor_map: dict[str, str],
+    *,
+    evidence: str,
+    min_anchors: int = 3,
+    max_anchor_drift: Decimal = Decimal("0.75"),
+) -> dict:
+    """Validate same-subject anchor-item equating across examination forms (mean-mean linking)."""
+    if is_english_assessment(target_package.test):
+        raise ValueError("English assessments are excluded from Rasch equating.")
+    target_subj = (target_package.subject or target_package.test.subject or "uzbek").strip().lower()
+    src_subj = (source_calibration.subject or source_calibration.package.subject or "").strip().lower()
+    if target_subj != src_subj:
+        raise ValueError(f"Cannot equate across unrelated subjects ('{target_subj}' vs '{src_subj}').")
+    if (
+        source_calibration.approved_at is None
+        or source_calibration.synthetic
+        or source_calibration.status != RashCalibration.Status.APPROVED
+    ):
+        raise ValueError("Equating requires an active approved non-synthetic source calibration.")
+    target_model = resolve_scoring_policy(target_package)["model_type"]
+    if target_model != source_calibration.model_type:
+        raise ValueError("Equating requires identical Rasch model families on both forms.")
+    if target_model != MODEL_RASCH_1PL:
+        raise ValueError("Anchor mean-mean equating currently supports dichotomous 1PL models only.")
+    if not isinstance(evidence, str) or len(evidence.strip()) < 12:
+        raise ValueError("Equating requires documented linking evidence (at least 12 characters).")
+    if not isinstance(anchor_map, dict) or len(anchor_map) < min_anchors:
+        raise ValueError(f"Cross-form equating requires at least {min_anchors} anchor items.")
+
+    src_diffs = source_calibration.difficulties or {}
+    pairs: list[tuple[str, str, Decimal, Decimal]] = []
+    for target_lb, src_lb in anchor_map.items():
+        if target_lb not in target_difficulties or src_lb not in src_diffs:
+            raise ValueError(f"Anchor mapping ({target_lb} -> {src_lb}) missing from calibration parameters.")
+        b_tgt = calibration_number(target_difficulties[target_lb], minimum=-20, maximum=20)
+        b_src = calibration_number(src_diffs[src_lb], minimum=-20, maximum=20)
+        pairs.append((target_lb, src_lb, b_tgt, b_src))
+
+    shift = sum((b_tgt - b_src for _, _, b_tgt, b_src in pairs), Decimal("0")) / Decimal(len(pairs))
+    anchor_drift: dict[str, dict[str, str]] = {}
+    drifts_sq = 0.0
+    max_observed = Decimal("0")
+    for target_lb, src_lb, b_tgt, b_src in pairs:
+        drift = (b_tgt - shift) - b_src
+        abs_drift = abs(drift)
+        if abs_drift > max_observed:
+            max_observed = abs_drift
+        drifts_sq += float(drift) ** 2
+        anchor_drift[target_lb] = {
+            "source_label": src_lb,
+            "source_difficulty": str(b_src),
+            "target_equated": str((b_tgt - shift).quantize(Decimal("0.0001"))),
+            "drift": str(drift.quantize(Decimal("0.0001"))),
+        }
+
+    if max_observed > max_anchor_drift:
+        raise ValueError(
+            f"Anchor item drift {max_observed:.4f} exceeds maximum linking tolerance {max_anchor_drift}."
+        )
+
+    equated = {
+        lb: str((calibration_number(val, minimum=-20, maximum=20) - shift).quantize(Decimal("0.0001")))
+        for lb, val in target_difficulties.items()
+    }
+    return {
+        "subject": target_subj,
+        "source_calibration_id": source_calibration.pk,
+        "source_version": source_calibration.version,
+        "anchor_count": len(pairs),
+        "linking_constant": str(shift.quantize(Decimal("0.0001"))),
+        "max_drift": str(max_observed.quantize(Decimal("0.0001"))),
+        "rmse": round(math.sqrt(drifts_sq / len(pairs)), 4),
+        "anchor_drift": anchor_drift,
+        "equated_difficulties": equated,
+        "evidence": evidence.strip(),
+    }
+
+
 def build_eligible_cohort(
     package_id: int,
     *,
@@ -169,15 +304,19 @@ def build_eligible_cohort(
 ) -> tuple[list[dict], dict[str, int]]:
     """Build pseudonymized first-attempt cohort rows and explicit exclusion statistics.
 
-    Excludes previews, voided attempts/results, revision practice runs, incomplete attempts,
-    and duplicate learner retakes (keeping only each learner's earliest completed valid attempt).
+    Excludes previews, voided attempts, voided/soft-deleted results, revision practice runs,
+    trial-part attempts, incomplete/pending-grading attempts, ungraded items, flagged unreleased items,
+    incompatible partial-credit rows under dichotomous 1PL, and duplicate learner retakes.
     """
     package = RashExamPackage.objects.select_related("test").get(pk=package_id)
     if is_english_assessment(package.test):
         raise ValueError("English assessments are excluded from Rasch cohort estimation.")
 
     pcm = resolve_scoring_policy(package)["model_type"] == MODEL_RASCH_PCM_1PL
-    q_list = list(objective_questions(package).order_by("position", "pk"))
+    all_obj = list(objective_questions(package).order_by("position", "pk"))
+    q_list = [q for q in all_obj if not q.needs_review]
+    unreleased_count = len(all_obj) - len(q_list)
+    pc_items = set(detect_partial_credit_items(package, questions=q_list)) if (not pcm and q_list) else set()
     labels_by_qid = {q.pk: question_rash_label(q) for q in q_list}
     ordered_labels = [labels_by_qid[q.pk] for q in q_list]
 
@@ -185,17 +324,25 @@ def build_eligible_cohort(
         "preview": 0,
         "voided": 0,
         "revision_practice": 0,
+        "trial_part": 0,
         "voided_result": 0,
+        "pending_grading": 0,
         "incomplete": 0,
+        "ungraded_item": 0,
+        "incompatible_partial_credit": 0,
         "duplicate_retake": 0,
+        "unreleased_items": unreleased_count,
         "eligible": 0,
     }
-    first_attempts: dict[int, int] = {}
-    pcm_rows = {}
-    attempts = (
-        TestAttempt.objects.filter(test_id=package.test_id)
-        .select_related("result")
-        .order_by("student_id", "completed_at", "pk")
+    results_by_attempt = dict(
+        Result.all_objects.filter(test_id=package.test_id, attempt_id__isnull=False).values_list(
+            "attempt_id", "grading_status"
+        )
+    )
+
+    candidate_attempts: list[TestAttempt] = []
+    attempts = TestAttempt.objects.filter(test_id=package.test_id).order_by(
+        "student_id", "started_at", "completed_at", "pk"
     )
     for att in attempts.iterator(chunk_size=1000):
         if att.is_preview:
@@ -207,15 +354,44 @@ def build_eligible_cohort(
         if (att.access_source or "") == "revision":
             exclusion_stats["revision_practice"] += 1
             continue
-        res = getattr(att, "result", None)
-        if att.status not in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT) or res is None:
-            exclusion_stats["incomplete"] += 1
+        if att.trial_part_id is not None:
+            exclusion_stats["trial_part"] += 1
             continue
-        if getattr(res, "voided_at", None) is not None:
+        res_status = results_by_attempt.get(att.pk)
+        if res_status == "voided":
             exclusion_stats["voided_result"] += 1
+            continue
+        if att.status == TestAttempt.Status.PENDING_GRADING or res_status == "pending_grading":
+            exclusion_stats["pending_grading"] += 1
+            continue
+        if att.status not in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT) or res_status is None:
+            exclusion_stats["incomplete"] += 1
             continue
         if pcm and set(att.rash_objective_categories) != set(ordered_labels):
             exclusion_stats["incomplete"] += 1
+            continue
+        if not pcm and pc_items:
+            exclusion_stats["incompatible_partial_credit"] += 1
+            continue
+        candidate_attempts.append(att)
+
+    outcomes: dict[int, dict[str, bool]] = {}
+    ungraded_aids: set[int] = set()
+    if candidate_attempts and labels_by_qid and not pcm:
+        for aid, qid, ok in StudentAnswer.objects.filter(
+            attempt_id__in=[a.pk for a in candidate_attempts],
+            question_id__in=labels_by_qid,
+        ).values_list("attempt_id", "question_id", "is_correct").iterator(chunk_size=1000):
+            if ok is None:
+                ungraded_aids.add(aid)
+            else:
+                outcomes.setdefault(aid, {})[labels_by_qid[qid]] = ok is True
+
+    first_attempts: dict[int, int] = {}
+    pcm_rows = {}
+    for att in candidate_attempts:
+        if att.pk in ungraded_aids:
+            exclusion_stats["ungraded_item"] += 1
             continue
         if att.student_id in first_attempts:
             exclusion_stats["duplicate_retake"] += 1
@@ -225,14 +401,6 @@ def build_eligible_cohort(
         first_attempts[att.student_id] = att.pk
         if pcm:
             pcm_rows[att.pk] = {label: item[0] for label, item in att.rash_objective_categories.items()}
-
-    outcomes: dict[int, dict[str, bool]] = {}
-    if first_attempts and labels_by_qid and not pcm:
-        for aid, qid, ok in StudentAnswer.objects.filter(
-            attempt_id__in=first_attempts.values(),
-            question_id__in=labels_by_qid,
-        ).values_list("attempt_id", "question_id", "is_correct").iterator(chunk_size=1000):
-            outcomes.setdefault(aid, {})[labels_by_qid[qid]] = ok is True
 
     rows: list[dict] = []
     for student_id, attempt_id in first_attempts.items():

@@ -69,6 +69,7 @@ urlpatterns = [
     path("panel/rash/packages/<int:package_id>/calibrations/estimate/", views_rash_admin.panel_rash_estimate_calibration_view, name="panel-rash-estimate-calibration"),
     path("panel/rash/packages/<int:package_id>/calibrations/import/", views_rash_admin.panel_rash_import_calibration_view, name="panel-rash-import-calibration"),
     path("panel/rash/packages/<int:package_id>/recalculate/", views_rash_admin.panel_rash_recalculate_view, name="panel-rash-recalculate"),
+    path("panel/rash/calibrations/<int:calibration_id>/", views_rash_admin.panel_rash_calibration_detail_view, name="panel-rash-calibration-detail"),
     path("panel/rash/calibrations/<int:calibration_id>/impact/", views_rash_admin.panel_rash_calibration_impact_view, name="panel-rash-calibration-impact"),
     path("panel/rash/calibrations/<int:calibration_id>/approve/", views_rash_admin.panel_rash_calibration_approve_view, name="panel-rash-calibration-approve"),
     path("panel/rash/calibrations/<int:calibration_id>/reject/", views_rash_admin.panel_rash_calibration_reject_view, name="panel-rash-calibration-reject"),

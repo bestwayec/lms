@@ -1858,6 +1858,28 @@ class RashCalibration(models.Model):
             models.CheckConstraint(condition=models.Q(standard_deviation__gt=0), name="rash_reference_positive_sd"),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.pk:
+            immutable_fields = (
+                "approved_at",
+                "package_id",
+                "subject",
+                "version",
+                "model_type",
+                "dataset_digest",
+                "mean",
+                "standard_deviation",
+                "difficulties",
+                "eligible_count",
+                "synthetic",
+            )
+            existing = RashCalibration.objects.filter(pk=self.pk).values(*immutable_fields).first()
+            if existing and existing["approved_at"] is not None:
+                for field_name in immutable_fields:
+                    if getattr(self, field_name) != existing[field_name]:
+                        raise ValueError("Approved calibration snapshots are immutable; create a new version instead.")
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"{self.package} · {self.version}"
 

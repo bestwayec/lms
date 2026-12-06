@@ -53,6 +53,7 @@ from apps.tests.rash_calibration import (
     approve_calibration,
     build_eligible_cohort,
     calibration_number,
+    detect_partial_credit_items,
     estimate_rasch_calibration,
     parse_calibration_parameters,
     objective_questions,
@@ -61,7 +62,12 @@ from apps.tests.rash_calibration import (
     store_calibration,
     supersede_calibration,
 )
-from apps.tests.rash_policy import DEFAULT_SCORING_POLICY, assigned_teacher_q, resolve_scoring_policy
+from apps.tests.rash_policy import (
+    DEFAULT_SCORING_POLICY,
+    assigned_teacher_q,
+    resolve_scoring_policy,
+    scoring_policy_snapshot,
+)
 from apps.tests.rash_results import preview_calibration_impact, recalculate_package_results
 from apps.tests.rash_subjects import SUBJECT_RASCH_SPECS, spec_for_subject
 from apps.tests.rash_universal_import import (
@@ -257,6 +263,7 @@ def _serialize_calibration(cal: RashCalibration) -> dict[str, Any]:
         "mean": str(cal.mean),
         "standard_deviation": str(cal.standard_deviation),
         "eligible_count": cal.eligible_count,
+        "result_revisions_count": getattr(cal, "revisions_count", None),
         "synthetic": cal.synthetic,
         "difficulties": cal.difficulties,
         "diagnostics": cal.diagnostics,
@@ -319,7 +326,11 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         if updates:
             package.save(update_fields=list(dict.fromkeys(updates)))
 
-    calibrations = package.calibrations.select_related("approved_by", "rejected_by", "superseded_by").order_by("-created_at", "-pk")
+    calibrations = (
+        package.calibrations.annotate(revisions_count=Count("result_revisions"))
+        .select_related("approved_by", "rejected_by", "superseded_by")
+        .order_by("-created_at", "-pk")
+    )
     policy = resolve_scoring_policy(package)
     active = calibrations.filter(approved_at__isnull=False, synthetic=False, model_type=policy["model_type"]).exclude(
         status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED),
@@ -341,10 +352,7 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         "cohort_exclusion_stats": exclusion_stats,
         "readiness_status": "approved" if active else ("ready_for_approval" if calibrations.filter(synthetic=False).exists() else "calibration_pending"),
         "active_calibration_id": active.pk if active else None,
-        "scoring_policy": {
-            **{k: v for k, v in policy.items() if k != "rounding_mode"},
-            "levels": [[str(m), lvl] for m, lvl in policy["levels"]],
-        },
+        "scoring_policy": scoring_policy_snapshot(package),
         "rubric_approved": package.rubric_approved_at is not None,
         "rubric_approval_reference": package.rubric_approval_reference,
         "calibrations": [_serialize_calibration(c) for c in calibrations],
@@ -421,11 +429,61 @@ def panel_rash_import_calibration_view(request, package_id: int):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+def panel_rash_calibration_detail_view(request, calibration_id: int):
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    cal = get_object_or_404(
+        RashCalibration.objects.annotate(revisions_count=Count("result_revisions")).select_related(
+            "package", "approved_by", "rejected_by", "superseded_by"
+        ),
+        pk=calibration_id,
+    )
+    audit_events = [
+        {
+            "id": ev.pk,
+            "actor_id": ev.actor_id,
+            "action": ev.action,
+            "reason": ev.reason,
+            "details": ev.details,
+            "created_at": ev.created_at.isoformat() if ev.created_at else None,
+        }
+        for ev in AdministrativeAuditEvent.objects.filter(
+            subject_id=cal.pk, action__startswith="rash."
+        ).order_by("-created_at", "-pk")[:50]
+    ]
+    return Response({
+        **_serialize_calibration(cal),
+        "package_identifier": cal.package.identifier,
+        "package_revision": cal.package.revision,
+        "manifest_digest": cal.package.manifest_digest,
+        "audit_events": audit_events,
+    })
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def panel_rash_calibration_impact_view(request, calibration_id: int):
     if not _require_superuser(request.user):
         return Response(status=403)
-    get_object_or_404(RashCalibration, pk=calibration_id)
-    return Response(preview_calibration_impact(calibration_id))
+    cal = get_object_or_404(RashCalibration, pk=calibration_id)
+    try:
+        impact = preview_calibration_impact(calibration_id)
+    except ValueError as exc:
+        return Response({"code": "impact_preview_denied", "detail": str(exc)}, status=400)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=cal.pk,
+        action="rash.calibration_impact_previewed",
+        reason="Calibration impact preview inspected",
+        details={
+            "package_id": cal.package_id,
+            "calibration_id": cal.pk,
+            "impact_digest": impact["impact_digest"],
+            "eligible_results": impact["eligible_results"],
+            "changed_count": impact["changed_count"],
+        },
+    )
+    return Response(impact)
 
 
 @api_view(["POST"])
@@ -478,18 +536,78 @@ def panel_rash_calibration_supersede_view(request, calibration_id: int):
 def panel_rash_recalculate_view(request, package_id: int):
     if not (request.user.is_active and request.user.is_superuser):
         return Response({"code": "superuser_required"}, status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    cal_id = data.get("calibration_id")
+    dry_run = bool(data.get("dry_run", True))
+    reason = str(data.get("reason") or "")
+    pkg = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+
+    precomputed = None
+    if not dry_run:
+        cal_qs = RashCalibration.objects.filter(
+            package=pkg, approved_at__isnull=False, synthetic=False,
+        ).exclude(status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED))
+        target_cal = cal_qs.filter(pk=cal_id).first() if cal_id is not None else cal_qs.order_by("-approved_at", "-pk").first()
+        if target_cal is not None:
+            preview_event = AdministrativeAuditEvent.objects.filter(
+                actor_id=request.user.pk,
+                subject_id=target_cal.pk,
+                action="rash.calibration_impact_previewed",
+            ).order_by("-created_at", "-pk").first()
+            if preview_event is None:
+                return Response(
+                    {
+                        "code": "impact_preview_required",
+                        "detail": "Run calibration impact preview before applying recalculation.",
+                    },
+                    status=409,
+                )
+            try:
+                precomputed = preview_calibration_impact(target_cal.pk)
+            except ValueError as exc:
+                return Response({"code": "recalculation_failed", "detail": str(exc)}, status=400)
+            supplied_digest = str(data.get("impact_digest") or "").strip()
+            recorded_digest = (preview_event.details or {}).get("impact_digest")
+            if (supplied_digest and supplied_digest != precomputed["impact_digest"]) or (
+                recorded_digest != precomputed["impact_digest"]
+            ):
+                return Response(
+                    {
+                        "code": "stale_impact_preview",
+                        "detail": "Cohort or scores changed since impact preview; run impact preview again.",
+                        "expected_impact_digest": precomputed["impact_digest"],
+                    },
+                    status=409,
+                )
+
     try:
         report = recalculate_package_results(
             package_id,
             request.user,
-            reason=str(request.data.get("reason") or ""),
-            calibration_id=request.data.get("calibration_id"),
-            dry_run=bool(request.data.get("dry_run", True)),
+            reason=reason,
+            calibration_id=cal_id,
+            dry_run=dry_run,
+            precomputed_impact=precomputed,
         )
     except RashExamPackage.DoesNotExist:
         return Response(status=404)
     except ValueError as exc:
         return Response({"code": "recalculation_failed", "detail": str(exc)}, status=400)
+
+    if dry_run and report.get("calibration_id"):
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk,
+            subject_id=report["calibration_id"],
+            action="rash.calibration_impact_previewed",
+            reason="Calibration impact dry-run previewed",
+            details={
+                "package_id": package_id,
+                "calibration_id": report["calibration_id"],
+                "impact_digest": report.get("impact_digest"),
+                "eligible_results": report.get("eligible_results"),
+                "changed_count": report.get("changed_count"),
+            },
+        )
     return Response(report)
 
 
@@ -1134,6 +1252,19 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
 
     pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
     questions = list(objective_questions(package).order_by("position", "pk"))
+    pc_items = detect_partial_credit_items(package, questions=questions)
+    if pc_items:
+        return Response(
+            {
+                "code": "partial_credit_requires_pcm",
+                "detail": (
+                    f"Partial-credit/multipart items ({', '.join(pc_items[:5])}) require explicit "
+                    f"'{MODEL_RASCH_PCM_1PL}' calibration rather than dichotomous 1PL estimation."
+                ),
+                "partial_credit_items": pc_items,
+            },
+            status=400,
+        )
     labels = [question_rash_label(q) for q in questions]
     expected_labels = set(labels)
     strict_49 = (package.profile_key or "") == "ms_uzbek" or (
