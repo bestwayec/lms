@@ -227,6 +227,7 @@ urlpatterns = [
     path("tests/conversion-jobs/", views_conversion_jobs.converter_jobs_view, name="conversion-jobs"),
     path("tests/conversion-jobs/<int:job_id>/", views_conversion_jobs.converter_job_view, name="conversion-job"),
     path("tests/conversion-jobs/<int:job_id>/review/", views_conversion_jobs.converter_review_view, name="conversion-review"),
+    path("tests/conversion-jobs/<int:job_id>/handoff/", views_conversion_jobs.converter_handoff_view, name="conversion-handoff"),
     path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/diagrams/<int:diagram_id>/",
          views_conversion_jobs.converter_diagram_view, name="conversion-diagram-preview"),
     path("tests/conversion-jobs/<int:job_id>/sources/<int:source_id>/pages/<int:page>/",

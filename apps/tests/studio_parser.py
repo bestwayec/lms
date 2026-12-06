@@ -32,7 +32,7 @@ CYR_LOOKALIKE = {"А": "A", "В": "B", "С": "C", "Е": "E"}
 APOS = "['’‘ʻʼ`´]"
 MAX_TEXT_CHARS = 60_000
 
-BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short", "written")
+BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short", "written", "multipart")
 SECTIONS = ("GENERAL", "READING", "LISTENING")
 
 TF_LABELS = ["TRUE", "FALSE", "NOT GIVEN"]

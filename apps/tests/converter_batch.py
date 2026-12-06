@@ -1,49 +1,28 @@
 """Combine independently extracted documents and reconcile a separate answer key."""
 
-from collections import Counter
-from pathlib import Path
-
 from apps.tests.ai_converter import _legacy_questions
-from apps.tests.import_extract import ImportError_, build_report, extract
-from apps.tests.studio_parser import KEY_PAIR_RE, apply_answer_key, latin_answer
+from apps.tests.import_extract import ImportError_, build_report
 from apps.tests.studio_service import MAX_BLOCKS, MAX_QUESTIONS
+from apps.tests.universal_import import (
+    MAX_KEY_BYTES,
+    MAX_SOURCES,
+    parse_unified_answer_key,
+    reconcile_source_blocks,
+)
 
-MAX_SOURCES = 6
-MAX_KEY_BYTES = 2 * 1024 * 1024
+__all__ = ["MAX_KEY_BYTES", "MAX_SOURCES", "answer_key", "answer_key_detailed", "combine_converted"]
+
+
+def answer_key_detailed(data, filename):
+    return parse_unified_answer_key(data, filename)
 
 
 def answer_key(data, filename):
-    if Path(filename).suffix.lower() not in {".txt", ".pdf", ".docx", ".csv", ".tsv", ".xlsx"}:
-        raise ImportError_("unsupported_key_format")
-    source = extract(data, filename, max_bytes=MAX_KEY_BYTES)
-    if any(warning["code"] == "xlsx_first_sheet_only" for warning in source.warnings):
-        raise ImportError_("key_multiple_sheets")
-    if source.rows is not None:
-        pairs = [
-            (int(row[0].strip()), row[1].strip()) for row in source.rows
-            if len(row) >= 2 and row[0].strip().isdigit() and row[1].strip()
-        ]
-    else:
-        pairs = [
-            (int(match[1]), match[2].strip().strip(",;").strip())
-            for line in source.text.splitlines() for match in KEY_PAIR_RE.finditer(line)
-        ]
-    if not pairs:
-        raise ImportError_("empty_answer_key")
-    russian_order = any(any(letter in raw.upper() for letter in "БГДЖ") for _, raw in pairs)
-    answers, ambiguous, duplicate = {}, set(), set()
-    for number, raw in pairs:
-        value = latin_answer(raw, russian_order)
-        if number in answers:
-            duplicate.add(number)
-            if answers[number].casefold() != value.casefold():
-                ambiguous.add(number)
-        else:
-            answers[number] = value
-    return answers, ambiguous, duplicate
+    parsed = parse_unified_answer_key(data, filename)
+    return parsed["int_answers"], parsed["int_conflicts"], parsed["int_duplicates"]
 
 
-def combine_converted(sources, *, key=None):
+def combine_converted(sources, *, key=None, key_info=None):
     """Keep original numbering and provenance even when numbers repeat."""
     blocks, warnings = [], []
     for order, result in enumerate(sources, 1):
@@ -57,25 +36,31 @@ def combine_converted(sources, *, key=None):
     questions = [question for block in blocks for question in block["questions"]]
     if len(blocks) > MAX_BLOCKS or len(questions) > MAX_QUESTIONS:
         raise ImportError_("import_too_many_questions", limit=MAX_QUESTIONS)
-    numbers = Counter(question["number"] for question in questions)
-    warnings.extend({"code": "duplicate_number", "number": number} for number, count in numbers.items() if count > 1)
-    if key is not None:
+
+    if key_info is None and key is not None:
         answers, conflicts, duplicate = key
-        ambiguous = {number for number in answers if numbers[number] > 1}
-        warnings.extend({"code": "duplicate_key", "number": n} for n in sorted(duplicate))
-        warnings.extend({"code": "ambiguous_key", "number": n} for n in sorted(ambiguous))
-        safe = {number: value for number, value in answers.items() if number not in conflicts | ambiguous}
-        for question in questions:
-            if question["number"] in conflicts:
-                question["answer"] = ""
-                question["conflicting_answer"] = True
-        unmatched = apply_answer_key(blocks, safe)
-        warnings.extend({"code": "key_unmatched", "number": n} for n in unmatched)
-        for question in questions:
-            if question.pop("conflicting_answer", False):
-                warnings.append({"code": "conflicting_answer", "number": question["number"]})
+        russian_order = any(
+            any(ch in "БГДЖбгдж" for ch in str(v or ""))
+            for v in answers.values()
+        )
+        key_info = {
+            "int_answers": answers,
+            "int_conflicts": conflicts,
+            "int_duplicates": duplicate,
+            "russian_order": russian_order,
+        }
+
+    warnings = reconcile_source_blocks(blocks, key_info=key_info, warnings=warnings)
 
     first = sources[0]
+    ocr_used = any(bool(s.get("ocr_used")) for s in sources)
+    ai_used = any(bool(s.get("ai_used")) for s in sources)
+    review_required = bool(
+        ocr_used
+        or ai_used
+        or any(bool(s.get("review_required")) for s in sources)
+        or any(not q.get("answer") for q in questions)
+    )
     return {
         **first,
         "blocks": blocks,
@@ -84,5 +69,8 @@ def combine_converted(sources, *, key=None):
         "report": build_report(blocks, warnings),
         "questions_count": len(questions),
         "detected_answers": sum(bool(question["answer"]) for question in questions),
+        "ocr_used": ocr_used,
+        "ai_used": ai_used,
+        "review_required": review_required,
         "questions": _legacy_questions(blocks),
     }

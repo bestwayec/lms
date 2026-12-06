@@ -46,11 +46,14 @@ EXT_KIND = {
 }
 
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+M_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 P_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 PKG_REL_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 MAX_SLIDES = 200
+_DOCX_SUB = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_DOCX_SUP = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
 
 
 def _safe_xml(raw: bytes):
@@ -170,20 +173,71 @@ def _csv_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def _omml_text(node: ET.Element) -> str:
+    """Extract text from Office Math (OMML) preserving subscripts, superscripts, and fractions."""
+    tag = node.tag
+    if tag == f"{M_NS}t":
+        return node.text or ""
+    if tag == f"{M_NS}sSub":
+        base = "".join(_omml_text(c) for c in node.findall(f"{M_NS}e"))
+        sub = "".join(_omml_text(c) for c in node.findall(f"{M_NS}sub")).translate(_DOCX_SUB)
+        return base + sub
+    if tag == f"{M_NS}sSup":
+        base = "".join(_omml_text(c) for c in node.findall(f"{M_NS}e"))
+        sup = "".join(_omml_text(c) for c in node.findall(f"{M_NS}sup")).translate(_DOCX_SUP)
+        return base + sup
+    if tag == f"{M_NS}sSubSup":
+        base = "".join(_omml_text(c) for c in node.findall(f"{M_NS}e"))
+        sub = "".join(_omml_text(c) for c in node.findall(f"{M_NS}sub")).translate(_DOCX_SUB)
+        sup = "".join(_omml_text(c) for c in node.findall(f"{M_NS}sup")).translate(_DOCX_SUP)
+        return base + sub + sup
+    if tag == f"{M_NS}f":
+        num = "".join(_omml_text(c) for c in node.findall(f"{M_NS}num"))
+        den = "".join(_omml_text(c) for c in node.findall(f"{M_NS}den"))
+        return f"({num})/({den})" if num or den else ""
+    return "".join(_omml_text(child) for child in node)
+
+
 def _docx_paragraph_text(p: ET.Element) -> str:
     parts: list[str] = []
-    for node in p.iter():
-        tag = node.tag
-        if tag == f"{W_NS}t":
-            parts.append(node.text or "")
-        elif tag == f"{W_NS}tab":
-            parts.append("\t")
-        elif tag in (f"{W_NS}br", f"{W_NS}cr"):
-            parts.append("\n")
+    for child in p:
+        tag = child.tag
+        if tag == f"{W_NS}r":
+            vert = child.find(f"{W_NS}rPr/{W_NS}vertAlign")
+            valign = vert.get(f"{W_NS}val") if vert is not None else ""
+            for node in child.iter():
+                ntag = node.tag
+                if ntag == f"{W_NS}t":
+                    txt = node.text or ""
+                    if valign == "subscript":
+                        txt = txt.translate(_DOCX_SUB)
+                    elif valign == "superscript":
+                        txt = txt.translate(_DOCX_SUP)
+                    parts.append(txt)
+                elif ntag == f"{W_NS}tab":
+                    parts.append("\t")
+                elif ntag in (f"{W_NS}br", f"{W_NS}cr"):
+                    parts.append("\n")
+        elif tag in (f"{M_NS}oMath", f"{M_NS}oMathPara"):
+            parts.append(_omml_text(child))
+        else:
+            # Handle nested hyperlinks, smartTags, content controls (w:sdt)
+            for node in child.iter():
+                ntag = node.tag
+                if ntag == f"{W_NS}t":
+                    parts.append(node.text or "")
+                elif ntag == f"{W_NS}tab":
+                    parts.append("\t")
+                elif ntag in (f"{W_NS}br", f"{W_NS}cr"):
+                    parts.append("\n")
+                elif ntag == f"{M_NS}t":
+                    parts.append(node.text or "")
     return "".join(parts)
 
 
 def extract_docx(data: bytes) -> Extracted:
+    from apps.tests.studio_parser import QUESTION_RE
+
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         with zf.open("word/document.xml") as fh:
             xml = fh.read(MAX_ZIP_EXPANDED_BYTES)
@@ -214,7 +268,8 @@ def extract_docx(data: bytes) -> Extracted:
     if numbered_auto:
         out.warnings.append({"code": "docx_auto_numbering", "count": numbered_auto})
     out.text = "\n".join(lines)
-    if table_rows and _looks_tabular(table_rows):
+    has_text_questions = any(QUESTION_RE.match(line) for line in lines)
+    if table_rows and _looks_tabular(table_rows) and not has_text_questions:
         out.rows = table_rows
     elif table_rows:
         out.text += "\n" + "\n".join(" ".join(c for c in r if c) for r in table_rows)
@@ -366,7 +421,23 @@ def extract_xlsx(data: bytes) -> Extracted:
     from openpyxl import load_workbook
 
     try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            total_xml_bytes = 0
+            for info in zf.infolist():
+                if info.filename.lower().endswith((".xml", ".rels")):
+                    if info.file_size > MAX_ZIP_EXPANDED_BYTES:
+                        raise ImportError_("file_too_complex")
+                    with zf.open(info.filename) as fh:
+                        raw = fh.read(MAX_ZIP_EXPANDED_BYTES + 1)
+                    if len(raw) > MAX_ZIP_EXPANDED_BYTES:
+                        raise ImportError_("file_too_complex")
+                    total_xml_bytes += len(raw)
+                    if total_xml_bytes > MAX_ZIP_EXPANDED_BYTES * 4:
+                        raise ImportError_("file_too_complex")
+                    _safe_xml(raw)
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except ImportError_:
+        raise
     except Exception:
         raise ImportError_("file_corrupt") from None
     try:
@@ -393,6 +464,9 @@ def extract_xlsx(data: bytes) -> Extracted:
     return Extracted(kind="xlsx", rows=rows, warnings=warnings)
 
 
+_PAGE_FOOTER_RE = re.compile(r"^\s*(?:(?:page|sahifa|стр\.?)\s*)?\d{1,3}(?:\s*/\s*\d{1,3})?\s*$", re.IGNORECASE)
+
+
 def _numbered_columns(text: str) -> str | None:
     """Reflow pages with a stable gutter and independent numbered columns."""
     from collections import Counter
@@ -412,6 +486,8 @@ def _numbered_columns(text: str) -> str | None:
                            and line[:gutter].strip() and line[right_start:].strip()), len(lines))
     before, left, right = [], [], []
     for index, line in enumerate(lines):
+        if _PAGE_FOOTER_RE.match(line):
+            continue
         if line[gutter:right_start].strip():
             if index < first_parallel:
                 before.append(line.strip())
@@ -422,7 +498,9 @@ def _numbered_columns(text: str) -> str | None:
             left.append(left_part)
         if right_part:
             right.append(right_part)
-    if min(sum(bool(QUESTION_RE.match(line)) for line in column) for column in (left, right)) < 2:
+    left_q = sum(bool(QUESTION_RE.match(line)) for line in left)
+    right_q = sum(bool(QUESTION_RE.match(line)) for line in right)
+    if min(left_q, right_q) < 1 or (left_q + right_q) < 3:
         return None
     return "\n".join([*before, *left, *right])
 
@@ -472,7 +550,12 @@ def extract_pdf(data: bytes, *, scan_pages=None, force_scan=False, layout=False)
     chars = sum(len(t.strip()) for t in texts)
     if not pages or chars < MIN_TEXT_CHARS_PER_PAGE * len(pages):
         raise ImportError_("scanned_pdf")
-    return Extracted(kind="pdf", text="\n".join(texts), page_text=texts)
+    skipped_scanned = [
+        index + 1 for index, (text, has_content) in enumerate(pages)
+        if has_content and len(text.strip()) < MIN_TEXT_CHARS_PER_PAGE
+    ]
+    warnings = [{"code": "scanned_pages_skipped", "pages": skipped_scanned}] if skipped_scanned else []
+    return Extracted(kind="pdf", text="\n".join(texts), page_text=texts, warnings=warnings)
 
 
 def _looks_tabular(rows: list[list[str]]) -> bool:

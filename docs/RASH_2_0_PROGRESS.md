@@ -2,7 +2,7 @@
 
 - **Branch**: `feat/rash-2-0-production-excellence`
 - **Baseline**: `v5.6.0` (`0c89baf2d06e337594d31a78575edf5e663379d3`)
-- **Last Updated**: 2026-12-05
+- **Last Updated**: 2026-12-06
 
 ## Workstream Checkpoints
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **A. Universal Rasch Core, Subject Architecture & Calibration Governance 2.0** | `PARTIAL` | Existing 1PL and JMLE reference tests passed. The additional PCM reference and calibration cutover tests passed. Production scoring code supports explicitly configured and calibrated PCM across four subjects. Genuine authorized cohorts and official equivalents remain open. |
 | **B. Superadmin Full Control 6.0 & Derived-State Reconciliation** | `PARTIAL` | Existing backend checks cover void, XP, homework, certificates, weekly reports, calibration, manual results, media cleanup and teacher resources. Real Chromium verified selected group, individual result and account removals. Complete per-resource lifecycle acceptance remains open. |
-| **C. Universal Import 3.0 & Smart Builder 3.0** | `PARTIAL` | Owner-scoped review autosave, revision checks, retained drafts after OCR, option editing, question reordering and spreadsheet provenance. The targeted backend suite passed 26 tests. A real Django and Chromium journey passed from PDF import through teacher edit, refresh, Smart Builder draft, publication, classroom assignment and student submission. |
+| **C. Universal Import 3.0 & Smart Builder 3.0** | `PARTIAL` | **Phase 2A (Universal Import 3.0 & Intelligent Converter) complete and verified (`191 passed, 0 failed`)**: unified pipeline across Universal Import, Intelligent Converter, RASH Import & Bulk CSV; explicit `quick`/`ocr`/`vision`/`auto` modes; page-level checkpoints, per-page retry/reprocess & quota refunds; DOCX OMML/sub-sup, XLSX XXE/zip-bomb guard, 2-col PDF+footer, `rash-manifest-1.0` JSON multipart, Cyrillic+conflict key reconciliation, and mandatory `review_confirmed` handoff gate. Phase 2B (Fast Paster & Smart Builder 3.0) remains next. |
 | **D. Exam Reliability 5.0 & Universal CBT 5.0** | `PARTIAL` | The shared CBT submit path waits for an in-flight answer save. Pending writes retain session identity and their revision after refresh. The Mini App retries queued answers on reconnect. Real Django Chromium verifies the delayed-save submission path. Native client and full Listening, Writing and Speaking device coverage remain open. |
 | **E. Teacher Analytics 3.0, All-Subject Centers & Telegram 6.0** | `PARTIAL` | All five centers are discoverable on the web. Four Rasch centers work inside the Mini App and link to the dedicated English center. Legacy IELTS records are grouped by exam profile without rewriting historical subject fields. Focused backend run passed 47 tests. Real Django Chromium verified center switching and a subject-scoped Learning Path. Broader analytics acceptance, bot translation and native Telegram testing remain open. |
 | **F. Independent Math, Security, Concurrency Benchmark & Premium Ops** | `PARTIAL` | Reference tests cover PCM extremes and the approved-calibration and policy cutover. The paired converter benchmark covers 468 rows. Larger PostgreSQL cohorts exposed deadlocks in shared question statistics, prompting ordered no-key locks. All four Premium draft fingerprints and structures were checked in a disposable copy. |
@@ -158,3 +158,67 @@
 ### Readiness Handoff for Phase 2 (Import 3.0, Smart Builder 3.0, Exam Reliability 5.0)
 - Universal 1PL/PCM math, 5 scoring states, subject-specific evaluators (`uzbek`, `chemistry`, `biology`, `law`, practice `attestation`), strict English guards (`is_english_assessment`), and Calibration Governance 2.0 APIs are verified and stable on `feat/rash-2-0-production-excellence`.
 - Phase 2 can proceed immediately on Universal Import 3.0, Smart Builder 3.0, and CBT Exam Reliability 5.0 using these frozen scoring, subject, and calibration governance primitives without schema changes needed from Phase 1.
+
+---
+
+## Phase 2A Completion — Universal Import 3.0 & Intelligent Converter (`2026-12-06`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Previous Verified Phase 1 HEAD:** `209203121df1a5c4cb43683a57d2977e54119f42`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Preservation:** Verified completely untouched vs `116e5b40d18fbe42222f8c78ab691eb6096e8717`
+
+### Completed Workstream 1 (Phase 2A) Deliverables
+
+1. **Canonical Unified Pipeline ([universal_import.py](apps/tests/universal_import.py))**
+   - Consolidated processing-mode preflight validation (`quick`, `ocr`, `vision`, `auto`), subject-aware OCR language selection, unified separate answer-key parsing (`.txt`, `.pdf`, `.docx`, `.csv`, `.tsv`, `.xlsx`, `.json`; space-separated, comma/semicolon, decimals, multipart `40a`/`40b`, Cyrillic Russian-order detection, conflict isolation without guessing), cross-source duplicate/key reconciliation, per-page metadata serialization, and transactional review-confirmed Studio DRAFT handoff (`handoff_conversion_job_to_studio`).
+   - Preserved all existing upload/page/question security limits (`15 MB` Converter, `25 MB` RASH, `2 MB` key, `200` digital PDF pages, `8` scanned pages, `300` questions, `6` sources).
+
+2. **Extraction, OCR & Multimodal Vision Hardening ([import_extract.py](apps/tests/import_extract.py), [ocr.py](apps/essays/ocr.py), [ai_converter.py](apps/tests/ai_converter.py), [converter_json.py](apps/tests/converter_json.py), [rash_universal_import.py](apps/tests/rash_universal_import.py), [bulk_import.py](apps/tests/bulk_import.py), [studio_parser.py](apps/tests/studio_parser.py), [studio_service.py](apps/tests/studio_service.py))**
+   - Added DOCX Office Math (`m:oMath` / `sSub` / `sSup` / `sSubSup` / `f`) + `w:vertAlign` subscript/superscript preservation and prose-alongside-table retention.
+   - Hardened XLSX parsing with ZIP XML DTD/XXE pre-scan and actual expanded/cumulative byte caps against spoofed zip headers.
+   - Improved 2-column digital PDF reflow to tolerate page footers (`Sahifa 1 / 2`) and added `scanned_pages_skipped` warning for mixed digital+scanned PDFs.
+   - Added `rash-manifest-1.0` JSON conversion support (including `multipart` -> `DUAL_OPEN_CALC` Q40–44 blocks) and unified RASH preview `processing_mode` / Cyrillic / conflict handling.
+   - Hardened `OpenRouterVisionProvider` with explicit `CONVERTER_VISION_MODEL` / `CONVERTER_VISION_MAX_TOKENS`, strict rejection of `finish_reason == "length"` silent truncation, markdown-fence stripping, anti-key-fabrication prompt, GIF/BMP/TIFF MIME spoofing rejection, and automatic `auto`-mode fallback to local Tesseract.
+   - Hardened `BulkTestImportService` with `decode_text` (UTF-8/CP1251/Latin-1), empty C/D choice rejection, sequential `Choice.position`, and `validate_csv` unknown-column parity.
+
+3. **Checkpoints, Per-Page Retry, Quota Refund & Persistent Review Gate ([converter_pdf.py](apps/tests/converter_pdf.py), [converter_batch.py](apps/tests/converter_batch.py), [tasks.py](apps/tests/tasks.py), [views_conversion_jobs.py](apps/tests/views_conversion_jobs.py), [views_converter.py](apps/tests/views_converter.py), [views_rash_admin.py](apps/tests/views_rash_admin.py), [webapi/urls.py](apps/webapi/urls.py))**
+   - Persisted per-page `page_metadata`, `progress_percent`, `pages` status, blank-page isolation, and job-wide `MAX_SCANNED_PAGES` enforcement.
+   - Enabled `reprocess_page` on both `COMPLETE` and `FAILED` jobs with optional `page_mode` override, refunded `"converter"` quota on refundable first-attempt failures (`retries == 0`), and fixed `recover_conversion_jobs()` `[:25]` starvation by advancing `updated_at`.
+   - Added `POST /api/v1/tests/conversion-jobs/<job_id>/handoff/` and `review_confirmed=True` gates in `converter_handoff_view` and `save_converted_test` so unreviewed OCR/AI output can never auto-publish.
+
+4. **Honest Benchmark Evidence ([RASH_2_0_CONVERTER_BENCHMARK.md](docs/RASH_2_0_CONVERTER_BENCHMARK.md))**
+   - Shared 468-question local Tesseract+Poppler corpus: `468/468` matched, `464/468` exact stems (`99.15%`), `468/468` exact options, `468/468` exact supplied keys, `2/2` passages, `2/2` multipart fields, `7/7` literals, `0/1` flattened-scan diagram auto-association (honestly reported open), `4` review items, `142,340 KiB` peak RSS, `hosted_provider_calls = 0`.
+   - Phase 2A extended checks: `3/3` DOCX OMML/sub-sup formulas, `[1, 2, 3, 4]` 2-col PDF with footer, Cyrillic `1-Б, 2-Г -> ["B", "D"]`, conflicting key cleared (`true`), `rash-manifest-1.0` `["mcq", "multipart"]`, `1` embedded PDF diagram candidate detected, `0` keyless hallucinated keys, `quick` mode 20q latency `1.87 ms` p50 / `2.90 ms` p95 (`<100 ms`).
+   - Live hosted Vision endpoints were not exercised in this offline VM (adapter contracts verified via mocked HTTP tests).
+
+### Verified Phase 2A Commands & Results
+
+- **Pytest Batch 1 (converter/import core + new Phase 2A suite):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase2_import.py \
+    tests/test_next10_conversion_jobs.py \
+    tests/test_next93_document_converter.py \
+    tests/test_smart_import_pro.py
+  ```
+  Result: **`76 passed, 7 warnings in 79.58s`** (0 failed).
+- **Pytest Batch 2 (parser, OCR, RASH import, honest grading & Studio regressions):**
+  ```bash
+  PYTHONUNBUFFERED=1 timeout 120 .venv/bin/pytest -q \
+    tests/test_uzbek_import_parser.py \
+    tests/test_ai_converter_retest.py \
+    tests/test_essay_ocr_boundary.py \
+    tests/test_rash_release_1_0.py \
+    tests/test_integrity_honest_grading.py \
+    tests/test_teacher_studio.py
+  ```
+  Result: **`115 passed, 43 warnings in 82.60s`** (0 failed).
+- **Combined Phase 2A Verified Total:** **`191 passed, 0 failed`**.
+- **Lint Check:** `.venv/bin/ruff check .` -> `All checks passed!`
+- **Django & Migration Check:** `.venv/bin/python manage.py check` -> `0 issues`; `makemigrations --check --dry-run` -> `No changes detected`.
+
+### Next Handoff
+- **Phase 2B:** Teacher Fast Paster Engine & Smart Builder 3.0 (separate chat).
+- **Phase 2C:** Exam Reliability 5.0 (separate chat).
+

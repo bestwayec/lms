@@ -108,6 +108,7 @@ TYPE_TO_QTYPE = {
     "gap": Question.QuestionType.INLINE_GAP_FILL,
     "short": Question.QuestionType.INLINE_GAP_FILL,
     "written": Question.QuestionType.WRITTEN,
+    "multipart": Question.QuestionType.DUAL_OPEN_CALC,
 }
 WRITTEN_WORDS_MAX = 2000
 IMPORT_COORDINATES = ("source_number", "source_document", "source_page")
@@ -213,6 +214,9 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
             else [],
             "questions": [],
         }
+        sref = _s(raw.get("stimulus_ref"), 80)
+        if sref:
+            block["stimulus_ref"] = sref
         if btype == "tfng":
             block["options"] = list(YN_LABELS if block["options"][:1] == ["YES"] else TF_LABELS)
         if btype == "gap":
@@ -262,6 +266,23 @@ def normalize_blocks(raw_blocks: Any) -> list[dict[str, Any]]:
                 if btype == "written":
                     item["min_words"] = _word_bound(q.get("min_words"))
                     item["max_words"] = _word_bound(q.get("max_words"))
+                elif btype == "multipart":
+                    subparts = (
+                        [_s(sp, 500) for sp in (q.get("subparts") or [])[:2]]
+                        if isinstance(q.get("subparts"), list)
+                        else []
+                    )
+                    raw_ans = q.get("answers") if isinstance(q.get("answers"), list) else []
+                    ans_pair = [_s(a, 500) for a in raw_ans[:2]]
+                    if not ans_pair and item["answer"]:
+                        parts = item["answer"].split("|", 1)
+                        ans_pair = [parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""]
+                    while len(ans_pair) < 2:
+                        ans_pair.append("")
+                    item["subparts"] = subparts
+                    item["answers"] = ans_pair
+                    if not item["answer"] and any(ans_pair):
+                        item["answer"] = "|".join(a for a in ans_pair if a)[:500]
                 item.update({key: q[key] for key in IMPORT_COORDINATES if type(q.get(key)) is int and 1 <= q[key] <= 999})
                 block["questions"].append(item)
         total_questions += len(block["questions"])
@@ -338,6 +359,14 @@ def validate_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
             elif b["type"] == "tfng":
                 if not normalize_tf(q["answer"], b["options"]):
                     add(bi, "missing_answer", n)
+            elif b["type"] == "multipart":
+                subparts = q.get("subparts") or []
+                if len(subparts) < 2 or any(not str(sp).strip() for sp in subparts[:2]):
+                    add(bi, "empty_subpart", n)
+                ans_pair = q.get("answers") or []
+                if len(ans_pair) < 2 or not all(str(a).strip() for a in ans_pair[:2]):
+                    if not _answers(q["answer"]):
+                        add(bi, "missing_answer", n)
             elif not _answers(q["answer"]):
                 add(bi, "missing_answer", n)
     return issues
@@ -523,9 +552,20 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
                 for bound in ("min_words", "max_words"):
                     if q.get(bound):
                         config[bound] = q[bound]
+            if b["type"] == "multipart" and q.get("subparts"):
+                config["subparts"] = list(q["subparts"])
             if b["type"] == "gap" and qi == 0:
                 # Answers stripped: Question.config is sent to students as-is.
                 config["studio_gap_text"] = GAP_RE.sub(lambda m: f"[{m.group(1)}]", b["gap_text"])
+            multipart_answers = list(q.get("answers") or [])
+            if b["type"] == "multipart" and not multipart_answers and q.get("answer"):
+                parts = q["answer"].split("|", 1)
+                multipart_answers = [parts[0].strip(), parts[1].strip() if len(parts) > 1 else ""]
+            correct_text = ""
+            if b["type"] == "multipart" and multipart_answers:
+                a0 = str(multipart_answers[0] if len(multipart_answers) > 0 else "").strip()
+                a1 = str(multipart_answers[1] if len(multipart_answers) > 1 else "").strip()
+                correct_text = f"{a0}|{a1}"[:500]
             question = Question.objects.create(
                 test=test,
                 section=section,
@@ -535,6 +575,7 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
                 question_type=TYPE_TO_QTYPE[b["type"]],
                 points=q.get("points", 1),
                 explanation=q.get("explanation", ""),
+                correct_text=correct_text,
                 position=section.order * 1000 + q["number"],
                 config=config,
             )
@@ -548,6 +589,12 @@ def _build_content(test: Test, blocks: list[dict[str, Any]]) -> None:
             elif b["type"] == "tfng":
                 label = normalize_tf(q["answer"], b["options"])
                 _choices(question, b["options"], {b["options"].index(label)} if label else set())
+            elif b["type"] == "multipart":
+                GapBlank.objects.bulk_create(
+                    GapBlank(question=question, position=idx + 1, answer_text=str(ans).strip()[:200])
+                    for idx, ans in enumerate(multipart_answers[:2])
+                    if str(ans).strip()
+                )
             else:
                 GapBlank.objects.bulk_create(
                     GapBlank(question=question, position=0, answer_text=a[:200]) for a in _answers(q["answer"])
@@ -800,6 +847,8 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     block["gap_text"] = "\n".join(lines)
             else:
                 block["passage"] = passage
+            if group.passage and getattr(group.passage, "stimulus_ref", ""):
+                block["stimulus_ref"] = group.passage.stimulus_ref
             for q in qs:
                 choices = sorted(q.choices.all(), key=lambda c: c.position)
                 num = q.config.get("number") or q.position
@@ -809,6 +858,17 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                     answer = ",".join(correct_letters if btype == "mcq" else correct_letters[:1])
                 elif btype == "tfng":
                     answer = next((c.text for c in choices if c.is_correct), "")
+                elif btype == "multipart":
+                    blanks_by_pos = {g.position: g.answer_text for g in q.gap_blanks.all()}
+                    if blanks_by_pos:
+                        ans_a = blanks_by_pos.get(1, "")
+                        ans_b = blanks_by_pos.get(2, "")
+                    elif q.correct_text and "|" in q.correct_text:
+                        parts = q.correct_text.split("|", 1)
+                        ans_a, ans_b = parts[0].strip(), parts[1].strip()
+                    else:
+                        ans_a, ans_b = "", ""
+                    answer = "|".join(p for p in (ans_a, ans_b) if p)
                 else:
                     answer = "|".join(g.answer_text for g in q.gap_blanks.all())
                 if btype in ("matching", "tfng") and not block["options"]:
@@ -825,6 +885,9 @@ def load_blocks(test: Test) -> list[dict[str, Any]]:
                 if btype == "written":
                     item["min_words"] = int((q.config or {}).get("min_words") or 0)
                     item["max_words"] = int((q.config or {}).get("max_words") or 0)
+                elif btype == "multipart":
+                    item["subparts"] = list((q.config or {}).get("subparts") or [])
+                    item["answers"] = [ans_a, ans_b]
                 block["questions"].append(item)
             if btype == "gap":
                 block["questions"] = normalize_blocks([{**block, "audio_path": "", "image_path": ""}])[0][
@@ -1463,7 +1526,7 @@ def export_test_questions_csv(test: Test) -> str:
 
 
 def import_test_file(
-    data: bytes, filename: str = "", default_section: str = "GENERAL", *, extracted=None, **extract_options,
+    data: bytes, filename: str = "", default_section: str = "GENERAL", *, extracted=None, subject: str = "uzbek", **extract_options,
 ) -> dict[str, Any]:
     """Smart Import Pro: any supported file → editor blocks + review report.
 
@@ -1493,21 +1556,38 @@ def import_test_file(
     question_count = sum(len(b["questions"]) for b in blocks)
     if len(blocks) > MAX_BLOCKS or question_count > MAX_QUESTIONS:
         raise StudioError("import_too_many_questions", limit=MAX_QUESTIONS)
-    source: dict[str, Any] = {"kind": ex.kind, "filename": (filename or "")[:200]}
+    source: dict[str, Any] = {"kind": ex.kind, "filename": (filename or "")[:200], "subject": subject}
     if ex.page_text:
         from apps.tests.studio_parser import QUESTION_RE
 
-        question_pages = defaultdict(set)
+        question_pages = defaultdict(list)
         for page, content in enumerate(ex.page_text, 1):
             for line in content.splitlines():
                 match = QUESTION_RE.match(line)
                 if match:
-                    question_pages[int(match[1])].add(page)
+                    num = int(match[1])
+                    if not question_pages[num] or question_pages[num][-1] != page:
+                        question_pages[num].append(page)
+        occurrence_cursor: dict[int, int] = defaultdict(int)
+        last_page = 1
         for block in blocks:
             for question in block["questions"]:
-                locations = question_pages[question["number"]]
+                qnum = question["number"]
+                question.setdefault("source_number", qnum)
+                if "source_page" in question:
+                    last_page = max(last_page, int(question["source_page"]))
+                    continue
+                locations = question_pages[qnum]
+                idx = occurrence_cursor[qnum]
+                occurrence_cursor[qnum] = idx + 1
                 if len(locations) == 1:
-                    question["source_page"] = next(iter(locations))
+                    question["source_page"] = locations[0]
+                    last_page = max(last_page, locations[0])
+                elif locations:
+                    chosen = next((p for p in locations[idx:] if p >= last_page), None)
+                    if chosen is not None:
+                        question["source_page"] = chosen
+                        last_page = chosen
         source["page_count"] = len(ex.page_text)
     if ex.kind == "pptx" and ex.slide_lines is not None and not ex.rows:
         from apps.tests.import_extract import slide_map

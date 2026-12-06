@@ -173,6 +173,7 @@ def rash_import_preview_view(request):
             identifier=str(request.data.get("identifier") or ""),
             title=str(request.data.get("title") or ""),
             mode=str(request.data.get("mode") or "practice").strip().lower(),
+            processing_mode=str(request.data.get("processing_mode") or "auto").strip().lower(),
             allow_reserved_premium=bool(request.user.is_superuser and request.data.get("allow_reserved_premium")),
         )
     except UniversalImportError as exc:
