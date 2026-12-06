@@ -77,3 +77,84 @@
 - Expanded [resource_center.py](apps/panel/resource_center.py) with 10 business `ResourceSpec`s (`outbox_messages`, `rash_packages`, `rash_calibrations`, `rash_revisions`, `rash_imports`, `conversion_jobs`, `weekly_group_reports`, `weekly_student_reports`, `arena_rooms`, `attendance_sessions`), `bulk_action` (`POST /api/v1/panel/resources/<resource>/bulk-action/`), `detach_members` reauth, and `POST /api/v1/panel/media-cleanup/`.
 - Upgraded Superadmin 6.0 frontend across [PanelUsers.tsx](frontend/src/pages/PanelUsers.tsx), [PanelResources.tsx](frontend/src/pages/PanelResources.tsx), [PanelRashAdmin.tsx](frontend/src/pages/PanelRashAdmin.tsx), [rash.ts](frontend/src/lib/rash.ts), [api.ts](frontend/src/lib/api.ts), and [translations.json](frontend/src/i18n/translations.json).
 
+---
+
+## Phase 1 of 5 Completion — Audit, Universal Rasch 2.0, All Subjects & Calibration Governance (`2026-12-06`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Code HEAD SHA:** `1c6e811d70de26713695b44b6cf3011d8cb4915c` (`1c6e811`)
+- **`origin/main` Baseline:** `f7a1ee5`
+- **Starting Branch HEAD:** `116e5b40d18fbe42222f8c78ab691eb6096e8717` (`_stitch_ref/` exports verified completely untouched)
+- **Default Official Flags:** `official_national_equivalence=False`, `RASH_MOCK_CERTIFICATES_ENABLED=False`
+- **DB Migrations Added:** None (`makemigrations --check --dry-run` verified clean)
+
+### Completed Phase 1 Workstreams
+
+1. **Workstream 1 — Phase 0 Fast Baseline Audit (`6d77588`)**
+   - Reviewed existing RASH 1.1 / Complete / NEXT 10.0 / RASH 2.0 documentation and source modules across `apps/tests/`, `apps/results/`, `apps/certificates/`, and `apps/notifications/`.
+   - Authored traceability matrix in [RASH_2_0_AUDIT_BASELINE.md](docs/RASH_2_0_AUDIT_BASELINE.md) (`W2-01`–`W4-07`).
+
+2. **Workstream 2 — Universal Rasch Core 2.0 (`6c83e07`)**
+   - Fixed 1PL JMLE convergence (`max_iter=80`, missing `None` observation mask, iteratively-trimmed exact-marginal non-extreme core submatrix with bounded PROX extreme-item fallback so sufficient-statistic marginals stay balanced and converge cleanly below `tol`), added `pcm_person_fit_and_se`, `transform_ability_to_scale`, and canonical 5-state scoring classification (`RAW`, `EXPERIMENTAL_DYNAMIC_WEIGHTED`, `UNCALIBRATED_RASCH`, `CALIBRATED_GRANDEC_MOCK`, `OFFICIAL_EQUIVALENT`) in [rasch_core.py](apps/tests/rasch_core.py).
+   - Added configurable `scale_mean`, `scale_sd`, `scale_min`, `scale_max` validation and serialization in [rash_policy.py](apps/tests/rash_policy.py).
+   - Wired `transform_ability_to_scale`, `SCORING_TIER_RAW` for managed RASH Practice packages, and `scoring_state` into [rash_results.py](apps/tests/rash_results.py), [results/serializers.py](apps/results/serializers.py), and [results/views.py](apps/results/views.py) (with `rash_revisions` prefetched).
+   - Isolated legacy `RaschEngine` in [rasch_engine.py](apps/tests/rasch_engine.py) & `RecalculateRaschView` in [tests/views.py](apps/tests/views.py) against English assessments (`400`), managed RASH packages (`409`), voided attempts/results, and revision runs, removing misleading official-BMB docstrings while preserving all existing PR #158–#160 contracts.
+   - Added independent clean-room Python 1PL/PCM reference verification suite in [test_rash_2_0_phase1_core.py](tests/test_rash_2_0_phase1_core.py).
+
+3. **Workstream 3 — All-Subject Assessment Architecture & Strict English Exclusion (`8ad875f`, `1c6e811`)**
+   - Fixed Chemistry formula `+`, ionic charge (`Fe 3+`, `SO4 2-`), and Uzbek apostrophe normalization, Biology decimal-comma ordering (`2,5` -> `2.5`) & genetics cross `×` normalization, added explicit `official_certificate_claimed=False` spec flags, and added `subject_certificate_subtitle()` & `subject_telegram_header()` in [rash_subjects.py](apps/tests/rash_subjects.py).
+   - Prioritized non-English subject short-answer normalization across revisioned `TEXT_MATCH`, `GAP_FILL`, `DUAL_OPEN_CALC` ([scoring.py](apps/tests/scoring.py), [services.py](apps/tests/services.py)), and `ResultDetailSerializer` (`objective_awards` first).
+   - Eliminated hardcoded Uzbek headers/subtitles from RASH PDF certificates ([pdf_service.py](apps/results/services/pdf_service.py), [certificates/services/rash.py](apps/certificates/services/rash.py)) and Telegram results ([telegram_service.py](apps/notifications/services/telegram_service.py)).
+   - Enforced `is_english_assessment()` precedence across IELTS Academic/General, Multilevel/CEFR, English skills, and historical mislabeled tests in [exam_profiles.py](apps/tests/exam_profiles.py) & [rash_architecture.py](apps/tests/rash_architecture.py), added read-only `audit_historical_english_subject_ambiguities()`, enforced Attestation practice-only package registration & multi-subject RASH teacher workspace filtering in [views_rash_admin.py](apps/tests/views_rash_admin.py), and verified in [test_rash_2_0_phase1_subjects.py](tests/test_rash_2_0_phase1_subjects.py).
+
+4. **Workstream 4 — Calibration Governance 2.0 (`5c4a5e2`)**
+   - Added DB-level `RashCalibration.save()` snapshot immutability on approved records in [tests/models.py](apps/tests/models.py).
+   - Hardened `build_eligible_cohort()` using `Result.all_objects` (catching soft-deleted/voided results), `started_at`-ordered retake deduplication, flagged/unreleased item exclusion, trial-part/pending-grading/ungraded-item exclusions, cross-subject import rejection, `detect_partial_credit_items()` binary 1PL block, and added `validate_cross_form_equating()` in [rash_calibration.py](apps/tests/rash_calibration.py) while keeping `export-cohort` within `<= 12` SQL queries (`F-08`).
+   - Added deterministic `impact_digest`, model validation, `changed_results` audit logs, `RashCertificateHistory` archival (`certificates_superseded`), and notification counts in [rash_results.py](apps/tests/rash_results.py); added historical inspection endpoint `GET /api/v1/panel/rash/calibrations/<id>/` and mandatory fresh impact preview gate (`409 impact_preview_required` / `stale_impact_preview`) in [views_rash_admin.py](apps/tests/views_rash_admin.py) & [webapi/urls.py](apps/webapi/urls.py); verified in [test_rash_2_0_phase1_calibration.py](tests/test_rash_2_0_phase1_calibration.py).
+
+### Verified Phase 1 Exit Gate Commands & Results
+
+- **28-File SQLite Pytest Run (verified at code HEAD `1c6e811`):**
+  ```bash
+  PYTHONUNBUFFERED=1 .venv/bin/pytest -q \
+    tests/test_rash_2_0_phase1_core.py \
+    tests/test_rash_2_0_phase1_subjects.py \
+    tests/test_rash_2_0_phase1_calibration.py \
+    tests/test_rasch_engine.py \
+    tests/test_rash_1_1_audit.py \
+    tests/test_rash_complete.py \
+    tests/test_rash_release_1_0.py \
+    tests/test_rash_2_0_superadmin.py \
+    tests/test_exam_profiles.py \
+    tests/test_multi_subject_exam_mode.py \
+    tests/test_stage5_telegram_group_and_exam_platform.py \
+    tests/test_science_and_law_engine.py \
+    tests/test_attestatsiya_test_2026.py \
+    tests/test_cefr_mock_engine.py \
+    tests/test_cefr_multilevel.py \
+    tests/test_next8_phase1_english_center.py \
+    tests/test_next8_phase9_10_mocks.py \
+    tests/test_omr_db_integration.py \
+    tests/test_omr_speaking_gamification.py \
+    tests/test_assessment_versioning.py \
+    tests/test_attempt_administration.py \
+    tests/test_exam_analytics.py \
+    tests/test_exam_finalization.py \
+    tests/test_learning_path.py \
+    tests/test_result_review.py \
+    tests/test_teacher_studio.py \
+    tests/test_official_rules_readiness.py \
+    tests/test_milliy_exam_engine.py
+  ```
+  Result: **`335 passed, 148 warnings, 14 subtests passed in 140.10s (0:02:20)`** (0 failed).
+- **Django Check:** `.venv/bin/python manage.py check` -> `System check identified no issues (0 silenced).`
+- **Migration Check:** `.venv/bin/python manage.py makemigrations --check --dry-run` -> `No changes detected`
+- **Lint Check:** `ruff check .` -> `All checks passed!`
+- **`_stitch_ref/` Preservation Check:** `git diff 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty diff (untouched).
+
+### Remaining Blockers (Externally Blocked)
+- `W2-07` / `W4-07`: Official UZBMB / national equivalence (`official_national_equivalence=True`, `OFFICIAL_EQUIVALENT`, and `RASH_MOCK_CERTIFICATES_ENABLED=True`) remain intentionally gated pending real representative calibration datasets and owner/regulator sign-off.
+
+### Readiness Handoff for Phase 2 (Import 3.0, Smart Builder 3.0, Exam Reliability 5.0)
+- Universal 1PL/PCM math, 5 scoring states, subject-specific evaluators (`uzbek`, `chemistry`, `biology`, `law`, practice `attestation`), strict English guards (`is_english_assessment`), and Calibration Governance 2.0 APIs are verified and stable on `feat/rash-2-0-production-excellence`.
+- Phase 2 can proceed immediately on Universal Import 3.0, Smart Builder 3.0, and CBT Exam Reliability 5.0 using these frozen scoring, subject, and calibration governance primitives without schema changes needed from Phase 1.
