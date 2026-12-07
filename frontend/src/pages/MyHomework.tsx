@@ -235,8 +235,9 @@ export default function MyHomework() {
               borderRadius: 20,
               fontSize: 12,
               fontWeight: 700,
-              background: '#EDE9FE',
-              color: '#5B21B6',
+              background: 'var(--info-bg)',
+              color: 'var(--info-text)',
+              border: '1px solid var(--info-border)',
             }}
           >
             <Clock size={13} />
@@ -254,8 +255,9 @@ export default function MyHomework() {
               borderRadius: 20,
               fontSize: 12,
               fontWeight: 700,
-              background: '#E0E7FF',
-              color: '#3730A3',
+              background: 'var(--info-bg)',
+              color: 'var(--info-text)',
+              border: '1px solid var(--info-border)',
             }}
           >
             <CheckCircle size={13} />
@@ -273,8 +275,9 @@ export default function MyHomework() {
               borderRadius: 20,
               fontSize: 12,
               fontWeight: 700,
-              background: '#DBEAFE',
-              color: '#1E40AF',
+              background: 'var(--info-bg)',
+              color: 'var(--info-text)',
+              border: '1px solid var(--info-border)',
             }}
           >
             <Play size={13} />
@@ -292,8 +295,9 @@ export default function MyHomework() {
               borderRadius: 20,
               fontSize: 12,
               fontWeight: 700,
-              background: '#FEE2E2',
-              color: '#991B1B',
+              background: 'var(--danger-bg)',
+              color: 'var(--danger-text)',
+              border: '1px solid var(--danger-border)',
             }}
           >
             <Clock size={13} />
@@ -451,8 +455,9 @@ export default function MyHomework() {
           style={{
             padding: 14,
             borderRadius: 8,
-            background: '#FEE2E2',
-            color: '#B91C1C',
+            background: 'var(--danger-bg)',
+            color: 'var(--danger-text)',
+            border: '1px solid var(--danger-border)',
             marginBottom: 20,
             fontSize: 14,
             fontWeight: 600,

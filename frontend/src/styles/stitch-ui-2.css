@@ -1,0 +1,424 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   GRANDEC STITCH UI 2.0 — DESIGN SYSTEM TOKENS & TACTILE PRIMITIVES
+   Dual theme: Academic Obsidian (Dark #0B0D10) & Academic Ivory (Light #F8F9FA)
+   Supports desktop 1440px and mobile/TMA 390px with zero horizontal overflow.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root,
+html.light,
+[data-theme="light"] {
+  --font-display: 'Instrument Serif', Georgia, Cambria, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Surfaces (Academic Ivory) */
+  --st-bg-canvas: #F8F9FA;
+  --st-bg-surface: #FFFFFF;
+  --st-bg-elevated: #F1F5F9;
+  --st-bg-glass: rgba(255, 255, 255, 0.88);
+  --st-border-subtle: #E2E8F0;
+  --st-border-strong: #CBD5E1;
+
+  /* Ink */
+  --st-text-primary: #0F172A;
+  --st-text-secondary: #475569;
+  --st-text-muted: #64748B;
+
+  /* Semantic Accents */
+  --st-emerald: #15803D;
+  --st-emerald-bright: #22C55E;
+  --st-emerald-lip: #166534;
+  --st-emerald-ink: #FFFFFF;
+  --st-emerald-soft: rgba(22, 163, 74, 0.12);
+  --st-emerald-border: rgba(22, 163, 74, 0.32);
+
+  --st-streak: #EA580C;
+  --st-streak-bright: #FF9900;
+  --st-streak-lip: #C2410C;
+  --st-streak-soft: rgba(249, 115, 22, 0.12);
+  --st-streak-border: rgba(249, 115, 22, 0.34);
+
+  --st-gold: #B45309;
+  --st-gold-bright: #D4AF37;
+  --st-gold-soft: rgba(212, 175, 55, 0.14);
+  --st-gold-border: rgba(180, 83, 9, 0.34);
+
+  --st-indigo: #2563EB;
+  --st-indigo-bright: #3B82F6;
+  --st-indigo-lip: #1D4ED8;
+  --st-indigo-soft: rgba(37, 99, 235, 0.11);
+  --st-indigo-border: rgba(37, 99, 235, 0.3);
+
+  --st-violet: #7C3AED;
+  --st-violet-soft: rgba(124, 58, 237, 0.11);
+  --st-violet-border: rgba(124, 58, 237, 0.3);
+
+  --st-danger: #DC2626;
+  --st-danger-lip: #991B1B;
+  --st-danger-soft: rgba(220, 38, 38, 0.11);
+  --st-danger-border: rgba(220, 38, 38, 0.32);
+
+  --st-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05);
+  --st-shadow-elevated: 0 14px 36px rgba(15, 23, 42, 0.1);
+  --st-focus-ring: 0 0 0 3px rgba(22, 163, 74, 0.28);
+
+  /* Backward-compatible legacy semantic map */
+  --bg: var(--st-bg-canvas);
+  --bg-main: var(--st-bg-canvas);
+  --bg-card: var(--st-bg-surface);
+  --bg-surface: var(--st-bg-surface);
+  --bg-subtle: var(--st-bg-elevated);
+  --bg-elevated: var(--st-bg-elevated);
+  --card: var(--st-bg-surface);
+  --card-2: var(--st-bg-elevated);
+  --ink: var(--st-text-primary);
+  --text-primary: var(--st-text-primary);
+  --text-secondary: var(--st-text-secondary);
+  --muted: var(--st-text-muted);
+  --border: var(--st-border-subtle);
+  --border-subtle: var(--st-border-subtle);
+  --border-strong: var(--st-border-strong);
+  --accent: var(--st-emerald);
+  --accent-dark: var(--st-emerald-lip);
+  --border-focus: var(--st-emerald-bright);
+  --brand-primary: var(--st-emerald);
+  --emerald: var(--st-emerald);
+  --danger: var(--st-danger);
+  --card-shadow: var(--st-shadow-card);
+  --gx-bg: var(--st-bg-canvas);
+  --gx-surface: var(--st-bg-surface);
+  --gx-surface-2: var(--st-bg-elevated);
+  --gx-ink: var(--st-text-primary);
+  --gx-muted: var(--st-text-muted);
+  --gx-border: var(--st-border-subtle);
+  --gx-brand: var(--st-emerald);
+}
+
+html.dark,
+[data-theme="dark"] {
+  /* Surfaces (Academic Obsidian) */
+  --st-bg-canvas: #0B0D10;
+  --st-bg-surface: #13161C;
+  --st-bg-elevated: #1C212B;
+  --st-bg-glass: rgba(11, 13, 16, 0.88);
+  --st-border-subtle: rgba(255, 255, 255, 0.08);
+  --st-border-strong: #232A38;
+
+  /* Ink — WCAG AA on #13161C & #0B0D10 */
+  --st-text-primary: #F8FAFC;
+  --st-text-secondary: #CBD5E1;
+  --st-text-muted: #94A3B8;
+
+  /* Semantic Accents (Dark) */
+  --st-emerald: #22C55E;
+  --st-emerald-bright: #4ADE80;
+  --st-emerald-lip: #15803D;
+  --st-emerald-ink: #052E16;
+  --st-emerald-soft: rgba(34, 197, 94, 0.14);
+  --st-emerald-border: rgba(34, 197, 94, 0.34);
+
+  --st-streak: #FB923C;
+  --st-streak-bright: #FF9900;
+  --st-streak-lip: #C2410C;
+  --st-streak-soft: rgba(255, 153, 0, 0.15);
+  --st-streak-border: rgba(251, 146, 60, 0.34);
+
+  --st-gold: #FBBF24;
+  --st-gold-bright: #D4AF37;
+  --st-gold-soft: rgba(251, 191, 36, 0.15);
+  --st-gold-border: rgba(251, 191, 36, 0.34);
+
+  --st-indigo: #60A5FA;
+  --st-indigo-bright: #3B82F6;
+  --st-indigo-lip: #1D4ED8;
+  --st-indigo-soft: rgba(59, 130, 246, 0.16);
+  --st-indigo-border: rgba(96, 165, 250, 0.34);
+
+  --st-violet: #A78BFA;
+  --st-violet-soft: rgba(167, 139, 250, 0.15);
+  --st-violet-border: rgba(167, 139, 250, 0.34);
+
+  --st-danger: #F87171;
+  --st-danger-lip: #B91C1C;
+  --st-danger-soft: rgba(248, 113, 113, 0.15);
+  --st-danger-border: rgba(248, 113, 113, 0.34);
+
+  --st-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.42);
+  --st-shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.6);
+  --st-focus-ring: 0 0 0 3px rgba(34, 197, 94, 0.35);
+
+  --bg: var(--st-bg-canvas);
+  --bg-main: var(--st-bg-canvas);
+  --bg-card: var(--st-bg-surface);
+  --bg-surface: var(--st-bg-surface);
+  --bg-subtle: var(--st-bg-elevated);
+  --bg-elevated: var(--st-bg-elevated);
+  --card: var(--st-bg-surface);
+  --card-2: var(--st-bg-elevated);
+  --ink: var(--st-text-primary);
+  --text-primary: var(--st-text-primary);
+  --text-secondary: var(--st-text-secondary);
+  --muted: var(--st-text-muted);
+  --border: var(--st-border-subtle);
+  --border-subtle: var(--st-border-subtle);
+  --border-strong: var(--st-border-strong);
+  --accent: var(--st-emerald);
+  --accent-dark: var(--st-emerald-bright);
+  --border-focus: var(--st-emerald);
+  --brand-primary: var(--st-emerald);
+  --emerald: var(--st-emerald);
+  --danger: var(--st-danger);
+  --card-shadow: var(--st-shadow-card);
+  --gx-bg: var(--st-bg-canvas);
+  --gx-surface: var(--st-bg-surface);
+  --gx-surface-2: var(--st-bg-elevated);
+  --gx-ink: var(--st-text-primary);
+  --gx-muted: var(--st-text-muted);
+  --gx-border: var(--st-border-subtle);
+  --gx-brand: var(--st-emerald);
+}
+
+/* Global typography & 390px horizontal overflow protection */
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: var(--st-bg-canvas);
+  color: var(--st-text-primary);
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.st-font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.st-font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Stitch 2.0 Surface Cards */
+.st-card {
+  background: var(--st-bg-surface);
+  border: 1px solid var(--st-border-subtle);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: var(--st-shadow-card);
+  min-width: 0;
+  color: var(--st-text-primary);
+}
+
+.st-card--interactive {
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.st-card--interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--st-emerald-border);
+  box-shadow: var(--st-shadow-elevated);
+}
+
+/* Tactile 3D Stitch Buttons */
+.st-btn-3d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 14px;
+  border: 1px solid var(--st-border-strong);
+  border-bottom-width: 4px;
+  background: var(--st-bg-surface);
+  color: var(--st-text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  user-select: none;
+}
+
+.st-btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.st-btn-3d:focus-visible {
+  outline: 2px solid var(--st-emerald);
+  outline-offset: 2px;
+  box-shadow: var(--st-focus-ring);
+}
+
+.st-btn-3d:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.st-btn-3d--emerald {
+  background: var(--st-emerald);
+  border-color: var(--st-emerald-lip);
+  color: var(--st-emerald-ink);
+}
+
+.st-btn-3d--emerald:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.st-btn-3d--indigo {
+  background: var(--st-indigo-bright);
+  border-color: var(--st-indigo-lip);
+  color: #FFFFFF;
+}
+
+.st-btn-3d--amber {
+  background: linear-gradient(135deg, #FF9900, #F56200);
+  border-color: var(--st-streak-lip);
+  color: #FFFFFF;
+}
+
+.st-btn-3d--neutral {
+  background: var(--st-bg-surface);
+  border-color: var(--st-border-strong);
+  color: var(--st-text-primary);
+}
+
+.st-btn-3d--sm {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 13px;
+  border-bottom-width: 3px;
+}
+
+/* Status Pills */
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--st-border-subtle);
+  background: var(--st-bg-elevated);
+  color: var(--st-text-secondary);
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.st-pill--emerald {
+  background: var(--st-emerald-soft);
+  border-color: var(--st-emerald-border);
+  color: var(--st-emerald);
+}
+
+.st-pill--amber {
+  background: var(--st-streak-soft);
+  border-color: var(--st-streak-border);
+  color: var(--st-streak);
+}
+
+.st-pill--gold {
+  background: var(--st-gold-soft);
+  border-color: var(--st-gold-border);
+  color: var(--st-gold);
+}
+
+.st-pill--indigo {
+  background: var(--st-indigo-soft);
+  border-color: var(--st-indigo-border);
+  color: var(--st-indigo);
+}
+
+.st-pill--violet {
+  background: var(--st-violet-soft);
+  border-color: var(--st-violet-border);
+  color: var(--st-violet);
+}
+
+.st-pill--danger {
+  background: var(--st-danger-soft);
+  border-color: var(--st-danger-border);
+  color: var(--st-danger);
+}
+
+/* 5-Subject Filter Pill Strip (1440px & 390px snap scroll) */
+.st-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 4px;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.st-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.st-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--st-border-subtle);
+  background: var(--st-bg-surface);
+  color: var(--st-text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.st-chip:hover {
+  border-color: var(--st-emerald-border);
+  color: var(--st-text-primary);
+}
+
+.st-chip:focus-visible {
+  outline: 2px solid var(--st-emerald);
+  outline-offset: 2px;
+}
+
+.st-chip.is-active {
+  background: var(--st-emerald);
+  border-color: var(--st-emerald);
+  color: var(--st-emerald-ink);
+}
+
+.st-chip__count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-card--interactive,
+  .st-btn-3d {
+    transition: none;
+  }
+  .st-card--interactive:hover {
+    transform: none;
+  }
+}

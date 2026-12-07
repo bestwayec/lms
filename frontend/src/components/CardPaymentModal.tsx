@@ -607,7 +607,7 @@ export default function CardPaymentModal({
                       }}
                     />
                     <div style={{ textAlign: 'left' }}>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#0F172A' }}>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
                         {selectedFile?.name}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 700 }}>
@@ -634,9 +634,9 @@ export default function CardPaymentModal({
               {errorMsg && (
                 <div
                   style={{
-                    background: '#FEE2E2',
-                    color: '#991B1B',
-                    border: '1px solid #F87171',
+                    background: 'var(--danger-bg)',
+                    color: 'var(--danger-text)',
+                    border: '1px solid var(--danger-border)',
                     borderRadius: 12,
                     padding: '10px 14px',
                     fontSize: 13,

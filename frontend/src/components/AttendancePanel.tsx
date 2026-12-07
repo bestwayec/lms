@@ -456,7 +456,7 @@ export default function AttendancePanel() {
           </div>
 
           {unmarkedWarning.length > 0 && (
-            <div className="card" style={{ background: '#fff7ed' }}>
+            <div className="card" style={{ background: 'var(--warning-bg)', border: '1px solid var(--warning-border)' }}>
               <p className="error small" role="alert">
                 {t('attendance_unmarked_warning')}
               </p>
@@ -481,11 +481,11 @@ export default function AttendancePanel() {
             style={{
               padding: '10px 14px',
               borderRadius: 8,
-              background: 'rgba(59, 130, 246, 0.08)',
-              border: '1px solid rgba(59, 130, 246, 0.25)',
+              background: 'var(--info-bg)',
+              border: '1px solid var(--info-border)',
               marginBottom: 12,
               fontSize: '0.84rem',
-              color: '#93c5fd',
+              color: 'var(--info-text)',
               display: 'flex',
               alignItems: 'center',
               gap: 8,

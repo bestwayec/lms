@@ -39,8 +39,17 @@ export interface TestListItem {
 
 export interface ResultListItem {
   id: number;
+  attempt_id?: number | null;
   test?: number;
   test_title?: string;
+  test_subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
+  english_skills?: {
+    band_score?: string | number | null;
+    cefr_level?: string | null;
+    section_scores?: Record<string, unknown> | null;
+  } | null;
   course?: number;
   course_title?: string;
   student_name?: string;
@@ -50,6 +59,8 @@ export interface ResultListItem {
   is_passed?: boolean;
   certificate_status?: string;
   scoring_version?: string;
+  scoring_state?: string;
+  official_national_equivalence?: boolean;
   grading_status?: string;
   time_taken_seconds?: number;
   calculated_at?: string;
@@ -57,6 +68,17 @@ export interface ResultListItem {
   max_rasch_score?: string | number;
   rasch_grade?: string;
   rasch_explanation?: string;
+  rash_assessment?: {
+    score?: number | string | null;
+    level?: string | null;
+    theta?: number | string | null;
+    person_se?: number | string | null;
+    scoring_state?: string | null;
+    scoring_tier?: string | null;
+    official_national_equivalence?: boolean | null;
+    objective_standardized?: number | string | null;
+    essay_standardized?: number | string | null;
+  } | null;
   [key: string]: unknown;
 }
 

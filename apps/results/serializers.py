@@ -20,6 +20,37 @@ from .models import Certificate, Result
 # ---------------------------------------------------------------------------
 
 
+def _result_english_skills(obj: Result) -> tuple[bool, dict[str, Any] | None]:
+    """Return (is_english, english_skills) using already-selected attempt fields."""
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if not is_english_assessment(obj.test):
+        return False, None
+    attempt = getattr(obj, "attempt", None)
+    return True, {
+        "band_score": str(attempt.band_score) if attempt and attempt.band_score is not None else None,
+        "cefr_level": (attempt.cefr_level or "") if attempt else "",
+        "section_scores": (attempt.section_scores or {}) if attempt else {},
+    }
+
+
+def _result_rash_payload(obj: Result) -> dict[str, Any] | None:
+    """Return Rasch revision summary for non-English Rasch-versioned results."""
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if is_english_assessment(obj.test) or not (obj.scoring_version or "").startswith("rash:"):
+        return None
+    from apps.tests.rash_results import assessment_payload
+
+    cache = getattr(obj, "_prefetched_objects_cache", {})
+    if "rash_revisions" in cache:
+        revs = list(cache["rash_revisions"])
+        rev = revs[0] if revs else None
+    else:
+        rev = obj.rash_revisions.first()
+    return assessment_payload(rev)
+
+
 def _result_scoring_metadata(obj: Result) -> tuple[str, bool]:
     """Return canonical (scoring_state, official_national_equivalence) without triggering N+1."""
     from apps.tests.rasch_core import SCORING_STATE_RAW, resolve_scoring_state
@@ -69,6 +100,9 @@ class ResultListSerializer(serializers.ModelSerializer):
     bmb_info = serializers.DictField(read_only=True)
     scoring_state = serializers.SerializerMethodField()
     official_national_equivalence = serializers.SerializerMethodField()
+    is_english = serializers.SerializerMethodField()
+    english_skills = serializers.SerializerMethodField()
+    rash_assessment = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -79,6 +113,8 @@ class ResultListSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "is_english",
+            "english_skills",
             "course",
             "course_title",
             "student_name",
@@ -101,7 +137,17 @@ class ResultListSerializer(serializers.ModelSerializer):
             "rasch_mode",
             "rasch_grade_label",
             "rasch_explanation",
+            "rash_assessment",
         ]
+
+    def get_is_english(self, obj: Result) -> bool:
+        return _result_english_skills(obj)[0]
+
+    def get_english_skills(self, obj: Result) -> dict[str, Any] | None:
+        return _result_english_skills(obj)[1]
+
+    def get_rash_assessment(self, obj: Result) -> dict[str, Any] | None:
+        return _result_rash_payload(obj)
 
     def get_scoring_state(self, obj: Result) -> str:
         return _result_scoring_metadata(obj)[0]
@@ -162,6 +208,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     share_data = serializers.SerializerMethodField()
     scoring_state = serializers.SerializerMethodField()
     official_national_equivalence = serializers.SerializerMethodField()
+    is_english = serializers.SerializerMethodField()
+    english_skills = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -175,6 +223,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "is_english",
+            "english_skills",
             "cefr_summary",
             "trial_part",
             "course",
@@ -212,6 +262,12 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
 
+    def get_is_english(self, obj: Result) -> bool:
+        return _result_english_skills(obj)[0]
+
+    def get_english_skills(self, obj: Result) -> dict[str, Any] | None:
+        return _result_english_skills(obj)[1]
+
     def get_scoring_state(self, obj: Result) -> str:
         return _result_scoring_metadata(obj)[0]
 
@@ -219,17 +275,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
         return _result_scoring_metadata(obj)[1]
 
     def get_rash_assessment(self, obj: Result):
-        if not obj.scoring_version.startswith("rash:"):
-            return None
-        from apps.tests.rash_results import assessment_payload
-
-        cache = getattr(obj, "_prefetched_objects_cache", {})
-        if "rash_revisions" in cache:
-            revs = list(cache["rash_revisions"])
-            rev = revs[0] if revs else None
-        else:
-            rev = obj.rash_revisions.first()
-        return assessment_payload(rev)
+        return _result_rash_payload(obj)
 
     def get_section_scores(self, obj: Result) -> list[dict[str, Any]]:
         """Bo'lim kesimidagi ballar (obyektiv + yozma)."""

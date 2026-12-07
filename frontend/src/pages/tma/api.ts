@@ -14,6 +14,10 @@ export interface TmaTestSummary {
   time_limit_minutes: number;
   is_timed?: boolean;
   assessment_category?: string;
+  subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
+  scoring_mode?: string;
   audience_mode?: string;
   total_questions: number;
   difficulty: string;
@@ -67,14 +71,56 @@ export interface TmaSubmitResult {
   time_expired?: boolean;
 }
 
+export interface TmaAttemptQuestionDetail {
+  id?: number;
+  order?: number;
+  question_text: string;
+  is_correct: boolean;
+  is_unanswered?: boolean;
+  student_answer?: string;
+  correct_answer?: string;
+  explanation?: string;
+}
+
 export interface TmaAttemptResult extends TmaSubmitResult {
   test_title?: string;
   time_taken_seconds?: number;
+  subject?: string;
+  is_english?: boolean;
+  is_rash?: boolean;
+  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  grading_status?: string;
+  scoring_state?: string;
+  rash_assessment?: {
+    score?: number | string | null;
+    level?: string | null;
+    theta?: number | string | null;
+    person_se?: number | string | null;
+    scoring_state?: string | null;
+    scoring_tier?: string | null;
+    official_national_equivalence?: boolean | null;
+    objective_standardized?: number | string | null;
+    essay_standardized?: number | string | null;
+  } | null;
+  english_skills?: {
+    band_score?: string | number | null;
+    cefr_level?: string | null;
+    section_scores?: Record<string, unknown> | null;
+  } | null;
+  question_details?: TmaAttemptQuestionDetail[];
 }
 
 export interface TmaResultItem {
   id?: number;
+  attempt_id?: number | null;
+  subject?: string;
+  is_english?: boolean;
   is_rash?: boolean;
+  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  grading_status?: string;
+  scoring_state?: string;
+  rash_assessment?: TmaAttemptResult['rash_assessment'];
+  english_skills?: TmaAttemptResult['english_skills'];
   test_title: string;
   course_title?: string;
   percentage: number;
@@ -192,8 +238,14 @@ export function tmaErrorMessage(err: unknown, fallback: string): string {
 
 export const TmaApi = {
   profile: () => api<TmaProfile>('/tma/api/profile/'),
-  tests: () => api<{ tests: TmaTestSummary[] }>('/tma/api/tests/'),
-  results: () => api<{ results: TmaResultItem[] }>('/tma/api/results/'),
+  tests: (subject?: string) =>
+    api<{ tests: TmaTestSummary[] }>(
+      `/tma/api/tests/${subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : ''}`,
+    ),
+  results: (subject?: string) =>
+    api<{ results: TmaResultItem[] }>(
+      `/tma/api/results/${subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : ''}`,
+    ),
   startTest: (testId: number) =>
     api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, { method: 'POST', body: '{}' }),
   saveAnswer: (testId: number, attempt: TmaTestStart, questionId: number, answer: TmaAnswerValue, revision: number) =>

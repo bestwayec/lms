@@ -197,6 +197,8 @@ export interface MistakeItem {
   question_id: number;
   question_number: string | number;
   rash_label: string;
+  subject?: string;
+  assessment_category?: string;
   question_text: string;
   topic: string;
   test_id: number;
@@ -229,9 +231,11 @@ export interface MistakeVaultData {
   bookmarked_count: number;
   due_count?: number;
   mastered_count: number;
+  subject_counts?: Record<string, number>;
   spaced_review_intervals_days?: Record<string, number>;
   weak_topics: { topic: string; error_count: number }[];
   available_exams: { test_id: number; title: string }[];
+  recent_mistakes?: MistakeItem[];
   mistakes: MistakeItem[];
 }
 
@@ -568,7 +572,7 @@ export const RashApi = {
 
   mistakeVault: (params?: { subject?: string; topic?: string; test_id?: number | string; status?: string }) => {
     const q = new URLSearchParams();
-    if (params?.subject) q.set('subject', params.subject);
+    if (params?.subject && params.subject !== 'all') q.set('subject', params.subject);
     if (params?.topic) q.set('topic', params.topic);
     if (params?.test_id) q.set('test_id', String(params.test_id));
     if (params?.status && params.status !== 'all') q.set('status', params.status);
@@ -598,11 +602,16 @@ export const RashApi = {
       body: JSON.stringify({ remembered }),
     }),
 
-  retryMistakes: (body: { subject?: string; topic?: string; test_id?: number; bookmarked_only?: boolean }) =>
-    api<{ has_mistakes: boolean; attempt_id?: number; total_questions?: number; message?: string }>(
+  retryMistakes: (body: { subject?: string; topic?: string; test_id?: number; bookmarked_only?: boolean }) => {
+    const payload = {
+      ...body,
+      subject: body.subject === 'all' ? undefined : body.subject,
+    };
+    return api<{ has_mistakes: boolean; attempt_id?: number; total_questions?: number; message?: string }>(
       '/api/v1/tests/mistake-vault/retry/',
-      { method: 'POST', body: JSON.stringify(body) },
-    ),
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
 
   uploadExternalEvidence: (attemptId: number | string, file: File) => {
     const fd = new FormData();

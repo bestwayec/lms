@@ -1185,7 +1185,7 @@ export default function TeacherDashboard() {
           <span>{t('groups')} ({groups.length})</span>
         </h2>
         <Link
-          to="/smart-test-create"
+          to="/tests/create"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -1292,7 +1292,7 @@ export default function TeacherDashboard() {
                 >
                   {/* 1. Vazifa Yuklash */}
                   <Link
-                    to={`/smart-test-create?groupId=${g.id}`}
+                    to={`/tests/create?groupId=${g.id}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',

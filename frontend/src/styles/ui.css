@@ -29,9 +29,10 @@ html.dark .ic-chip--info { color: #38bdf8; }
 /* ── Chips (filters) ────────────────────────────────── */
 .ui-chip-row { display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: none; padding: 2px 0; -webkit-overflow-scrolling: touch; }
 .ui-chip-row::-webkit-scrollbar { display: none; }
-.ui-chip { flex: 0 0 auto; min-height: var(--tap); padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--card); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-.ui-chip.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
-html.dark .ui-chip.is-on { color: #0A0E17; }
+.ui-chip { flex: 0 0 auto; min-height: var(--tap); padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--card); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.ui-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ui-chip.is-on { background: var(--st-emerald, var(--accent)); border-color: var(--st-emerald, var(--accent)); color: var(--st-emerald-ink, #fff); }
+html.dark .ui-chip.is-on { color: var(--st-emerald-ink, #052E16); }
 .ui-chip b { font-weight: 700; opacity: 0.75; }
 
 /* ── Segmented control ──────────────────────────────── */
@@ -122,10 +123,10 @@ html.dark .ui-skel::after { background: linear-gradient(90deg, transparent, rgba
 }
 .ui-btn:hover { border-color: var(--accent); }
 .ui-btn:active { transform: translateY(1px); }
-.ui-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ui-btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.ui-btn--primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
-html.dark .ui-btn--primary { color: #0A0E17; }
+.ui-btn:focus-visible { outline: 2px solid var(--st-emerald, var(--accent)); outline-offset: 2px; box-shadow: var(--st-focus-ring); }
+.ui-btn--primary { background: var(--st-emerald, var(--accent)); border-color: var(--st-emerald-lip, var(--accent)); border-bottom-width: 3px; color: var(--st-emerald-ink, #fff); }
+.ui-btn--primary:hover { filter: brightness(1.06); }
+html.dark .ui-btn--primary { color: var(--st-emerald-ink, #052E16); }
 .ui-btn--sm { min-height: 36px; padding: 0 12px; font-size: 13px; }
 
 .ui-input {
@@ -139,7 +140,7 @@ html.dark .ui-btn--primary { color: #0A0E17; }
   font: inherit;
   font-size: 16px; /* 16px: no zoom on focus in iOS */
 }
-.ui-input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25); }
+.ui-input:focus { outline: none; border-color: var(--border-focus); box-shadow: var(--st-focus-ring, 0 0 0 3px rgba(34, 197, 94, 0.25)); }
 .ui-input--mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
 
 /* ── Referral ───────────────────────────────────────── */

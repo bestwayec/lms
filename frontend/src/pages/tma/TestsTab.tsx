@@ -9,9 +9,11 @@ const DIFF_CLASS: Record<string, string> = {
   medium: 'tma-diff-medium',
   hard: 'tma-diff-hard',
 };
-const DIFF_LABEL: Record<string, string> = { easy: 'Oson', medium: "O'rta", hard: 'Qiyin' };
 
+type SubjectFilter = 'all' | 'uzbek' | 'chemistry' | 'biology' | 'law' | 'english';
 type Mode = 'all' | 'topic_test' | 'attestation' | 'full_mock' | 'national_cert' | 'essays';
+
+const SUBJECT_PILLS: SubjectFilter[] = ['all', 'uzbek', 'chemistry', 'biology', 'law', 'english'];
 
 export default function TestsTab({
   onOpenTest,
@@ -21,32 +23,34 @@ export default function TestsTab({
   setBackHandler: (fn: (() => void) | null) => void;
 }) {
   const { t } = useLang();
+  const [subject, setSubject] = useState<SubjectFilter>('all');
   const [mode, setMode] = useState<Mode>('all');
   const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(!tests);
   const [error, setError] = useState<string | null>(null);
+  const loading = tests === null && error === null;
+
+  const selectSubject = (next: SubjectFilter) => {
+    setTests(null);
+    setError(null);
+    setSubject(next);
+  };
 
   useEffect(() => {
     let alive = true;
-    (async () => {
-      try {
-        const ts = await TmaApi.tests();
+    TmaApi.tests(subject)
+      .then((ts) => {
         if (!alive) return;
-        const list = ts.tests ?? [];
-        setTests(list);
-
-      } catch (e) {
-        if (alive && !tests) setError(tmaErrorMessage(e, t('tma_loading_error')));
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
+        setTests(ts.tests ?? []);
+        setError(null);
+      })
+      .catch((e) => {
+        if (alive) setError(tmaErrorMessage(e, t('tma_loading_error')));
+      });
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [subject, t]);
 
   const filtered = (tests ?? []).filter((item) => {
     const matchCat = mode === 'all' || item.assessment_category === mode;
@@ -54,54 +58,60 @@ export default function TestsTab({
     return matchCat && matchSearch;
   });
 
+  const diffLabel = (diff: string) => {
+    if (diff === 'easy' || diff === 'medium' || diff === 'hard') return t(`tl_diff_${diff}`);
+    return diff;
+  };
+
   return (
     <div className="tma-slide">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>📝 {t('tma_tests')}</h2>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+        <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>{t('tma_tests')}</h2>
         {mode !== 'essays' && (
-          <span className="tma-badge" style={{ background: 'rgba(217,119,6,0.15)', color: 'var(--warning-text)' }}>
+          <span className="st-pill st-pill--amber st-font-mono">
             {filtered.length} {t('tma_tests_count')}
           </span>
         )}
       </div>
 
-      {/* Category Chips Bar */}
+      {/* 5-Subject Filter Pill Strip (wired directly to /tma/api/tests/?subject=...) */}
+      {mode !== 'essays' && (
+        <div className="st-chip-row" style={{ marginBottom: 10 }} role="tablist" aria-label={t('all_subjects')}>
+          {SUBJECT_PILLS.map((sf) => (
+            <button
+              key={sf}
+              type="button"
+              role="tab"
+              aria-selected={subject === sf}
+              className={`st-chip${subject === sf ? ' is-active' : ''}`}
+              style={{ minHeight: 34, padding: '0 12px', fontSize: 12.5 }}
+              onClick={() => selectSubject(sf)}
+            >
+              {sf === 'all' ? t('tma_filter_all') : t(`subject_${sf}`)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Assessment Category Chips Bar */}
       <div className="tma-chips-row">
-        <button
-          className={`tma-chip ${mode === 'all' ? 'on' : ''}`}
-          onClick={() => setMode('all')}
-        >
-          {t('all_categories') || 'Barchasi'}
+        <button type="button" className={`tma-chip ${mode === 'all' ? 'on' : ''}`} onClick={() => setMode('all')}>
+          {t('all_categories')}
         </button>
-        <button
-          className={`tma-chip ${mode === 'topic_test' ? 'on' : ''}`}
-          onClick={() => setMode('topic_test')}
-        >
-          📚 {t('cat_topic_test')}
+        <button type="button" className={`tma-chip ${mode === 'topic_test' ? 'on' : ''}`} onClick={() => setMode('topic_test')}>
+          {t('cat_topic_test')}
         </button>
-        <button
-          className={`tma-chip ${mode === 'attestation' ? 'on' : ''}`}
-          onClick={() => setMode('attestation')}
-        >
-          🎓 {t('cat_attestation')}
+        <button type="button" className={`tma-chip ${mode === 'attestation' ? 'on' : ''}`} onClick={() => setMode('attestation')}>
+          {t('cat_attestation')}
         </button>
-        <button
-          className={`tma-chip ${mode === 'full_mock' ? 'on' : ''}`}
-          onClick={() => setMode('full_mock')}
-        >
-          ⏱ {t('cat_full_mock')}
+        <button type="button" className={`tma-chip ${mode === 'full_mock' ? 'on' : ''}`} onClick={() => setMode('full_mock')}>
+          {t('cat_full_mock')}
         </button>
-        <button
-          className={`tma-chip ${mode === 'national_cert' ? 'on' : ''}`}
-          onClick={() => setMode('national_cert')}
-        >
-          🏅 {t('cat_national_cert')}
+        <button type="button" className={`tma-chip ${mode === 'national_cert' ? 'on' : ''}`} onClick={() => setMode('national_cert')}>
+          {t('cat_national_cert')}
         </button>
-        <button
-          className={`tma-chip ${mode === 'essays' ? 'on' : ''}`}
-          onClick={() => setMode('essays')}
-        >
-          ✍️ {t('cat_essays')}
+        <button type="button" className={`tma-chip ${mode === 'essays' ? 'on' : ''}`} onClick={() => setMode('essays')}>
+          {t('cat_essays')}
         </button>
       </div>
 
@@ -109,7 +119,6 @@ export default function TestsTab({
         <Essays setBackHandler={setBackHandler} />
       ) : (
         <>
-          {/* Search Input */}
           <div style={{ marginBottom: 12 }}>
             <input
               className="tma-input"
@@ -131,45 +140,37 @@ export default function TestsTab({
           {!loading && (
             <div className="tma-list">
               {filtered.length === 0 && (
-                <div className="tma-empty">
-                  {search ? t('tma_search_empty') : t('tma_no_tests')}
-                </div>
+                <div className="tma-empty">{search ? t('tma_search_empty') : t('tma_no_tests')}</div>
               )}
-              {filtered.map((item) => (
-                <button key={item.id} onClick={() => onOpenTest(item.id)} className="tma-card tma-press">
-                  <div className="tma-row">
-                    <div className="tma-ico" style={{ background: 'rgba(59,130,246,0.2)' }}>📝</div>
-                    <div className="tma-grow">
-                      <p className="tma-title">{item.title}</p>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                        <span className={`tma-badge ${DIFF_CLASS[item.difficulty] ?? ''}`}>
-                          {DIFF_LABEL[item.difficulty] ?? item.difficulty}
-                        </span>
-                        {item.assessment_category && (
-                          <span
-                            className="tma-badge"
-                            style={{ background: 'rgba(200, 146, 42, 0.18)', color: 'var(--tma-gold, #d97706)' }}
-                          >
-                            {item.assessment_category === 'topic_test'
-                              ? t('cat_topic_test')
-                              : item.assessment_category === 'full_mock'
-                              ? t('cat_full_mock')
-                              : item.assessment_category === 'attestation'
-                              ? t('cat_attestation')
-                              : item.assessment_category === 'national_cert'
-                              ? t('cat_national_cert')
-                              : t('cat_quiz')}
+              {filtered.map((item) => {
+                const isEn = Boolean(item.is_english || item.subject === 'english');
+                const subj = item.subject || 'uzbek';
+                return (
+                  <button key={item.id} type="button" onClick={() => onOpenTest(item.id)} className="tma-card tma-press">
+                    <div className="tma-row">
+                      <div className="tma-grow">
+                        <p className="tma-title">{item.title}</p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                          <span className={`st-pill ${isEn ? 'st-pill--indigo' : 'st-pill--emerald'}`}>
+                            {t(`subject_${subj}`, subj)}
                           </span>
-                        )}
-                        <span className="tma-sub">
-                          {item.total_questions} {t('tma_questions_count')} · {item.time_limit_minutes ? `${item.time_limit_minutes} ${t('tma_minutes_short')}` : t('tma_unlimited')}
-                        </span>
+                          <span className={`st-pill ${isEn ? 'st-pill--indigo' : 'st-pill--neutral'}`}>
+                            {isEn ? t('cat_badge_english') : t('cat_badge_rasch')}
+                          </span>
+                          <span className={`tma-badge ${DIFF_CLASS[item.difficulty] ?? ''}`}>
+                            {diffLabel(item.difficulty)}
+                          </span>
+                          <span className="tma-sub st-font-mono">
+                            {item.total_questions} {t('tma_questions_count')} ·{' '}
+                            {item.time_limit_minutes ? `${item.time_limit_minutes} ${t('tma_minutes_short')}` : t('tma_unlimited')}
+                          </span>
+                        </div>
                       </div>
+                      <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
                     </div>
-                    <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
         </>

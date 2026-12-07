@@ -956,8 +956,8 @@ export default function StudentGroupDetail() {
                                 <span
                                   style={{
                                     fontSize: 11,
-                                    background: 'var(--brand-gold)',
-                                    color: '#0F172A',
+                                    background: 'var(--brand-gold-bg)',
+                                    color: 'var(--brand-gold)',
                                     padding: '1px 6px',
                                     borderRadius: 6,
                                     fontWeight: 800,

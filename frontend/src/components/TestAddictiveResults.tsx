@@ -111,6 +111,7 @@ export interface AddictiveResultProps {
   subjectAnalysis?: SubjectAnalysisData | null;
   branchInfo?: BranchInfoData | null;
   shareData?: ShareDataInfo | null;
+  isEnglish?: boolean;
 }
 
 export default function TestAddictiveResults({
@@ -138,6 +139,7 @@ export default function TestAddictiveResults({
   subjectAnalysis,
   branchInfo,
   shareData,
+  isEnglish: isEnglishProp,
 }: AddictiveResultProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -246,10 +248,16 @@ export default function TestAddictiveResults({
   const normalizedSubject = (subject || '').trim().toLowerCase();
   const subjectSource = ((subject || '') + ' ' + (courseTitle || '')).trim().toLowerCase();
   const isUzbekSubj = subjectSource.includes('ona') || subjectSource.includes('uzb') || subjectSource.includes('adab');
-  const isEnglishSubj = subjectSource.includes('ing') || subjectSource.includes('eng') || subjectSource.includes('ielts') || subjectSource.includes('cefr');
-  const isBioSubj = subjectSource.includes('bio');
-  const isChemSubj = subjectSource.includes('kim') || subjectSource.includes('chem');
-  const isLawSubj = subjectSource.includes('huq') || subjectSource.includes('law');
+  const isEnglishSubj =
+    Boolean(isEnglishProp) ||
+    normalizedSubject === 'english' ||
+    subjectSource.includes('ing') ||
+    subjectSource.includes('eng') ||
+    subjectSource.includes('ielts') ||
+    subjectSource.includes('cefr');
+  const isBioSubj = !isEnglishSubj && subjectSource.includes('bio');
+  const isChemSubj = !isEnglishSubj && (subjectSource.includes('kim') || subjectSource.includes('chem'));
+  const isLawSubj = !isEnglishSubj && (subjectSource.includes('huq') || subjectSource.includes('law'));
 
   const subjInfo =
     subjMap[normalizedSubject] ||
@@ -302,37 +310,38 @@ export default function TestAddictiveResults({
 
   return (
     <div className="res" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {calibrationPending
+      {!isEnglishSubj && calibrationPending
         ? <p className="res-notice">{t('rash_calibration_pending')}</p>
-        : rashResult
+        : !isEnglishSubj && rashResult
           ? <p className="res-notice">{t('rash_objective_raw')}</p>
-          : showEstimateNotice && <p className="res-notice">{t('cefr_result_estimate_note')}</p>}
+          : showEstimateNotice && (
+            <p className="res-notice">
+              {isEnglishSubj ? t('en_card_estimate_note') : t('scoring_disclaimer_raw')}
+            </p>
+          )}
 
-      {/* 1. Eng Yuqori Qism — Mistake Replay (Qayta ishlash) Banneri */}
+      {/* Mistake Replay Banner */}
       {(wrongCount > 0 || unansweredCount > 0) && (
         <div
-          className="bento-card"
+          className="st-card"
           style={{
-            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.12) 0%, rgba(220, 38, 38, 0.08) 100%)',
-            border: '1.5px solid rgba(239, 68, 68, 0.35)',
-            borderRadius: 18,
-            padding: '16px 20px',
+            background: 'var(--st-streak-soft)',
+            borderColor: 'var(--st-streak-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: 14,
-            boxShadow: '0 8px 24px rgba(239, 68, 68, 0.12)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 28 }}>🔥</span>
+            <span style={{ fontSize: 24 }}>🎯</span>
             <div>
-              <strong style={{ fontSize: 16, color: 'var(--text-primary)', display: 'block' }}>
-                🔥 Xato qilingan savollarni qayta ishlash ({wrongCount + unansweredCount} ta)
+              <strong style={{ fontSize: 15.5, color: 'var(--st-text-primary)', display: 'block' }}>
+                {t('result_mistakes_replay_title').replace('{n}', String(wrongCount + unansweredCount))}
               </strong>
-              <span style={{ fontSize: 13, color: 'var(--danger-text)' }}>
-                Faqat xato qilingan savollar va ularning ilmiy yechimlari bilan mini-mashg‘ulot (+10 XP)
+              <span style={{ fontSize: 13, color: 'var(--st-text-secondary)' }}>
+                {t('result_mistakes_replay_desc')}
               </span>
             </div>
           </div>
@@ -340,10 +349,11 @@ export default function TestAddictiveResults({
             type="button"
             onClick={handleRetestClick}
             disabled={retesting}
-            className="bento-btn bento-btn-gold"
-            style={{ fontWeight: 800, padding: '0 22px', height: 44 }}
+            className="st-btn-3d st-btn-3d--amber"
           >
-            {retesting ? 'Yuklanmoqda…' : `🔥 Qayta ishlash (${wrongCount + unansweredCount} ta) →`}
+            {retesting
+              ? t('res_retest_preparing')
+              : t('result_mistakes_replay_btn').replace('{n}', String(wrongCount + unansweredCount))}
           </button>
         </div>
       )}
@@ -693,14 +703,14 @@ export default function TestAddictiveResults({
                 {t('result_share_heading')}
               </h4>
               <p style={{ margin: 0, fontSize: 12, color: '#CBD5E1' }}>
-                Instagram/Telegram Story formati, 1-klikda Telegramga yuborish yoki rasmiy PDF yuklab olish
+                {t('result_share_sub')}
               </p>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#FDE68A', fontWeight: 700 }}>
             <Sparkles size={14} color="#F59E0B" />
-            <span>Grand Education Verified</span>
+            <span>{t('result_verified_badge')}</span>
           </div>
         </div>
 
@@ -784,16 +794,16 @@ export default function TestAddictiveResults({
       {/* Standard Action buttons (Retest, New Test) */}
       <div className="res-actions">
         {(wrongCount > 0 || unansweredCount > 0) && (
-          <button type="button" className="ui-btn ui-btn--primary" disabled={retesting} onClick={handleRetestClick}>
+          <button type="button" className="st-btn-3d st-btn-3d--emerald" disabled={retesting} onClick={handleRetestClick}>
             {retesting
               ? t('res_retest_preparing')
-              : `🔥 Xatolar ustida ishlash (${wrongCount + unansweredCount} ta)`}
+              : t('result_mistakes_replay_btn').replace('{n}', String(wrongCount + unansweredCount))}
           </button>
         )}
-        {!rashResult && <button type="button" className="ui-btn" onClick={() => setShowScoreCard(true)}>
+        {!rashResult && <button type="button" className="st-btn-3d st-btn-3d--neutral" onClick={() => setShowScoreCard(true)}>
           {t('res_share_story')}
         </button>}
-        <Link to="/tests" className="ui-btn">
+        <Link to="/tests?subject=all" className="st-btn-3d st-btn-3d--neutral">
           {t('res_new_test')}
         </Link>
       </div>

@@ -74,6 +74,7 @@ class MyResultsView(generics.ListAPIView):
             .select_related(
                 "test",
                 "test__scoring_profile",
+                "attempt",
                 "course",
                 "student",
             )

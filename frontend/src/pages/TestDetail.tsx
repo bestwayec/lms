@@ -57,6 +57,15 @@ export default function TestDetail() {
   const [pinError, setPinError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!modeModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModeModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modeModalOpen]);
+
+  useEffect(() => {
     let cancelled = false;
     setErr(null);
     TestsApi.detail(id)
@@ -86,7 +95,7 @@ export default function TestDetail() {
 
   const startWithMode = async (mode: 'strict' | 'practice', trial = false) => {
     if ((detail?.has_pin || detail?.requires_pin) && !pin.trim()) {
-      setPinError('Iltimos, testga kirish PIN kodini kiriting.');
+      setPinError(t('td_pin_enter'));
       return;
     }
     setStarting(true);
@@ -100,7 +109,7 @@ export default function TestDetail() {
           : (res as { attempt_id: number })?.attempt_id;
       
       if (!attemptId) {
-        throw new Error("Test attempt ID yaratilmadi yoki olinmadi. Qayta urinib ko'ring.");
+        throw new Error(t('td_attempt_create_err'));
       }
       setModeModalOpen(false);
       setLimitModalOpen(false);
@@ -119,14 +128,14 @@ export default function TestDetail() {
       const code = (e as ApiError)?.code;
       if (code === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
         setModeModalOpen(false);
-        setErr(msg || "Ushbu test yopiq bo'lib, faqat o'qituvchining biriktirilgan guruhi a'zolari uchun mo'ljallangan.");
+        setErr(msg || t('td_group_only_err'));
       } else if (code === 'LIMIT_EXCEEDED' || (code === 'ACCESS_DENIED' && msg.includes('PRO')) || code === 'DENIED_SUBSCRIPTION_REQUIRED') {
         setModeModalOpen(false);
         setLimitModalMsg(t(code === 'LIMIT_EXCEEDED' ? 'paywall_reason_test_limit' : 'paywall_reason_pro_only'));
         setLimitModalOpen(true);
       } else if (msg.includes('PIN_REQUIRED') || msg.includes('PIN') || msg.includes('PIN kodni kiritishingiz shart')) {
         setModeModalOpen(true);
-        setPinError(msg.includes('noto') ? "Kiritilgan PIN-kod noto'g'ri. Qayta tekshiring." : "Ushbu test uchun PIN-kod talab etiladi.");
+        setPinError(msg.includes('noto') ? t('td_pin_invalid') : t('td_pin_required'));
       } else {
         setModeModalOpen(false);
         setErr(msg);
@@ -188,33 +197,33 @@ export default function TestDetail() {
                 : `${t('pass_suffix')}: ${detail.pass_percentage}%`}
             </span>
             {(detail.audience_mode === 'GROUP_ONLY' || detail.access_type === 'STUDENTS_ONLY') && (
-              <span className="badge" style={{ background: '#EDE9FE', color: '#5B21B6', fontWeight: 800 }}>
-                👥 Faqat Sinfxona guruhi
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_group_only')}
               </span>
             )}
             {detail.audience_mode === 'GROUP_AND_SUBSCRIBERS' && (
-              <span className="badge" style={{ background: '#E0F2FE', color: '#0369A1', fontWeight: 800 }}>
-                👥 Guruh + PRO
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_group_pro')}
               </span>
             )}
             {(detail.audience_mode === 'SUBSCRIBERS_ONLY' || detail.access_type === 'PRO_ONLY') && (
-              <span className="badge" style={{ background: '#FEF3C7', color: '#92400E', fontWeight: 800 }}>
-                ⚡️ Faqat PRO
+              <span className="badge" style={{ background: 'var(--brand-gold-bg)', color: 'var(--brand-gold)', fontWeight: 700 }}>
+                {t('td_badge_pro_only')}
               </span>
             )}
             {detail.audience_mode === 'PUBLIC_FREE' && (
-              <span className="badge green" style={{ fontWeight: 800 }}>
-                ✨ Ochiq test
+              <span className="badge green" style={{ fontWeight: 700 }}>
+                {t('td_badge_public_free')}
               </span>
             )}
             {Boolean(detail.has_pin || detail.requires_pin) && (
-              <span className="badge" style={{ background: '#E0F2FE', color: '#0369A1', fontWeight: 800 }}>
-                🔒 PIN himoyasi
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_pin')}
               </span>
             )}
             {Boolean(detail.strict_anti_cheat || detail.is_strict_mode) && (
-              <span className="badge" style={{ background: '#FEE2E2', color: '#991B1B', fontWeight: 800 }}>
-                🛡 Anti-Cheat
+              <span className="badge" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', border: '1px solid var(--danger-border)', fontWeight: 700 }}>
+                {t('td_badge_anticheat')}
               </span>
             )}
           </div>
@@ -257,7 +266,7 @@ export default function TestDetail() {
                   boxShadow: '0 2px 8px rgba(245, 158, 11, 0.3)',
                 }}
               >
-                <span>📊</span> Vedomostni ko&apos;rish
+                <span>📊</span> {t('x_view_gradebook')}
               </Link>
             )}
           </div>
@@ -285,19 +294,61 @@ export default function TestDetail() {
 
       {/* Mode Selection Modal */}
       {modeModalOpen && (
-        <div className="modal-backdrop" style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <div className="card" style={{ maxWidth: 560, width: '100%', padding: 24, borderRadius: 16 }}>
-            <h3 style={{ marginTop: 0, fontSize: 20 }}>Format va Rejimni Tanlang</h3>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="td-mode-title"
+          onClick={() => setModeModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'var(--modal-backdrop)',
+            zIndex: 999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 560,
+              width: '100%',
+              padding: 24,
+              borderRadius: 16,
+              background: 'var(--modal-bg)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <h3 id="td-mode-title" style={{ marginTop: 0, fontSize: 20, color: 'var(--text-primary)' }}>
+              {t('td_mode_title')}
+            </h3>
             <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
-              Testni qanday formatda topshirmoqchisiz? Rasmiy imtihon qatʼiy nazorat ostida o'tkaziladi.
+              {t('td_mode_desc')}
             </p>
 
             {Boolean(detail?.has_pin || detail?.requires_pin) && (
-              <div style={{ marginBottom: 16, background: '#F8FAFC', padding: 14, borderRadius: 12, border: '1px solid #E2E8F0' }}>
-                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#0F172A', marginBottom: 6 }}>
-                  🔒 Testga kirish PIN kodi (Ustozingiz bergan kod):
+              <div
+                style={{
+                  marginBottom: 16,
+                  background: 'var(--bg-elevated)',
+                  padding: 14,
+                  borderRadius: 12,
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <label
+                  htmlFor="td-pin-input"
+                  style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}
+                >
+                  {t('td_pin_label')}
                 </label>
                 <input
+                  id="td-pin-input"
                   type="password"
                   maxLength={10}
                   value={pin}
@@ -305,17 +356,18 @@ export default function TestDetail() {
                     setPin(e.target.value);
                     setPinError(null);
                   }}
-                  placeholder="4 xonali PIN kod"
+                  placeholder={t('td_pin_placeholder')}
                   style={{
                     width: '100%',
                     padding: '10px 14px',
                     borderRadius: 10,
-                    border: pinError ? '1.5px solid #EF4444' : '1px solid #CBD5E1',
+                    border: pinError ? '1.5px solid var(--status-danger)' : '1px solid var(--border-strong)',
                     fontSize: 16,
                     fontWeight: 800,
                     letterSpacing: '3px',
                     textAlign: 'center',
-                    background: '#FFFFFF',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
                   }}
                 />
                 {pinError && <p style={{ color: 'var(--danger-text)', fontSize: 12, margin: '6px 0 0', fontWeight: 600 }}>{pinError}</p>}
@@ -325,13 +377,15 @@ export default function TestDetail() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
               {/* Option 1: Strict Exam Mode */}
               <button
+                type="button"
                 onClick={() => startWithMode('strict')}
                 style={{
                   textAlign: 'left',
                   padding: 16,
                   borderRadius: 12,
-                  border: '2px solid rgba(239, 68, 68, 0.4)',
-                  backgroundColor: 'rgba(239, 68, 68, 0.05)',
+                  border: '2px solid var(--danger-border)',
+                  backgroundColor: 'var(--danger-bg)',
+                  color: 'var(--danger-text)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -341,20 +395,22 @@ export default function TestDetail() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--danger-text)' }}>
                   <span>{t('exam_mode_strict')}</span>
                 </div>
-                <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
                   {t('exam_mode_strict_body')}
                 </p>
               </button>
 
               {/* Option 2: Practice / Study Mode */}
               <button
+                type="button"
                 onClick={() => startWithMode('practice')}
                 style={{
                   textAlign: 'left',
                   padding: 16,
                   borderRadius: 12,
-                  border: '2px solid rgba(16, 185, 129, 0.4)',
-                  backgroundColor: 'rgba(16, 185, 129, 0.05)',
+                  border: '2px solid var(--success-border)',
+                  backgroundColor: 'var(--success-bg)',
+                  color: 'var(--success-text)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -364,7 +420,7 @@ export default function TestDetail() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--success-text)' }}>
                   <span>{t('exam_mode_practice')}</span>
                 </div>
-                <p style={{ margin: 0, fontSize: 12, color: 'inherit', opacity: 0.85 }}>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
                   {t('exam_mode_practice_body')}
                 </p>
               </button>
@@ -372,11 +428,12 @@ export default function TestDetail() {
 
             <div style={{ marginTop: 20, textAlign: 'right' }}>
               <button
+                type="button"
                 className="btn ghost"
                 onClick={() => setModeModalOpen(false)}
                 style={{ fontSize: 13 }}
               >
-                Bekor qilish
+                {t('cancel')}
               </button>
             </div>
           </div>

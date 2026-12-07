@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isApiPath, redirectedToLogin } from '../src/lib/httpClient.ts';
 
 function walk(dir: string): string[] {
@@ -29,7 +30,7 @@ test('redirectedToLogin flags API calls that ended on the login page', () => {
 test('no api()/api.get/post/patch/put/delete call uses a literal non-API path', () => {
   const call = /\bapi(?:\.(?:get|post|patch|put|delete))?(?:<[^>()]*(?:<[^>]*>[^>()]*)*>)?\(\s*(['`"])(\/[^'`"$]*)/g;
   const offenders: string[] = [];
-  for (const file of walk(new URL('../src', import.meta.url).pathname)) {
+  for (const file of walk(fileURLToPath(new URL('../src', import.meta.url)))) {
     const src = readFileSync(file, 'utf8');
     for (const m of src.matchAll(call)) {
       if (!isApiPath(m[2])) offenders.push(`${file}: ${m[2]}`);
