@@ -5157,7 +5157,21 @@
     "topic_speaking": "Speaking (Og‘zaki nutq)",
     "topic_grammar": "Grammar",
     "topic_vocabulary": "Vocabulary",
-    "topic_use_of_english": "Use of English"
+    "topic_use_of_english": "Use of English",
+    "cbt_chars": "belgi",
+    "cbt_sync_confirmed": "Tasdiqlangan",
+    "cbt_sync_pending": "Navbatda",
+    "cbt_sync_offline": "Oflayn navbat",
+    "cbt_sync_syncing": "Sinxronlanmoqda...",
+    "cbt_takeover_title": "Sessiya boshqa qurilmada faol",
+    "cbt_takeover_body": "Ushbu urinish Telegram Mini App yoki boshqa brauzer oynasida ochilgan. Javoblaringiz saqlangan — sessiyani shu qurilmaga olib davom ettirishingiz mumkin.",
+    "cbt_takeover_btn": "Shu qurilmada davom ettirish",
+    "cbt_takeover_back": "Testlarga qaytish",
+    "cbt_expired_notice": "Imtihon vaqti tugadi. Natijalar sahifasiga yo‘naltirilmoqda...",
+    "cbt_pending_submit_warn": "Hali serverga yuborilmagan javoblar bor. Yakunlashdan oldin sinxronlanadi.",
+    "cbt_passage_open": "Matnni ochish",
+    "cbt_passage_close": "Matnni yopish",
+    "cbt_hotkey_flag": "belgilash"
   },
   "ru": {
     "next10_highlight": "Выделить",
@@ -10317,7 +10331,21 @@
     "topic_speaking": "Speaking (Говорение)",
     "topic_grammar": "Грамматика",
     "topic_vocabulary": "Лексика",
-    "topic_use_of_english": "Использование языка"
+    "topic_use_of_english": "Использование языка",
+    "cbt_chars": "симв.",
+    "cbt_sync_confirmed": "Подтверждено",
+    "cbt_sync_pending": "В очереди",
+    "cbt_sync_offline": "Офлайн-очередь",
+    "cbt_sync_syncing": "Синхронизация...",
+    "cbt_takeover_title": "Сессия активна на другом устройстве",
+    "cbt_takeover_body": "Эта попытка открыта в Telegram Mini App или другом окне. Ваши ответы сохранены — вы можете перенести сессию на это устройство.",
+    "cbt_takeover_btn": "Продолжить здесь",
+    "cbt_takeover_back": "К списку тестов",
+    "cbt_expired_notice": "Время экзамена истекло. Перенаправление к результатам...",
+    "cbt_pending_submit_warn": "Есть локальные ответы в очереди. Они будут синхронизированы перед завершением.",
+    "cbt_passage_open": "Открыть текст",
+    "cbt_passage_close": "Скрыть текст",
+    "cbt_hotkey_flag": "флажок"
   },
   "en": {
     "next10_highlight": "Highlight",
@@ -15477,6 +15505,20 @@
     "topic_speaking": "Speaking",
     "topic_grammar": "Grammar",
     "topic_vocabulary": "Vocabulary",
-    "topic_use_of_english": "Use of English"
+    "topic_use_of_english": "Use of English",
+    "cbt_chars": "chars",
+    "cbt_sync_confirmed": "Confirmed",
+    "cbt_sync_pending": "Queued",
+    "cbt_sync_offline": "Offline queue",
+    "cbt_sync_syncing": "Syncing...",
+    "cbt_takeover_title": "Session active on another device",
+    "cbt_takeover_body": "This attempt was opened in Telegram Mini App or another tab. Your confirmed answers are safe — take over the session here to continue.",
+    "cbt_takeover_btn": "Resume session here",
+    "cbt_takeover_back": "Back to tests",
+    "cbt_expired_notice": "Exam time has expired. Redirecting to results...",
+    "cbt_pending_submit_warn": "Some local answers are still queued and will sync before submission.",
+    "cbt_passage_open": "Open passage",
+    "cbt_passage_close": "Hide passage",
+    "cbt_hotkey_flag": "flag"
   }
 }

@@ -212,19 +212,28 @@ export async function markAnswersSynced(
   }
 }
 
-/** Push all pending offline answers to /api/tests/save-batch/ */
+/** Push all pending offline answers to /api/tests/attempts/{id}/save-batch/ */
 export async function syncOfflineBatch(
   attemptId: number | string,
   jwtToken?: string,
-): Promise<{ success: boolean; syncedCount: number }> {
+  sessionToken?: string,
+): Promise<{
+  success: boolean;
+  syncedCount: number;
+  syncedQuestionIds: number[];
+  ack?: Record<string, unknown>;
+  status?: number;
+  errorCode?: string;
+}> {
   const normAttempt = String(attemptId);
   const pending = await getUnsyncedAnswers(normAttempt);
   if (!pending.length) {
-    return { success: true, syncedCount: 0 };
+    return { success: true, syncedCount: 0, syncedQuestionIds: [] };
   }
 
   const payload = {
     attempt_id: Number(normAttempt) || normAttempt,
+    ...(sessionToken ? { session_token: sessionToken } : {}),
     answers: pending.map((p) => ({
       question_id: Number(p.questionId) || p.questionId,
       choice_ids: p.choice_ids || [],
@@ -241,6 +250,9 @@ export async function syncOfflineBatch(
   if (jwtToken) {
     headers['Authorization'] = `Bearer ${jwtToken}`;
   }
+  if (sessionToken) {
+    headers['X-Attempt-Session-Token'] = sessionToken;
+  }
 
   try {
     const res = await fetch(`/api/tests/attempts/${normAttempt}/save-batch/`, {
@@ -249,24 +261,55 @@ export async function syncOfflineBatch(
       body: JSON.stringify(payload),
     });
 
-    let response = res;
     if (!res.ok) {
-      // Try global route fallback
-      const fallbackRes = await fetch('/api/tests/save-batch/', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      });
-      if (!fallbackRes.ok) return { success: false, syncedCount: 0 };
-      response = fallbackRes;
+      let errData: Record<string, unknown> = {};
+      try {
+        errData = (await res.json()) as Record<string, unknown>;
+      } catch {
+        /* ignore */
+      }
+      if (res.status === 408 || res.status === 409) {
+        return {
+          success: false,
+          syncedCount: 0,
+          syncedQuestionIds: [],
+          ack: errData,
+          status: res.status,
+          errorCode: typeof errData.code === 'string' ? errData.code : undefined,
+        };
+      }
+      return {
+        success: false,
+        syncedCount: 0,
+        syncedQuestionIds: [],
+        ack: errData,
+        status: res.status,
+        errorCode: typeof errData.code === 'string' ? errData.code : undefined,
+      };
     }
-    const result = await response.json();
-    if (result.success !== true || result.saved_count !== pending.length) {
-      return { success: false, syncedCount: 0 };
+
+    const result = (await res.json()) as Record<string, unknown>;
+    const ok = result.confirmed === true || result.success === true;
+    const savedCount = typeof result.saved_count === 'number' ? result.saved_count : 0;
+    if (!ok || savedCount < pending.length) {
+      return {
+        success: false,
+        syncedCount: savedCount,
+        syncedQuestionIds: [],
+        ack: result,
+        status: res.status,
+      };
     }
     await markAnswersSynced(normAttempt, pending);
-    return { success: true, syncedCount: pending.length };
+    const syncedQuestionIds = pending.map((p) => Number(p.questionId)).filter(Number.isFinite);
+    return {
+      success: true,
+      syncedCount: pending.length,
+      syncedQuestionIds,
+      ack: result,
+      status: res.status,
+    };
   } catch {
-    return { success: false, syncedCount: 0 };
+    return { success: false, syncedCount: 0, syncedQuestionIds: [] };
   }
 }

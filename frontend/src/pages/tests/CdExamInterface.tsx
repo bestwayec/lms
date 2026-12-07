@@ -7,6 +7,7 @@ import { Tests as TestsApi } from '../../lib/api';
 import AutoGrow from '../../components/AutoGrow';
 import { useAnswerQueue, type SavePayload } from '../../lib/useAnswerQueue';
 import ExamSyncPill from '../../components/ExamSyncPill';
+import { classifyReliabilityError, computeServerRemainingSeconds } from '../../lib/cbtReliability';
 import { revealOnFocus, useIsNarrow, useKeyboardOpen, useVisualViewport } from '../../lib/useVisualViewport';
 import CefrResultSummary, { type CefrSummary } from './CefrResultSummary';
 import IeltsResultSummary, { type IeltsSummary } from './IeltsResultSummary';
@@ -154,17 +155,61 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
     initialRevision: attempt.last_revision || 0,
     initialSessionToken: attempt.session_token || '',
   });
+  const sessionTokenRef = useRef<string>(attempt.session_token || '');
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
+  const [examEndsAt, setExamEndsAt] = useState(() =>
+    attempt.remaining_seconds != null ? Date.now() + attempt.remaining_seconds * 1000 : null,
+  );
+
   const handleTakeover = useCallback(async () => {
     try {
-      const res = await TestsApi.takeoverSession(attemptId);
+      const res = await TestsApi.takeoverSession(attemptId, miniApp ? 'tma' : 'web');
       if (res?.session_token) {
-        queue.takeOver(res.session_token, res.last_revision ?? 0);
+        sessionTokenRef.current = res.session_token;
+        queue.takeOver(res.session_token, res.attempt_last_revision ?? res.last_revision ?? 0);
+        const rem = computeServerRemainingSeconds(res);
+        if (rem !== null) setExamEndsAt(Date.now() + rem * 1000);
         await queue.flush();
       }
-    } catch {
-      /* handled by queue retry/conflict UI */
+    } catch (e) {
+      const info = classifyReliabilityError(e, { isMiniApp: miniApp });
+      if (info.shouldRedirect) {
+        setExpiredNotice(t('cbt_expired_notice'));
+        setTimeout(() => navigate(info.redirectPath, { replace: true }), 1200);
+      }
     }
-  }, [attemptId, queue]);
+  }, [attemptId, miniApp, navigate, queue, t]);
+
+  useEffect(() => {
+    if (expiredNotice) return;
+    let active = true;
+    const ping = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const hb = await TestsApi.heartbeat(attemptId, {
+          session_token: sessionTokenRef.current || undefined,
+          channel: miniApp ? 'tma' : 'web',
+        });
+        if (!active) return;
+        const rem = computeServerRemainingSeconds(hb);
+        if (rem !== null) setExamEndsAt(Date.now() + rem * 1000);
+      } catch (e) {
+        if (!active) return;
+        const info = classifyReliabilityError(e, { isMiniApp: miniApp });
+        if (info.shouldRedirect) {
+          setExpiredNotice(t('cbt_expired_notice'));
+          setTimeout(() => navigate(info.redirectPath, { replace: true }), 1200);
+        }
+      }
+    };
+    const id = setInterval(() => {
+      void ping();
+    }, 25000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [attemptId, expiredNotice, miniApp, navigate, t]);
 
   const [answers, setAnswers] = useState<Record<number, Answer>>(() => {
     const init: Record<number, Answer> = {};
@@ -390,9 +435,6 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
   const deadline = useMemo(() => sectionDeadline(attempt.id, section), [attempt.id, section]);
   const sectionLeft = deadline ? (deadline - now) / 1000 : null;
   const locked = sectionLeft != null && sectionLeft <= 0;
-  const [examEndsAt] = useState(() =>
-    attempt.remaining_seconds != null ? Date.now() + attempt.remaining_seconds * 1000 : null,
-  );
   const examLeft = examEndsAt === null ? null : Math.max(0, (examEndsAt - now) / 1000);
   const visibleSeconds = sectionLeft === null ? examLeft
     : examLeft === null ? Math.max(0, sectionLeft) : Math.max(0, Math.min(sectionLeft, examLeft));
@@ -1024,6 +1066,11 @@ export default function CdExamInterface({ attempt, miniApp = false }: { attempt:
 
         {/* O'ngda: Sync holati, Taymer va Oltin Topshirish tugmasi */}
         <div className="cd-session-status">
+          {expiredNotice && (
+            <span className="st-pill st-pill--danger" role="alert">
+              ⏳ {expiredNotice}
+            </span>
+          )}
           <ExamSyncPill state={queue.state} labelOverride={saveLabel} onTakeover={handleTakeover} />
           {visibleSeconds !== null && (
             <span className={`cd-session-clock${visibleSeconds < 300 ? ' is-warning' : ''}`}

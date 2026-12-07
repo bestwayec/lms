@@ -768,15 +768,62 @@ export const Tests = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  takeoverSession: (attemptId: string) =>
+  takeoverSession: (attemptId: string, channel: 'web' | 'tma' = 'web') =>
     api<{
       attempt_id: number;
       session_token: string;
       last_revision: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      previous_token_invalidated?: boolean;
       remaining_seconds: number | null;
+      deadline?: string | null;
       server_time: string;
     }>(`/api/tests/attempts/${attemptId}/session-takeover/`, {
       method: 'POST',
+      body: JSON.stringify({ channel }),
+    }),
+  heartbeat: (
+    attemptId: string,
+    payload: { session_token?: string; channel?: 'web' | 'tma' } = {},
+  ) =>
+    api<{
+      attempt_id: number;
+      status: string;
+      session_valid: boolean;
+      remaining_seconds: number | null;
+      deadline?: string | null;
+      server_time: string;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      channel?: string;
+    }>(`/api/tests/attempts/${attemptId}/heartbeat/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  saveBatch: (
+    attemptId: string,
+    payload: {
+      attempt_id?: number | string;
+      session_token?: string;
+      ignore_stale?: boolean;
+      answers: Array<Record<string, unknown>>;
+    },
+  ) =>
+    api<{
+      confirmed: boolean;
+      saved_count: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      confirmed_blank_keys?: string[];
+      confirmed_matching_prompt_ids?: number[];
+      confirmed_keys?: string[];
+      remaining_seconds?: number | null;
+      deadline?: string | null;
+      server_time?: string;
+    }>(`/api/tests/attempts/${attemptId}/save-batch/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   uploadSpeakingAnswer: (attemptId: string | number, questionId: number, formData: FormData) =>
     api<{
@@ -816,11 +863,15 @@ export const Tests = {
       method: 'POST',
       body: JSON.stringify(durationSeconds ? { duration_seconds: durationSeconds } : {}),
     }),
-  submit: (attemptId: string, idempotencyKey?: string) =>
-    api<unknown>(`/api/tests/attempts/${attemptId}/submit/`, {
+  submit: (attemptId: string, idempotencyKey?: string, sessionToken?: string) => {
+    const bodyObj: Record<string, string> = {};
+    if (idempotencyKey) bodyObj.idempotency_key = idempotencyKey;
+    if (sessionToken) bodyObj.session_token = sessionToken;
+    return api<unknown>(`/api/tests/attempts/${attemptId}/submit/`, {
       method: 'POST',
-      ...(idempotencyKey ? { body: JSON.stringify({ idempotency_key: idempotencyKey }) } : {}),
-    }),
+      ...(Object.keys(bodyObj).length ? { body: JSON.stringify(bodyObj) } : {}),
+    });
+  },
   finalize: (attemptId: string) =>
     api<unknown>(`/api/tests/attempts/${attemptId}/finalize/`, {
       method: 'POST',

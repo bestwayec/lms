@@ -727,6 +727,8 @@ export function WrittenInput({
       />
       <p className="muted small" style={{ marginTop: 8 }}>
         {t('exam_words')}: <strong>{words}</strong>
+        {' · '}
+        {t('cbt_chars')}: <strong>{value.length}</strong>
         {targetMin > 0 ? ` · ${t('exam_min')}: ${targetMin}` : ''}
         {maxWords > 0 ? ` · ${t('exam_max')}: ${maxWords}` : ''}
       </p>

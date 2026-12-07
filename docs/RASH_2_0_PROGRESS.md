@@ -551,7 +551,37 @@
 
 ### Readiness Handoff for Phase 4C (Universal CBT 5.0 Exam Player & Superadmin `/panel` UI)
 - Teacher Fast Paster, Smart Builder 3.0, Teacher Dashboard, Groups, 2-click Essay Grading Drawer, and Analytics 3.0 Matrix/Exports are live and verified on `feat/rash-2-0-production-excellence`.
-- Ready for **Phase 4C** in a dedicated fresh chat: Universal CBT 5.0 Exam Player (`TakeTest`, `CdExamInterface`, English Reading/Writing/Listening/Speaking/Rasch player flows) + Superadmin `/panel` UI (`PanelDashboard`, `PanelRashAdmin`, `PanelTests`, `PanelUsers`, `PanelBilling`), keeping `_stitch_ref/` untouched until Phase 5 cleanup.
+- Phase 4C-1 (Universal CBT 5.0 Exam Player) is completed below; Superadmin `/panel` UI remains for Phase 4C-2, keeping `_stitch_ref/` untouched until Phase 5 cleanup.
+
+---
+
+## Phase 4C-1: Universal CBT 5.0 Exam Player (`2026-12-07`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Status:** **COMPLETE** (zero migrations; `/panel` and `_stitch_ref/` completely untouched)
+
+### Upgraded Views & Components
+
+1. **Universal CBT 5.0 Reliability, Subject Isolation & Sync State** — [cbtReliability.ts](frontend/src/lib/cbtReliability.ts), [api.ts](frontend/src/lib/api.ts), [offlineExam.ts](frontend/src/utils/offlineExam.ts), [translations.json](frontend/src/i18n/translations.json)
+   - Added `Tests.heartbeat`, `Tests.saveBatch`, `channel`-aware `Tests.takeoverSession`, and `session_token` support on `Tests.submit`.
+   - Separated locally pending offline queue answers (`pendingIds`) from server-confirmed ACK (`confirmed`, `attempt_last_revision`, `confirmed_blank_keys`, `confirmed_matching_prompt_ids`, `confirmed_question_ids`) with automatic `save-batch` replay on reconnect.
+   - Enforced strict 5-subject metadata resolution (`uzbek`, `chemistry`, `biology`, `law`, `english`) with zero Rasch badges on English (`isEnglish=true` -> `showRaschBadges=false`).
+   - Added `classifyReliabilityError` and `computeServerRemainingSeconds` for server-authoritative countdown, graceful `408 ATTEMPT_EXPIRED`/`DEADLINE_EXCEEDED` redirect, and `409 SESSION_TAKEN_OVER` recovery.
+
+2. **Universal CBT 5.0 Exam Player & English/TMA CD Engine** — [TakeTest.tsx](frontend/src/pages/TakeTest.tsx), [CdExamInterface.tsx](frontend/src/pages/tests/CdExamInterface.tsx), [AudioPlayerBar.tsx](frontend/src/components/AudioPlayerBar.tsx), [ExamQuestions.tsx](frontend/src/components/ExamQuestions.tsx)
+   - Upgraded `TakeTest` (`1440px` desktop split-view passage & `390px` mobile collapsible passage drawer, Dark/Light, `UZ`/`RU`/`EN`) with subject pill, sync status pill (`Confirmed` vs `Queued` / `Offline` / `Syncing` / `Conflict`), `audio_play_limit` enforcement in `AudioPlayerBar`, word + character counter in `WrittenInput`, `F` flag hotkey, navigator grid pending/confirmed states, submit confirmation pending warning, 25s `heartbeat` loop, `408` expiry redirect, and `409 SESSION_TAKEN_OVER` recovery modal.
+   - Wired 25s `heartbeat`, `channel: 'web' | 'tma'`, and `408` expiry redirect into `CdExamInterface` for seamless Web ↔ Telegram continuation.
+
+### Verified Phase 4C-1 Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`64 passed, 0 failed`** across 12 suites (includes new [phase4c-cbt.test.ts](frontend/tests/phase4c-cbt.test.ts)).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **0 errors** (1 pre-existing hook-deps warning in `TakeTest.tsx`).
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `3.16s`**.
+- **`_stitch_ref/` & `/panel` Preservation Check:**
+  - Verified `_stitch_ref/` and `Panel*` files completely untouched.
 
 
 
