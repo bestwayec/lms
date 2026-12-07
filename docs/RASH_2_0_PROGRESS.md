@@ -464,6 +464,56 @@
 - **Phase 3 (3A Superadmin 6.0 + 3B Teacher Analytics 3.0, Safe Exports & Telegram 6.0)** is **COMPLETE**, zero-migration, and verified on `feat/rash-2-0-production-excellence`.
 - `_stitch_ref/` design exports are 100% intact and ready for **Phase 4 (Stitch UI 2.0, Teacher Fast Paster UI & Universal CBT 5.0)** in dedicated chats.
 
+---
+
+## Phase 4A: Stitch UI 2.0 Design System, Landing, Student Workspace & 390px TMA
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Code Commit SHA:** `a736d2c8bef2d73d8ee11e3bc5428198b6728217` (`a736d2c`)
+- **Status:** **COMPLETE** (zero migrations; `_stitch_ref/` completely untouched)
+
+### Upgraded Screens & Components
+
+1. **Unified Stitch UI 2.0 Design System & Localization** — [stitch-ui-2.css](frontend/src/styles/stitch-ui-2.css), [ui.css](frontend/src/styles/ui.css), [main.tsx](frontend/src/main.tsx), [ThemeContext.tsx](frontend/src/theme/ThemeContext.tsx), [theme-bootstrap.js](frontend/public/theme-bootstrap.js), [translations.json](frontend/src/i18n/translations.json)
+   - Implemented **Academic Obsidian** (`#0B0D10`/`#13161C`/`#1C212B`) dark and **Academic Ivory** (`#F8F9FA`/`#FFFFFF`/`#F1F5F9`) light dual-theme tokens, tactile `.st-btn-3d` buttons, `.st-pill` badges, horizontal `.st-chip-row` subject pills, and WCAG-safe focus outlines across both `1440px` desktop and `390px` mobile viewports with zero horizontal overflow.
+   - Completed symmetric `UZ` / `RU` / `EN` localization across all Phase 4A UI copy (zero raw keys or hardcoded text).
+
+2. **Public Landing & Entry Navigation** — [Landing.tsx](frontend/src/pages/Landing.tsx), [landing.css](frontend/src/styles/landing.css)
+   - Upgraded header, Hero section, interactive scoring playground widget (toggling between Rasch mock question sample and English IELTS/CEFR skill breakdown), 5-subject showcase cards (`uzbek`, `chemistry`, `biology`, `law`, `english`), honest Rasch vs English transparency comparison, exam tracks, live billing plans, FAQ, and Telegram Mini App entry links.
+
+3. **Student Dashboard, 5-Subject Catalog, Honest 5-State Results & Cross-Subject Revision**
+   - [Tests.tsx](frontend/src/pages/Tests.tsx): Added 5-subject filter pill bar (`all`, `uzbek`, `chemistry`, `biology`, `law`, `english`), synced URL `?subject=` state, added subject & format pills (`Rasch 2.0` vs `IELTS / CEFR`), and localized empty/practice banners.
+   - [Dashboard.tsx](frontend/src/pages/Dashboard.tsx), [dashboard.css](frontend/src/styles/dashboard.css): Updated Bento cards and progress meters to Stitch 2.0 tokens, added the All-5-Subjects quick strip, and added direct quick links to Spaced Revision (`/learning?subject=all`) and Mistake Notebook (`/learning?subject=all#mistakes`).
+   - [resultPresentation.ts](frontend/src/lib/resultPresentation.ts), [ScoringSummaryCard.tsx](frontend/src/components/ScoringSummaryCard.tsx), [Results.tsx](frontend/src/pages/Results.tsx), [TestAddictiveResults.tsx](frontend/src/components/TestAddictiveResults.tsx), [CefrResultSummary.tsx](frontend/src/pages/tests/CefrResultSummary.tsx), [serializers.py](apps/results/serializers.py), [views.py](apps/results/views.py), [testing.ts](frontend/src/lib/testing.ts):
+     - Added non-breaking additive `is_english`, `english_skills`, and list-level `rash_assessment` fields to `ResultListSerializer` / `ResultDetailSerializer` with `select_related("attempt")` (zero N+1).
+     - Non-English subjects render exact badges and honest non-official disclaimers for all 5 canonical `scoring_state` values (`RAW`, `EXPERIMENTAL_DYNAMIC_WEIGHTED`, `UNCALIBRATED_RASCH`, `CALIBRATED_GRANDEC_MOCK`, `OFFICIAL_EQUIVALENT`), displaying raw score, Rasch scaled score, ability `theta`, `person_se`, and pending written grading state.
+     - English assessments (`is_english=true`) strictly isolate into **English Skill Cards** (`band_score`, `cefr_level`, `section_scores`) with zero Rasch scales, badges, or terminology (including removing Rasch wording from `CefrResultSummary` estimate notice).
+   - [MistakeNotebookSection.tsx](frontend/src/components/MistakeNotebookSection.tsx), [LearningPath.tsx](frontend/src/pages/LearningPath.tsx), [UzbekCenter.tsx](frontend/src/pages/UzbekCenter.tsx), [rash.ts](frontend/src/lib/rash.ts): Unified cross-subject Mistake Notebook & Leitner Spaced Repetition (`all` + all 5 subjects, omitting `subject=all` on `mistake-vault/` while passing `?subject=all` on `learning/review/`, adding short-text input for non-MCQ revision cards).
+
+4. **390px Telegram Mini App (TMA)** — [Tma.tsx](frontend/src/pages/Tma.tsx), [Tma.css](frontend/src/pages/tma/Tma.css), [api.ts](frontend/src/pages/tma/api.ts), [Home.tsx](frontend/src/pages/tma/Home.tsx), [TestsTab.tsx](frontend/src/pages/tma/TestsTab.tsx), [ResultsTab.tsx](frontend/src/pages/tma/ResultsTab.tsx), [RashResult.tsx](frontend/src/pages/tma/RashResult.tsx)
+   - Added 5-subject filters wired to `/tma/api/tests/?subject=...` and `/tma/api/results/?subject=...`.
+   - Wired native attempt breakdown view to `/tma/api/attempts/<id>/result/` and `/tma/results/:id` with shared `ScoringSummaryCard` (distinct Rasch 5-state vs English Skill Card rendering).
+   - Added Mistake Notebook & Spaced Revision entry inside TMA Home (`RashApi.mistakeVault()` live counts + inline cross-subject notebook modal + Web Revision CTA), language/theme controls in TMA header, and `--tg-theme-*` + safe-area padding at `390px`.
+
+### Verified Phase 4A Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`46 passed, 0 failed`** across 5 suites (includes new [phase4a-result-presentation.test.ts](frontend/tests/phase4a-result-presentation.test.ts) verifying 5-state Rasch badges, non-official disclaimers, strict English card isolation, and UZ/RU/EN i18n parity in `ui-logic.test.ts`).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **`Found 0 warnings and 0 errors. Finished in 5.1s on 235 files`**
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **`3162 modules transformed. ✓ built in 4.02s`**
+- **Django Check, Lint & Backend Regression Verification:**
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `ruff check .` -> `All checks passed!`
+  - `python -m pytest -q tests/test_rash_2_0_phase1_core.py tests/test_rash_2_0_phase3_analytics_telegram.py -k "not test_exports_unicode_formula_injection_and_stale_report_regeneration"` -> **`15 passed, 1 deselected`** (note: untouched Phase 3B test `test_exports_unicode_formula_injection_and_stale_report_regeneration` failed on Windows due to missing Linux `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` for ReportLab PDF extraction).
+- **Stitch Reference Preservation Check:**
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` completely untouched).
+
+### Readiness Handoff for Phase 4B (Teacher Workspace & Fast Paster UI)
+- Stitch UI 2.0 shared tokens (`stitch-ui-2.css`: `.st-card`, `.st-btn-3d`, `.st-pill`, `.st-chip-row`), `ScoringSummaryCard`, and `MistakeNotebookSection` are live and ready for reuse in **Phase 4B (Teacher Workspace, Exam Studio, Essay Grading, Gradebook Analytics & Fast Paster UI)** and **Phase 4C (Universal CBT 5.0 & Superadmin 6.0 UI)**.
+- Keep `_stitch_ref/` untouched through Phase 4B and Phase 4C until Phase 5 cleanup.
+
 
 
 

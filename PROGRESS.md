@@ -9,6 +9,38 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.2. Phase 4A — Stitch UI 2.0 Design System, Landing, Student Workspace & 390px TMA (2026-12-07)
+- **Maqsad:** `_stitch_ref/` dizayn tizimi asosida Stitch UI 2.0 dizayn tokenlari, Dark/Light (`Academic Obsidian`/`Ivory`) rejimi, to'liq `UZ`/`RU`/`EN` lokalizatsiya, Landing, Student Dashboard, 5 fanli Test Katalogi, 5 holatli Rasch va mustaqil Ingliz tili (IELTS/CEFR) natija kartalari, Xatolar daftari/Leitner takrorlash hamda 390px Telegram Mini App interfeysini haqiqiy Phase 1–3 API'lariga ulab yakunlash.
+- **Bajarildi:**
+  - `frontend/src/styles/stitch-ui-2.css`, `ui.css`, `theme-bootstrap.js`, `ThemeContext.tsx`, `translations.json`: Dual-theme tokenlar, `.st-btn-3d` / `.st-card` / `.st-pill` / `.st-chip-row` hamda to'liq simmetrik `UZ`/`RU`/`EN` tarjimalari joriy etildi.
+  - `Landing.tsx`, `landing.css`: Interaktiv Rasch vs IELTS/CEFR namoyish vidjeti, 5 fanli showcase va shaffof baholash taqqoslashi qo'shildi.
+  - `Dashboard.tsx`, `dashboard.css`, `Tests.tsx`: 5 fan (`all`, `uzbek`, `chemistry`, `biology`, `law`, `english`) filtr pillari, 5 fan bo'yicha tezkor havolalar hamda takrorlash va xatolar daftariga chiqish ulandi.
+  - `resultPresentation.ts`, `ScoringSummaryCard.tsx`, `Results.tsx`, `TestAddictiveResults.tsx`, `CefrResultSummary.tsx`, `apps/results/serializers.py`, `apps/results/views.py`: Barcha 5 kanonik `scoring_state` nishoni (`RAW`, `EXPERIMENTAL_DYNAMIC_WEIGHTED`, `UNCALIBRATED_RASCH`, `CALIBRATED_GRANDEC_MOCK`, `OFFICIAL_EQUIVALENT`), θ/SE ko'rsatkichlari, yozma tekshiruv holati va `is_english=true` uchun Rasch'siz mustaqil Ingliz ko'nikma kartalari (`band_score`, `cefr_level`, `section_scores`) ulandi.
+  - `MistakeNotebookSection.tsx`, `LearningPath.tsx`, `UzbekCenter.tsx`, `lib/rash.ts`: 5 fan bo'yicha birlashtirilgan Xatolar daftari va qisqa javobli (`text_match`) Leitner takrorlash ulandi.
+  - `Tma.tsx`, `tma/*`: 390px TMA ichida 5 fanli test/natija filtrlari (`/tma/api/tests/`, `/tma/api/results/`), `/tma/api/attempts/<id>/result/` tahlili, Xatolar daftari/takrorlash kirishi hamda Telegram ThemeParams + safe-area himoyasi qo'shildi.
+  - Tekshiruvlar: `npm test` (`46/46 PASS`), `oxlint src` (`0 warnings, 0 errors`), `tsc -b && vite build` (`0` xato, `3162` modul), `manage.py check` (`0`), `ruff check .` (`0`), `pytest` Phase 1/3B (`15 passed, 1 deselected` — Win32 PDF DejaVu shriftidan tashqari), `_stitch_ref/` o'zgarishsiz (`git diff` bo'sh). Commit SHA: `a736d2c`.
+- **Jarayonda:**
+  - Yo'q (Phase 4A to'liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Alohida chatda **Phase 4B (Teacher Workspace & Fast Paster UI)** va **Phase 4C (CBT 5.0 & Superadmin UI)** bosqichlarini davom ettirish.
+- **Muhim qarorlar:**
+  - `_stitch_ref/` papkasi Phase 4B va 4C uchun o'zgartirilmasdan saqlandi; English natija kartalaridan har qanday Rasch atama va shkalalari qat'iyan ajratildi.
+
+### 4.1. Platform Reliability, i18n, Dark Mode Contrast & Query Optimization (2026-12-07)
+- **Maqsad:** Windows muhitidagi frontend test xatosini bartaraf etish, qolib ketgan hardcoded o'zbekcha matnlar va o'lik marshrutlarni tuzatish, Dark/Light rejim kontrast muammolarini semantic tokenlarga o'tkazish hamda `StudentDashboardView` bazaviy so'rovlarini optimallashtirish.
+- **Bajarildi:**
+  - `frontend/tests/api-paths.test.ts`: `fileURLToPath` orqali Windows yo'l xatosi (`ENOENT C:\C:\...`) tuzatildi; barcha `api()` chaqiruvlari tekshiruvdan muvaffaqiyatli o'tdi.
+  - `frontend/src/pages/TeacherDashboard.tsx` & `frontend/src/App.tsx`: `/smart-test-create` o'lik havolalari `/tests/create` ga tuzatildi va `/smart-test-create` uchun xavfsiz redirect qo'shildi.
+  - `frontend/src/pages/TestDetail.tsx`, `frontend/src/components/PassingScoresModal.tsx`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/i18n/translations.json`: Rejim tanlash oynasi, PIN kiritish, badge'lar, o'tish ballari jadvali va fan maqsadlari to'liq `uz`/`ru`/`en` i18n (53 ta simmetrik kalit) hamda modal `Escape`/ARIA qo'llab-quvvatlashiga o'tkazildi; `Dashboard.tsx` da guruhga a'zo o'quvchiga noto'g'ri ko'rinayotgan "kod kiriting" matni `dsh_group_member_desc` ga almashtirildi.
+  - Dark/Light kontrast tuzatishlari: `TestDetail.tsx`, `PassingScoresModal.tsx`, `AttendancePanel.tsx`, `CardPaymentModal.tsx`, `Results.tsx`, `MyHomework.tsx`, `StudentGroupDetail.tsx` dagi qattiq ranglar semantic tokenlarga (`--modal-bg`, `--bg-elevated`, `--text-primary`, `--info-*`, `--danger-*`, `--warning-*`, `--brand-gold-*`) o'tkazildi.
+  - `apps/webapi/views_dashboard.py`: `section_scores` faqat oxirgi 3 ta `recent` natija uchun `prefetch_related_objects` qilindi, `_essays` da 0 natijada ortiqcha query olib tashlandi va `_today_study_minutes` da `.values()`/`.values_list()` ishlatildi.
+- **Jarayonda:**
+  - Yo'q (lokal tekshiruvlar yakunlandi).
+- **Keyingi qadamlar:**
+  - `_stitch_ref` asosidagi Phase 4 UI yangilanishi kerak bo'lsa, alohida dizayn qarori bilan davom ettirish; foydalanuvchi ruxsati bilan commit/deploy qilish.
+- **Muhim qarorlar:**
+  - Barcha UI tuzatishlar mavjud `grandec-tokens.css` semantic o'zgaruvchilari asosida bajarildi; `_stitch_ref` va DB/migratsiyalar o'zgartirilmadi.
+
 ### 4.0. GRANDEC NEXT 8.0: English Learning, Premium UI/UX & AI Assessment Platform
 - **Maqsad:** BESTWAY Exam System 4.0 tajribasiga tayangan holda GRANDEC ichida to'liq English Learning Center (`/english`), Exam Engine Reliability 2.0, Exam Builder 3.0, Listening/Reading dvigatellari, Writing Studio 3.0 va AI baholash, Speaking AI 3.0, IELTS Academic/General va CEFR Multilevel v2 Mock imtihonlari, Vocabulary/Grammar studiyasi, Teacher English Workspace, Telegram `/english` + TMA hamda Admin AI Cost Control ekotizimini ishlab chiqish va mustaqil reliz auditidan o'tkazish.
 - **Bajarildi:**
