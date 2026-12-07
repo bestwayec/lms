@@ -9,6 +9,21 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.3. Phase 4B — Teacher Workspace, Split-Screen Fast Paster UI, Smart Builder 3.0 & Analytics 3.0 UI (2026-12-07)
+- **Maqsad:** `feat/rash-2-0-production-excellence` tarmog'ida Ustoz kabineti (`TeacherDashboard`, `Groups`), Split-Screen Tezkor Kiritish (`FastPasterWorkbench`, `SmartTestCreate`, `TeacherAiConverter`), Smart Builder 3.0 (`TeacherStudioEditor`, `BlockCard`, `QuestionBank`, `LivePreviewModal`, `RashBuilderPage`, `TeacherStudio`), 2 bosishda Yonma-yon Esse Tekshiruvi (`EssayReviewDrawer`, `EssayTeacherQueue`) hamda Analitika 3.0 O'quvchi × Savol Matritsasi va xavfsiz eksportlarni (`ExamReport`, `TeacherGradebook`, `TeacherStudioResults`, `Analytics`) Stitch UI 2.0 tizimiga o'tkazib to'liq backend API'larga ulash.
+- **Bajarildi:**
+  - `FastPasterWorkbench.tsx`, `lib/fastPaster.ts`, `SmartTestCreate.tsx`, `TeacherAiConverter.tsx`, `lib/testing.ts`: Split-Screen Tezkor Kiritish (`/api/v1/teacher/studio/fast-paste/preview/`, `/format-chemistry/`), PDF/DOCX/rasm konvertor rejimlari (`quick`, `ocr`, `vision`, `auto`), sahifa kesimidagi progress, majburiy `review_confirmed` + `/handoff/`, ziddiyatli/kalitsiz savollar ogohlantirishi va diagnostika pillidan savol maydoniga 1 bosishda fokus o'tishi yaratildi.
+  - `TeacherStudioEditor.tsx`, `BlockCard.tsx`, `QuestionBank.tsx`, `StudentPreview.tsx`, `LivePreviewModal.tsx`, `TeacherStudio.tsx`, `RashBuilderPage.tsx`, `lib/studio.ts`, `lib/studioBuilder.ts`: Barcha 5 fan (`uzbek`, `chemistry`, `biology`, `law`, `english`) uchun shablon tanlagich (`/templates/`), `Ctrl+V` rasm yuklash (`/clipboard-image/`), Q-oraliqqa yagona matn bog'lash (`/link-passage/`), ommaviy tahrir (`/bulk-edit/`), nusxalash/qayta tartiblash, savollar banki mavzu filtri va kalitsiz Server Live Preview (`/preview/`) joriy qilindi.
+  - `TeacherDashboard.tsx`, `Groups.tsx`, `EssayReviewDrawer.tsx`, `EssayTeacherQueue.tsx`, `lib/api.ts`: Stitch UI 2.0 (`1440px`/`390px`), nusxalanadigan `#GR-XXX` guruh pilllari, Telegram ulanish nishonlari, eskirgan haftalik hisobotlarni `?auto_rebuild=1` orqali qayta qurish hamda IELTS/Multilevel/BMB/RASH esse mezonlarini yonma-yon 2 bosishda tasdiqlovchi `EssayReviewDrawer` yangilandi.
+  - `lib/analyticsPresentation.ts`, `ExamReport.tsx`, `TeacherGradebook.tsx`, `TeacherStudioResults.tsx`, `Analytics.tsx`, `styles/studio.css`, `i18n/translations.json`: 5 fan uchun O'quvchi × Savol Matritsasi, savol va o'quvchi kesimida drill-down, PDF/XLSX/CSV eksportlar, `is_english=true` testlardan Rasch atama/shkalalarini to'liq ajratish, non-English `scoring_state` shaffofligi va 176 ta yangi simmetrik `UZ`/`RU`/`EN` kalitlari (`5,158` tadan) qo'shildi.
+  - Tekshiruvlar: `npm test` (`56/56 PASS`, 8 suite jumladan `phase4b-teacher-workspace.test.ts`), `oxlint src` (`0 warnings, 0 errors`, `239` fayl), `tsc -b && vite build` (`0` xato, `2.50s`), `_stitch_ref/` o'zgarishsiz. Kod commit SHA: `9cda5df`.
+- **Jarayonda:**
+  - Yo'q (Phase 4B to'liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4C (Universal CBT 5.0 Exam Player & Superadmin `/panel` UI)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili (`is_english=true`) vedomost, eksport va chop etish blankalaridan barcha Rasch IRT atamalari qat'iyan chiqarildi; `_stitch_ref/` Phase 4C va Phase 5 tozalashgacha saqlandi.
+
 ### 4.2. Phase 4A — Stitch UI 2.0 Design System, Landing, Student Workspace & 390px TMA (2026-12-07)
 - **Maqsad:** `_stitch_ref/` dizayn tizimi asosida Stitch UI 2.0 dizayn tokenlari, Dark/Light (`Academic Obsidian`/`Ivory`) rejimi, to'liq `UZ`/`RU`/`EN` lokalizatsiya, Landing, Student Dashboard, 5 fanli Test Katalogi, 5 holatli Rasch va mustaqil Ingliz tili (IELTS/CEFR) natija kartalari, Xatolar daftari/Leitner takrorlash hamda 390px Telegram Mini App interfeysini haqiqiy Phase 1–3 API'lariga ulab yakunlash.
 - **Bajarildi:**

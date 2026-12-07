@@ -514,6 +514,46 @@
 - Stitch UI 2.0 shared tokens (`stitch-ui-2.css`: `.st-card`, `.st-btn-3d`, `.st-pill`, `.st-chip-row`), `ScoringSummaryCard`, and `MistakeNotebookSection` are live and ready for reuse in **Phase 4B (Teacher Workspace, Exam Studio, Essay Grading, Gradebook Analytics & Fast Paster UI)** and **Phase 4C (Universal CBT 5.0 & Superadmin 6.0 UI)**.
 - Keep `_stitch_ref/` untouched through Phase 4B and Phase 4C until Phase 5 cleanup.
 
+---
+
+## Phase 4B: Teacher Workspace, Split-Screen Fast Paster, Smart Builder 3.0 & Analytics 3.0 UI
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Code Commit SHA:** `9cda5df582f4edb585701c961e22fd16544890b2` (`9cda5df`)
+- **Status:** **COMPLETE** (zero migrations; Python backend untouched; `_stitch_ref/` completely untouched)
+
+### Upgraded Views & Components
+
+1. **Split-Screen Fast Paster UI & File Converter Gate** — [FastPasterWorkbench.tsx](frontend/src/components/studio/FastPasterWorkbench.tsx), [fastPaster.ts](frontend/src/lib/fastPaster.ts), [SmartTestCreate.tsx](frontend/src/pages/SmartTestCreate.tsx), [TeacherAiConverter.tsx](frontend/src/pages/TeacherAiConverter.tsx), [testing.ts](frontend/src/lib/testing.ts)
+   - Implemented Split-Screen Paster wired to `POST /api/v1/teacher/studio/fast-paste/preview/`, `POST /api/v1/teacher/studio/format-chemistry/` (`H₂SO₄`, `Fe³⁺`, `→`, `⇌`), and embedded/full `Conversion` workflows (`quick`, `ocr`, `vision`, `auto` with per-page checkpoint progress and mandatory `review_confirmed` gate before `POST /api/v1/tests/conversion-jobs/<job_id>/handoff/`).
+   - Right pane displays validation status pills (`Tayyor` vs `Kalitsiz/Xato`), explicit missing/conflicting key banners without silent guessing, inline key assignment, and 1-click jump scrolling/focusing onto exact `question_index` and `field`.
+
+2. **Smart Builder 3.0 (All 5 Subjects + Zero-Friction Media)** — [TeacherStudioEditor.tsx](frontend/src/pages/TeacherStudioEditor.tsx), [BlockCard.tsx](frontend/src/components/studio/BlockCard.tsx), [QuestionBank.tsx](frontend/src/components/studio/QuestionBank.tsx), [StudentPreview.tsx](frontend/src/components/studio/StudentPreview.tsx), [LivePreviewModal.tsx](frontend/src/components/studio/LivePreviewModal.tsx), [TeacherStudio.tsx](frontend/src/pages/TeacherStudio.tsx), [RashBuilderPage.tsx](frontend/src/pages/RashBuilderPage.tsx), [studio.ts](frontend/src/lib/studio.ts), [studioBuilder.ts](frontend/src/lib/studioBuilder.ts)
+   - Added 5-subject template picker (`GET /api/v1/teacher/studio/templates/`) separating Uzbek, Chemistry, Biology, Law, and English authoring flows without forcing Uzbek essays on other subjects.
+   - Added `Ctrl+V` clipboard image upload (`POST /api/v1/teacher/studio/clipboard-image/`) on question/option cards with 5 MB / MIME guard, live preview & remove control, 1-click shared passage range linker (`.../link-passage/`), bulk editing (`.../bulk-edit/`), server duplicate/reorder (`.../duplicate-question/`, `.../reorder-questions/`), Question Bank topic filtering across all 5 subjects, 1-click diagnostic jump, and zero-leak Live Student Preview modal (`GET /api/v1/teacher/studio/tests/<test_id>/preview/`).
+
+3. **Teacher Dashboard, Groups & 2-Click Side-by-Side Essay Grading** — [TeacherDashboard.tsx](frontend/src/pages/TeacherDashboard.tsx), [Groups.tsx](frontend/src/pages/Groups.tsx), [EssayReviewDrawer.tsx](frontend/src/components/studio/EssayReviewDrawer.tsx), [EssayTeacherQueue.tsx](frontend/src/pages/EssayTeacherQueue.tsx), [api.ts](frontend/src/lib/api.ts)
+   - Aligned workspaces to Stitch UI 2.0 tokens (`.st-card`, `.st-btn-3d`, `.st-pill`, `.st-chip-row`) across desktop (`1440px`) and mobile (`390px`), added copyable `#GR-XXX` invite pills with instant localized copied confirmation and Telegram connection pills (`telegram_chat_id` / `telegram_chat_title`), wired stale weekly report auto-rebuild (`GET /api/v1/school/weekly-reports/<id>/?auto_rebuild=1`), and rebuilt `EssayReviewDrawer` as a side-by-side 2-click approve/finalize flow across IELTS/Multilevel/BMB/RASH rubrics.
+
+4. **Teacher Analytics 3.0 Matrix, Honest Metrics & Safe Exports** — [analyticsPresentation.ts](frontend/src/lib/analyticsPresentation.ts), [ExamReport.tsx](frontend/src/components/studio/ExamReport.tsx), [TeacherGradebook.tsx](frontend/src/pages/TeacherGradebook.tsx), [TeacherStudioResults.tsx](frontend/src/pages/TeacherStudioResults.tsx), [Analytics.tsx](frontend/src/pages/Analytics.tsx), [studio.css](frontend/src/styles/studio.css), [translations.json](frontend/src/i18n/translations.json)
+   - Built interactive Student × Question Matrix (`correct`, `partial_multipart`, `incorrect`, `unanswered`) with topic/support filters, `difficulty_p`/`difficulty_label` drill-down popovers, per-student attempt drill-downs, pending grading drawer shortcuts, 1-click CSV/XLSX/PDF exports, strict removal of Rasch metrics/badges on English exams (`is_english=true` shows IELTS Band/CEFR/skill averages only), honest `scoring_state` badges for non-English exams, and 176 new symmetric `UZ`/`RU`/`EN` plain-string keys (`5,158` keys per language).
+
+### Verified Phase 4B Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`56 passed, 0 failed`** across 8 suites (includes new [phase4b-teacher-workspace.test.ts](frontend/tests/phase4b-teacher-workspace.test.ts) verifying Fast Paster diagnostic jumps, conflict/missing key guards, clipboard media rules, 5-subject topics, strict English Rasch isolation, and `UZ`/`RU`/`EN` plain-string parity).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **`Found 0 warnings and 0 errors. Finished in 3.0s on 239 files`**
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `2.50s`**.
+- **Stitch Reference Preservation Check:**
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` untouched).
+
+### Readiness Handoff for Phase 4C (Universal CBT 5.0 Exam Player & Superadmin `/panel` UI)
+- Teacher Fast Paster, Smart Builder 3.0, Teacher Dashboard, Groups, 2-click Essay Grading Drawer, and Analytics 3.0 Matrix/Exports are live and verified on `feat/rash-2-0-production-excellence`.
+- Ready for **Phase 4C** in a dedicated fresh chat: Universal CBT 5.0 Exam Player (`TakeTest`, `CdExamInterface`, English Reading/Writing/Listening/Speaking/Rasch player flows) + Superadmin `/panel` UI (`PanelDashboard`, `PanelRashAdmin`, `PanelTests`, `PanelUsers`, `PanelBilling`), keeping `_stitch_ref/` untouched until Phase 5 cleanup.
+
+
 
 
 
