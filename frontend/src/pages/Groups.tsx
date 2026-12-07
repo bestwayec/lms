@@ -9,6 +9,7 @@ import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from
 import { useAuth } from '../auth/authState';
 import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
+import { Check, Copy } from 'lucide-react';
 import type {
   GroupMember,
   GroupMembershipHistoryItem,
@@ -98,6 +99,16 @@ export default function Groups() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lifecycleBusyId, setLifecycleBusyId] = useState<number | null>(null);
+  const [copiedCodeGroupId, setCopiedCodeGroupId] = useState<number | null>(null);
+
+  const copyGroupCodePill = (groupId: number, rawCode: string) => {
+    const clean = rawCode.startsWith('#') ? rawCode : `#${rawCode}`;
+    void navigator.clipboard.writeText(clean);
+    setCopiedCodeGroupId(groupId);
+    window.setTimeout(() => {
+      setCopiedCodeGroupId((prev) => (prev === groupId ? null : prev));
+    }, 2000);
+  };
   const [broadcastingId, setBroadcastingId] = useState<number | null>(null);
 
   const handleBroadcastVedomost = async (group: SchoolGroup) => {
@@ -639,7 +650,7 @@ export default function Groups() {
             const isLoadingAnalytics = analyticsLoading === g.id;
 
             return (
-              <div key={g.id} className="card group-workspace__card">
+              <div key={g.id} className="st-card group-workspace__card">
                 {isEditing ? (
                   <form onSubmit={saveEdit} className="form">
                     <label>
@@ -665,13 +676,40 @@ export default function Groups() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
                         <strong style={{ fontSize: '1.05rem' }}>{g.name}</strong>
                         {g.status === 'archived' && (
-                          <span className="badge" style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
-                            Arxivlangan
+                          <span className="st-pill">
+                            {t('pt_status_archived', 'Arxivlangan')}
                           </span>
                         )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {g.telegram_chat_id && <span className="badge green">Telegram</span>}
+                        {(() => {
+                          const rawInvite = g.invite_code || g.group_code || `GR-${g.id}`;
+                          const inviteTag = rawInvite.startsWith('#') ? rawInvite : `#${rawInvite}`;
+                          const copied = copiedCodeGroupId === g.id;
+                          return (
+                            <button
+                              type="button"
+                              className={`st-pill ${copied ? 'st-pill--emerald' : 'st-pill--gold'} st-copy-pill`}
+                              onClick={() => copyGroupCodePill(g.id, inviteTag)}
+                              title={t('td_copy_invite_hint', 'Taklif kodini nusxalash')}
+                            >
+                              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                              <span>{copied ? t('td_copied_pill', 'Nusxalandi!') : inviteTag}</span>
+                            </button>
+                          );
+                        })()}
+                        <button
+                          type="button"
+                          className={`st-pill ${g.telegram_chat_id ? 'st-pill--emerald' : 'st-pill--amber'}`}
+                          onClick={() => {
+                            if (!open) navigate(`${overview}/manage/${g.id}`);
+                            setGroupTabs((prev) => ({ ...prev, [g.id]: 'telegram' }));
+                          }}
+                        >
+                          {g.telegram_chat_id
+                            ? `Telegram: ${g.telegram_chat_title || t('td_tg_linked', 'Ulangan')}`
+                            : t('td_tg_not_linked', 'Telegram ulanmagan')}
+                        </button>
                       </div>
                     </div>
                     <p className="muted small">
@@ -771,17 +809,17 @@ export default function Groups() {
                 {/* Detail — Tabs for Members, History, Attendance and Analytics */}
                 {open && !isEditing && (
                   <div style={{ marginTop: 14, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 12 }}>
-                    <div className="group-workspace__tabs">
+                    <div className="group-workspace__tabs st-chip-row">
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'members' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'members' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'members' }))}
                       >
                         {t('grp_members')} ({students.length})
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'history' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'history' ? 'is-active' : ''}`}
                         onClick={() => {
                           setGroupTabs((prev) => ({ ...prev, [g.id]: 'history' }));
                           if (!historyData[g.id]) void loadHistory(g.id);
@@ -791,14 +829,14 @@ export default function Groups() {
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'attendance' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'attendance' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'attendance' }))}
                       >
                         {t('attendance', 'Attendance')}
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'analytics' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'analytics' ? 'is-active' : ''}`}
                         onClick={() => {
                           setGroupTabs((prev) => ({ ...prev, [g.id]: 'analytics' }));
                           if (!analyticsData[g.id]) void loadAnalytics(g.id);
@@ -806,10 +844,10 @@ export default function Groups() {
                       >
                         {t('analytics')}
                       </button>
-                      <button type="button" className={`btn sm ${tab === 'telegram' ? 'primary' : 'ghost'}`}
+                      <button type="button" className={`st-chip ${tab === 'telegram' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: 'telegram' }))}>Telegram</button>
                       {(['tests', 'lessons', 'assignments', 'reports', 'settings'] as const).map((item) => (
-                        <button key={item} type="button" className={`btn sm ${tab === item ? 'primary' : 'ghost'}`}
+                        <button key={item} type="button" className={`st-chip ${tab === item ? 'is-active' : ''}`}
                           aria-pressed={tab === item} onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: item }))}>
                           {t(`group_workspace_${item}`, item.charAt(0).toUpperCase() + item.slice(1))}
                         </button>

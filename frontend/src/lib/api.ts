@@ -2644,6 +2644,10 @@ export interface WeeklyReportRow {
   student_name?: string;
   period_label: string;
   version: number;
+  is_current?: boolean;
+  is_stale?: boolean;
+  stale_reason?: string;
+  status?: string;
   generated_at: string;
   text: string;
   summary: Record<string, unknown>;
@@ -2743,6 +2747,20 @@ export const School = {
     }),
   weeklyReports: () =>
     api<{ count: number; results: WeeklyReportRow[] }>('/api/v1/school/weekly-reports/'),
+  weeklyReportDetail: (reportId: number | string, autoRebuild = true) =>
+    api<WeeklyReportRow & { deliveries?: Array<Record<string, unknown>>; history?: Array<Record<string, unknown>> }>(
+      `/api/v1/school/weekly-reports/${reportId}/${autoRebuild ? '?auto_rebuild=1' : ''}`,
+    ),
+  regenerateWeeklyReport: (reportId: number | string, reason: string) =>
+    api<{ report: WeeklyReportRow; superseded_id: number }>(`/api/v1/school/weekly-reports/${reportId}/regenerate/`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  rebuildStaleWeeklyReports: (limit = 50, reason = 'Rebuilt stale weekly reports from dashboard') =>
+    api<{ rebuilt: number; scanned: number }>('/api/v1/school/weekly-reports/rebuild-stale/', {
+      method: 'POST',
+      body: JSON.stringify({ limit, reason }),
+    }),
   myWeeklyReports: () =>
     api<{ count: number; results: WeeklyReportRow[] }>('/api/v1/billing/weekly-reports/'),
   groups: () => api<Record<string, unknown>[]>('/api/v1/school/groups/'),

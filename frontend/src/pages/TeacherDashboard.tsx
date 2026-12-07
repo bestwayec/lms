@@ -26,10 +26,14 @@ import {
   CheckSquare,
   Trash2,
   BookOpen,
+  Copy,
+  Check,
+  RefreshCw,
 } from 'lucide-react';
 import ClassroomQrModal from '../components/ClassroomQrModal';
 import TeacherHomeworkWizard from '../components/TeacherHomeworkWizard';
 import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
+import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
 import type {
   AnalyticsData,
   EssayBoard,
@@ -52,6 +56,9 @@ export default function TeacherDashboard() {
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [weeklyReports, setWeeklyReports] = useState<WeeklyReportRow[]>([]);
+  const [rebuildingReportId, setRebuildingReportId] = useState<number | null>(null);
+  const [copiedGroupId, setCopiedGroupId] = useState<number | null>(null);
+  const [drawerEssayId, setDrawerEssayId] = useState<number | null>(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -259,28 +266,55 @@ export default function TeacherDashboard() {
     document.body.removeChild(link);
   };
 
+  const copyGroupCode = (groupId: number, rawCode: string) => {
+    const clean = rawCode.startsWith('#') ? rawCode : `#${rawCode}`;
+    void navigator.clipboard.writeText(clean);
+    setCopiedGroupId(groupId);
+    window.setTimeout(() => {
+      setCopiedGroupId((prev) => (prev === groupId ? null : prev));
+    }, 2000);
+  };
+
+  const handleRebuildWeeklyReport = async (reportId: number) => {
+    setRebuildingReportId(reportId);
+    try {
+      const fresh = await School.weeklyReportDetail(reportId, true);
+      setWeeklyReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, ...fresh } : r)));
+    } catch (e2) {
+      setErr(errMessage(e2));
+    } finally {
+      setRebuildingReportId(null);
+    }
+  };
+
   if (loading && !err) return <p className="muted" role="status" aria-live="polite">{t('loading')}</p>;
 
   return (
-    <div className="gx-teacher-page">
-      <header className="gx-page-header">
-        <h1>{t('teacher_dashboard')}</h1>
+    <div className="gx-teacher-page st-teacher-page">
+      <header className="gx-page-header st-card" style={{ padding: '16px 20px', marginBottom: 16 }}>
+        <div>
+          <span className="st-pill st-pill--indigo" style={{ marginBottom: 6 }}>
+            {t('td_workspace_badge', 'Ustoz Ishchi Maydoni')}
+          </span>
+          <h1 style={{ margin: 0 }}>{t('teacher_dashboard')}</h1>
+        </div>
         <div className="gx-page-actions">
-          <Link className="btn" to="/groups"><UsersIcon size={16} /> {t('my_classrooms')}</Link>
-          <Link className="btn primary" to="/teacher/studio/new"><PlusCircle size={16} /> {t('create_smart_test')}</Link>
+          <Link className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" to="/groups"><UsersIcon size={16} /> {t('my_classrooms')}</Link>
+          <Link className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm" to="/tests/create">⚡ {t('fp_quick_nav_btn')}</Link>
+          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/teacher/studio/new"><PlusCircle size={16} /> {t('create_smart_test')}</Link>
         </div>
       </header>
       {err && <p className="error" role="alert">{err}</p>}
 
-      <nav className="gx-mode-nav" aria-label={t('teacher_dashboard')}>
-        <button type="button" className="btn ghost" aria-pressed={activeMode === 'converter'} onClick={() => setTab('converter')}>
-          <Sparkles size={16} /> {t('next92_teacher_tools')}
+      <nav className="gx-mode-nav st-chip-row" aria-label={t('teacher_dashboard')} style={{ marginBottom: 18 }}>
+        <button type="button" className={`st-chip ${activeMode === 'converter' ? 'is-active' : ''}`} aria-pressed={activeMode === 'converter'} onClick={() => setTab('converter')}>
+          <Sparkles size={15} /> {t('next92_teacher_tools')}
         </button>
-        <button type="button" className="btn ghost" aria-pressed={activeMode === 'live'} onClick={() => setTab('live')}>
-          <Radio size={16} /> {t('next92_live_board')}
+        <button type="button" className={`st-chip ${activeMode === 'live' ? 'is-active' : ''}`} aria-pressed={activeMode === 'live'} onClick={() => setTab('live')}>
+          <Radio size={15} /> {t('next92_live_board')}
         </button>
-        <button type="button" className="btn ghost" aria-pressed={activeMode === 'vedomost'} onClick={() => setTab('vedomost')}>
-          <BookOpen size={16} /> {t('next92_gradebook')}
+        <button type="button" className={`st-chip ${activeMode === 'vedomost' ? 'is-active' : ''}`} aria-pressed={activeMode === 'vedomost'} onClick={() => setTab('vedomost')}>
+          <BookOpen size={15} /> {t('next92_gradebook')}
         </button>
       </nav>
 
@@ -672,13 +706,14 @@ export default function TeacherDashboard() {
 
       {/* 📬 TEKSHIRISH NAVBATI (Review Queue: Essays & Submissions) */}
       {data?.review_queue && data.review_queue.length > 0 && (
-        <section style={{ marginBottom: 26 }}>
+        <section className="st-card" style={{ marginBottom: 24, padding: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontSize: '1.25rem', fontWeight: 800 }}>
+            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontSize: '1.15rem', fontWeight: 800 }}>
               <BookOpen size={20} className="ico" />
-              <span>{t('td_review_queue')} ({data.review_queue_count ?? data.review_queue.length})</span>
+              <span>{t('td_review_queue')}</span>
+              <span className="st-pill st-pill--amber">{data.review_queue_count ?? data.review_queue.length}</span>
             </h2>
-            <Link to="/teacher/essays" className="btn sm" style={{ fontWeight: 700 }}>
+            <Link to="/teacher/essays" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
               {t('view_all')} ({data.review_queue_count ?? data.review_queue.length}) →
             </Link>
           </div>
@@ -687,10 +722,10 @@ export default function TeacherDashboard() {
               <thead>
                 <tr>
                   <th>{t('th_student')}</th>
-                  <th>Mavzu</th>
-                  <th>So&apos;zlar soni</th>
-                  <th>Topshirilgan vaqt</th>
-                  <th style={{ textAlign: 'right' }}>Amal</th>
+                  <th>{t('th_topic')}</th>
+                  <th>{t('td_word_count_col', 'So‘zlar')}</th>
+                  <th>{t('date')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('actions', 'Amal')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -698,16 +733,16 @@ export default function TeacherDashboard() {
                   <tr key={item.id}>
                     <td><strong>{item.student_name}</strong></td>
                     <td>{item.topic_title}</td>
-                    <td>{item.word_count} so&apos;z</td>
+                    <td>{item.word_count} {t('essay_words')}</td>
                     <td className="muted small">{item.submitted_at ? item.submitted_at.slice(0, 16).replace('T', ' ') : '—'}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      <Link
-                        to={`/teacher/essays/${item.id}/review`}
-                        className="btn primary sm"
-                        style={{ padding: '4px 10px', fontWeight: 700 }}
+                    <td style={{ textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+                        onClick={() => setDrawerEssayId(item.id)}
                       >
                         {t('td_review_now')} →
-                      </Link>
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -720,92 +755,46 @@ export default function TeacherDashboard() {
       {/* 🌟 USTOZ BOSHQARUV PANELINING ASOSIY 2 TA FOKUSI */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '16px', marginBottom: '20px', marginTop: '16px' }}>
         {/* FOKUS 1: YANGI TEST YARATISH */}
-        <div
-          className="card"
-          style={{
-            margin: 0,
-            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.2) 100%)',
-            border: '1.5px solid rgba(245, 158, 11, 0.4)',
-            borderRadius: '16px',
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(245, 158, 11, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className="st-card st-focus-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 20 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <span style={{ fontSize: 24 }}>✨</span>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Yangi Test Yaratish</h2>
+              <span className="st-pill st-pill--gold">✨ {t('sb_badge_fast', 'Smart Authoring')}</span>
+              <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{t('td_focus_create_title', 'Yangi Test Yaratish')}</h2>
             </div>
             <p className="muted small" style={{ margin: '0 0 16px', lineHeight: 1.5 }}>
-              Qog&apos;oz/PDF rasmidan 1 soniyada AI yordamida test tuzing yoki Smart Konstruktorda erkin yarating.
+              {t('td_focus_create_desc', 'Qog‘oz/PDF dan AI bilan tez o‘tkazing, Word/Telegram matnini joylang yoki Smart Builder 3.0 da tuzing.')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Link
-              to="/teacher/ai-converter"
-              className="btn primary sm"
-              style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <span>✨</span> AI Vision Konvertor
+            <Link to="/tests/create" className="st-btn-3d st-btn-3d--amber st-btn-3d--sm">
+              ⚡ {t('fp_quick_nav_btn')}
             </Link>
-            <Link
-              to="/smart-create"
-              className="btn sm"
-              style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <span>🛠</span> Test Konstruktori
+            <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
+              ✨ {t('studio_ai_btn')}
+            </Link>
+            <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
+              🛠 {t('studio_new_test')}
             </Link>
           </div>
         </div>
 
         {/* FOKUS 2: GURUHLARIM NATIJASI (VEDOMOST) */}
-        <div
-          className="card"
-          style={{
-            margin: 0,
-            background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, rgba(2, 132, 199, 0.2))',
-            border: '1.5px solid rgba(14, 165, 233, 0.4)',
-            borderRadius: '16px',
-            padding: '20px',
-            boxShadow: '0 8px 24px rgba(14, 165, 233, 0.12)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className="st-card st-focus-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 20 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <span style={{ fontSize: 24 }}>📊</span>
-              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>Guruhlarim Natijasi (Vedomost)</h2>
+              <span className="st-pill st-pill--emerald">📊 {t('an3_badge', 'Analytics 3.0')}</span>
+              <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{t('td_focus_results_title', 'Guruhlarim Natijasi (Vedomost)')}</h2>
             </div>
             <p className="muted small" style={{ margin: '0 0 16px', lineHeight: 1.5 }}>
-              O&apos;quvchilar natijalari, BMB foizlari va interaktiv davomat jurnali (Vedomost).
+              {t('td_focus_results_desc', 'O‘quvchilar natijalari, savol matritsasi va interaktiv davomat jurnali.')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Link
-              to="/groups"
-              className="btn primary sm"
-              style={{
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                background: 'linear-gradient(135deg, #0ea5e9, #0284c7)',
-                borderColor: '#0284c7',
-              }}
-            >
-              <span>📊</span> Guruhlar Vedomosti
+            <Link to="/groups" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
+              📊 {t('my_classrooms')}
             </Link>
-            <Link
-              to="/tests"
-              className="btn sm"
-              style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              <span>📑</span> Testlar Ro&apos;yxati
+            <Link to="/teacher/studio" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+              📑 {t('studio_my_tests')}
             </Link>
           </div>
         </div>
@@ -1162,12 +1151,36 @@ export default function TeacherDashboard() {
       )}
 
       {weeklyReports.length > 0 && (
-        <section className="card" aria-label="Weekly reports">
+        <section className="st-card" aria-label="Weekly reports" style={{ marginBottom: 20 }}>
           <h2>📊 {t('weekly_group_reports_title')}</h2>
-          {weeklyReports.map((report) => <article key={report.id}>
-            <h3>{report.group_name} · {report.period_label} · v{report.version}</h3>
-            <p className="muted small">{report.text.replace(/\*/g, '')}</p>
-          </article>)}
+          <div style={{ display: 'grid', gap: 10 }}>
+            {weeklyReports.map((report) => (
+              <article key={report.id} className="st-card" style={{ padding: '12px 14px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong>{report.group_name} · {report.period_label} · v{report.version}</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {report.is_stale && (
+                      <>
+                        <span className="st-pill st-pill--amber" title={report.stale_reason || undefined}>
+                          {t('td_report_stale', 'Yangilanish talab qiladi')}
+                        </span>
+                        <button
+                          type="button"
+                          className="st-btn-3d st-btn-3d--amber st-btn-3d--sm"
+                          disabled={rebuildingReportId === report.id}
+                          onClick={() => void handleRebuildWeeklyReport(report.id)}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />{' '}
+                          {rebuildingReportId === report.id ? t('studio_saving') : t('td_rebuild_report', 'Qayta qurish')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <p className="muted small" style={{ marginTop: 6, marginBottom: 0 }}>{report.text.replace(/\*/g, '')}</p>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 
@@ -1216,39 +1229,55 @@ export default function TeacherDashboard() {
         <div className="grid">
           {groups.map((g) => {
             const memberCount = g.student_count ?? (g.students ?? []).length;
+            const inviteRaw = g.invite_code || g.group_code || `GR-${g.id}`;
+            const invitePillText = inviteRaw.startsWith('#') ? inviteRaw : `#${inviteRaw}`;
+            const isCopied = copiedGroupId === g.id;
+            const isTgLinked = Boolean(g.telegram_chat_id);
             const tgShareText = `📢 Hurmatli "${g.name}" guruhi o'quvchilari! Yangi topshiriq va testlar yuklandi. O'z natijangizni tekshirish uchun guruh sahifasiga kiring:`;
             const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(`https://grandec.uz/groups/${g.id}`)}&text=${encodeURIComponent(tgShareText)}`;
 
             return (
               <div
                 key={g.id}
-                className="card"
+                className="st-card st-card--interactive"
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  gap: 14,
-                  borderRadius: 16,
-                  border: '1px solid rgba(245, 158, 11, 0.25)',
-                  boxShadow: '0 4px 16px rgba(0,0,0,0.06)',
-                  padding: 20,
+                  gap: 12,
+                  padding: 18,
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-                    <strong style={{ fontSize: 16, color: 'var(--ink)' }}>{g.name}</strong>
-                    <span
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        background: 'rgba(59, 130, 246, 0.15)',
-                        color: 'var(--info-text)',
-                        fontSize: 11,
-                        fontWeight: 700,
-                      }}
-                    >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 8 }}>
+                    <strong style={{ fontSize: 16 }}>{g.name}</strong>
+                    <span className="st-pill st-pill--indigo">
                       {memberCount} {t('an_talaba_full')}
                     </span>
+                  </div>
+
+                  {/* Copyable #GR-XXX invite pill + Telegram status badge */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                    <button
+                      type="button"
+                      className={`st-pill ${isCopied ? 'st-pill--emerald' : 'st-pill--gold'} st-copy-pill`}
+                      onClick={() => copyGroupCode(g.id, invitePillText)}
+                      title={t('td_copy_invite_hint', 'Taklif kodini nusxalash')}
+                    >
+                      {isCopied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                      <span>{isCopied ? t('td_copied_pill', 'Nusxalandi!') : invitePillText}</span>
+                    </button>
+                    <Link
+                      to={`/groups/manage/${g.id}`}
+                      className={`st-pill ${isTgLinked ? 'st-pill--emerald' : 'st-pill--amber'}`}
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <span>
+                        {isTgLinked
+                          ? `Telegram: ${g.telegram_chat_title || t('td_tg_linked', 'Ulangan')}`
+                          : t('td_tg_not_linked', 'Telegram ulanmagan')}
+                      </span>
+                    </Link>
                   </div>
 
                   {g.description ? <p className="muted small" style={{ margin: '0 0 10px' }}>{g.description}</p> : null}
@@ -1576,6 +1605,16 @@ export default function TeacherDashboard() {
         groups={groups}
         initialGroupId={hwGroupId}
       />
+
+      {drawerEssayId !== null && (
+        <EssayReviewDrawer
+          submissionId={drawerEssayId}
+          onClose={() => setDrawerEssayId(null)}
+          onSaved={() => {
+            refreshOverview();
+          }}
+        />
+      )}
     </div>
   );
 }

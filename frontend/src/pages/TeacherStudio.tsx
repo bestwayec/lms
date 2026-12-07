@@ -118,23 +118,29 @@ export default function TeacherStudio() {
   const draftCount = tests?.filter((t) => t.status === 'draft').length ?? 0;
 
   return (
-    <div className="studio-page">
-      <header className="studio-hub__head">
+    <div className="studio-page st-studio-page">
+      <header className="studio-hub__head st-card" style={{ padding: '18px 20px', marginBottom: 16 }}>
         <div>
+          <span className="st-pill st-pill--indigo" style={{ marginBottom: 6 }}>
+            {t('sb_hub_badge', 'Smart Builder 3.0 & Test Bank')}
+          </span>
           <h1 className="studio-h1">{t('studio_title', 'Ustoz Test Banki & Studiyasi')}</h1>
           <p className="muted">{t('studio_subtitle', 'Savollar tuzing, import qiling, guruhga biriktiring va natijalarni tahlil qiling')}</p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link to="/teacher/rash" className="btn secondary">
+        <div className="st-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/tests/create" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+            ⚡ {t('fp_quick_nav_btn', 'Tezkor kiritish')}
+          </Link>
+          <Link to="/teacher/rash" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
             {t('rash_workspace_open', 'RASH Kabineti')}
           </Link>
-          <Link to="/teacher/rash-builder" className="btn secondary">
-            {t('rash_builder_open', 'Smart RASH Builder 2.0')}
+          <Link to="/teacher/rash-builder" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+            {t('rash_builder_open', 'RASH 44/49')}
           </Link>
-          <Link to="/teacher/ai-converter" className="btn secondary">
+          <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
             ✨ {t('studio_ai_btn', 'AI Konvertor')}
           </Link>
-          <Link to="/teacher/studio/new" className="btn primary">
+          <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
             <Plus size={16} aria-hidden="true" /> {t('studio_new_test')}
           </Link>
         </div>
@@ -151,37 +157,37 @@ export default function TeacherStudio() {
         </div>
       )}
 
-      {rashLibrary.length > 0 && <section className="card" style={{ marginBottom: 16 }}>
+      {rashLibrary.length > 0 && <section className="st-card" style={{ marginBottom: 16 }}>
         <h2>{t('rash_premium_library')}</h2>
         <ul className="studio-assigned">
           {rashLibrary.map((entry) => <li key={entry.id}>
             <strong>{entry.title}</strong>
             <div className="error-boundary-actions">
-              <button type="button" className="btn sm primary" onClick={() => setAssignFor({ ...entry, rash: true })}>
+              <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setAssignFor({ ...entry, rash: true })}>
                 {t('studio_assign')}
               </button>
-              {!!entry.assignments.length && <Link className="btn sm" to={`/tests/${entry.id}/gradebook`}>{t('studio_results')}</Link>}
+              {!!entry.assignments.length && <Link className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" to={`/tests/${entry.id}/gradebook`}>{t('studio_results')}</Link>}
             </div>
           </li>)}
         </ul>
       </section>}
 
       {/* Test Bank Filter & Search Controls */}
-      <section className="card studio-bank-bar" style={{ padding: '12px 16px', marginBottom: 16 }}>
+      <section className="st-card studio-bank-bar" style={{ padding: '12px 16px', marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1, minWidth: 220 }}>
-            <div style={{ position: 'relative', width: '100%', maxWidth: 360 }}>
-              <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} aria-hidden="true" />
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1, minWidth: 220, flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: 360 }}>
+              <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--st-text-muted)' }} aria-hidden="true" />
               <input
                 type="search"
-                style={{ width: '100%', paddingLeft: 32, paddingRight: 10, height: 36, borderRadius: 6, border: '1px solid var(--border)' }}
+                style={{ width: '100%', paddingLeft: 32, paddingRight: 10, height: 36, borderRadius: 10, border: '1px solid var(--st-border)' }}
                 placeholder={t('studio_search_ph', 'Test nomi yoki kod bo‘yicha qidirish...')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <select
-              style={{ height: 36, borderRadius: 6, border: '1px solid var(--border)', padding: '0 8px', fontSize: '0.9rem' }}
+              style={{ height: 36, borderRadius: 10, border: '1px solid var(--st-border)', padding: '0 8px', fontSize: '0.9rem' }}
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
               aria-label={t('filter_by_subject', 'Fan bo‘yicha filter')}
@@ -194,7 +200,7 @@ export default function TeacherStudio() {
               ))}
             </select>
             <select
-              style={{ height: 36, borderRadius: 6, border: '1px solid var(--border)', padding: '0 8px', fontSize: '0.9rem' }}
+              style={{ height: 36, borderRadius: 10, border: '1px solid var(--st-border)', padding: '0 8px', fontSize: '0.9rem' }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               aria-label={t('filter_by_category', 'Kategoriya bo‘yicha filter')}
@@ -208,34 +214,34 @@ export default function TeacherStudio() {
             </select>
           </div>
 
-          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="st-chip-row" style={{ alignItems: 'center' }}>
             <button
               type="button"
-              className={`btn sm ${statusTab === 'all' ? 'primary' : 'ghost'}`}
+              className={`st-chip ${statusTab === 'all' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('all')}
             >
               {t('all', 'Barchasi')} ({totalCount})
             </button>
             <button
               type="button"
-              className={`btn sm ${statusTab === 'published' ? 'primary' : 'ghost'}`}
+              className={`st-chip ${statusTab === 'published' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('published')}
             >
-              🟢 {t('studio_status_published', 'Nashr qilingan')} ({publishedCount})
+              ● {t('studio_status_published', 'Nashr qilingan')} ({publishedCount})
             </button>
             <button
               type="button"
-              className={`btn sm ${statusTab === 'draft' ? 'primary' : 'ghost'}`}
+              className={`st-chip ${statusTab === 'draft' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('draft')}
             >
-              📝 {t('studio_status_draft', 'Qoralama')} ({draftCount})
+              ✎ {t('studio_status_draft', 'Qoralama')} ({draftCount})
             </button>
           </div>
         </div>
       </section>
 
       <div className="studio-hub">
-        <section className="card studio-hub__tests" aria-labelledby="studio-my-tests">
+        <section className="st-card studio-hub__tests" aria-labelledby="studio-my-tests">
           <h2 id="studio-my-tests">{t('studio_my_tests', 'Mening testlarim')}</h2>
           {tests === null ? (
             <div className="studio-skeleton" role="status" aria-label={t('loading')} />
@@ -243,10 +249,10 @@ export default function TeacherStudio() {
             <div className="studio-empty">
               <p>{t('studio_no_tests', 'Hozircha testlar mavjud emas')}</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <Link to="/teacher/ai-converter" className="btn primary sm">
-                  ✨ AI Konvertor
+                <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
+                  ✨ {t('studio_ai_btn')}
                 </Link>
-                <Link to="/teacher/studio/new" className="btn secondary sm">
+                <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
                   {t('studio_new_test')}
                 </Link>
               </div>
@@ -254,7 +260,7 @@ export default function TeacherStudio() {
           ) : (
             <ul className="studio-list">
               {tests.map((test) => (
-                <li key={test.id} className="studio-list__item" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+                <li key={test.id} className="studio-list__item st-card--interactive" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, padding: '12px 14px', borderRadius: 12 }}>
                   <div className="studio-list__main" style={{ flex: '1 1 280px' }}>
                     <strong>{test.title}</strong>
                     <div className="muted small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
@@ -347,7 +353,7 @@ export default function TeacherStudio() {
         </section>
 
         {reviewer && (
-          <section className="card studio-hub__essays" aria-labelledby="studio-essays-h">
+          <section className="st-card studio-hub__essays" aria-labelledby="studio-essays-h">
             <h2 id="studio-essays-h">{t('studio_essays_waiting', 'Tekshirish kutilayotgan esselar')}</h2>
             {essays === null ? (
               <div className="studio-skeleton" role="status" aria-label={t('loading')} />
@@ -364,7 +370,7 @@ export default function TeacherStudio() {
                         {e.teacher_review_requested && ` · ${t('tr_requested', 'O‘quvchi so‘ragan')}`}
                       </span>
                     </div>
-                    <button type="button" className="btn sm primary" onClick={() => setReviewId(e.id)}>
+                    <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setReviewId(e.id)}>
                       {t('studio_quick_review', 'Tekshirish')}
                     </button>
                   </li>

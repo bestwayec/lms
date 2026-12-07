@@ -3,18 +3,23 @@
  * (apps/tests/views_studio.py). Block shapes mirror apps/tests/studio_service.py.
  */
 import { api } from './api';
-import type { BankItem } from './studioBuilder';
+import {
+  STUDIO_SUBJECTS,
+  TOPICS_BY_SUBJECT,
+  type BankItem,
+  type StudioSubject,
+} from './studioBuilder';
 
-export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short' | 'written';
+export { STUDIO_SUBJECTS, TOPICS_BY_SUBJECT, type StudioSubject };
+
+export type BlockType = 'mcq' | 'tfng' | 'matching' | 'gap' | 'short' | 'multipart' | 'written';
 export type SectionCode = 'GENERAL' | 'READING' | 'LISTENING';
 
-export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short', 'written'];
+export const BLOCK_TYPES: BlockType[] = ['mcq', 'tfng', 'matching', 'gap', 'short', 'multipart', 'written'];
 export const SECTION_CODES: SectionCode[] = ['GENERAL', 'READING', 'LISTENING'];
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const TF_LABELS = ['TRUE', 'FALSE', 'NOT GIVEN'];
 export const YN_LABELS = ['YES', 'NO', 'NOT GIVEN'];
-export const STUDIO_SUBJECTS = ['uzbek', 'english', 'biology', 'chemistry', 'law'] as const;
-
 export function toggleCorrectChoice(answer: string, choice: string): string {
   const selected = new Set(answer.split(',').filter(Boolean));
   if (selected.has(choice)) selected.delete(choice);
@@ -22,7 +27,13 @@ export function toggleCorrectChoice(answer: string, choice: string): string {
   return [...selected].sort().join(',');
 }
 
+export interface StudioQuestionTable {
+  headers: string[];
+  rows: string[][];
+}
+
 export interface StudioQuestion {
+  id?: number;
   source_number?: number;
   source_page?: number;
   source_document?: number;
@@ -33,6 +44,14 @@ export interface StudioQuestion {
   multiple_answers?: boolean;
   points?: number;
   explanation?: string;
+  topic?: string;
+  image_path?: string;
+  image_url?: string;
+  option_images?: string[];
+  option_image_urls?: string[];
+  table?: StudioQuestionTable;
+  subparts?: string[];
+  answers?: string[];
   /** Written block only: word-count guidance shown to the student (0 = none). */
   min_words?: number;
   max_words?: number;
@@ -40,41 +59,24 @@ export interface StudioQuestion {
   slide?: number;
 }
 
-/** Ona tili & Adabiyot topics — codes match apps.tests.studio_service.TOPICS_BY_SUBJECT. */
-export const TOPICS_BY_SUBJECT: Record<string, readonly string[]> = {
-  uzbek: [
-    'fonetika',
-    'leksikologiya',
-    'morfologiya',
-    'sintaksis',
-    'imlo',
-    'punktuatsiya',
-    'uslubiyat',
-    'matn_tahlili',
-    'adabiyot',
-    'milliy_sertifikat',
-    'sheriy_tahlil',
-    'grammatika',
-    'yozma_nutq',
-    'aralash',
-  ],
-};
-
 export interface StudioBlock {
   /** Client-only key for React lists; ignored by the API. */
   key?: string;
   type: BlockType;
   section: SectionCode;
   title: string;
-  /** Ona tili topic code (fonetika, imlo, …); '' when untagged. */
+  /** Subject topic code; '' when untagged. */
   topic?: string;
   instructions: string;
   passage: string;
+  stimulus_ref?: string;
   gap_text: string;
   options: string[];
   questions: StudioQuestion[];
   audio_path?: string;
   audio_url?: string;
+  audio_play_limit?: number;
+  transcript?: string;
   image_path?: string;
   image_url?: string;
 }
@@ -139,10 +141,131 @@ export interface StudioLinks {
   web_path: string;
 }
 
+export interface ValidationDiagnosticIssue {
+  error_code: string;
+  code: string;
+  severity: 'error' | 'warning' | string;
+  field: string;
+  message: string;
+  block_index: number;
+  question_index: number | null;
+  item_index: number | null;
+  question_number: number | null;
+  question_id: number | null;
+  option_index: number | null;
+}
+
+export interface ValidationDiagnostics {
+  total_questions: number;
+  ready_count: number;
+  issue_count: number;
+  blocking_issue_count: number;
+  warning_count: number;
+  ready_to_publish: boolean;
+  issues: ValidationDiagnosticIssue[];
+}
+
+export interface FastPasteKeyReconciliation {
+  provided: boolean;
+  supplied_count: number;
+  matched_count: number;
+  missing_questions: number[];
+  conflicting_questions: number[];
+  unmatched_keys: number[];
+  invalid_key_options: number[];
+  invalid_entries: string[];
+  russian_order: boolean;
+}
+
+export interface FastPastePreviewResult {
+  blocks: StudioBlock[];
+  subject: string;
+  warnings: { code: string; number?: number; line?: number }[];
+  diagnostics: ValidationDiagnostics;
+  ready_count: number;
+  issue_count: number;
+  key_reconciliation: FastPasteKeyReconciliation;
+  chemistry_formatting: { applied: boolean; replacements: number };
+  stats: {
+    total_questions: number;
+    ready_count: number;
+    issue_count: number;
+    detected_answers: number;
+    elapsed_ms: number;
+    ai_used: boolean;
+  };
+}
+
+export interface StudioTemplateDefinition {
+  id: string;
+  name: string;
+  subject: string;
+  time_limit_minutes: number;
+  blocks: StudioBlock[];
+}
+
+export interface StudioTemplatesResponse {
+  subject?: string;
+  subjects?: string[];
+  topics?: string[];
+  topics_by_subject?: Record<string, string[]>;
+  templates: StudioTemplateDefinition[];
+}
+
+export interface ClipboardImageResult {
+  path: string;
+  url: string;
+  mime: string;
+  width: number;
+  height: number;
+  size: number;
+}
+
+export interface LinkPassageResult {
+  passage_id: number | null;
+  stimulus_ref: string;
+  title: string;
+  linked_question_ids: number[];
+  linked_numbers: number[];
+  passage_count: number;
+  content_version: number;
+}
+
+export interface LivePreviewQuestion {
+  id: number;
+  text: string;
+  question_type: string;
+  points: number;
+  order?: number;
+  config?: Record<string, unknown>;
+  choices?: { id: number; text: string; position?: number }[];
+  gap_blanks?: { id: number; position: number }[];
+  matching_prompts?: { id: number; text: string; position?: number }[];
+  matching_options?: { id: number; text: string; position?: number }[];
+  reading_passage?: number | null;
+  section?: { id: number; name: string; code: string } | null;
+  group?: { id: number; title: string; instructions: string; image?: string | null; options_label?: string } | null;
+}
+
+export interface LiveStudentPreviewResponse {
+  test: StudioTestSummary;
+  passages: {
+    id: number;
+    title: string;
+    content: string;
+    stimulus_ref: string;
+    section_id: number | null;
+  }[];
+  questions: LivePreviewQuestion[];
+  question_count: number;
+  diagnostics: ValidationDiagnostics;
+}
+
 export interface StudioDetail {
   test: StudioTestSummary;
   blocks: StudioBlock[];
   issues: StudioIssue[];
+  diagnostics?: ValidationDiagnostics;
   assignments: StudioAssignment[];
   links: StudioLinks;
 }
@@ -264,7 +387,10 @@ const BASE = '/api/v1/teacher/studio';
 
 /** Drop client-only fields before sending. */
 function clean(blocks: StudioBlock[]): StudioBlock[] {
-  return blocks.map(({ key: _k, audio_url: _a, image_url: _i, ...rest }) => rest as StudioBlock);
+  return blocks.map(({ key: _k, audio_url: _a, image_url: _i, questions, ...rest }) => ({
+    ...rest,
+    questions: (questions || []).map(({ image_url: _qi, option_image_urls: _qoi, id: _qid, ...qRest }) => qRest),
+  })) as StudioBlock[];
 }
 
 export const StudioApi = {
@@ -309,6 +435,80 @@ export const StudioApi = {
     api.get<{ ready: boolean; issues: StudioIssue[] }>(`${BASE}/tests/${id}/readiness/`),
   validate: (blocks: StudioBlock[]) =>
     api.post<{ issues: StudioIssue[] }>(`${BASE}/validate/`, { blocks: clean(blocks) }),
+  validateDetailed: (blocks: StudioBlock[], subject = 'uzbek') =>
+    api.post<{
+      issues: StudioIssue[];
+      diagnostics: ValidationDiagnostics;
+      ready_count: number;
+      issue_count: number;
+      ready_to_publish: boolean;
+      subject: string;
+    }>(`${BASE}/validate/`, { blocks: clean(blocks), subject }),
+  fastPastePreview: (payload: {
+    text: string;
+    answer_key?: string;
+    subject?: string;
+    section?: SectionCode;
+    auto_format_chemistry?: boolean;
+  }) => api.post<FastPastePreviewResult>(`${BASE}/fast-paste/preview/`, payload),
+  formatChemistryText: (text: string) =>
+    api.post<{ text: string; replacements: number; changed: boolean }>(`${BASE}/format-chemistry/`, { text }),
+  formatChemistryBlocks: (blocks: StudioBlock[]) =>
+    api.post<{ blocks: StudioBlock[]; replacements: number }>(`${BASE}/format-chemistry/`, { blocks: clean(blocks) }),
+  uploadClipboardImage: (
+    file: File,
+    opts?: { test_id?: number; target?: 'question' | 'option' | 'block' },
+  ) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (opts?.test_id !== undefined) fd.append('test_id', String(opts.test_id));
+    if (opts?.target) fd.append('target', opts.target);
+    return api.post<ClipboardImageResult>(`${BASE}/clipboard-image/`, fd);
+  },
+  templates: (subject?: string) =>
+    api.get<StudioTemplatesResponse>(
+      `${BASE}/templates/${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`,
+    ),
+  linkPassage: (
+    id: number | string,
+    payload: {
+      title?: string;
+      passage: string;
+      question_numbers?: number[];
+      from_question?: number;
+      to_question?: number;
+      stimulus_ref?: string;
+      section?: SectionCode;
+    },
+  ) => api.post<LinkPassageResult>(`${BASE}/tests/${id}/link-passage/`, payload),
+  reorderQuestions: (id: number | string, order: number[]) =>
+    api.post<{ blocks: StudioBlock[]; content_version: number; question_count: number }>(
+      `${BASE}/tests/${id}/reorder-questions/`,
+      { order },
+    ),
+  duplicateQuestion: (id: number | string, question_number: number) =>
+    api.post<{ blocks: StudioBlock[]; duplicated_from: number; content_version: number; question_count: number }>(
+      `${BASE}/tests/${id}/duplicate-question/`,
+      { question_number },
+    ),
+  bulkEditQuestions: (
+    id: number | string,
+    payload: {
+      question_numbers: number[];
+      updates: {
+        points?: number;
+        topic?: string;
+        explanation?: string;
+        section?: SectionCode;
+        delete?: boolean;
+      };
+    },
+  ) =>
+    api.post<{ affected_count: number; deleted: boolean; blocks: StudioBlock[]; content_version: number }>(
+      `${BASE}/tests/${id}/bulk-edit/`,
+      payload,
+    ),
+  livePreview: (id: number | string) => api.get<LiveStudentPreviewResponse>(`${BASE}/tests/${id}/preview/`),
   create: (payload: TestPayload) =>
     api.post<StudioDetail>(`${BASE}/tests/`, { ...payload, blocks: clean(payload.blocks) }),
   update: (id: number | string, payload: TestPayload) =>
@@ -339,7 +539,7 @@ export const StudioApi = {
   },
   analysis: (id: number | string, groupId?: number | null) =>
     api.get<ItemAnalysis>(`${BASE}/tests/${id}/analysis/${groupId ? `?group=${groupId}` : ''}`),
-  bank: (params: { subject?: string; q?: string; type?: string; exclude_test?: number }) => {
+  bank: (params: { subject?: string; q?: string; type?: string; topic?: string; exclude_test?: number }) => {
     const sp = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
     return api<{ results: BankItem[] }>(`/api/v1/teacher/studio/bank/?${sp.toString()}`);
@@ -420,6 +620,7 @@ export function emptyBlock(type: BlockType, start: number, section: SectionCode 
     text: '',
     options: type === 'mcq' ? ['', '', ''] : [],
     answer: '',
+    ...(type === 'multipart' ? { subparts: ['', ''], answers: ['', ''] } : {}),
   });
   return {
     key: newKey(),
@@ -458,7 +659,13 @@ export function convertBlock(b: StudioBlock, type: BlockType): StudioBlock {
   const questions = (b.type === 'gap' ? gapQuestions(b.gap_text) : b.questions).map((q) => ({
     ...q,
     options: type === 'mcq' ? (q.options.length ? q.options : ['', '', '']) : [],
-    answer: type === 'short' ? q.answer : '',
+    answer: type === 'short' || type === 'multipart' ? q.answer : '',
+    ...(type === 'multipart'
+      ? {
+          subparts: q.subparts?.length === 2 ? q.subparts : ['a)', 'b)'],
+          answers: q.answers?.length === 2 ? q.answers : ['', ''],
+        }
+      : {}),
   }));
   return {
     ...b,

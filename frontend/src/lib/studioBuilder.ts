@@ -1,6 +1,72 @@
 /** Pure Smart Builder helpers (no API imports) for templates and the question bank. */
 import type { BlockType, SectionCode, StudioBlock, StudioQuestion } from './studio';
 
+export const STUDIO_SUBJECTS = ['uzbek', 'chemistry', 'biology', 'law', 'english'] as const;
+export type StudioSubject = (typeof STUDIO_SUBJECTS)[number];
+
+/** Subject topic codes matching apps.tests.studio_service.TOPICS_BY_SUBJECT across all 5 subjects. */
+export const TOPICS_BY_SUBJECT: Record<string, readonly string[]> = {
+  uzbek: [
+    'fonetika',
+    'leksikologiya',
+    'morfologiya',
+    'sintaksis',
+    'imlo',
+    'punktuatsiya',
+    'uslubiyat',
+    'matn_tahlili',
+    'adabiyot',
+    'sheriy_tahlil',
+    'grammatika',
+    'yozma_nutq',
+    'milliy_sertifikat',
+    'aralash',
+  ],
+  chemistry: [
+    'umumiy_kimyo',
+    'anorganik_kimyo',
+    'organik_kimyo',
+    'stexiometriya',
+    'eritmalar',
+    'kimyoviy_muvozanat',
+    'elektrokimyo',
+    'termokimyo',
+    'aralash',
+  ],
+  biology: [
+    'sitologiya',
+    'genetika',
+    'botanika',
+    'zoologiya',
+    'anatomiya',
+    'ekologiya',
+    'evolyutsiya',
+    'biokimyo',
+    'aralash',
+  ],
+  law: [
+    'konstitutsiyaviy_huquq',
+    'fuqarolik_huquqi',
+    'jinoyat_huquqi',
+    'mehnat_huquqi',
+    'mamuriy_huquq',
+    'oila_huquqi',
+    'davlat_nazariyasi',
+    'xalqaro_huquq',
+    'aralash',
+  ],
+  english: [
+    'reading',
+    'listening',
+    'writing',
+    'speaking',
+    'grammar',
+    'vocabulary',
+    'use_of_english',
+    'aralash',
+  ],
+};
+
 let seq = 0;
 const key = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`;
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, FileText, ScanText, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, FileText, FlaskConical, RefreshCw, ScanText, Upload } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
@@ -129,16 +129,29 @@ export default function TeacherAiConverter() {
     }
   }
 
-  async function openDraft(blocks: StudioBlock[]) {
+  async function openDraft(blocks: StudioBlock[], reviewConfirmed: boolean) {
     const preview = job?.output;
-    if (!preview || busy) return;
+    if (!preview || !job || busy || !reviewConfirmed) return;
     setBusy('draft');
     setError(undefined);
     try {
-      const { test } = await StudioApi.create({
-        title: preview.test_title, subject: preview.subject, time_limit_minutes: 60, assessment_category: category, blocks,
+      const currentReview = job.review ?? { revision: 0, based_on_retry: job.retries };
+      await Conversion.saveReview(
+        job.id,
+        currentReview.revision,
+        job.retries,
+        currentReview.based_on_retry,
+        blocks,
+        true,
+      );
+      const handoff = await Conversion.handoff(job.id, {
+        title: preview.test_title,
+        subject,
+        time_limit_minutes: 60,
+        assessment_category: category,
+        review_confirmed: true,
       });
-      navigate(`/teacher/studio/${test.id}/edit`);
+      navigate(`/teacher/studio/${handoff.test_id}/edit`);
     } catch (cause: unknown) {
       fail(cause);
     } finally {
@@ -146,12 +159,12 @@ export default function TeacherAiConverter() {
     }
   }
 
-  async function reprocess(sourceId: number, page: number) {
+  async function reprocess(sourceId: number, page: number, pageMode?: 'ocr' | 'vision' | 'auto') {
     if (!job || busy) return;
     setBusy('action');
     setError(undefined);
     try {
-      adopt(await Conversion.reprocess(job.id, sourceId, page));
+      adopt(await Conversion.reprocess(job.id, sourceId, page, pageMode));
     } catch (cause: unknown) {
       fail(cause);
     } finally {
@@ -167,7 +180,7 @@ export default function TeacherAiConverter() {
     </header>
     {error && <Alert tone="danger" onClose={() => setError(undefined)}>{error}</Alert>}
     <div className="gx-converter__grid">
-      <form className="gx-converter__card" onSubmit={convert} aria-busy={busy === 'import'}>
+      <form className="st-card gx-converter__card" onSubmit={convert} aria-busy={busy === 'import'}>
         <h2>{t('converter_document')}</h2>
         <div className={`gx-converter__file${dragging ? ' is-dragging' : ''}`}
           onDragOver={(event) => { event.preventDefault(); if (!disabled) setDragging(true); }}
@@ -210,19 +223,53 @@ export default function TeacherAiConverter() {
             </select>
           </label>
         </div>
-        <button type="submit" className="btn primary gx-converter__action" disabled={disabled || reviewPending || (!files.length && !text.trim())}>
+        <button type="submit" className="st-btn-3d st-btn-3d--emerald gx-converter__action" disabled={disabled || reviewPending || (!files.length && !text.trim())}>
           <ScanText size={17} aria-hidden /> {busy === 'import' ? t('converter_processing') : t('converter_import')}
         </button>
       </form>
-      <aside className="gx-converter__card">
+      <aside className="st-card gx-converter__card">
         <h2>{t('next10_job_history')}</h2>
         {job && <div className="gx-converter__job">
-          <p role="status">
-            {t(`next10_job_${job.status}`)} · {job.completed_sources}/{job.total_sources}
-          </p>
-          <progress value={job.completed_sources} max={job.total_sources} aria-label={t('next10_source_progress')} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <p role="status">
+              {t(`next10_job_${job.status}`)} · {job.completed_sources}/{job.total_sources}
+            </p>
+            <span className="st-pill st-pill--indigo st-font-mono">
+              {job.progress_percent ?? Math.round((job.completed_sources / Math.max(1, job.total_sources)) * 100)}%
+            </span>
+          </div>
+          <progress value={job.progress_percent ?? job.completed_sources} max={job.progress_percent !== undefined ? 100 : job.total_sources} aria-label={t('next10_source_progress')} />
           {job.sources?.filter((source) => source.total_pages > 0).map((source) => <div key={source.id}>
             <p>{source.filename} · {source.completed_pages}/{source.total_pages} {t('next10_pages_checkpointed')}</p>
+            {source.pages && source.pages.length > 0 && (
+              <div className="st-converter-box__pages" style={{ marginTop: 6 }}>
+                {source.pages.map((pg) => (
+                  <span
+                    key={pg.page}
+                    className={`st-pill ${
+                      pg.status === 'failed'
+                        ? 'st-pill--danger'
+                        : pg.status === 'complete'
+                        ? 'st-pill--emerald'
+                        : 'st-pill--amber'
+                    }`}
+                  >
+                    {pg.page}: {pg.status || (pg.ocr ? 'ocr' : 'ok')}
+                    {source.can_reprocess && job.retries < 2 && (pg.status === 'failed' || pg.status === 'complete') && (
+                      <button
+                        type="button"
+                        className="st-converter-box__retry"
+                        disabled={Boolean(busy)}
+                        title={t('next10_reprocess_page')}
+                        onClick={() => void reprocess(source.id, pg.page, 'ocr')}
+                      >
+                        <RefreshCw size={11} aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
             {job.status === 'failed' && source.pending_page && <p>
               {t('next10_next_page_on_retry')} {source.pending_page}
             </p>}
@@ -246,7 +293,8 @@ export default function TeacherAiConverter() {
 }
 
 function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: {
-  job: ConversionJob; busy: boolean; onDraft: (blocks: StudioBlock[]) => void; onReprocess: (sourceId: number, page: number) => void;
+  job: ConversionJob; busy: boolean; onDraft: (blocks: StudioBlock[], reviewConfirmed: boolean) => void;
+  onReprocess: (sourceId: number, page: number, pageMode?: 'ocr' | 'vision' | 'auto') => void;
   onPending: (pending: boolean) => void;
   onReload: (job: ConversionJob) => void;
 }) {
@@ -268,6 +316,8 @@ function SourceReview({ job, busy, onDraft, onReprocess, onPending, onReload }: 
   const [mediaError, setMediaError] = useState(false);
   const [selectedDiagramId, setSelectedDiagramId] = useState<number>();
   const [diagramImage, setDiagramImage] = useState<{ url: string; blob: Blob }>();
+  const [reviewConfirmed, setReviewConfirmed] = useState(Boolean(job.review_confirmed || job.review?.review_confirmed));
+  const [chemBusy, setChemBusy] = useState(false);
   const file = job.sources?.[source];
   const document = output.sources?.[source] || (source === 0 ? output.source : undefined);
   const diagrams = document?.diagrams ?? [];
@@ -454,10 +504,23 @@ ${rows[questionIndex + 1].text.trimStart()}` },
     }
   }
 
-  const editingLocked = busy || uploading !== undefined;
+  async function formatReviewChemistry() {
+    if (chemBusy || editingLocked) return;
+    setChemBusy(true);
+    try {
+      const res = await StudioApi.formatChemistryBlocks(blocks);
+      update({ ...review, blocks: res.blocks });
+    } catch {
+      setMediaError(true);
+    } finally {
+      setChemBusy(false);
+    }
+  }
+
+  const editingLocked = busy || uploading !== undefined || chemBusy;
   const locked = editingLocked || pending || Boolean(saveState);
 
-  return <section className="gx-converter__card gx-converter__review">
+  return <section className="st-card gx-converter__card gx-converter__review">
     <header><h2>{t('converter_review')}</h2><p>{output.test_title}</p></header>
     <dl className="gx-converter__counts">
       <div><dt>{t('converter_questions')}</dt><dd>{questions.length}</dd></div>
@@ -530,6 +593,9 @@ ${rows[questionIndex + 1].text.trimStart()}` },
         <div className="gx-converter__tools">
           <button type="button" className="btn secondary sm" disabled={editingLocked || !cursor} onClick={() => { setSplitAt(undefined); setCursor(cursor - 1); }}>{t('next10_undo')}</button>
           <button type="button" className="btn secondary sm" disabled={editingLocked || cursor === history.length - 1} onClick={() => { setSplitAt(undefined); setCursor(cursor + 1); }}>{t('next10_redo')}</button>
+          <button type="button" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm" disabled={editingLocked} onClick={() => void formatReviewChemistry()}>
+            <FlaskConical size={13} aria-hidden="true" /> {t('fp_chem_format_btn', 'Kimyo formulalarini formatlash')}
+          </button>
         </div>
         {mediaError && <p role="alert">{t('err_retry_js')}</p>}
         {blocks.map((block, bi) => block.questions.map((q, qi) => {
@@ -596,7 +662,16 @@ ${rows[questionIndex + 1].text.trimStart()}` },
       </div>
     </div>
     <p>{t('converter_review_hint')}</p>
-    <button type="button" className="btn primary gx-converter__action" onClick={() => onDraft(blocks)} disabled={locked}>
+    <label className="st-fast-paster__check">
+      <input
+        type="checkbox"
+        checked={reviewConfirmed}
+        disabled={locked}
+        onChange={(e) => setReviewConfirmed(e.target.checked)}
+      />
+      <span>{t('fp_confirm_review_label', 'Savollar va kalitlarni ko‘rib chiqdim (Studio qoralamasiga o‘tkazish)')}</span>
+    </label>
+    <button type="button" className="st-btn-3d st-btn-3d--emerald gx-converter__action" onClick={() => onDraft(blocks, reviewConfirmed)} disabled={locked || !reviewConfirmed}>
       {busy ? t('loading') : t('converter_open_builder')} <ArrowRight size={17} aria-hidden />
     </button>
   </section>;

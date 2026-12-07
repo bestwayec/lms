@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
-import { School } from '../lib/api';
+import { School, type WeeklyReportRow } from '../lib/api';
 import AnalyticsChart from '../components/AnalyticsChart';
 import { TrendingUpIcon } from '../components/icons';
 import type { AnalyticsData } from '../lib/school';
@@ -13,12 +14,14 @@ export default function Analytics() {
   const { t } = useLang();
   const [days, setDays] = useState(14);
   const [loaded, setLoaded] = useState<{ days: number; data: AnalyticsData | null; error: string | null } | null>(null);
+  const [weeklyReports, setWeeklyReports] = useState<WeeklyReportRow[]>([]);
+  const [rebuildingId, setRebuildingId] = useState<number | null>(null);
+  const [reportErr, setReportErr] = useState<string | null>(null);
   const data = loaded?.days === days ? loaded.data : null;
   const err = loaded?.days === days ? loaded.error : null;
 
   useEffect(() => {
     let alive = true;
-    // GET /api/v1/school/analytics/?days=<1..90>
     School.analytics(days)
       .then((r) => {
         if (alive) setLoaded({ days, data: r as unknown as AnalyticsData, error: null });
@@ -31,6 +34,31 @@ export default function Analytics() {
     };
   }, [days]);
 
+  useEffect(() => {
+    let alive = true;
+    School.weeklyReports()
+      .then(({ results }) => {
+        if (alive) setWeeklyReports(results || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleRebuildReport = async (reportId: number) => {
+    setRebuildingId(reportId);
+    setReportErr(null);
+    try {
+      const fresh = await School.weeklyReportDetail(reportId, true);
+      setWeeklyReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, ...fresh } : r)));
+    } catch (e) {
+      setReportErr(errMessage(e));
+    } finally {
+      setRebuildingId(null);
+    }
+  };
+
   const attempts = data?.totals.attempts ?? 0;
   const passed = data?.totals.passed ?? 0;
   const failed = Math.max(attempts - passed, 0);
@@ -42,26 +70,39 @@ export default function Analytics() {
 
   if (!data && !err) return <p className="muted">{t('loading')}</p>;
   return (
-    <div>
-      <h1>
-        <TrendingUpIcon size={24} className="ico" /> {t('analytics')}
-      </h1>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <Link to="/teacher" className="muted small">
-          ← {t('teacher_dashboard')}
-        </Link>
-        <Link to="/teacher/english" className="muted small">
-          {t('ten_workspace_title')} →
-        </Link>
-      </div>
+    <div className="studio-page" style={{ maxWidth: 1140, margin: '0 auto', padding: '16px' }}>
+      <header className="st-card" style={{ padding: '18px 20px', marginBottom: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <span className="st-pill st-pill--indigo" style={{ marginBottom: 6 }}>
+              {t('an3_badge', 'Analytics 3.0')}
+            </span>
+            <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <TrendingUpIcon size={24} className="ico" /> {t('analytics')}
+            </h1>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Link to="/teacher" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+              ← {t('teacher_dashboard')}
+            </Link>
+            <Link to="/teacher/studio" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
+              {t('studio_my_tests')} →
+            </Link>
+            <Link to="/teacher/english" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
+              {t('ten_workspace_title')} →
+            </Link>
+          </div>
+        </div>
+      </header>
       {err && <p className="error">{err}</p>}
 
       {/* Day-range selector — backend clamps days to 1..90. */}
-      <div className="toolbar" role="group" aria-label={t('analytics')}>
+      <div className="st-chip-row" role="group" aria-label={t('analytics')} style={{ marginBottom: 16 }}>
         {RANGES.map((d) => (
           <button
             key={d}
-            className={`btn sm${days === d ? ' primary' : ''}`}
+            type="button"
+            className={`st-chip${days === d ? ' is-active' : ''}`}
             onClick={() => setDays(d)}
             aria-pressed={days === d}
           >
@@ -72,38 +113,72 @@ export default function Analytics() {
 
       {data && (
         <>
-          {/* Totals — parity with analytics.html summary cards for what the
-              /analytics/ endpoint exposes (attempts + passed). */}
           <div className="grid">
-            <div className="card stat stat-gradient-blue">
+            <div className="st-card stat">
               <span className="stat-label">{t('an_total_submissions')}</span>
               <span className="stat-value">{attempts}</span>
               <span className="muted small">
                 {t('an_last_days_prefix')} {days} {t('an_days_suffix')}
               </span>
             </div>
-            <div className="card stat stat-gradient-green">
+            <div className="st-card stat">
               <span className="stat-label">{t('passed_lbl')}</span>
               <span className="stat-value">{passed}</span>
               <span className="muted small">
                 {t('failed_lbl')}: {failed}
               </span>
             </div>
-            <div className="card stat stat-gradient-amber">
+            <div className="st-card stat">
               <span className="stat-label">{t('pass_rate_title')}</span>
               <span className="stat-value">{passRate}%</span>
             </div>
-            <div className="card stat stat-gradient-purple">
+            <div className="st-card stat">
               <span className="stat-label">{t('average_score')}</span>
               <span className="stat-value">{avgOfAvgs}%</span>
             </div>
           </div>
 
-          {/* Pass / fail split bar (derived from totals). */}
-          <h2>
-            ✅ {t('passed_lbl')} / {t('failed_lbl')}
+          {/* Weekly Reports with Stale Status & Auto-Rebuild */}
+          {weeklyReports.length > 0 && (
+            <section className="st-card" style={{ padding: 16, marginTop: 18 }}>
+              <h2 style={{ marginTop: 0 }}>📊 {t('weekly_group_reports_title')}</h2>
+              {reportErr && <p className="error">{reportErr}</p>}
+              <div style={{ display: 'grid', gap: 10 }}>
+                {weeklyReports.map((rep) => (
+                  <article key={rep.id} className="st-card" style={{ padding: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <strong>{rep.group_name} · {rep.period_label} · v{rep.version}</strong>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        {rep.is_stale && (
+                          <>
+                            <span className="st-pill st-pill--amber" title={rep.stale_reason || undefined}>
+                              {t('td_report_stale', 'Yangilanish talab qiladi')}
+                            </span>
+                            <button
+                              type="button"
+                              className="st-btn-3d st-btn-3d--amber st-btn-3d--sm"
+                              disabled={rebuildingId === rep.id}
+                              onClick={() => void handleRebuildReport(rep.id)}
+                            >
+                              <RefreshCw size={13} aria-hidden="true" />{' '}
+                              {rebuildingId === rep.id ? t('studio_saving') : t('td_rebuild_report', 'Qayta qurish')}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <p className="muted small" style={{ marginTop: 6, marginBottom: 0 }}>{rep.text.replace(/\*/g, '')}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Pass / fail split bar */}
+          <h2 style={{ marginTop: 20 }}>
+            {t('passed_lbl')} / {t('failed_lbl')}
           </h2>
-          <div className="card">
+          <div className="st-card">
             {attempts === 0 ? (
               <p className="muted">{t('an_no_data')}</p>
             ) : (
@@ -118,9 +193,8 @@ export default function Analytics() {
             )}
           </div>
 
-          {/* Daily chart via AnalyticsChart. */}
-          <h2>📊 {t('an_daily_attempts')}</h2>
-          <div className="card">
+          <h2 style={{ marginTop: 20 }}>📊 {t('an_daily_attempts')}</h2>
+          <div className="st-card">
             {data.labels.length === 0 ? (
               <p className="muted">{t('an_no_data')}</p>
             ) : (
@@ -136,8 +210,7 @@ export default function Analytics() {
             )}
           </div>
 
-          {/* Per-day table — same series as the chart, tabular form. */}
-          <h2>{t('an_per_day')}</h2>
+          <h2 style={{ marginTop: 20 }}>{t('an_per_day')}</h2>
           <div className="table-wrap">
             <table className="data">
               <thead>

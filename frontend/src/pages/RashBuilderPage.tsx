@@ -33,6 +33,8 @@ export default function RashBuilderPage() {
   const [bankItems, setBankItems] = useState<QuestionBankItem[]>([]);
   const [dragQNum, setDragQNum] = useState<number | null>(null);
   const [selectedQ, setSelectedQ] = useState<number>(1);
+  const [highlightedQ, setHighlightedQ] = useState<number | null>(null);
+  const activeQuestionRef = useRef<HTMLDivElement | null>(null);
   const [revisions, setRevisions] = useState<RashRevisionRow[]>([]);
   const [imports, setImports] = useState<RashImportRecord[]>([]);
   const [statusMsg, setStatusMsg] = useState('');
@@ -431,41 +433,47 @@ export default function RashBuilderPage() {
 
   return (
     <div className="studio-page" style={{ maxWidth: 1200, margin: '0 auto', padding: '16px' }}>
-      <header className="studio-hub__head" style={{ marginBottom: 16 }}>
+      <header className="st-card studio-hub__head" style={{ padding: '18px 20px', marginBottom: 16 }}>
         <div>
-          <p className="muted small">
-            <Link to="/teacher/studio">← {t('studio_title', 'Ustoz Studiyasi')}</Link> ·{' '}
+          <p className="muted small" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Link to="/teacher/studio">← {t('studio_title', 'Ustoz Studiyasi')}</Link>
+            <span>·</span>
             <Link to="/teacher/rash">{t('rash_workspace_title', 'RASH Ustoz Kabineti')}</Link>
+            <span>·</span>
+            <Link to="/teacher/studio/new">{t('sb_switch_to_all_subjects', 'Kimyo / Biologiya / Huquq / Ingliz tili (Smart Builder 3.0)')} →</Link>
           </p>
-          <h1 className="studio-h1">{t('rash_builder_title', 'Smart RASH Builder 2.0 & Universal Import')}</h1>
-          <p className="muted small">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+            <span className="st-pill st-pill--indigo">{t('studio_subject_uzbek')} · 44/49</span>
+            <h1 className="studio-h1" style={{ margin: 0 }}>{t('rash_builder_title', 'Smart RASH Builder 2.0 & Universal Import')}</h1>
+          </div>
+          <p className="muted small" style={{ marginTop: 4 }}>
             {t('rash_builder_subtitle', '44 savolli / 49 maydonli Milliy Sertifikat (RASH) imtihon konstruktori, matn va parcha bog‘lash, versiya nazorati va universal import.')}
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" className="btn sm secondary" disabled={!past.length} onClick={undo}>
+          <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" disabled={!past.length} onClick={undo}>
             ↩ {t('rash_undo', 'Ortga')}
           </button>
-          <button type="button" className="btn sm secondary" disabled={!future.length} onClick={redo}>
+          <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" disabled={!future.length} onClick={redo}>
             ↪ {t('rash_redo', 'Oldinga')}
           </button>
-          <button type="button" className="btn sm secondary" disabled={busy || !manifest} onClick={() => void handleInspect()}>
+          <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" disabled={busy || !manifest} onClick={() => void handleInspect()}>
             ✓ {t('rash_inspect_btn', 'Tekshirish')}
           </button>
-          <button type="button" className="btn sm secondary" disabled={busy || !manifest} onClick={() => void loadQuestionBank()}>
+          <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" disabled={busy || !manifest} onClick={() => void loadQuestionBank()}>
             📚 {t('rash_question_bank_btn', 'Savollar banki')}
           </button>
-          <button type="button" className="btn sm secondary" disabled={!manifest} onClick={() => setShowPreviewModal((v) => !v)}>
+          <button type="button" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm" disabled={!manifest} onClick={() => setShowPreviewModal((v) => !v)}>
             👁 {t('rash_preview_btn', 'Ko‘rib chiqish')}
           </button>
-          <button type="button" className="btn sm secondary" onClick={handleExportJson} disabled={!manifest}>
+          <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" onClick={handleExportJson} disabled={!manifest}>
             ⬇ JSON
           </button>
-          <button type="button" className="btn sm primary" disabled={busy || !manifest} onClick={() => void handleSave(false)}>
+          <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" disabled={busy || !manifest} onClick={() => void handleSave(false)}>
             {t('save_changes', 'Saqlash')}
           </button>
           {testId && (
-            <button type="button" className="btn sm primary" disabled={busy} onClick={() => void handlePublish()}>
+            <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" disabled={busy} onClick={() => void handlePublish()}>
               {t('publish', 'Nashr qilish')}
             </button>
           )}
@@ -493,21 +501,21 @@ export default function RashBuilderPage() {
       {error && <div className="studio-alert is-bad" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
       {statusMsg && <div className="studio-alert" role="status" style={{ marginBottom: 12 }}>{statusMsg}</div>}
 
-      <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <button type="button" role="tab" aria-selected={tab === 'builder'} className={`btn sm ${tab === 'builder' ? 'primary' : 'secondary'}`} onClick={() => setTab('builder')}>
+      <div role="tablist" className="st-chip-row" style={{ marginBottom: 16 }}>
+        <button type="button" role="tab" aria-selected={tab === 'builder'} className={`st-chip ${tab === 'builder' ? 'is-active' : ''}`} onClick={() => setTab('builder')}>
           {t('rash_tab_builder', 'RASH Konstruktor (44/49)')}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'import'} className={`btn sm ${tab === 'import' ? 'primary' : 'secondary'}`} onClick={() => setTab('import')}>
+        <button type="button" role="tab" aria-selected={tab === 'import'} className={`st-chip ${tab === 'import' ? 'is-active' : ''}`} onClick={() => setTab('import')}>
           {t('rash_tab_import', 'Universal Import')}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'revisions'} className={`btn sm ${tab === 'revisions' ? 'primary' : 'secondary'}`} onClick={() => setTab('revisions')}>
+        <button type="button" role="tab" aria-selected={tab === 'revisions'} className={`st-chip ${tab === 'revisions' ? 'is-active' : ''}`} onClick={() => setTab('revisions')}>
           {t('rash_tab_revisions', 'Versiya tarixi')} ({revisions.length})
         </button>
       </div>
 
       {tab === 'builder' && manifest && (
         <div style={{ display: 'grid', gap: 16 }}>
-          <section className="card" style={{ padding: 16 }}>
+          <section className="st-card" style={{ padding: 16 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
               <label>
                 {t('title', 'Sarlavha')}
@@ -600,7 +608,13 @@ export default function RashBuilderPage() {
                             type="button"
                             className="btn sm ghost"
                             style={{ padding: '0 6px' }}
-                            onClick={() => setSelectedQ(item.question_number!)}
+                            onClick={() => {
+                              setSelectedQ(item.question_number!);
+                              setHighlightedQ(item.question_number!);
+                              window.setTimeout(() => {
+                                activeQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              }, 60);
+                            }}
                           >
                             → #{item.question_number}
                           </button>
@@ -834,7 +848,11 @@ export default function RashBuilderPage() {
             </div>
 
             {currentQuestion && (
-              <div style={{ display: 'grid', gap: 12 }}>
+              <div
+                ref={activeQuestionRef}
+                className={highlightedQ === currentQuestion.number ? 'st-card is-highlighted' : 'st-card'}
+                style={{ padding: 16, display: 'grid', gap: 12 }}
+              >
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
                   <label>
                     {t('rash_topic_label', 'Mavzu')}
