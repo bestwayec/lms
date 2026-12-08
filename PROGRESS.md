@@ -9,6 +9,19 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.5. Phase 4R — Simplified 3-Step RASH Builder & Teacher Studio Fixes (2026-12-08)
+- **Maqsad:** `RashBuilderPage.tsx` konstruktorini kundalik o‘qituvchilar uchun sodda 3 bosqichli oqimga tushirish hamda `Ustoz Studiyasi`, Esse tekshiruv navbati va o‘qituvchi yon menyusidagi jonli UX xatolarini bartaraf etish.
+- **Bajarildi:**
+  - `RashBuilderPage.tsx`, `lib/phase4rHelpers.ts`, `styles/studio.css`: 3 bosqichli stepper (`1. Fan va sozlamalar`, `2. Savollar`, `3. Tekshirish va tayinlash`) joriy qilindi; ingliz tili qatʼiy chiqarilgan 4 fan (`uzbek`, `chemistry`, `biology`, `law`), 1 bosishli shablon kartalari, yig‘ilgan **Qo‘shimcha sozlamalar** (versiya, JSON eksport, tarix), **Tezkor joylash (`FastPasterWorkbench`)** va **Fayl Import** yuqori o‘ringa chiqarildi, `Umumiy matnlar` yopiq akkordeonga olindi, savollar palitrasiga holat nuqtalari va **Keyingi tugallanmagan savolga o‘tish** tugmasi qo‘shildi, 45-esse yorlig‘i `"Esse sarlavhasi"` ga tuzatilib faqat esseli fan/shablonlarda ko‘rsatildi hamda 3-bosqichga `LivePreviewModal` + `AssignDialog` (**Guruhga tayinlash**) ulandi.
+  - `TeacherStudio.tsx`, `EssayTeacherQueue.tsx`, `Layout.tsx`, `MobileNavDrawer.tsx`, `apps/webapi/views_essays.py`, `apps/tests/studio_service.py`, `lib/api.ts`, `translations.json`: **`Arxivlangan (N)`** filtri (`published + draft + archived === all`), arxivlangan testlarda **Tiklash** (`Panel.restoreTest`) va adminlar uchun `ImpactPreviewDeleteModal` orqali **Butunlay o‘chirish**, qidiruv maydoni kengligi (`1440px`/`390px`), esse navbatida haqiqiy sarlavha/`"Esse topshirig‘i"` va baholanmagan esselar uchun `"AI baholanmagan"` / `"Tekshiruv kutilmoqda"` pilli, soddalashtirilgan ustoz yon menyusi (barcha eski marshrutlar saqlangan holda) hamda `5,389` tadan simmetrik `UZ`/`RU`/`EN` kalitlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`81/81 PASS`, 19 suite jumladan `phase4r-rash-simplify.test.ts`), `oxlint src` (`0` xato), `tsc -b && vite build` (`0` xato, `3.03s`), `python manage.py check` (`0` muammo), `ruff check .` (`All checks passed!`), `pytest` (`76 passed, 20 subtests passed, 0 failed`), `_stitch_ref/` o‘zgarishsiz. Kod commit SHA: `d4365b3`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4R to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili RASH konstruktoridan qatʼiy chiqarildi; hech bir mock/mashq RASH imtihoni rasmiy UZBMB / Milliy sertifikat sifatida belgilanmadi; `_stitch_ref/` Phase 5 tozalashigacha o‘zgarishsiz saqlandi.
+
 ### 4.4. Phase 4C-2 — Panel Modal Fixes, Safe Exam Deletion, Superadmin 6.0 & Calibration Governance 2.0 UI (2026-12-08)
 - **Maqsad:** Jonli `/panel` modallaridagi siqilgan input va 768p qirqilish xatolarini tuzatish, Superadmin 6.0 xavfsiz o‘chirish va bog‘liqlik rejimlarini (`default`/`detach`/`reassign`/`cascade`) ulash hamda `PanelRashAdmin` sahifasini Kalibratsiya Boshqaruvi 2.0 UI darajasiga olib chiqish.
 - **Bajarildi:**

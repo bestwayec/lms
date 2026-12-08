@@ -623,7 +623,49 @@
 
 ### Readiness Handoff for Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)
 - Superadmin `/panel` modals, Safe Exam/Resource Deletion, Protection Badges, and Calibration Governance 2.0 UI are verified and pushed on `feat/rash-2-0-production-excellence`.
-- Next fresh chat can proceed directly with **Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)** while keeping `_stitch_ref/` untouched until Phase 5 final cleanup.
+- Completed below (`d4365b333132c313b81cca21ee1468aad75cca11`).
+
+---
+
+## Phase 4R: Simplified 3-Step RASH Builder & Teacher Studio Fixes (`2026-12-08`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 4R Code Commit SHA:** `d4365b333132c313b81cca21ee1468aad75cca11` (`d4365b3`)
+- **Previous Verified Phase 4C-2 HEAD:** `4cdd5fa`
+- **Status:** **COMPLETE** (zero migrations; `_stitch_ref/` completely untouched)
+
+### Upgraded Views, Helpers & Bug Fixes
+
+1. **Simplified 3-Step Smart RASH Builder** — [RashBuilderPage.tsx](frontend/src/pages/RashBuilderPage.tsx), [phase4rHelpers.ts](frontend/src/lib/phase4rHelpers.ts), [studio.css](frontend/src/styles/studio.css)
+   - **Step 1 — Fan va Sozlamalar (Subject & Setup):** Added clear RASH subject selector (`uzbek`, `chemistry`, `biology`, `law` — strictly excluding English), title, mode (`RASH Mashq` / `To‘liq RASH Sinov`), duration, 1-click subject-aware template cards, and a collapsed **"Qo‘shimcha sozlamalar"** drawer housing revision, identifier, JSON export, version history, and import history.
+   - **Step 2 — Savollar (Tezkor Joylash + Konstruktor):** Placed **Tezkor Joylash (`FastPasterWorkbench`)** and **Fayl Import** right at the top alongside manual editing; collapsed `Umumiy matnlar` into a default-collapsed accordion shown only for passage-using subjects/templates; upgraded the Question Palette with green/amber/neutral status dots + 1-click **"Keyingi tugallanmagan savolga o‘tish"** jump; fixed the confusing essay title label (`rash_builder_essay_title`: `"Esse sarlavhasi"`) and gated the essay block to essay-enabled subjects/templates only; replaced the oversized status banner with a compact dismissible pill toast.
+   - **Step 3 — Tekshirish, Saqlash va Tayinlash:** Added readiness checklist (`Tayyor: X / Y` with 1-click jump back to Step 2), zero-leak `LivePreviewModal`, Save Draft / Publish actions, and direct **"Guruhga tayinlash"** (`AssignDialog`) flow.
+
+2. **`Ustoz Studiyasi`, Essay Queue & Teacher Sidebar Fixes** — [TeacherStudio.tsx](frontend/src/pages/TeacherStudio.tsx), [EssayTeacherQueue.tsx](frontend/src/pages/EssayTeacherQueue.tsx), [Layout.tsx](frontend/src/components/Layout.tsx), [MobileNavDrawer.tsx](frontend/src/components/MobileNavDrawer.tsx), [views_essays.py](apps/webapi/views_essays.py), [studio_service.py](apps/tests/studio_service.py), [api.ts](frontend/src/lib/api.ts), [translations.json](frontend/src/i18n/translations.json)
+   - Added missing **`Arxivlangan (N)`** filter tab and guaranteed strict count parity (`published + draft + archived === all`).
+   - Added working **Tiklash (`Panel.restoreTest`)** on archived test cards and authorized **Butunlay o‘chirish** wired to Phase 4C-2 `ImpactPreviewDeleteModal` for platform admins (and safe unused-archive deletion for owner teachers via `delete_draft_test(..., allow_archived=True)`).
+   - Fixed responsive search input layout (`.st-studio-toolbar`, `.st-studio-search-wrap`) so placeholders never truncate mid-word on laptop or `390px` mobile.
+   - Fixed Essay Review Queue cards (backend `_submission_card` + frontend `getEssayQueueCardPresentation`) to resolve real topic/test titles (fallback `"Esse topshirig‘i"` instead of `—`) and show a localized `"AI baholanmagan"` / `"Tekshiruv kutilmoqda"` pill instead of a false `"AI baho: 0/20"` when AI grading has not completed.
+   - Decluttered Teacher sidebar/mobile drawer into clean non-overlapping sections (`O‘qituvchi Kabineti`, `Ustoz Studiyasi & RASH`, `Analitika & Natijalar`) and removed redundant shortcut buttons in `TeacherStudio` while keeping all existing routes intact; added 61 symmetric `UZ`/`RU`/`EN` plain-string keys (`5,389` keys per language).
+
+### Verified Phase 4R Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`81 passed, 0 failed`** across 19 suites (includes new [phase4r-rash-simplify.test.ts](frontend/tests/phase4r-rash-simplify.test.ts)).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **`0 errors`** (1 pre-existing hook-deps warning in `TakeTest.tsx`; 0 warnings in all Phase 4R files).
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `3.03s`**.
+- **Django Check, Ruff & Backend Regressions:**
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `ruff check .` -> `All checks passed!`
+  - `python -m pytest -q tests/test_spa_contract.py tests/test_stage4_test_builder_3.py tests/test_teacher_studio.py tests/test_audit_fixes.py` -> **`76 passed, 20 subtests passed, 0 failed`**.
+- **`_stitch_ref/` & Workspace Cleanliness Check:**
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` untouched); zero temporary `.mjs` scripts or `db.sqlite3`.
+
+### Readiness Handoff for Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)
+- Simplified 3-step RASH Builder, `Ustoz Studiyasi` archive/restore/impact-delete controls, honest essay queue cards, and decluttered Teacher navigation are verified and pushed on `feat/rash-2-0-production-excellence`.
+- Next fresh chat can proceed directly with **Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)** while keeping `_stitch_ref/` untouched until Phase 5 final cleanup.
 
 
 
