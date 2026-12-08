@@ -510,6 +510,18 @@ def approve_calibration(calibration_id, actor, reason):
                 superseded_at=now,
                 superseded_by=actor,
             )
+            for superseded_id in superseded_ids:
+                AdministrativeAuditEvent.objects.create(
+                    actor_id=actor.pk,
+                    subject_id=superseded_id,
+                    action="rash.calibration_superseded",
+                    reason=reason.strip(),
+                    details={
+                        "superseded_by_calibration_id": calibration.pk,
+                        "superseded_by_version": calibration.version,
+                        "package_id": calibration.package_id,
+                    },
+                )
         calibration.approved_at = now
         calibration.approved_by = actor
         calibration.status = RashCalibration.Status.APPROVED

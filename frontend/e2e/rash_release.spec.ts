@@ -286,7 +286,8 @@ test('RASH 1.0 Smart Builder, Teacher Workspace (6 live states), Admin Readiness
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/teacher/rash-builder');
   await expect(page.getByRole('heading', { name: /Smart RASH Builder 2\.0/ })).toBeVisible();
-  await expect(page.getByRole('tab', { name: /Universal Import/ })).toBeVisible();
+  await page.getByRole('tab', { name: /2\. Savollar/ }).click();
+  await expect(page.getByRole('tab', { name: /Fayl Import/ })).toBeVisible();
   await page.screenshot({ path: path.join(QA_DIR, 'rash-builder-1366.png'), fullPage: false, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);
 

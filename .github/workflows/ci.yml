@@ -98,6 +98,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-
 
+      - name: Install OCR & Poppler system packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus tesseract-ocr-uzb poppler-utils
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -171,6 +176,11 @@ jobs:
           key: ${{ runner.os }}-pip-dev-${{ hashFiles('requirements/*.txt') }}
           restore-keys: |
             ${{ runner.os }}-pip-dev-
+
+      - name: Install OCR & Poppler system packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus tesseract-ocr-uzb poppler-utils
 
       - name: Install dependencies
         run: |

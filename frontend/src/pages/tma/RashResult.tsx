@@ -81,7 +81,13 @@ export default function RashResult() {
               {result.test_title}
             </h1>
 
-            <ScoringSummaryCard data={result} />
+            <ScoringSummaryCard
+              data={{
+                ...result,
+                score: result.score ?? result.correct_answers,
+                max_score: result.max_score ?? result.total_questions,
+              }}
+            />
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <TmaSiteLink

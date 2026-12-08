@@ -159,7 +159,7 @@
 }
 
 .lp2-menu__lang :is(.lang-btn, .lang-toggle, .lang-option) {
-  min-height: 2.65rem;
+  min-height: 2.75rem;
 }
 
 .lp2-menu__lang .lang-menu {

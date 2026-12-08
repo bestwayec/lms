@@ -1361,7 +1361,7 @@ def lock(spec: ResourceSpec, pk: int):
     if spec.key == "certificates":
         result_id = spec.model._default_manager.filter(pk=pk).values_list("result_id", flat=True).first()
         list(apps.get_model("results.Result").all_objects.select_for_update().filter(pk=result_id).values_list("pk", flat=True))
-    obj = spec.model._default_manager.select_for_update().filter(pk=pk).first()
+    obj = spec.model._default_manager.select_for_update(of=("self",)).filter(pk=pk).order_by().first()
     if obj is None:
         raise ResourceError("Resource not found.", code="not_found", status=404)
     return obj
@@ -1625,7 +1625,7 @@ def update_fields(spec: ResourceSpec, obj, actor, data: dict[str, Any], *, reaso
 def _creation_parent(model, raw_id, **filters):
     if type(raw_id) is not int or not 0 < raw_id < 2**63:
         return None
-    return model._default_manager.select_for_update().filter(pk=raw_id, **filters).first()
+    return model._default_manager.select_for_update(of=("self",)).filter(pk=raw_id, **filters).order_by().first()
 
 
 def create(spec: ResourceSpec, actor, data: dict[str, Any], *, reason: str):
@@ -1916,7 +1916,7 @@ def delete(
     extra_ops: list[tuple[str, type[models.Model], list[int]]] = []
     if mode == "reassign":
         target = _validate_reassign_target(spec, obj, reassign_to_id)
-        target = spec.model._default_manager.select_for_update().get(pk=target.pk)
+        target = spec.model._default_manager.select_for_update(of=("self",)).get(pk=target.pk)
         extra_ops = _apply_reassign(spec, obj, target)
     elif mode == "detach":
         extra_ops = _apply_detach(spec, obj)
@@ -2088,7 +2088,7 @@ def bulk_delete(
         if spec.key == "results":
             attempt_ids = list(queryset.values_list("attempt_id", flat=True))
             list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk__in=attempt_ids).order_by("pk").values_list("pk", flat=True))
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
         records = list(queryset)
         if len(records) != len(ids):
             raise ResourceError("The selected records changed. Review them again.", code="review_changed", status=409)
@@ -2108,7 +2108,7 @@ def bulk_delete(
         return {"deleted": len(ids), "deleted_ids": ids, "retained": []}
 
     deleted, retained = [], []
-    for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
+    for obj in spec.model._default_manager.select_for_update(of=("self",)).filter(pk__in=ids).order_by("pk"):
         if archived_only and _state(spec, obj) != "archived":
             retained.append({"id": obj.pk, "reason": "not_archived"})
             continue
@@ -2144,7 +2144,7 @@ def bulk_action(
 
     succeeded: list[int] = []
     skipped: list[dict[str, Any]] = []
-    for obj in spec.model._default_manager.select_for_update().filter(pk__in=ids).order_by("pk"):
+    for obj in spec.model._default_manager.select_for_update(of=("self",)).filter(pk__in=ids).order_by("pk"):
         try:
             if action in ("archive", "restore"):
                 set_archived(spec, obj, actor, archived=(action == "archive"), reason=reason)
