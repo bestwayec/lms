@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, Panel } from '../lib/api';
+import { isRaschEligibleSubject } from '../lib/panelGovernance';
 import PermanentDeletionReview from './PermanentDeletionReview';
 import TestManagementReview from './TestManagementReview';
 
@@ -13,6 +15,8 @@ interface TestItem {
   description?: string;
   course_title?: string;
   subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
   difficulty?: string;
   status: string;
   is_active: boolean;
@@ -55,10 +59,13 @@ interface BulkPreviewData {
   }[];
 }
 
+const SUBJECT_CHIPS = ['', 'uzbek', 'chemistry', 'biology', 'law', 'english'] as const;
+
 export default function PanelTests() {
   const { t } = useLang();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
   const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
   const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
   const [tests, setTests] = useState<TestItem[]>([]);
@@ -111,9 +118,9 @@ export default function PanelTests() {
         if (r.total_pages !== undefined) setTotalPages(r.total_pages);
         setErr(null);
       })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Yuklashda xatolik.'))
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')))
       .finally(() => setLoading(false));
-  }, [q, status, subject, audience, creator, page]);
+  }, [q, status, subject, audience, creator, page, t]);
 
   useEffect(() => {
     const id = setTimeout(load, 250);
@@ -122,7 +129,7 @@ export default function PanelTests() {
 
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
   };
 
@@ -135,20 +142,24 @@ export default function PanelTests() {
   };
 
   const removeSingle = (test: TestItem) => {
+    if (isPlatformAdmin(user)) {
+      setImpactTarget(test);
+      return;
+    }
     const attempts = test.attempts_count || test.results_count || 0;
     const assignments = test.assignments_count || 0;
 
     if (attempts > 0 || assignments > 0 || test.status === 'published') {
       const msg = attempts > 0
-        ? `Ushbu testda ${attempts} ta o'quvchi urinishi mavjud! Tarixiy natijalarni saqlash uchun testni o'chirish o'rniga arxivlang.`
+        ? t('panel_test_archive_attempts_hint').replace('{n}', String(attempts))
         : assignments > 0
-        ? `Ushbu test ${assignments} ta faol topshiriqqa biriktirilgan. Avval topshiriqlarni bekor qiling yoki testni arxivlang.`
-        : `E'lon qilingan testni to'g'ridan-to'g'ri o'chirib bo'lmaydi. Uni arxivlash tavsiya etiladi.`;
+        ? t('panel_test_archive_assignments_hint').replace('{n}', String(assignments))
+        : t('panel_test_archive_published_hint');
 
       setSingleConfirm({
         test,
         mode: 'archive',
-        message: `${msg} Testni arxivga o'tkazishni xohlaysizmi?`,
+        message: msg,
       });
       return;
     }
@@ -156,7 +167,7 @@ export default function PanelTests() {
     setSingleConfirm({
       test,
       mode: 'delete',
-      message: `"${test.title}" testini butunlay o'chirmoqchimisiz?`,
+      message: t('panel_test_delete_confirm_msg').replace('{title}', test.title),
     });
   };
 
@@ -166,15 +177,15 @@ export default function PanelTests() {
     try {
       if (singleConfirm.mode === 'archive') {
         await Panel.archiveTest(singleConfirm.test.id);
-        setSuccessMsg('Test arxivlandi.');
+        setSuccessMsg(t('rc_archived'));
       } else {
         await Panel.deleteTest(singleConfirm.test.id);
-        setSuccessMsg('Test muvaffaqiyatli o\'chirildi.');
+        setSuccessMsg(t('pt_deleted_permanently'));
       }
       setSingleConfirm(null);
       load();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Amalni bajarishda xatolik yuz berdi.');
+      setErr(e instanceof Error ? e.message : t('error'));
     } finally {
       setSingleBusy(false);
     }
@@ -183,47 +194,46 @@ export default function PanelTests() {
   const archiveSingle = async (id: number) => {
     try {
       await Panel.archiveTest(id);
-      setSuccessMsg('Test arxivlandi.');
+      setSuccessMsg(t('rc_archived'));
       load();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Arxivlashda xatolik.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
   const restoreSingle = async (id: number) => {
     try {
       await Panel.restoreTest(id);
-      setSuccessMsg('Test arxivdan qoralamaga qaytarildi.');
+      setSuccessMsg(t('rc_restored'));
       load();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Tiklashda xatolik.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
   const duplicateSingle = async (id: number) => {
     try {
       await Panel.duplicateTest(id);
-      setSuccessMsg('Test nusxasi qoralama sifatida muvaffaqiyatli yaratildi.');
+      setSuccessMsg(t('panel_test_duplicated'));
       load();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Nusxa olishda xatolik.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
   const unpublishSingle = async (id: number) => {
     try {
       await Panel.unpublishTest(id);
-      setSuccessMsg('Test e\'londan olindi (qoralamaga o\'tkazildi).');
+      setSuccessMsg(t('tm_done_unpublish'));
       load();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'E\'londan olishda xatolik.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
-  // Request bulk action preview
   const requestBulkAction = async (action: string) => {
     if (selectedIds.length === 0) {
-      setErr('Iltimos, avval kamida bitta testni tanlang.');
+      setErr(t('panel_select_at_least_one'));
       return;
     }
 
@@ -240,9 +250,9 @@ export default function PanelTests() {
         a.download = `tests-export-${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
-        setSuccessMsg(`${selectedIds.length} ta test ma'lumoti JSON formatida yuklab olindi.`);
+        setSuccessMsg(`${selectedIds.length} ${t('panel_bulk_export')}`);
       } catch (e: unknown) {
-        setErr(e instanceof Error ? e.message : 'Eksport qilishda xatolik.');
+        setErr(e instanceof Error ? e.message : t('error'));
       }
       return;
     }
@@ -252,7 +262,7 @@ export default function PanelTests() {
       setPreviewData(preview);
       setPendingAction(action);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Amalni tekshirishda xatolik.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
@@ -269,13 +279,13 @@ export default function PanelTests() {
       if (pendingAction === 'delete' || pendingAction === 'delete_unused_drafts') {
         const del = (res as { deleted_count?: number }).deleted_count || 0;
         const blk = (res as { blocked_count?: number }).blocked_count || 0;
-        setSuccessMsg(`Amal yakunlandi: ${del} ta bo'sh qoralama o'chirildi, ${blk} ta test himoyalandi va saqlab qolindi.`);
+        setSuccessMsg(`${del} ${t('pt_pv_safe')} · ${blk} ${t('pt_pv_retained')}`);
       } else {
-        setSuccessMsg('Guruhli amal muvaffaqiyatli bajarildi.');
+        setSuccessMsg(t('rc_action_done'));
       }
       load();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Amalni bajarishda xatolik.';
+      const msg = e instanceof Error ? e.message : t('error');
       setBulkModalErr(msg);
       setErr(msg);
     } finally {
@@ -293,7 +303,7 @@ export default function PanelTests() {
       setAuditData(res);
       setSelectedAuditIds(res.tests.map((x) => x.id));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Audit maʼlumotlarini yuklashda xatolik');
+      setErr(e instanceof Error ? e.message : t('error'));
       setAuditModalOpen(false);
     } finally {
       setAuditLoading(false);
@@ -310,12 +320,12 @@ export default function PanelTests() {
     setAuditErr(null);
     try {
       const res = await Panel.applyVisibilityAudit(selectedAuditIds, 'GROUP_ONLY');
-      setSuccessMsg(`${res.updated_count} ta test muvaffaqiyatli GROUP_ONLY rejimiga o'tkazildi!`);
+      setSuccessMsg(`${res.updated_count} → GROUP_ONLY`);
       setAuditConfirmPending(false);
       setAuditModalOpen(false);
       load();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Auditoriyani o\'zgartirishda xatolik yuz berdi';
+      const msg = e instanceof Error ? e.message : t('error');
       setAuditErr(msg);
       setErr(msg);
     } finally {
@@ -324,32 +334,39 @@ export default function PanelTests() {
   };
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '16px' }}>
-      {/* Title & Top Action */}
-      <header className="gx-page-header">
+    <div className="st-panel-page" style={{ padding: '16px' }}>
+      <header className="st-panel-header">
         <div>
-          <h1 style={{ margin: '0 0 4px', fontSize: '24px', fontWeight: 800 }}>
-            {t('panel_test_control_center')}
-          </h1>
-          <p className="muted small" style={{ margin: 0 }}>
-            Testlarni xavfsiz boshqarish, tahlil qilish va guruhli boshqaruv
+          <p className="muted small" style={{ margin: '0 0 4px' }}>
+            <Link to="/panel">← {t('panel_back')}</Link>
           </p>
+          <h1>{t('panel_test_control_center')}</h1>
+          <p>{t('panel_tests_sub')}</p>
         </div>
         <div className="gx-page-actions">
           <button type="button" className="btn secondary sm" onClick={() => void openVisibilityAudit()}>
-            🛡️ {t('panel_visibility_audit', 'Auditoriya Auditi')}
+            {t('panel_visibility_audit')}
           </button>
-          <Link className="btn secondary sm" to="/teacher/ai-converter">
-            ✨ AI Konvertor
+          <Link className="btn secondary sm" to="/panel/resources?resource=student_answers">
+            {t('panel_grade_correction_nav')}
           </Link>
-          <Link className="btn primary sm" to="/panel/tests/new">
+          <Link className="btn secondary sm" to="/panel/resources?resource=manual_results">
+            {t('panel_manual_results_nav')}
+          </Link>
+          <Link className="btn secondary sm" to="/panel/resources?resource=certificates">
+            {t('panel_certificates_nav')}
+          </Link>
+          <Link className="btn secondary sm" to="/panel/rash">
+            {t('rash_admin_nav')}
+          </Link>
+          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new">
             + {t('panel_new_test')}
           </Link>
         </div>
       </header>
 
       {/* Metrics Summary Header */}
-      {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="card pt-kpi" />)}</div>}
+      {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="st-card pt-kpi" />)}</div>}
       {stats && (
         <div className="pt-kpis">
           {[
@@ -359,7 +376,7 @@ export default function PanelTests() {
             { key: 'panel_archived_tests', value: stats.archived_count, tone: 'is-archived' },
             { key: 'panel_attempted_tests', value: stats.attempted_count, tone: 'is-used' },
           ].map((k) => (
-            <div key={k.key} className={`card pt-kpi ${k.tone}`}>
+            <div key={k.key} className={`st-card pt-kpi ${k.tone}`}>
               <div className="muted small">{t(k.key)}</div>
               <div className="pt-kpi__value">{k.value}</div>
             </div>
@@ -367,119 +384,125 @@ export default function PanelTests() {
         </div>
       )}
 
-      {/* Notifications */}
-      {err && (
-        <div style={{ marginBottom: 16 }}>
-          <Alert tone="danger" onClose={() => setErr(null)}>
-            {err}
-          </Alert>
-        </div>
-      )}
-      {successMsg && (
-        <div style={{ marginBottom: 16 }}>
-          <Alert tone="success" onClose={() => setSuccessMsg(null)}>
-            {successMsg}
-          </Alert>
-        </div>
-      )}
+      {err && <Alert tone="danger" onClose={() => setErr(null)}>{err}</Alert>}
+      {successMsg && <Alert tone="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Alert>}
+
+      {/* 5-Subject Stitch Chip Row */}
+      <nav className="st-chip-row" aria-label={t('subject')}>
+        {SUBJECT_CHIPS.map((subj) => (
+          <button
+            key={subj || 'all'}
+            type="button"
+            className={`st-chip${subject === subj ? ' is-active' : ''}`}
+            onClick={() => { setSubject(subj); setPage(1); }}
+          >
+            {subj ? t(`subject_${subj}`, subj) : t('all')}
+          </button>
+        ))}
+      </nav>
 
       {/* Search and Filters Toolbar */}
-      <div className="toolbar" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-        <input
-          style={{ flex: '1 1 220px' }}
-          placeholder={t('panel_search_tests') || 'Nomi, tavsifi, muallif...'}
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setPage(1); }}
-        />
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} style={{ minWidth: '150px' }}>
-          <option value="">{t('all') || 'Barcha holatlar'}</option>
-          {statuses.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <select aria-label={t('subject')} value={subject} onChange={(e) => { setSubject(e.target.value); setPage(1); }}>
-          <option value="">{t('subject')}</option>
-          {['uzbek', 'english', 'biology', 'chemistry', 'law'].map((value) => <option key={value} value={value}>{t(`subject_${value}`, value)}</option>)}
-        </select>
-        {authors.length > 0 && <select aria-label={t('panel_author', 'Author')} value={creator}
-          onChange={(event) => { setCreator(event.target.value); setPage(1); }}>
-          <option value="">{t('panel_author', 'Author')}</option>
-          {authors.map((author) => <option key={author.id} value={author.id}>{`${author.first_name} ${author.last_name}`.trim() || author.email}</option>)}
-        </select>}
-        <select
-          aria-label={t('panel_audience_filter')}
-          value={audience}
-          onChange={(e) => { setAudience(e.target.value); setPage(1); }}
-          style={{ maxWidth: '100%' }}
-        >
-          <option value="">{t('panel_audience_filter')}</option>
-          {['GROUP_ONLY', 'GROUP_AND_SUBSCRIBERS', 'SUBSCRIBERS_ONLY', 'PUBLIC_FREE'].map((mode) => (
-            <option key={mode} value={mode}>{t(`panel_audience_${mode.toLowerCase()}`)}</option>
-          ))}
-        </select>
+      <div className="st-card" style={{ padding: 14 }}>
+        <div className="toolbar" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            style={{ flex: '1 1 220px' }}
+            type="search"
+            placeholder={t('panel_search_tests')}
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          />
+          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} style={{ minWidth: '150px' }}>
+            <option value="">{t('all')}</option>
+            {statuses.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          {authors.length > 0 && (
+            <select
+              aria-label={t('panel_author')}
+              value={creator}
+              onChange={(event) => { setCreator(event.target.value); setPage(1); }}
+            >
+              <option value="">{t('panel_author')}</option>
+              {authors.map((author) => (
+                <option key={author.id} value={author.id}>
+                  {`${author.first_name} ${author.last_name}`.trim() || author.email}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label={t('panel_audience_filter')}
+            value={audience}
+            onChange={(e) => { setAudience(e.target.value); setPage(1); }}
+            style={{ maxWidth: '100%' }}
+          >
+            <option value="">{t('panel_audience_filter')}</option>
+            {['GROUP_ONLY', 'GROUP_AND_SUBSCRIBERS', 'SUBSCRIBERS_ONLY', 'PUBLIC_FREE'].map((mode) => (
+              <option key={mode} value={mode}>{t(`panel_audience_${mode.toLowerCase()}`)}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Bulk Action Toolbar */}
+        {selectedIds.length > 0 && (
+          <div
+            style={{
+              marginTop: 12,
+              paddingTop: 12,
+              borderTop: '1px solid var(--st-border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+            }}
+          >
+            <div style={{ fontWeight: 700 }}>
+              {t('next93_selected').replace('{n}', String(selectedIds.length))}
+              <button type="button" className="btn sm ghost" onClick={() => setSelectedIds([])} style={{ marginLeft: '10px' }}>
+                {t('pt_cancel')}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('archive')}>
+                {t('panel_bulk_archive')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('restore')}>
+                {t('panel_bulk_restore')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('unpublish')}>
+                {t('panel_bulk_unpublish')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('export')}>
+                {t('panel_bulk_export')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('delete_unused_drafts')}>
+                {t('panel_bulk_clean_drafts')}
+              </button>
+              <button type="button" className="btn sm danger" onClick={() => void requestBulkAction('delete')}>
+                {t('panel_bulk_delete_safe')}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Bulk Action Toolbar */}
-      {selectedIds.length > 0 && (
-        <div
-          className="card"
-          style={{
-            padding: '12px 16px',
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-strong)',
-            color: 'var(--text-primary)',
-            marginBottom: '16px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '10px',
-          }}
-        >
-          <div style={{ fontWeight: 600 }}>
-            📌 {selectedIds.length} ta test tanlandi
-            <button className="btn sm ghost" onClick={() => setSelectedIds([])} style={{ marginLeft: '10px' }}>
-              Bekor qilish
-            </button>
-          </div>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button className="btn sm secondary" onClick={() => requestBulkAction('archive')}>
-              📦 {t('panel_bulk_archive')}
-            </button>
-            <button className="btn sm secondary" onClick={() => requestBulkAction('restore')}>
-              ↩️ {t('panel_bulk_restore')}
-            </button>
-            <button className="btn sm secondary" onClick={() => requestBulkAction('unpublish')}>
-              📝 {t('panel_bulk_unpublish')}
-            </button>
-            <button className="btn sm secondary" onClick={() => requestBulkAction('export')}>
-              📊 {t('panel_bulk_export')}
-            </button>
-            <button className="btn sm secondary" onClick={() => requestBulkAction('delete_unused_drafts')}>
-              🧹 {t('panel_bulk_clean_drafts')}
-            </button>
-            <button className="btn sm danger" onClick={() => requestBulkAction('delete')}>
-              🗑️ {t('panel_bulk_delete_safe')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Tests list — table on desktop, compact cards under 720px (pt-list.css) */}
+      {/* Tests list */}
       {tests.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: '48px 20px' }}>
+        <div className="st-card" style={{ textAlign: 'center', padding: '48px 20px' }}>
           <p style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>
             {loading ? t('pt_loading') : t('pt_empty_title')}
           </p>
           <p className="muted small" style={{ marginBottom: '20px' }}>{t('pt_empty_hint')}</p>
-          <Link className="btn primary" to="/panel/tests/new">
+          <Link className="st-btn-3d st-btn-3d--emerald" to="/panel/tests/new">
             {t('panel_new_test')}
           </Link>
         </div>
       ) : (
-        <div className="card pt-list">
+        <div className="st-card pt-list" style={{ padding: 0 }}>
           <table className="pt-table">
             <thead>
               <tr>
@@ -503,19 +526,21 @@ export default function PanelTests() {
             <tbody>
               {tests.map((x) => {
                 const isSelected = selectedIds.includes(x.id);
-                const status =
+                const statusInfo =
                   x.status === 'published' && x.is_active
-                    ? { cls: 'is-published', label: t('pt_status_published') }
+                    ? { cls: 'st-pill--emerald', label: t('pt_status_published') }
                     : x.status === 'draft'
-                    ? { cls: 'is-draft', label: t('pt_status_draft') }
-                    : { cls: 'is-archived', label: t('pt_status_archived') };
+                    ? { cls: 'st-pill--amber', label: t('pt_status_draft') }
+                    : { cls: '', label: t('pt_status_archived') };
                 const subjectLabel = x.subject ? t(`subject_${x.subject}`, x.subject) : t('pt_subject_general');
+                const raschEligible = isRaschEligibleSubject(x.subject, x.is_english, x.exam_type);
+                const isEnglish = !raschEligible && (x.is_english || x.subject === 'english' || (x.exam_type || '').toLowerCase().includes('ielts') || (x.exam_type || '').toLowerCase().includes('cefr'));
                 const attempts = x.attempts_count ?? 0;
                 const tasks = x.assignments_count ?? 0;
                 const menu = [
                   { id: 'edit', label: t('pt_edit'), onClick: () => navigate(`/panel/tests/${x.id}/edit`) },
-                  { id: 'preview', label: t('pt_preview_test', 'Preview test'), onClick: () => navigate(`/tests/${x.id}`) },
-                  { id: 'results', label: t('pt_results_history', 'Result history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
+                  { id: 'preview', label: t('pt_preview_test'), onClick: () => navigate(`/tests/${x.id}`) },
+                  { id: 'results', label: t('pt_results_history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
                   { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
                   x.status === 'archived'
                     ? { id: 'restore', label: t('panel_restore_test'), onClick: () => void restoreSingle(x.id) }
@@ -523,7 +548,7 @@ export default function PanelTests() {
                   ...(x.status === 'published'
                     ? [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]
                     : []),
-                  ...(x.status !== 'archived'
+                  ...(!isPlatformAdmin(user) && x.status !== 'archived'
                     ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
                     : []),
                   ...(isPlatformAdmin(user) ? [{
@@ -531,8 +556,15 @@ export default function PanelTests() {
                   }, {
                     id: 'attempts', label: t('ta_title'), onClick: () => navigate(`/panel/tests/${x.id}/attempts`),
                   }, {
-                    id: 'permanent-delete', label: t('pt_delete_review', 'Review permanent deletion'),
-                    danger: true, onClick: () => setPermanentTarget(x),
+                    id: 'impact-delete',
+                    label: t('panel_impact_permanent_delete'),
+                    danger: true,
+                    onClick: () => setImpactTarget(x),
+                  }, {
+                    id: 'permanent-delete',
+                    label: t('pt_delete_review'),
+                    danger: true,
+                    onClick: () => setPermanentTarget(x),
                   }] : []),
                 ];
 
@@ -552,12 +584,14 @@ export default function PanelTests() {
                       <Link className="pt-title" to={`/panel/tests/${x.id}/questions`}>{x.title}</Link>
                       <div className="pt-meta">
                         <span>{subjectLabel}</span>
+                        {isEnglish && <span className="st-pill st-pill--indigo">IELTS / CEFR</span>}
+                        {raschEligible && <span className="st-pill st-pill--gold">Rasch 2.0</span>}
                         {x.course_title && <span>{t('pt_course')}: {x.course_title}</span>}
                         {x.creator_name && <span>{x.creator_name}</span>}
                       </div>
                     </td>
                     <td className="pt-c-status">
-                      <span className={`pt-status ${status.cls}`}>{status.label}</span>
+                      <span className={`st-pill ${statusInfo.cls}`}>{statusInfo.label}</span>
                     </td>
                     <td className="pt-c-num pt-c-q">{x.q_count ?? 0}</td>
                     <td className="pt-c-num pt-c-usage">
@@ -597,14 +631,10 @@ export default function PanelTests() {
               .replace('{pages}', String(totalPages))}
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn sm secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            <button type="button" className="btn sm secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
               ← {t('pt_prev')}
             </button>
-            <button
-              className="btn sm secondary"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
+            <button type="button" className="btn sm secondary" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
               {t('pt_next')} →
             </button>
           </div>
@@ -621,7 +651,7 @@ export default function PanelTests() {
             setBulkModalErr(null);
           }
         }}
-        title={`🛡️ ${t('panel_preview_title')}`}
+        title={t('panel_preview_title')}
         subtitle={t('panel_preview_notice')}
         maxWidth={580}
         footer={
@@ -641,7 +671,7 @@ export default function PanelTests() {
             <button
               type="button"
               className={pendingAction === 'delete' || pendingAction === 'delete_unused_drafts' ? 'btn danger' : 'btn primary'}
-              onClick={confirmBulkAction}
+              onClick={() => void confirmBulkAction()}
               disabled={isProcessingBulk}
             >
               {isProcessingBulk ? t('pt_processing') : t('pt_confirm_continue')}
@@ -700,9 +730,7 @@ export default function PanelTests() {
       {/* Single Action Confirm Dialog */}
       <ConfirmDialog
         open={Boolean(singleConfirm)}
-        onClose={() => {
-          if (!singleBusy) setSingleConfirm(null);
-        }}
+        onClose={() => { if (!singleBusy) setSingleConfirm(null); }}
         onConfirm={() => void confirmSingleAction()}
         title={singleConfirm?.mode === 'archive' ? t('pt_dlg_archive_title') : t('pt_dlg_delete_title')}
         message={singleConfirm?.message ?? ''}
@@ -712,32 +740,57 @@ export default function PanelTests() {
         loading={singleBusy}
       />
 
-      {manageTarget && <TestManagementReview
-        key={`manage-${manageTarget.id}`}
-        target={manageTarget}
-        onClose={() => setManageTarget(null)}
-        onChanged={() => load()}
-        onReviewDeletion={() => { setPermanentTarget(manageTarget); setManageTarget(null); }}
-        onNewVersion={() => {
-          const source = manageTarget;
-          setManageTarget(null);
-          Panel.duplicateTest(source.id)
-            .then((copy) => navigate(`/panel/tests/${String(copy.id)}/questions`))
-            .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')));
-        }}
-      />}
-      {permanentTarget && <PermanentDeletionReview
-        key={permanentTarget.id}
-        resource="test"
-        target={permanentTarget}
-        onClose={() => setPermanentTarget(null)}
-        onDeleted={() => {
-          setPermanentTarget(null);
-          setSelectedIds((ids) => ids.filter((id) => id !== permanentTarget.id));
-          setSuccessMsg(t('pt_deleted_permanently', 'Test permanently deleted.'));
-          load();
-        }}
-      />}
+      {manageTarget && (
+        <TestManagementReview
+          key={`manage-${manageTarget.id}`}
+          target={manageTarget}
+          onClose={() => setManageTarget(null)}
+          onChanged={() => load()}
+          onReviewDeletion={() => { setImpactTarget(manageTarget); setManageTarget(null); }}
+          onNewVersion={() => {
+            const source = manageTarget;
+            setManageTarget(null);
+            Panel.duplicateTest(source.id)
+              .then((copy) => navigate(`/panel/tests/${String(copy.id)}/questions`))
+              .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')));
+          }}
+        />
+      )}
+
+      {impactTarget && (
+        <ImpactPreviewDeleteModal
+          key={`impact-test-${impactTarget.id}`}
+          resource="tests"
+          row={{ id: impactTarget.id, title: impactTarget.title }}
+          onClose={() => setImpactTarget(null)}
+          onDeleted={() => {
+            setSelectedIds((ids) => ids.filter((id) => id !== impactTarget.id));
+            setImpactTarget(null);
+            setSuccessMsg(t('pt_deleted_permanently'));
+            load();
+          }}
+        />
+      )}
+
+      {permanentTarget && (
+        <PermanentDeletionReview
+          key={permanentTarget.id}
+          resource="test"
+          target={permanentTarget}
+          onClose={() => setPermanentTarget(null)}
+          onOpenResourceReview={() => {
+            const next = permanentTarget;
+            setPermanentTarget(null);
+            setImpactTarget(next);
+          }}
+          onDeleted={() => {
+            setPermanentTarget(null);
+            setSelectedIds((ids) => ids.filter((id) => id !== permanentTarget.id));
+            setSuccessMsg(t('pt_deleted_permanently'));
+            load();
+          }}
+        />
+      )}
 
       {/* Visibility Audit Modal */}
       <Modal
@@ -748,12 +801,45 @@ export default function PanelTests() {
             setAuditConfirmPending(false);
           }
         }}
-        title={`🛡️ ${t('panel_visibility_audit_title', 'Ochiq Studio Testlari Auditi')}`}
-        subtitle={t(
-          'panel_visibility_audit_desc',
-          'Eski ochiq (PUBLIC_FREE) o‘qituvchi testlarini aniqlash va ularni xavfsiz faqat guruh aʼzolari uchun (GROUP_ONLY) rejimiga o‘tkazish. O‘quvchilarning barcha mavjud urinishlari, topshiriqlari va natijalari 100% tegilmasdan saqlanadi.',
-        )}
+        title={t('panel_visibility_audit_title')}
+        subtitle={t('panel_visibility_audit_desc')}
         maxWidth={860}
+        footer={
+          auditData && auditData.tests.length > 0 ? (
+            <>
+              <span className="muted small" style={{ marginRight: 'auto', alignSelf: 'center' }}>
+                {selectedAuditIds.length} {t('next93_selected').replace('{n}', String(selectedAuditIds.length))}
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => {
+                  if (auditConfirmPending) setAuditConfirmPending(false);
+                  else setAuditModalOpen(false);
+                }}
+                disabled={isApplyingAudit}
+              >
+                {auditConfirmPending ? t('back') : t('close')}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void handleApplyAudit()}
+                disabled={selectedAuditIds.length === 0 || isApplyingAudit}
+              >
+                {isApplyingAudit
+                  ? t('pt_processing')
+                  : auditConfirmPending
+                    ? `${t('confirm')} (${selectedAuditIds.length})`
+                    : 'GROUP_ONLY'}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn secondary" onClick={() => setAuditModalOpen(false)}>
+              {t('close')}
+            </button>
+          )
+        }
       >
         {auditErr && (
           <div style={{ marginBottom: 14 }}>
@@ -765,33 +851,29 @@ export default function PanelTests() {
 
         {auditLoading ? (
           <div style={{ padding: '32px', textAlign: 'center' }}>
-            <p className="muted">{t('loading', 'Tekshirilmoqda...')}</p>
+            <p className="muted">{t('loading')}</p>
           </div>
         ) : !auditData || auditData.tests.length === 0 ? (
-          <Alert tone="success" title="✅ Barcha Studio testlari himoyalangan!">
-            Hozirda noo‘rin ochiq qolgan Studio testlari mavjud emas.
+          <Alert tone="success" title={t('panel_audit_all_protected_title')}>
+            {t('panel_audit_all_protected_desc')}
           </Alert>
         ) : (
           <>
             <div style={{ marginBottom: 14 }}>
               <Alert tone="warning">
-                ⚠️ <strong>{auditData.total_public_tests ?? auditData.total_public_studio_tests ?? auditData.tests.length} ta</strong> ochiq test aniqlandi.
-                Quyidagi jadvaldan keraklilarini tanlab, bir bosishda <strong>GROUP_ONLY</strong> ga o‘tkazishingiz mumkin.
+                <strong>{auditData.total_public_tests ?? auditData.total_public_studio_tests ?? auditData.tests.length}</strong> — GROUP_ONLY
               </Alert>
             </div>
 
             {auditConfirmPending && (
               <div style={{ marginBottom: 14 }}>
-                <Alert
-                  tone="info"
-                  title={`${selectedAuditIds.length} ta test GROUP_ONLY rejimiga o'tkaziladi`}
-                >
-                  Tarixiy urinishlar va natijalar to'liq saqlanadi. Tasdiqlash uchun o'ngdagi tugmani qayta bosing.
+                <Alert tone="info" title={`${selectedAuditIds.length} → GROUP_ONLY`}>
+                  {t('panel_visibility_audit_desc')}
                 </Alert>
               </div>
             )}
 
-            <div className="table-wrap" style={{ maxHeight: '360px', overflowY: 'auto', marginBottom: 16 }}>
+            <div className="table-wrap" style={{ maxHeight: '360px', overflowY: 'auto' }}>
               <table className="data" style={{ fontSize: '0.85rem' }}>
                 <thead>
                   <tr>
@@ -801,21 +883,18 @@ export default function PanelTests() {
                         checked={selectedAuditIds.length === auditData.tests.length && auditData.tests.length > 0}
                         onChange={(e) => {
                           setAuditConfirmPending(false);
-                          if (e.target.checked) {
-                            setSelectedAuditIds(auditData.tests.map((x) => x.id));
-                          } else {
-                            setSelectedAuditIds([]);
-                          }
+                          if (e.target.checked) setSelectedAuditIds(auditData.tests.map((x) => x.id));
+                          else setSelectedAuditIds([]);
                         }}
                       />
                     </th>
-                    <th>Test nomi</th>
-                    <th>O‘qituvchi</th>
-                    <th>Markaz</th>
-                    <th>Topshiriq</th>
-                    <th>Natijalar</th>
-                    <th>Hozirgi</th>
-                    <th>Taklif</th>
+                    <th>{t('th_test_name')}</th>
+                    <th>{t('panel_author')}</th>
+                    <th>{t('enterprise_title')}</th>
+                    <th>{t('pt_tasks_n')}</th>
+                    <th>{t('results')}</th>
+                    <th>{t('rc_col_state')}</th>
+                    <th>GROUP_ONLY</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -828,9 +907,7 @@ export default function PanelTests() {
                           onChange={() => {
                             setAuditConfirmPending(false);
                             setSelectedAuditIds((prev) =>
-                              prev.includes(item.id)
-                                ? prev.filter((id) => id !== item.id)
-                                : [...prev, item.id],
+                              prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
                             );
                           }}
                         />
@@ -843,9 +920,9 @@ export default function PanelTests() {
                         <div>{item.owner_name}</div>
                         <div className="muted small">{item.owner_email}</div>
                       </td>
-                      <td>{item.learning_center_name || 'Mustaqil'}</td>
-                      <td>{item.active_assignments_count ?? item.active_assignments ?? 0} ta</td>
-                      <td>{item.results_count ?? item.existing_attempts_count ?? item.existing_attempts ?? 0} ta</td>
+                      <td>{item.learning_center_name || '—'}</td>
+                      <td>{item.active_assignments_count ?? item.active_assignments ?? 0}</td>
+                      <td>{item.results_count ?? item.existing_attempts_count ?? item.existing_attempts ?? 0}</td>
                       <td>
                         <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>
                           {item.current_audience_mode ?? item.access_policy ?? 'PUBLIC_FREE'}
@@ -860,40 +937,6 @@ export default function PanelTests() {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-              <span className="muted small">
-                {selectedAuditIds.length} ta test tanlandi
-              </span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => {
-                    if (auditConfirmPending) {
-                      setAuditConfirmPending(false);
-                    } else {
-                      setAuditModalOpen(false);
-                    }
-                  }}
-                  disabled={isApplyingAudit}
-                >
-                  {auditConfirmPending ? 'Orqaga' : 'Yopish'}
-                </button>
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => void handleApplyAudit()}
-                  disabled={selectedAuditIds.length === 0 || isApplyingAudit}
-                >
-                  {isApplyingAudit
-                    ? 'O‘tkazilmoqda...'
-                    : auditConfirmPending
-                    ? `Tasdiqlash (${selectedAuditIds.length} ta test)`
-                    : 'GROUP_ONLY ga o‘tkazish'}
-                </button>
-              </div>
             </div>
           </>
         )}

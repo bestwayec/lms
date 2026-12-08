@@ -49,7 +49,7 @@ export default function PanelDashboard() {
   // Group Create Modal State
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [groupName, setGroupName] = useState('');
-  const [groupSubject, setGroupSubject] = useState<'uzbek' | 'english'>('uzbek');
+  const [groupSubject, setGroupSubject] = useState<'uzbek' | 'chemistry' | 'biology' | 'law' | 'english'>('uzbek');
   const [groupTeacherId, setGroupTeacherId] = useState<number | ''>('');
   const [groupMonthlyFee, setGroupMonthlyFee] = useState(400000);
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -115,11 +115,11 @@ export default function PanelDashboard() {
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!groupName.trim()) {
-      setGroupErrorMsg('Iltimos, guruh nomini kiriting.');
+      setGroupErrorMsg(t('panel_dash_group_name_required'));
       return;
     }
     if (!groupTeacherId) {
-      setGroupErrorMsg('Iltimos, ustozni tanlang.');
+      setGroupErrorMsg(t('panel_dash_group_teacher_required'));
       return;
     }
     setCreatingGroup(true);
@@ -132,11 +132,11 @@ export default function PanelDashboard() {
         teacher_id: Number(groupTeacherId),
         monthly_fee: groupMonthlyFee,
       });
-      setGroupSuccessMsg(res.message || `Guruh muvaffaqiyatli ochildi! Taklif kodi: #${res.invite_code}`);
+      setGroupSuccessMsg(res.message || `${t('panel_dash_group_created')}: #${res.invite_code}`);
       setGroupName('');
       loadGroupsAndAttendance();
     } catch (createErr) {
-      setGroupErrorMsg(createErr instanceof Error ? createErr.message : 'Guruh yaratishda xatolik yuz berdi.');
+      setGroupErrorMsg(createErr instanceof Error ? createErr.message : t('error'));
     } finally {
       setCreatingGroup(false);
     }
@@ -166,15 +166,17 @@ export default function PanelDashboard() {
   const recentTopics = (d.recent_topics ?? []).slice(0, 5);
 
   return (
-    <div className="gx-admin-page">
-      <header className="gx-page-header">
+    <div className="st-panel-page gx-admin-page">
+      <header className="st-panel-header">
         <div>
           <h1>{t('panel_dashboard')}</h1>
           <p>{t('panel_admin_hero_sub')}</p>
         </div>
         <div className="gx-page-actions">
-          <Link className="btn" to="/panel/users"><UsersIcon size={16} /> {t('users')}</Link>
-          <Link className="btn primary" to="/panel/tests/new"><FileTextIcon size={16} /> {t('panel_action_new_test')}</Link>
+          <Link className="btn secondary sm" to="/panel/resources"><FolderOpenIcon size={16} /> {t('rc_title')}</Link>
+          <Link className="btn secondary sm" to="/panel/rash"><TargetIcon size={16} /> {t('rash_admin_nav')}</Link>
+          <Link className="btn secondary sm" to="/panel/users"><UsersIcon size={16} /> {t('users')}</Link>
+          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new"><FileTextIcon size={16} /> {t('panel_action_new_test')}</Link>
         </div>
       </header>
       <div className="gx-admin-metrics" aria-label={t('panel_platform')}>
@@ -232,20 +234,36 @@ export default function PanelDashboard() {
             {t('panel_active')}: {num(users.active)} · {t('panel_blocked')}: {num(users.blocked)}
           </span>
         </Link>
+        <Link className="st-card stat admin-action" to="/panel/resources">
+          <span className="stat-label"><FolderOpenIcon size={15} className="ico" /> {t('rc_title')}</span>
+          <span className="muted small">{t('panel_dash_rc_hint')}</span>
+        </Link>
+        <Link className="st-card stat admin-action" to="/panel/rash">
+          <span className="stat-label"><TargetIcon size={15} className="ico" /> {t('rash_admin_nav')}</span>
+          <span className="muted small">{t('panel_dash_rash_hint')}</span>
+        </Link>
+        <Link className="st-card stat admin-action" to="/panel/resources?resource=student_answers">
+          <span className="stat-label"><PenLineIcon size={15} className="ico" /> {t('panel_grade_correction_nav')}</span>
+          <span className="muted small">{t('panel_dash_grade_correction_hint')}</span>
+        </Link>
+        <Link className="st-card stat admin-action" to="/panel/resources?resource=manual_results">
+          <span className="stat-label"><ScrollTextIcon size={15} className="ico" /> {t('panel_manual_results_nav')}</span>
+          <span className="muted small">{t('panel_dash_manual_results_hint')}</span>
+        </Link>
         <button
           type="button"
-          className="card stat admin-action"
-          style={{ cursor: 'pointer', textAlign: 'left', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)' }}
+          className="st-card stat admin-action"
+          style={{ cursor: 'pointer', textAlign: 'left', borderColor: 'var(--st-streak-border)' }}
           onClick={() => {
             setIsGroupModalOpen(true);
             setGroupSuccessMsg(null);
             setGroupErrorMsg(null);
           }}
         >
-          <span className="stat-label" style={{ color: 'var(--warning-text)', fontWeight: 700 }}>
-            <FolderOpenIcon size={15} className="ico" /> ➕ Yangi Guruh Ochish
+          <span className="stat-label" style={{ color: 'var(--st-streak)', fontWeight: 700 }}>
+            <FolderOpenIcon size={15} className="ico" /> + {t('panel_dash_new_group')}
           </span>
-          <span className="muted small">Ustoz biriktirish va #GR-XXX taklif kodi yaratish</span>
+          <span className="muted small">{t('panel_dash_new_group_hint')}</span>
         </button>
       </div>
 
@@ -327,30 +345,29 @@ export default function PanelDashboard() {
       {/* Smart Onboarding Audience Segmentation & Cohort Analytics */}
       {d.cohort_analytics && (
         <section style={{ marginTop: 24, marginBottom: 24 }}>
-          <h2>🎯 Auditoriya Segmentatsiyasi va Kogorta Analitikasi</h2>
+          <h2>{t('panel_dash_cohort_title')}</h2>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 16 }}>
             {/* Audience Segmentation Card */}
-            <div className="card" style={{ padding: '20px' }}>
+            <div className="st-card" style={{ padding: '20px' }}>
               <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>👥 Imtihon yo'nalishlari bo'yicha taqsimot</span>
+                <span>{t('panel_dash_cohort_tracks')}</span>
               </h3>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {/* National Certificate */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', fontWeight: 700, marginBottom: 6 }}>
-                    <span style={{ color: 'var(--success-text)' }}>🎓 Milliy sertifikat (Abituriyentlar)</span>
+                    <span style={{ color: 'var(--st-emerald)' }}>{t('panel_dash_track_national')}</span>
                     <span>
-                      {d.cohort_analytics.segmentation.national_certificate.count} nafar (
-                      {d.cohort_analytics.segmentation.national_certificate.percentage}%)
+                      {d.cohort_analytics.segmentation.national_certificate.count} ({d.cohort_analytics.segmentation.national_certificate.percentage}%)
                     </span>
                   </div>
-                  <div style={{ height: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
+                  <div style={{ height: 10, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
                     <div
                       style={{
                         width: `${Math.min(100, Math.max(0, d.cohort_analytics.segmentation.national_certificate.percentage))}%`,
                         height: '100%',
-                        background: '#10B981',
+                        background: 'var(--st-emerald)',
                         borderRadius: 5,
                       }}
                     />
@@ -360,18 +377,17 @@ export default function PanelDashboard() {
                 {/* Attestation */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', fontWeight: 700, marginBottom: 6 }}>
-                    <span style={{ color: 'var(--info-text)' }}>👨‍🏫 Attestatsiya 2026 (O'qituvchilar)</span>
+                    <span style={{ color: 'var(--st-indigo)' }}>{t('panel_dash_track_attestation')}</span>
                     <span>
-                      {d.cohort_analytics.segmentation.attestation.count} nafar (
-                      {d.cohort_analytics.segmentation.attestation.percentage}%)
+                      {d.cohort_analytics.segmentation.attestation.count} ({d.cohort_analytics.segmentation.attestation.percentage}%)
                     </span>
                   </div>
-                  <div style={{ height: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
+                  <div style={{ height: 10, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
                     <div
                       style={{
                         width: `${Math.min(100, Math.max(0, d.cohort_analytics.segmentation.attestation.percentage))}%`,
                         height: '100%',
-                        background: '#3B82F6',
+                        background: 'var(--st-indigo-bright)',
                         borderRadius: 5,
                       }}
                     />
@@ -383,17 +399,17 @@ export default function PanelDashboard() {
                     marginTop: 8,
                     padding: '10px 14px',
                     borderRadius: 10,
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--st-bg-elevated)',
+                    border: '1px solid var(--st-border-subtle)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                   }}
                 >
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Boshlang'ich placement test o'rtacha bali:
+                  <span style={{ fontSize: '0.82rem', color: 'var(--st-text-secondary)' }}>
+                    {t('panel_dash_placement_avg')}
                   </span>
-                  <strong style={{ color: 'var(--warning-text)', fontSize: '1.05rem' }}>
+                  <strong style={{ color: 'var(--st-streak)', fontSize: '1.05rem' }}>
                     {d.cohort_analytics.avg_placement_score} / 5.0
                   </strong>
                 </div>
@@ -401,9 +417,9 @@ export default function PanelDashboard() {
             </div>
 
             {/* Timeline Breakdown Card */}
-            <div className="card" style={{ padding: '20px' }}>
+            <div className="st-card" style={{ padding: '20px' }}>
               <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>⏱ Tayyorgarlik muddatlari bo'yicha taqsimot</span>
+                <span>{t('panel_dash_timeline_title')}</span>
               </h3>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10, marginTop: 10 }}>
@@ -411,13 +427,13 @@ export default function PanelDashboard() {
                   style={{
                     padding: '14px 10px',
                     borderRadius: 12,
-                    background: 'var(--danger-bg)',
-                    border: '1px solid var(--danger-border)',
+                    background: 'var(--st-danger-soft)',
+                    border: '1px solid var(--st-danger-border)',
                     textAlign: 'center',
                   }}
                 >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--danger-text)', fontWeight: 600 }}>1 oylik shoshilinch</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--danger-text)', marginTop: 4 }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--st-danger)', fontWeight: 600 }}>{t('panel_dash_timeline_1m')}</span>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-danger)', marginTop: 4 }}>
                     {d.cohort_analytics.timeline_breakdown.months_1.count}
                   </div>
                 </div>
@@ -426,13 +442,13 @@ export default function PanelDashboard() {
                   style={{
                     padding: '14px 10px',
                     borderRadius: 12,
-                    background: 'var(--warning-bg)',
-                    border: '1px solid var(--warning-border)',
+                    background: 'var(--st-streak-soft)',
+                    border: '1px solid var(--st-streak-border)',
                     textAlign: 'center',
                   }}
                 >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--warning-text)', fontWeight: 600 }}>3 oylik standart</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--warning-text)', marginTop: 4 }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--st-streak)', fontWeight: 600 }}>{t('panel_dash_timeline_3m')}</span>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-streak)', marginTop: 4 }}>
                     {d.cohort_analytics.timeline_breakdown.months_3.count}
                   </div>
                 </div>
@@ -441,20 +457,20 @@ export default function PanelDashboard() {
                   style={{
                     padding: '14px 10px',
                     borderRadius: 12,
-                    background: 'var(--success-bg)',
-                    border: '1px solid var(--success-border)',
+                    background: 'var(--st-emerald-soft)',
+                    border: '1px solid var(--st-emerald-border)',
                     textAlign: 'center',
                   }}
                 >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--success-text)', fontWeight: 600 }}>6 oylik uzoq muddatli</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--success-text)', marginTop: 4 }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--st-emerald)', fontWeight: 600 }}>{t('panel_dash_timeline_6m')}</span>
+                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-emerald)', marginTop: 4 }}>
                     {d.cohort_analytics.timeline_breakdown.months_6.count}
                   </div>
                 </div>
               </div>
 
-              <div style={{ marginTop: 16, fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                Jami onboardingdan o'tgan o'quvchilar: <strong>{d.cohort_analytics.total_onboarded} nafar</strong>
+              <div style={{ marginTop: 16, fontSize: '0.8rem', color: 'var(--st-text-muted)' }}>
+                {t('panel_dash_total_onboarded')}: <strong>{d.cohort_analytics.total_onboarded}</strong>
               </div>
             </div>
           </div>
@@ -471,221 +487,199 @@ export default function PanelDashboard() {
         ))}
       </div>
 
-      {/* 👥 Guruhlar va Davomat Monitoringi Section */}
-      <section style={{ marginTop: 32, marginBottom: 32 }}>
+      {/* Groups and Attendance Monitoring Section */}
+      <section style={{ marginTop: 24, marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
           <div>
-            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>👥</span> Guruhlar va Davomat Monitoringi
-            </h2>
+            <h2 style={{ margin: 0 }}>{t('panel_dash_groups_attendance')}</h2>
             <p className="muted small" style={{ margin: '4px 0 0' }}>
-              Barcha faol guruhlar ro'yxati, ustozlar, taklif kodlari va so'nggi darslar davomat ko'rsatkichlari.
+              {t('panel_dash_groups_attendance_sub')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <a
               href="/api/v1/panel/attendance/export/"
               download
-              className="btn sm"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                background: 'var(--success-bg)',
-                color: 'var(--success-text)',
-                border: '1px solid var(--success-border)',
-                fontWeight: 700,
-                textDecoration: 'none',
-              }}
+              className="btn sm secondary"
             >
               <DownloadIcon size={14} />
-              <span>📥 Oylik Davomat Hisoboti (Excel)</span>
+              <span>{t('panel_dash_attendance_excel')}</span>
             </a>
             <button
               type="button"
-              className="btn primary sm"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+              className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
               onClick={() => {
                 setIsGroupModalOpen(true);
                 setGroupSuccessMsg(null);
                 setGroupErrorMsg(null);
               }}
             >
-              <span>➕ Yangi Guruh Qo'shish</span>
+              + {t('panel_dash_new_group')}
             </button>
           </div>
         </div>
 
         {groupsLoading ? (
-          <p className="muted">Guruhlar yuklanmoqda…</p>
+          <p className="muted">{t('loading')}</p>
         ) : groupsLoadErr ? (
-          <Alert tone="danger" title="Guruhlarni yuklab bo‘lmadi">
+          <Alert tone="danger" title={t('error')}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <span>{groupsLoadErr}</span>
               <button type="button" className="btn sm secondary" onClick={loadGroupsAndAttendance}>
-                Qayta urinish
+                {t('retry')}
               </button>
             </div>
           </Alert>
         ) : groups.length === 0 ? (
-          <div className="card" style={{ textAlign: 'center', padding: '32px 20px' }}>
-            <span style={{ fontSize: '2.5rem' }}>👥</span>
-            <h3>Hozircha o'quv guruhlari mavjud emas</h3>
+          <div className="st-card" style={{ textAlign: 'center', padding: '32px 20px' }}>
+            <h3>{t('panel_dash_no_groups')}</h3>
             <p className="muted" style={{ maxWidth: 440, margin: '8px auto 16px' }}>
-              O'quv markazingiz yoki repetitorlik yo'nalishingiz uchun yangi guruh oching va o'quvchilarga taklif kodini bering.
+              {t('panel_dash_no_groups_hint')}
             </p>
             <button
               type="button"
-              className="btn primary sm"
+              className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
               onClick={() => setIsGroupModalOpen(true)}
             >
-              ➕ Birinchi guruhni ochish
+              + {t('panel_dash_new_group')}
             </button>
           </div>
         ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Guruh nomi</th>
-                  <th>Fan</th>
-                  <th>Ustoz</th>
-                  <th>Taklif kodi</th>
-                  <th>O'quvchilar</th>
-                  <th>Davomat ko'rsatkichi</th>
-                  <th>So'nggi darslar</th>
-                  <th>Oylik to'lov</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.map((g) => {
-                  const att = attendance.find((a) => a.group_id === g.id);
-                  const isEng = g.subject === 'english';
-                  return (
-                    <tr key={g.id}>
-                      <td>
-                        <strong>{g.name}</strong>
-                      </td>
-                      <td>
-                        <span className={`badge ${isEng ? 'blue' : 'amber'}`}>
-                          {t(isEng ? 'subject_english' : 'subject_uzbek')}
-                        </span>
-                      </td>
-                      <td>
-                        <div>
-                          <strong>{g.teacher_name}</strong>
-                          {g.teacher_email && (
-                            g.teacher_email.startsWith('tg_') || g.teacher_email.includes('@tma') ? (
-                              <span
-                                className="badge"
-                                style={{
-                                  background: 'var(--info-bg)',
-                                  color: 'var(--info-text)',
-                                  border: '1px solid var(--info-border)',
-                                  fontSize: '0.72rem',
-                                  display: 'inline-block',
-                                  marginTop: 2,
-                                }}
-                              >
-                                📱 Telegram
-                              </span>
-                            ) : (
-                              <span className="muted small" style={{ display: 'block' }}>{g.teacher_email}</span>
-                            )
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="badge"
-                          style={{
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            background: copiedCode === g.invite_code ? 'var(--success-bg)' : 'var(--warning-bg)',
-                            borderColor: copiedCode === g.invite_code ? 'var(--success-border)' : 'var(--warning-border)',
-                            color: copiedCode === g.invite_code ? 'var(--success-text)' : 'var(--warning-text)',
-                            fontWeight: 800,
-                            letterSpacing: '0.5px',
-                          }}
-                          onClick={() => handleCopyCode(g.invite_code)}
-                          title="Nusxa olish uchun bosing"
-                        >
-                          {copiedCode === g.invite_code ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-                          <span>#{g.invite_code}</span>
-                        </button>
-                      </td>
-                      <td>
-                        <span style={{ fontWeight: 700 }}>{g.student_count} nafar</span>
-                      </td>
-                      <td>
-                        {att ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <div style={{ width: 60, height: 6, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  width: `${Math.min(100, Math.max(0, att.attendance_rate))}%`,
-                                  height: '100%',
-                                  background: att.attendance_rate >= 80 ? '#10b981' : att.attendance_rate >= 60 ? '#f59e0b' : '#ef4444',
-                                  borderRadius: 3,
-                                }}
-                              />
+          <div className="st-card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>{t('panel_dash_col_group')}</th>
+                    <th>{t('subject')}</th>
+                    <th>{t('panel_dash_col_teacher')}</th>
+                    <th>{t('panel_dash_col_invite')}</th>
+                    <th>{t('students')}</th>
+                    <th>{t('panel_dash_col_attendance')}</th>
+                    <th>{t('panel_dash_col_recent_lessons')}</th>
+                    <th>{t('panel_dash_col_monthly_fee')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {groups.map((g) => {
+                    const att = attendance.find((a) => a.group_id === g.id);
+                    const subj = g.subject || 'uzbek';
+                    const isEng = subj === 'english';
+                    return (
+                      <tr key={g.id}>
+                        <td>
+                          <strong>{g.name}</strong>
+                        </td>
+                        <td>
+                          <span className={`st-pill ${isEng ? 'st-pill--indigo' : 'st-pill--gold'}`}>
+                            {t(`subject_${subj}`, subj)}
+                          </span>
+                        </td>
+                        <td>
+                          <div>
+                            <strong>{g.teacher_name}</strong>
+                            {g.teacher_email && (
+                              g.teacher_email.startsWith('tg_') || g.teacher_email.includes('@tma') ? (
+                                <span className="st-pill st-pill--indigo" style={{ marginTop: 2 }}>
+                                  Telegram
+                                </span>
+                              ) : (
+                                <span className="muted small" style={{ display: 'block' }}>{g.teacher_email}</span>
+                              )
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`st-pill ${copiedCode === g.invite_code ? 'st-pill--emerald' : 'st-pill--amber'}`}
+                            style={{ cursor: 'pointer', fontWeight: 800, letterSpacing: '0.5px' }}
+                            onClick={() => handleCopyCode(g.invite_code)}
+                            title={t('panel_copy_phrase')}
+                          >
+                            {copiedCode === g.invite_code ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                            <span>#{g.invite_code}</span>
+                          </button>
+                        </td>
+                        <td>
+                          <span style={{ fontWeight: 700 }}>{g.student_count}</span>
+                        </td>
+                        <td>
+                          {att ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <div style={{ width: 60, height: 6, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', borderRadius: 3, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    width: `${Math.min(100, Math.max(0, att.attendance_rate))}%`,
+                                    height: '100%',
+                                    background: att.attendance_rate >= 80 ? 'var(--st-emerald)' : att.attendance_rate >= 60 ? 'var(--st-streak)' : 'var(--st-danger)',
+                                    borderRadius: 3,
+                                  }}
+                                />
+                              </div>
+                              <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{att.attendance_rate}%</span>
                             </div>
-                            <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{att.attendance_rate}%</span>
-                          </div>
-                        ) : (
-                          <span className="muted small">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {att && att.recent_sessions && att.recent_sessions.length > 0 ? (
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {att.recent_sessions.map((s) => (
-                              <span
-                                key={s.id}
-                                style={{
-                                  fontSize: '0.72rem',
-                                  padding: '2px 6px',
-                                  borderRadius: 6,
-                                  background: 'var(--bg-elevated)',
-                                  border: '1px solid var(--border-subtle)',
-                                  color: 'var(--text-secondary)',
-                                }}
-                                title={`${s.lesson_date}: ${s.present} keldi, ${s.late} kech, ${s.absent} kelmadi`}
-                              >
-                                {s.lesson_date.slice(0, 5)}: 🟢{s.present} 🔴{s.absent}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="muted small">0 ta dars</span>
-                        )}
-                      </td>
-                      <td>
-                        <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {Number(g.monthly_fee || 400000).toLocaleString()} so'm
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          ) : (
+                            <span className="muted small">—</span>
+                          )}
+                        </td>
+                        <td>
+                          {att && att.recent_sessions && att.recent_sessions.length > 0 ? (
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                              {att.recent_sessions.map((s) => (
+                                <span key={s.id} className="st-pill" title={`${s.lesson_date}: +${s.present} / -${s.absent}`}>
+                                  {s.lesson_date.slice(0, 5)}: +{s.present} / -{s.absent}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="muted small">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <span style={{ fontWeight: 700, color: 'var(--st-text-primary)' }}>
+                            {Number(g.monthly_fee || 400000).toLocaleString()} UZS
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>
 
-      {/* Yangi Guruh Ochish Modal Oynasi */}
+      {/* Create Group Modal (3-part fixed header / scrollable body / sticky footer) */}
       <Modal
         open={isGroupModalOpen}
         onClose={() => {
           if (!creatingGroup) setIsGroupModalOpen(false);
         }}
-        title="➕ Yangi O'quv Guruhi Ochish"
-        subtitle="Ustoz biriktirish va #GR-XXX taklif kodi yaratish"
-        maxWidth={520}
+        title={t('panel_dash_new_group')}
+        subtitle={t('panel_dash_new_group_hint')}
+        maxWidth={540}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setIsGroupModalOpen(false)}
+              disabled={creatingGroup}
+            >
+              {t('pt_cancel')}
+            </button>
+            <button
+              type="submit"
+              form="panel-create-group"
+              className="btn primary"
+              disabled={creatingGroup || !groupName.trim() || !groupTeacherId}
+            >
+              {creatingGroup ? t('pt_processing') : t('panel_dash_create_group_btn')}
+            </button>
+          </>
+        }
       >
         {groupSuccessMsg && (
           <div style={{ marginBottom: 14 }}>
@@ -703,100 +697,53 @@ export default function PanelDashboard() {
           </div>
         )}
 
-        <form onSubmit={handleCreateGroup}>
-          {/* Guruh nomi */}
-          <div style={{ marginBottom: 16 }}>
-            <label htmlFor="panel-group-name" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: 6 }}>
-              Guruh nomi <span style={{ color: 'var(--danger-text)' }}>*</span>
-            </label>
+        <form id="panel-create-group" className="pu-form" onSubmit={handleCreateGroup}>
+          <label htmlFor="panel-group-name">
+            <span>{t('panel_dash_col_group')} *</span>
             <input
               id="panel-group-name"
               type="text"
               required
-              placeholder="Masalan: IELTS Target Band 7.5 (Ertalabki)"
+              placeholder={t('panel_dash_group_name_placeholder')}
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
-              style={{ width: '100%' }}
             />
-          </div>
+          </label>
 
-          {/* Fan yo'nalishi (Segmented Switcher) */}
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: 6 }}>
-              Fan yo'nalishi <span style={{ color: 'var(--danger-text)' }}>*</span>
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <button
-                type="button"
-                onClick={() => setGroupSubject('uzbek')}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: groupSubject === 'uzbek' ? '2px solid var(--warning-border)' : '1px solid var(--border-subtle)',
-                  background: groupSubject === 'uzbek' ? 'var(--warning-bg)' : 'transparent',
-                  color: groupSubject === 'uzbek' ? 'var(--warning-text)' : 'var(--text-primary)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <span>📖</span>
-                <span>Ona tili</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setGroupSubject('english')}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: groupSubject === 'english' ? '2px solid var(--info-border)' : '1px solid var(--border-subtle)',
-                  background: groupSubject === 'english' ? 'var(--info-bg)' : 'transparent',
-                  color: groupSubject === 'english' ? 'var(--info-text)' : 'var(--text-primary)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <span>🎓</span>
-                <span>English (IELTS)</span>
-              </button>
-            </div>
-          </div>
+          <label htmlFor="panel-group-subject">
+            <span>{t('subject')} *</span>
+            <select
+              id="panel-group-subject"
+              value={groupSubject}
+              onChange={(e) => setGroupSubject(e.target.value as typeof groupSubject)}
+            >
+              {(['uzbek', 'chemistry', 'biology', 'law', 'english'] as const).map((subj) => (
+                <option key={subj} value={subj}>
+                  {t(`subject_${subj}`, subj)}
+                </option>
+              ))}
+            </select>
+          </label>
 
-          {/* Ustoz biriktirish (Teacher dropdown) */}
-          <div style={{ marginBottom: 16 }}>
-            <label htmlFor="panel-group-teacher" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: 6 }}>
-              Guruhga mas'ul ustoz <span style={{ color: 'var(--danger-text)' }}>*</span>
-            </label>
+          <label htmlFor="panel-group-teacher">
+            <span>{t('panel_dash_col_teacher')} *</span>
             <select
               id="panel-group-teacher"
               required
               value={groupTeacherId}
               onChange={(e) => setGroupTeacherId(Number(e.target.value))}
-              style={{ width: '100%' }}
             >
-              <option value="">Ustozni tanlang...</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.full_name} ({t.email}) — {t.role}
+              <option value="">{t('tm_choose_owner')}</option>
+              {teachers.map((teacherItem) => (
+                <option key={teacherItem.id} value={teacherItem.id}>
+                  {teacherItem.full_name} ({teacherItem.email}) — {teacherItem.role}
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          {/* Oylik to'lov summasi */}
-          <div style={{ marginBottom: 24 }}>
-            <label htmlFor="panel-group-fee" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, marginBottom: 6 }}>
-              Oylik to'lov summasi (so'm)
-            </label>
+          <label htmlFor="panel-group-fee">
+            <span>{t('panel_dash_col_monthly_fee')} (UZS)</span>
             <input
               id="panel-group-fee"
               type="number"
@@ -805,31 +752,8 @@ export default function PanelDashboard() {
               placeholder="400000"
               value={groupMonthlyFee}
               onChange={(e) => setGroupMonthlyFee(Number(e.target.value))}
-              style={{ width: '100%' }}
             />
-            <span className="muted small" style={{ display: 'block', marginTop: 4 }}>
-              Taklif kodi (#GR-XXX) yaratilgach, o'quvchilar ushbu kod orqali guruhga qo'shiladi.
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => setIsGroupModalOpen(false)}
-              disabled={creatingGroup}
-            >
-              Bekor qilish
-            </button>
-            <button
-              type="submit"
-              className="btn primary sm"
-              disabled={creatingGroup}
-              style={{ fontWeight: 800 }}
-            >
-              {creatingGroup ? 'Yaratilmoqda…' : '🚀 Guruhni ochish va kod biriktirish'}
-            </button>
-          </div>
+          </label>
         </form>
       </Modal>
 

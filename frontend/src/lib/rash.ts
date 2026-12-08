@@ -428,7 +428,28 @@ export interface CalibrationDetail {
   mean: string;
   standard_deviation: string;
   eligible_count: number;
+  result_revisions_count?: number | null;
   synthetic: boolean;
+  difficulties?: Record<string, string | string[]>;
+  diagnostics?: {
+    items?: Record<string, {
+      observed: number;
+      correct: number;
+      incorrect: number;
+      observed_accuracy: number;
+      infit: number;
+      outfit: number;
+      conditional_standard_error: number;
+    }>;
+    connected?: boolean;
+    sample_size?: number;
+    warnings?: string[];
+    advisory_warnings?: string[];
+    cohort_exclusion_stats?: Record<string, number>;
+    raw_score_distribution?: Record<string, number>;
+    official_national_equivalence?: boolean;
+    [key: string]: unknown;
+  };
   warnings_count: number;
   is_approved: boolean;
   approved_at: string | null;
@@ -441,6 +462,17 @@ export interface CalibrationDetail {
   created_at: string;
   scale_kind: string;
   official_national_equivalence: boolean;
+  package_identifier?: string;
+  package_revision?: string;
+  manifest_digest?: string;
+  audit_events?: {
+    id: number;
+    actor_id: number;
+    action: string;
+    reason: string;
+    details: Record<string, unknown>;
+    created_at: string | null;
+  }[];
 }
 
 export interface CalibrationImpactPreview {
@@ -451,8 +483,17 @@ export interface CalibrationImpactPreview {
   changed_count: number;
   pending_essay_count: number;
   invalid_scale_count: number;
+  impact_digest?: string;
   before_band_distribution: Record<string, number>;
   after_band_distribution: Record<string, number>;
+  samples?: {
+    result_id: number;
+    attempt_id: number | null;
+    before_score: string | null;
+    after_score: string | null;
+    before_level: string;
+    after_level: string;
+  }[];
 }
 
 async function multipartPost<T>(url: string, form: FormData): Promise<T> {
@@ -629,12 +670,19 @@ export const RashApi = {
         : '/api/v1/panel/rash/readiness/',
     ),
 
-  telegramOutbox: (params?: { status?: string; event?: string }) => {
+  telegramOutbox: (params?: { status?: string; event?: string; scope?: 'rash' | 'all' }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set('status', params.status);
     if (params?.event) q.set('event', params.event);
+    if (params?.scope) q.set('scope', params.scope);
     const qs = q.toString();
-    return api<{ counts_by_status: Record<string, number>; results: TelegramOutboxRow[] }>(
+    return api<{
+      outbox_enabled?: boolean;
+      scope?: string;
+      counts_by_status: Record<string, number>;
+      counts_by_event?: Record<string, number>;
+      results: TelegramOutboxRow[];
+    }>(
       `/api/v1/panel/rash/telegram-outbox/${qs ? `?${qs}` : ''}`,
     );
   },
@@ -648,18 +696,25 @@ export const RashApi = {
   packageCalibrations: (packageId: number) =>
     api<{
       package_id: number;
+      subject?: string;
+      profile_key?: string;
       identifier: string;
       mode: RashMode;
       revision: string;
       eligible_learners_count: number;
+      cohort_exclusion_stats?: Record<string, number>;
       readiness_status: string;
       active_calibration_id: number | null;
       rubric_approved: boolean;
       rubric_approval_reference: string;
+      is_ready?: boolean;
       is_released?: boolean;
       scoring_policy?: { model_type: RaschModel; [key: string]: unknown };
       calibrations: CalibrationDetail[];
     }>(`/api/v1/panel/rash/packages/${packageId}/calibrations/`),
+
+  calibrationDetail: (calibrationId: number) =>
+    api<CalibrationDetail>(`/api/v1/panel/rash/calibrations/${calibrationId}/`),
 
   setCalibrationModel: (packageId: number, policy: { model_type: RaschModel; [key: string]: unknown }) =>
     api(`/api/v1/panel/rash/packages/${packageId}/calibrations/`, {
@@ -673,7 +728,13 @@ export const RashApi = {
     ),
 
   exportCohort: (packageId: number) =>
-    api<{ eligible_count: number; manifest_sha256: string; observations: unknown[]; privacy_notice: string }>(
+    api<{
+      eligible_count: number;
+      manifest_sha256: string;
+      observations: unknown[];
+      privacy_notice: string;
+      cohort_exclusion_stats?: Record<string, number>;
+    }>(
       `/api/v1/panel/rash/packages/${packageId}/calibrations/export-cohort/`,
       { method: 'POST', body: '{}' },
     ),
@@ -731,10 +792,18 @@ export const RashApi = {
       body: JSON.stringify({ reason }),
     }),
 
-  recalculatePackage: (packageId: number, reason: string, dryRun = true, calibrationId?: number) =>
+  recalculatePackage: (packageId: number, reason: string, dryRun = true, calibrationId?: number, impactDigest?: string) =>
     api<CalibrationImpactPreview & { dry_run: boolean; recalculated: number }>(
       `/api/v1/panel/rash/packages/${packageId}/recalculate/`,
-      { method: 'POST', body: JSON.stringify({ reason, dry_run: dryRun, calibration_id: calibrationId }) },
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          reason,
+          dry_run: dryRun,
+          calibration_id: calibrationId,
+          ...(impactDigest ? { impact_digest: impactDigest } : {}),
+        }),
+      },
     ),
 
   revokeCertificate: (certNumber: string, reason: string) =>
