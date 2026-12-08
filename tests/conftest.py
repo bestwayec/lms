@@ -13,6 +13,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
@@ -244,3 +245,15 @@ class LMSBaseTestCase(TestCase):
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens.get('access', '')}")
         return client
+
+
+@pytest.fixture(autouse=True)
+def _reset_bot_menu_language():
+    """Ensure ContextVar-backed bot menu language never leaks across tests."""
+    from apps.notifications.bot.menu_i18n import set_menu_lang
+
+    set_menu_lang("uz")
+    try:
+        yield
+    finally:
+        set_menu_lang("uz")

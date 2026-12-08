@@ -27,7 +27,7 @@ from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.essays.models import EssayTopic
-from apps.tests.import_extract import ImportError_, decode_text, extract_docx, extract_pdf, sniff
+from apps.tests.import_extract import ImportError_, decode_text, extract, extract_docx, extract_pdf, sniff
 from apps.tests.models import (
     Choice,
     ExamPart,
@@ -40,17 +40,21 @@ from apps.tests.models import (
     Test,
     TestAttempt,
 )
-from apps.tests.rash_import import FRAGMENT, LIBRARY, MAX_MANIFEST_BYTES
+from apps.tests.rash_import import FRAGMENT, LIBRARY
 from apps.tests.rash_policy import RUBRIC_VERSION, normalize_short_answer
+from apps.tests.studio_parser import KEY_PAIR_RE as STUDIO_KEY_PAIR_RE, latin_answer
 
 MANIFEST_SCHEMA_VERSION = "rash-manifest-1.0"
 RESERVED_PREMIUM_IDS = frozenset(LIBRARY.keys())
 KEY_PAIR_RE = re.compile(r"\b(\d{1,2}[abAB]?)\s*[:=\-.)]\s*([^\n,;]+)")
-QUESTION_START_RE = re.compile(r"^\s*(\d{1,2})\s*[.)]\s+(.+)$")
-OPTION_LINE_RE = re.compile(r"^\s*([A-Fa-f])\s*[.)]\s+(.+)$")
-SUBPART_LINE_RE = re.compile(r"^\s*([abAB])\s*[.)]\s+(.+)$")
-PASSAGE_HEADER_RE = re.compile(r"^\s*(?:MATN|PASSAGE|G['ʻ’]?AZAL|ADABIY MATN|ILMIY MATN)\s*[:#\-]?\s*(.*)$", re.IGNORECASE)
-ESSAY_HEADER_RE = re.compile(r"^\s*(?:45\s*[.)]?\s*)?(?:ESSE|YOZMA ISH|ESSAY)\s*[:\-]?\s*(.*)$", re.IGNORECASE)
+QUESTION_START_RE = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,2})\s*(?:[-–]?\s*(?:savol|савол))?\s*[.)]\s+(.+)$", re.IGNORECASE)
+OPTION_LINE_RE = re.compile(r"^\s*([A-Fa-fА-Еа-е])\s*[.)]\s+(.+)$")
+SUBPART_LINE_RE = re.compile(r"^\s*([abABабАБ])\s*[.)]\s+(.+)$")
+PASSAGE_HEADER_RE = re.compile(
+    r"^\s*(?:MATN|PASSAGE|G['ʻ’]?AZAL|ADABIY MATN|ILMIY MATN|МАТН|БАДИИЙ МАТН|ИЛМИЙ МАТН|ҒАЗАЛ)\s*[:#\-]?\s*(.*)$",
+    re.IGNORECASE,
+)
+ESSAY_HEADER_RE = re.compile(r"^\s*(?:45\s*[.)]?\s*)?(?:ESSE|YOZMA ISH|ESSAY|ЭССЕ|ЁЗМА ИШ)\s*[:\-]?\s*(.*)$", re.IGNORECASE)
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -61,58 +65,37 @@ class UniversalImportError(ValueError):
         self.extra = extra
 
 
-def parse_separate_answer_key(raw: bytes, filename: str = "") -> dict[str, list[str]]:
-    """Parse separate answer key files (.json, .csv, .txt) into label -> accepted answers."""
+def parse_separate_answer_key_detailed(raw: bytes, filename: str = "") -> dict[str, Any]:
+    """Parse separate answer key files (.json, .csv, .tsv, .xlsx, .docx, .pdf, .txt)."""
+    from apps.tests.universal_import import MAX_KEY_BYTES, parse_unified_answer_key
+
     if not raw:
-        return {}
-    if len(raw) > MAX_MANIFEST_BYTES:
+        return {"answers": {}, "conflicts": set(), "duplicates": set(), "russian_order": False}
+    if len(raw) > MAX_KEY_BYTES:
         raise UniversalImportError("key_too_large", "Javob kaliti fayli juda katta.")
-    text = decode_text(raw).strip()
-    if not text:
-        return {}
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    out: dict[str, list[str]] = {}
-
-    if ext == "json" or text.startswith("{"):
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
+    try:
+        parsed = parse_unified_answer_key(raw, filename)
+    except ImportError_ as exc:
+        if exc.code == "invalid_key_json":
             raise UniversalImportError("invalid_key_json", "Javob kaliti JSON formati noto'g'ri.") from exc
-        if isinstance(data, dict):
-            source = data.get("answers") if isinstance(data.get("answers"), dict) else data
-            for k, v in source.items():
-                label = str(k).strip().lower()
-                if isinstance(v, list):
-                    vals = [str(x).strip() for x in v if str(x).strip()]
-                elif isinstance(v, str):
-                    vals = [p.strip() for p in v.split("|") if p.strip()]
-                else:
-                    vals = [str(v).strip()] if v is not None else []
-                if label and vals:
-                    out[label] = vals
-        return out
+        if exc.code == "file_too_large":
+            raise UniversalImportError("key_too_large", "Javob kaliti fayli juda katta.") from exc
+        if exc.code == "empty_answer_key":
+            return {"answers": {}, "conflicts": set(), "duplicates": set(), "russian_order": False}
+        raise UniversalImportError(exc.code, "Javob kaliti faylini o'qib bo'lmadi.", **exc.extra) from exc
+    conflicts = set(parsed["conflicts"])
+    safe_answers = {k: v for k, v in parsed["multi_answers"].items() if k not in conflicts}
+    return {
+        "answers": safe_answers,
+        "conflicts": conflicts,
+        "duplicates": parsed["duplicates"],
+        "russian_order": parsed["russian_order"],
+    }
 
-    if ext in ("csv", "tsv"):
-        sample = text[:2048]
-        delim = "\t" if ext == "tsv" else (";" if sample.count(";") > sample.count(",") else ",")
-        for row in csv.reader(io.StringIO(text), delimiter=delim):
-            if len(row) < 2:
-                continue
-            label = row[0].strip().lower()
-            if not re.fullmatch(r"\d{1,2}[ab]?", label):
-                continue
-            vals = [p.strip() for p in row[1].split("|") if p.strip()]
-            if vals:
-                out[label] = vals
-        return out
 
-    for line in text.splitlines():
-        for match in KEY_PAIR_RE.finditer(line):
-            label = match.group(1).lower()
-            vals = [p.strip() for p in match.group(2).split("|") if p.strip()]
-            if vals:
-                out[label] = vals
-    return out
+def parse_separate_answer_key(raw: bytes, filename: str = "") -> dict[str, list[str]]:
+    """Parse separate answer key files (.json, .csv, .txt, etc.) into label -> accepted answers."""
+    return parse_separate_answer_key_detailed(raw, filename)["answers"]
 
 
 def _extract_structured_from_pages(
@@ -133,6 +116,11 @@ def _extract_structured_from_pages(
     current_passage: dict[str, Any] | None = None
     current_q: dict[str, Any] | None = None
     in_essay = False
+    russian_order = any(
+        any(ch in "БГДЖбгдж" for ch in str(val or ""))
+        for vals in key_map.values()
+        for val in vals
+    )
 
     def flush_passage():
         nonlocal current_passage
@@ -180,7 +168,7 @@ def _extract_structured_from_pages(
                 current_passage = {
                     "identifier": pid,
                     "title": ptitle[:255],
-                    "kind": "literary" if "adabiy" in stripped.lower() else ("ghazal" if "az" in stripped.lower() else "informational"),
+                    "kind": "literary" if any(w in stripped.lower() for w in ("adabiy", "бадиий")) else ("ghazal" if ("az" in stripped.lower() or "ғазал" in stripped.lower()) else "informational"),
                     "page": page_no,
                     "_lines": [],
                 }
@@ -212,15 +200,22 @@ def _extract_structured_from_pages(
             if current_q is not None:
                 opt_m = OPTION_LINE_RE.match(stripped)
                 if opt_m and current_q["number"] <= 35:
+                    label = opt_m.group(1).upper()
+                    if label in "БГДЖ":
+                        russian_order = True
                     current_q["options"].append(opt_m.group(2).strip())
                     continue
                 sub_m = SUBPART_LINE_RE.match(stripped)
                 if sub_m and current_q["number"] >= 40:
                     current_q["subparts"].append(sub_m.group(2).strip())
                     continue
-                if stripped.lower().startswith(("javob:", "answer:")):
+                if stripped.lower().startswith(("javob:", "жавоб:", "answer:")):
                     raw_val = stripped.split(":", 1)[1].strip()
-                    vals = [p.strip() for p in raw_val.split("|") if p.strip()]
+                    vals = [
+                        latin_answer(p.strip(), russian_order) if len(p.strip().strip(".)")) == 1 else p.strip()
+                        for p in raw_val.split("|")
+                        if p.strip()
+                    ]
                     if current_q["number"] >= 40 and len(vals) == 2 and not current_q["answers"][0]:
                         current_q["answers"] = [[vals[0]], [vals[1]]]
                     elif vals:
@@ -244,7 +239,10 @@ def _extract_structured_from_pages(
             if f"{num}b" in key_map:
                 q["answers"][1] = key_map[f"{num}b"]
         elif str(num) in key_map:
-            q["answers"][0] = key_map[str(num)]
+            if num <= 35:
+                q["answers"][0] = [latin_answer(v, russian_order) for v in key_map[str(num)]]
+            else:
+                q["answers"][0] = key_map[str(num)]
 
     if not essay_prompt:
         essay_prompt = "Mavzu bo'yicha o'z fikringizni izchil, dalillar bilan yozma bayon qiling."
@@ -610,9 +608,15 @@ def inspect_rash_manifest(payload: dict[str, Any], *, allow_reserved_premium: bo
     }
 
 
-def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) -> dict[str, Any]:
+def _reconcile_key_map(
+    manifest: dict[str, Any],
+    key_map: dict[str, list[str]],
+    *,
+    conflicts: list[str] | set[str] | None = None,
+) -> dict[str, Any]:
     """Compute transparent reconciliation stats between extracted questions and separate answer keys."""
-    if not key_map:
+    conflict_list = sorted(str(c) for c in (conflicts or []))
+    if not key_map and not conflict_list:
         return {
             "provided": False,
             "total_keys_in_file": 0,
@@ -623,6 +627,7 @@ def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) 
             "unmatched_keys": [],
             "unmatched_fields": [],
             "missing_keys": [],
+            "conflicts": [],
         }
     expected: set[str] = set()
     for q in manifest.get("questions") or []:
@@ -645,6 +650,7 @@ def _reconcile_key_map(manifest: dict[str, Any], key_map: dict[str, list[str]]) 
         "unmatched_keys": orphan[:30],
         "unmatched_fields": unmatched[:30],
         "missing_keys": unmatched[:30],
+        "conflicts": conflict_list[:30],
     }
 
 
@@ -660,15 +666,46 @@ def preview_universal_rash_import(
     identifier: str = "",
     title: str = "",
     mode: str = RashExamPackage.Mode.PRACTICE,
+    processing_mode: str = "auto",
     allow_reserved_premium: bool = False,
 ) -> dict[str, Any]:
     """Extract, validate, and preview a RASH exam source without writing Test/Question rows."""
-    key_map = parse_separate_answer_key(answer_key_bytes or b"", answer_key_filename)
+    from functools import partial
+
+    from apps.tests.universal_import import (
+        MAX_RASH_UPLOAD_BYTES,
+        validate_mode_for_sources,
+    )
+
+    if json_payload is None and (file_bytes is not None or pasted_text.strip()):
+        try:
+            validate_mode_for_sources(
+                processing_mode,
+                [filename] if (file_bytes is not None and filename) else [],
+                has_text=(file_bytes is None),
+                key_filename=answer_key_filename,
+            )
+        except ImportError_ as exc:
+            raise UniversalImportError(
+                exc.code,
+                "Tanlangan qayta ishlash rejimi fayl turiga mos kelmadi.",
+                **exc.extra,
+            ) from exc
+
+    key_info = parse_separate_answer_key_detailed(answer_key_bytes, answer_key_filename) if answer_key_bytes else None
+    key_map = key_info["answers"] if key_info else {}
+    key_conflicts = sorted(key_info["conflicts"]) if key_info else []
     source_format = "json"
     source_pages_preview: list[dict[str, Any]] = []
     ocr_required = False
     ocr_status = "not_needed"
     ocr_provider = ""
+    extra_issues: list[str] = []
+
+    if key_conflicts:
+        extra_issues.append(
+            f"Answer key conflicts detected (kept blank for manual review): {', '.join(key_conflicts[:20])}."
+        )
 
     if json_payload is not None:
         raw_bytes = json.dumps(json_payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -694,6 +731,8 @@ def preview_universal_rash_import(
                         q["answers"] = ans
                     elif str(num) in key_map:
                         q["answers"] = [key_map[str(num)]]
+        if extra_issues:
+            manifest["editorial_issues"] = list(manifest.get("editorial_issues") or []) + extra_issues
     else:
         raw = file_bytes if file_bytes is not None else pasted_text.encode("utf-8")
         if not raw.strip():
@@ -714,46 +753,108 @@ def preview_universal_rash_import(
                 identifier=identifier,
                 title=title,
                 mode=mode,
+                processing_mode=processing_mode,
                 allow_reserved_premium=allow_reserved_premium,
             )
 
         try:
-            kind = sniff(raw, filename) if file_bytes is not None else "text"
+            kind = sniff(raw, filename, max_bytes=MAX_RASH_UPLOAD_BYTES) if file_bytes is not None else "text"
         except ImportError_ as exc:
             raise UniversalImportError(exc.code, "Fayl formati qo'llab-quvvatlanmaydi.", **exc.extra) from exc
 
         pages: list[str] = []
         if kind == "pdf":
+            from apps.essays import ocr as ocr_mod
+            from apps.tests.ai_converter import _scan_pdf, converter_ocr_provider
+            from pypdf import PdfReader
+
+            forced_provider = {"ocr": "tesseract", "vision": "openrouter_vision"}.get(processing_mode)
+            if processing_mode in ("ocr", "vision"):
+                source_format = "pdf_scan"
+                try:
+                    scan_cb = partial(_scan_pdf, provider=forced_provider)
+                    extracted = extract_pdf(raw, scan_pages=scan_cb, force_scan=True, layout=True)
+                    pages = extracted.page_text or [extracted.text]
+                    ocr_status = "ocr_extracted"
+                    ocr_provider = forced_provider or converter_ocr_provider()
+                    ocr_required = False
+                except ImportError_ as exc:
+                    if exc.code in ("pdf_encrypted", "pdf_too_many_pages", "too_many_scan_pages", "file_corrupt", "scan_render_failed"):
+                        raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
+                    ocr_required = True
+                    ocr_status = "ocr_unavailable"
+                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                    pages = [""] * max(1, page_count)
+                except (ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                    ocr_required = True
+                    ocr_status = "ocr_unavailable"
+                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                    pages = [""] * max(1, page_count)
+            else:
+                try:
+                    extracted = extract_pdf(raw, layout=True)
+                    source_format = "pdf_text"
+                    pages = extracted.page_text or [extracted.text]
+                    for w in extracted.warnings:
+                        if isinstance(w, dict) and w.get("code") == "scanned_pages_skipped":
+                            extra_issues.append(
+                                f"Skipped scanned/low-text pages in digital PDF ({w.get('pages')}); re-run with OCR/Vision mode to extract those pages."
+                            )
+                except ImportError_ as exc:
+                    if exc.code == "scanned_pdf":
+                        source_format = "pdf_scan"
+                        if processing_mode == "quick":
+                            ocr_required = True
+                            ocr_status = "skipped_quick_mode"
+                            page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                            pages = [""] * max(1, page_count)
+                        else:
+                            try:
+                                extracted = extract_pdf(raw, scan_pages=_scan_pdf, layout=True)
+                                pages = extracted.page_text or [extracted.text]
+                                ocr_status = "ocr_extracted"
+                                ocr_provider = converter_ocr_provider()
+                                ocr_required = False
+                            except (ImportError_, ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                                ocr_required = True
+                                ocr_status = "ocr_unavailable"
+                                page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                                pages = [""] * max(1, page_count)
+                    else:
+                        raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
+        elif kind == "image":
+            from apps.essays import ocr as ocr_mod
+            from apps.tests.ai_converter import _transcribe_pages, converter_ocr_provider
+
+            source_format = "image"
+            forced_provider = {"ocr": "tesseract", "vision": "openrouter_vision"}.get(processing_mode)
             try:
-                extracted = extract_pdf(raw)
-                source_format = "pdf_text"
-                pages = extracted.page_text or [extracted.text]
-            except ImportError_ as exc:
-                if exc.code == "scanned_pdf":
-                    source_format = "pdf_scan"
-                    # Attempt real OCR via GRANDEC's authorized OCR/AI Converter pipeline
-                    from apps.essays import ocr as ocr_mod
-                    from apps.tests.ai_converter import _scan_pdf, converter_ocr_provider
-
-                    try:
-                        extracted = extract_pdf(raw, scan_pages=_scan_pdf)
-                        pages = extracted.page_text or [extracted.text]
-                        ocr_status = "ocr_extracted"
-                        ocr_provider = converter_ocr_provider()
-                        ocr_required = False
-                    except (ImportError_, ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
-                        ocr_required = True
-                        ocr_status = "ocr_unavailable"
-                        from pypdf import PdfReader
-
-                        page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                        pages = [""] * max(1, page_count)
-                else:
-                    raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
+                ocr_mod.validate_image_bytes(raw, max_bytes=MAX_RASH_UPLOAD_BYTES)
+                res = _transcribe_pages([raw]) if forced_provider is None else _transcribe_pages([raw], provider=forced_provider)
+                pages = [res.text]
+                ocr_status = "ocr_extracted"
+                ocr_provider = getattr(res, "provider", "") or forced_provider or converter_ocr_provider()
+                ocr_required = False
+            except ocr_mod.OCRValidationError as exc:
+                raise UniversalImportError("invalid_image", str(exc)) from exc
+            except (ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                ocr_required = True
+                ocr_status = "ocr_unavailable"
+                pages = [""]
         elif kind == "docx":
             source_format = "docx"
             extracted = extract_docx(raw)
             pages = [extracted.text]
+        elif kind in ("csv", "xlsx", "pptx"):
+            source_format = kind
+            try:
+                extracted = extract(raw, filename, max_bytes=MAX_RASH_UPLOAD_BYTES)
+            except ImportError_ as exc:
+                raise UniversalImportError(exc.code, "Faylni o'qib bo'lmadi.", **exc.extra) from exc
+            if extracted.rows:
+                pages = ["\n".join(" ".join(c for c in r if c) for r in extracted.rows)]
+            else:
+                pages = extracted.page_text or [extracted.text]
         else:
             source_format = "text"
             pages = [decode_text(raw)]
@@ -771,13 +872,14 @@ def preview_universal_rash_import(
             source_digest=source_digest,
         )
         manifest["mode"] = mode
+        manifest["editorial_issues"].extend(extra_issues)
         if ocr_status == "ocr_extracted":
             manifest["editorial_issues"].append(
-                f"OCR extraction ({ocr_provider}) was applied to scanned PDF pages; manual proofreading of all extracted text and keys is mandatory before publication."
+                f"OCR extraction ({ocr_provider}) was applied to scanned pages; manual proofreading of all extracted text and keys is mandatory before publication."
             )
         elif ocr_required:
             manifest["editorial_issues"].append(
-                "Scanned PDF detected (no selectable text layer) and OCR backend is unavailable in this environment. Configure OCR/Vision or supply a reviewed JSON manifest."
+                "Scanned PDF/image detected and OCR extraction was not performed in this mode/environment. Configure OCR/Vision or supply a reviewed JSON manifest."
             )
 
     require_complete = source_format == "json"
@@ -786,7 +888,7 @@ def preview_universal_rash_import(
         allow_reserved_premium=allow_reserved_premium,
         require_complete_44=require_complete,
     )
-    key_reconciliation = _reconcile_key_map(manifest, key_map)
+    key_reconciliation = _reconcile_key_map(manifest, key_map, conflicts=key_conflicts)
     inspection = inspect_rash_manifest(manifest, allow_reserved_premium=allow_reserved_premium)
 
     record = RashImportRecord.objects.create(
@@ -800,6 +902,8 @@ def preview_universal_rash_import(
         status=RashImportRecord.Status.PREVIEWED,
         summary={
             **validation["summary"],
+            "processing_mode": processing_mode,
+            "ocr_used": ocr_status == "ocr_extracted",
             "ocr_required": ocr_required,
             "ocr_status": ocr_status,
             "ocr_provider": ocr_provider,
@@ -811,6 +915,8 @@ def preview_universal_rash_import(
     return {
         "import_record_id": record.pk,
         "source_format": source_format,
+        "processing_mode": processing_mode,
+        "ocr_used": ocr_status == "ocr_extracted",
         "ocr_required": ocr_required,
         "ocr_status": ocr_status,
         "ocr_provider": ocr_provider,

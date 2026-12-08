@@ -19,7 +19,7 @@
     document.documentElement.setAttribute('data-theme', resolved);
     document.documentElement.style.colorScheme = resolved;
     var metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#171917' : '#F7F7F4');
+    if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#0B0D10' : '#F8F9FA');
   } catch (e) {
     document.documentElement.classList.remove('dark');
     document.documentElement.classList.add('light');

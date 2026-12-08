@@ -70,7 +70,9 @@ class BulkTestImportService:
             }
         """
         if isinstance(csv_content, bytes):
-            csv_content = csv_content.decode("utf-8-sig")
+            from apps.tests.import_extract import decode_text
+
+            csv_content = decode_text(csv_content)
 
         reader = csv.DictReader(io.StringIO(csv_content))
 
@@ -139,6 +141,11 @@ class BulkTestImportService:
                 if correct not in ("A", "B", "C", "D"):
                     errors.append(
                         {"row": i, "error": f"To'g'ri javob noto'g'ri: {correct}"}
+                    )
+                    continue
+                if (correct == "C" and not choice_c) or (correct == "D" and not choice_d):
+                    errors.append(
+                        {"row": i, "error": f"To'g'ri javob ({correct}) uchun variant matni kiritilmagan"}
                     )
                     continue
 
@@ -211,11 +218,12 @@ class BulkTestImportService:
                         explanation=q_data.get("explanation", ""),
                     )
 
-                    for c_data in q_data["choices"]:
+                    for c_idx, c_data in enumerate(q_data["choices"], start=1):
                         Choice.objects.create(
                             question=question,
                             text=c_data["text"],
                             is_correct=c_data["is_correct"],
+                            position=c_idx,
                         )
 
             logger.info(
@@ -250,7 +258,9 @@ class BulkTestImportService:
             {"valid": bool, "errors": list, "row_count": int, "columns": list}
         """
         if isinstance(csv_content, bytes):
-            csv_content = csv_content.decode("utf-8-sig")
+            from apps.tests.import_extract import decode_text
+
+            csv_content = decode_text(csv_content)
 
         reader = csv.DictReader(io.StringIO(csv_content))
 
@@ -271,6 +281,17 @@ class BulkTestImportService:
                 "columns": list(reader.fieldnames),
             }
 
+        unknown = set(reader.fieldnames or []) - cls.VALID_COLUMNS
+        if unknown:
+            return {
+                "valid": False,
+                "errors": [
+                    f"Qo'llab-quvvatlanmaydigan ustunlar: {', '.join(sorted(unknown))}"
+                ],
+                "row_count": 0,
+                "columns": list(reader.fieldnames),
+            }
+
         rows = list(reader)
         errors = []
         for i, row in enumerate(rows, start=2):
@@ -283,6 +304,10 @@ class BulkTestImportService:
             correct = row.get("correct", "").strip().upper()
             if correct not in ("A", "B", "C", "D"):
                 errors.append(f"{i}-qator: To'g'ri javob noto'g'ri ({correct})")
+            elif (correct == "C" and not row.get("choice_c", "").strip()) or (
+                correct == "D" and not row.get("choice_d", "").strip()
+            ):
+                errors.append(f"{i}-qator: To'g'ri javob ({correct}) uchun variant matni bo'sh")
 
         return {
             "valid": len(errors) == 0,

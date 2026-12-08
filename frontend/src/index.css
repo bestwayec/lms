@@ -2983,62 +2983,71 @@ html.dark .text-slate-900 {
 }
 
 /* Universal Form Control Fallbacks */
+input:not([type]),
 input[type="text"],
 input[type="password"],
 input[type="email"],
 input[type="tel"],
 input[type="number"],
 input[type="search"],
+input[type="date"],
 textarea,
 select {
   font-family: inherit;
   font-size: 14.5px;
-  line-height: 1.5;
+  line-height: 1.45;
+  min-height: 44px;
   color: var(--ink, #0f172a);
   background-color: var(--card, #ffffff);
-  border: 1.5px solid var(--border, rgba(226, 232, 240, 0.9));
+  border: 1.5px solid var(--border-strong, rgba(203, 213, 225, 0.95));
   border-radius: 12px;
-  padding: 10px 16px;
+  padding: 10px 14px;
   box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
+input:not([type]):focus,
 input[type="text"]:focus,
 input[type="password"]:focus,
 input[type="email"]:focus,
 input[type="tel"]:focus,
 input[type="number"]:focus,
 input[type="search"]:focus,
+input[type="date"]:focus,
 textarea:focus,
 select:focus {
   outline: none;
-  border-color: #C8922A;
-  box-shadow: 0 0 0 3px rgba(200, 146, 42, 0.2);
+  border-color: var(--st-emerald, #15803D);
+  box-shadow: var(--st-focus-ring, 0 0 0 3px rgba(22, 163, 74, 0.28));
 }
 
+html.dark input:not([type]),
 html.dark input[type="text"],
 html.dark input[type="password"],
 html.dark input[type="email"],
 html.dark input[type="tel"],
 html.dark input[type="number"],
 html.dark input[type="search"],
+html.dark input[type="date"],
 html.dark textarea,
 html.dark select {
-  color: var(--text-primary);
-  background-color: #131B2E;
-  border-color: var(--border-subtle);
+  color: var(--st-text-primary, var(--text-primary));
+  background-color: var(--st-bg-surface, #13161C);
+  border-color: var(--st-border-strong, #232A38);
 }
 
+html.dark input:not([type]):focus,
 html.dark input[type="text"]:focus,
 html.dark input[type="password"]:focus,
 html.dark input[type="email"]:focus,
 html.dark input[type="tel"]:focus,
 html.dark input[type="number"]:focus,
 html.dark input[type="search"]:focus,
+html.dark input[type="date"]:focus,
 html.dark textarea:focus,
 html.dark select:focus {
-  border-color: #FBBF24;
-  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25);
+  border-color: var(--st-emerald, #22C55E);
+  box-shadow: var(--st-focus-ring, 0 0 0 3px rgba(34, 197, 94, 0.35));
 }
 
 @keyframes shake {

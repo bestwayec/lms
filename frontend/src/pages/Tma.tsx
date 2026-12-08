@@ -4,6 +4,8 @@ import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useTheme } from '../theme/themeState';
 import { canTeach, isPlatformAdmin } from '../lib/api';
+import LanguageSwitcher from '../components/LanguageSwitcher';
+import { Sun, Moon } from 'lucide-react';
 import { TmaApi } from './tma/api';
 import type { TmaProfile } from './tma/api';
 import { hasTelegramLaunch, tg } from './tma/telegram';
@@ -35,7 +37,7 @@ export default function Tma() {
   const { user, loading, error } = useAuth();
   const { hash, search } = useLocation();
   const { t } = useLang();
-  const { resolvedTheme: appThemeResolved } = useTheme();
+  const { resolvedTheme: appThemeResolved, setTheme } = useTheme();
   const [tgColorScheme, setTgColorScheme] = useState<'light' | 'dark' | null>(() => tg()?.colorScheme ?? null);
   const [profile, setProfile] = useState<TmaProfile | null>(null);
   const params = new URLSearchParams(search);
@@ -44,9 +46,13 @@ export default function Tma() {
   const destination = params.get('tab') || legacyRoute?.[1];
   const [tab, setTab] = useState<Tab>(() => {
     if (destination === 'classroom' || destination === 'homework') return 'classroom';
-    if (destination === 'tests' || destination === 'results' || destination === 'profile') return destination;
+    if (destination === 'tests' || params.has('essay')) return 'tests';
+    if (destination === 'results' || destination === 'profile') return destination;
     return 'home';
   });
+  const [testsInitialMode, setTestsInitialMode] = useState<'all' | 'essays'>(() =>
+    params.has('essay') ? 'essays' : 'all',
+  );
   const [joinCode, setJoinCode] = useState('');
   const [subjectCenter, setSubjectCenter] = useState<Exclude<Subject, 'english'> | null>(() => (
     isValidSubject(destination) && destination !== 'english' ? destination : null
@@ -64,10 +70,18 @@ export default function Tma() {
       setJoinCode(group[1]);
       setTab('classroom');
     }
-    const test = value.match(/^test_(\d+)$/);
+    const test = value.match(/^(?:test|exam)_(\d+)$/);
     if (test && !params.has('test') && !legacyRoute?.[2]) {
       const id = Number(test[1]);
       if (Number.isSafeInteger(id) && id > 0) setActiveTestId(id);
+    }
+    if (/^(?:hw|homework)_\d+$/.test(value) && !destination) {
+      setTab('tests');
+      setTestsInitialMode('all');
+    }
+    if (/^essay_\d+$/.test(value) && !destination) {
+      setTab('tests');
+      setTestsInitialMode('essays');
     }
   // The SDK may populate the initial launch destination after the first render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,13 +253,24 @@ export default function Tma() {
           <div className="tma-header__brand">
             <Brand size="sm" />
           </div>
-          {(roleKind !== 'student' || profile) && <span className="tma-xp">
-            {roleKind === 'admin'
-              ? '👑 Admin'
-              : roleKind === 'teacher'
-              ? '👨‍🏫 Ustoz'
-              : `${profile?.stats.total_xp ?? 0} XP`}
-          </span>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <LanguageSwitcher />
+            <button
+              type="button"
+              className="tma-icon-pill"
+              aria-label={t('lp2_theme')}
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            >
+              {isDark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            </button>
+            {(roleKind !== 'student' || profile) && <span className="tma-xp">
+              {roleKind === 'admin'
+                ? 'Admin'
+                : roleKind === 'teacher'
+                ? 'Ustoz'
+                : `${profile?.stats.total_xp ?? 0} XP`}
+            </span>}
+          </div>
         </header>
 
         <main className="tma-main" id="main-content" tabIndex={-1}>
@@ -266,10 +291,15 @@ export default function Tma() {
                 onOpenTest={openTest}
                 onNavigateClassroom={() => switchTab('classroom')}
                 onNavigateSubjects={roleKind === 'student' ? () => setSubjectCenter('uzbek') : undefined}
+                onOpenResultsTab={() => switchTab('results')}
+                onOpenEssay={() => {
+                  setTestsInitialMode('essays');
+                  switchTab('tests');
+                }}
               />
               </>
             ) : tab === 'tests' ? (
-              <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
+              <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} initialMode={testsInitialMode} />
             ) : tab === 'classroom' ? (
               <ClassroomTab onOpenTest={openTest} initialCode={joinCode} />
             ) : tab === 'results' ? (

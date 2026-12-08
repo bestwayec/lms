@@ -369,9 +369,12 @@ test('RASH 1.1 Visual QA & interactive workflows across all 6 viewports (360, 39
   const teacherErrors = await setupRole(page, 'teacher', false);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/teacher/rash-builder');
+  await page.getByRole('tab', { name: /3\. Tekshirish va tayinlash/ }).click();
   await expect(page.getByRole('button', { name: /Tekshirish/ })).toBeVisible();
   await page.getByRole('button', { name: /Tekshirish/ }).click();
   await expect(page.getByText(/Imtihon Validatsiya Inspektori/)).toBeVisible();
+  await page.getByRole('tab', { name: /2\. Savollar/ }).click();
+  await page.getByRole('tab', { name: /Qo‘lda tahrirlash/ }).click();
   await page.getByRole('button', { name: /Savollar banki/ }).click();
   await expect(page.getByText(/O‘zbek tili RASH Savollar Banki/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);

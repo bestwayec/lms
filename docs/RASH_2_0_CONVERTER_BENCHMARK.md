@@ -31,4 +31,43 @@ The V3 paired diagram trial used identical embedded-diagram and full-page scan f
 
 Local recognition is the verified mode in this run. The online adapters are still configurable. Image inputs and capability depend on the selected provider model. No hosted model enrollment or credentials were exercised. [OpenRouter multimodal documentation](https://openrouter.ai/docs/guides/overview/multimodal/overview) · [Gemini image understanding](https://ai.google.dev/gemini-api/docs/image-understanding) · [Groq vision](https://console.groq.com/docs/vision)
 
-To reproduce, use [benchmark_rash_2_0_converter.py](../tests/benchmark_rash_2_0_converter.py). Run it with `--generate /tmp/rash-corpus.json` on the candidate, then run the script with the same file and `DJANGO_SETTINGS_MODULE=config.settings.test` against the two checkouts. When running the candidate script by absolute path against the baseline, put the baseline checkout first on `PYTHONPATH`.
+## Phase 2A — Universal Import 3.0 & Intelligent Converter Benchmark
+
+Measured on the identical 19-document, 468-question synthetic corpus (`/tmp/rash_bench/corpus.json`) using local Poppler + Tesseract (`eng`, `rus`, `uzb`, `uzb_cyrl`) with zero hosted provider calls (`hosted_provider_calls = 0`), plus Phase 2A field-level verification checks:
+
+| Measure (468-question shared corpus) | Phase 1 Baseline (`20920312`) | Phase 2A Unified Pipeline |
+| --- | ---: | ---: |
+| Expected / extracted questions | 468 / 468 | 468 / 468 |
+| Unambiguous printed-number match | 468 / 468 (100.0%) | 468 / 468 (100.0%) |
+| Exact question text (NFC + whitespace normalized) | 464 / 468 (99.15%) | 464 / 468 (99.15%) |
+| Exact ordered options | 468 / 468 (100.0%) | 468 / 468 (100.0%) |
+| Exact supplied answer keys | 468 / 468 (100.0%) | 468 / 468 (100.0%) |
+| Passage association | 2 / 2 | 2 / 2 |
+| Multipart fields preserved | 2 / 2 | 2 / 2 |
+| Literal / formula symbol checks | 7 / 7 | 7 / 7 |
+| Flattened-scan diagram auto-association (`biology-diagram.pdf`) | 0 / 1 | 0 / 1 |
+| Questions flagged for review (`low-quality-scan.jpg`: 2, `multipart-open.txt`: 2) | 4 | 4 |
+| Unexpected / duplicate rows | 0 | 0 |
+| Aggregate per-fixture wall time (1 local run) | 4,538 ms | 4,753 ms |
+| Worker peak RSS | 145,296 KiB | 142,340 KiB |
+| Hosted Vision provider calls | 0 | 0 |
+
+### Phase 2A Extended Field-Level Checks (`phase2_checks`)
+
+| Check | Measured Result |
+| --- | --- |
+| DOCX Office Math (OMML `sSub`/`sSup`/`f`) + `w:vertAlign` formulas (`H₂SO₄`, `Fe³⁺`, `(x²+1)/(2)`) | `3/3` preserved |
+| 2-column digital PDF with page footer (`Sahifa 1 / 2`) | `[1, 2, 3, 4]` ordered |
+| Cyrillic Russian-order separate answer key (`1-Б, 2-Г`) | `["B", "D"]` |
+| Conflicting separate answer key (`1-A`, `1-B`) cleared without guessing | `true` |
+| `rash-manifest-1.0` JSON review (MCQ + multipart Q40–44) | `["mcq", "multipart"]` |
+| Embedded PDF diagram candidate detection (`source.diagrams`) | `1` detected |
+| Keyless exam hallucinated keys | `0` |
+| Deterministic `quick` mode latency (20-question exam, 10 runs) | `1.87 ms` p50 / `2.90 ms` p95 (`<100 ms` target) |
+
+**Honest limitations & unavailable live tests:**
+- **Live hosted Vision providers (OpenRouter / Gemini / OpenAI / Groq):** NOT exercised against live hosted endpoints in this offline/sandboxed VM (`hosted_provider_calls = 0`). The `OpenRouterVisionProvider` adapter contract — explicit `max_tokens` bound, rejection of `finish_reason == "length"` silent truncation, markdown-fence stripping, anti-key-fabrication prompt, MIME spoofing rejection, and automatic fallback to local Tesseract in `auto` mode — is verified deterministically via mocked HTTP tests in [test_rash_2_0_phase2_import.py](../tests/test_rash_2_0_phase2_import.py).
+- **Flattened-scan diagram isolation:** Still `0/1` on `biology-diagram.pdf` (flattened full-page raster scan); embedded PDF vector/bitmap diagram detection is `1/1` via `converter_diagrams.diagram_candidates`.
+- **Noisy scan OCR accuracy:** `low-quality-scan.jpg` still produces 2/2 stem edits requiring teacher review, which is why persistent review drafts and mandatory `review_confirmed=True` gates block unreviewed OCR/AI publication.
+
+To reproduce, use [benchmark_rash_2_0_converter.py](../tests/benchmark_rash_2_0_converter.py). Run it with `--generate /tmp/rash-corpus.json` on the candidate, then run the script with the same file and `PYTHONPATH=. DJANGO_SETTINGS_MODULE=config.settings.test` against the two checkouts. When running the candidate script by absolute path against the baseline, put the baseline checkout first on `PYTHONPATH`.

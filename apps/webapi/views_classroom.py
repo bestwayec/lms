@@ -919,11 +919,11 @@ def essay_voice_playback_view(request: HttpRequest, submission_id: int):
 
 
 def _csv_safe(value: object) -> str:
-    """Neutralize spreadsheet formula-injection prefixes in CSV exports."""
+    """Neutralize spreadsheet formula-injection prefixes (including leading whitespace) in CSV exports."""
+    from apps.core.spreadsheet import safe_cell
+
     text = str(value if value is not None else "")
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text
-    return text
+    return str(safe_cell(text))
 
 
 @api_view(["GET"])

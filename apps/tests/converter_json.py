@@ -104,12 +104,130 @@ def _question_item(raw, number):
     return btype, options if btype in {"matching", "tfng"} else [], item
 
 
+def _review_rash_manifest(payload: dict) -> dict:
+    passages_by_id = {
+        str(p.get("identifier") or "").strip(): str(p.get("text") or "")
+        for p in (payload.get("passages") or [])
+        if isinstance(p, dict) and str(p.get("identifier") or "").strip()
+    }
+    raw_questions = payload.get("questions") or []
+    if not isinstance(raw_questions, list) or not raw_questions:
+        raise StudioError("invalid_exam_json")
+
+    blocks: list[dict] = []
+    warnings: list[dict] = []
+    for raw in raw_questions:
+        if not isinstance(raw, dict):
+            raise StudioError("invalid_exam_json")
+        num = raw.get("number")
+        if type(num) is not int or not 1 <= num <= 999:
+            raise StudioError("invalid_exam_json")
+        options = [str(opt or "")[:500] for opt in (raw.get("options") or [])][:MAX_OPTIONS]
+        subparts = [str(sp or "")[:500] for sp in (raw.get("subparts") or [])]
+        raw_answers = raw.get("answers") or []
+        passage_id = str(raw.get("passage") or "").strip()
+        passage_text = passages_by_id.get(passage_id, "")
+        topic = str(raw.get("topic") or "")[:120]
+        if subparts:
+            btype = "multipart"
+            ans_a = "|".join(str(x).strip() for x in (raw_answers[0] if len(raw_answers) > 0 else []))
+            ans_b = "|".join(str(x).strip() for x in (raw_answers[1] if len(raw_answers) > 1 else []))
+            q_item = {
+                "number": num,
+                "source_number": num,
+                "source_page": int(raw.get("page") or 1),
+                "text": _text(str(raw.get("text") or ""), 3000),
+                "options": [],
+                "subparts": subparts[:2],
+                "answers": [ans_a, ans_b],
+                "answer": "|".join(part for part in (ans_a, ans_b) if part),
+                "points": 2,
+                "explanation": _text(str(raw.get("explanation") or ""), 3000),
+            }
+        elif options:
+            btype = "mcq"
+            first_ans = raw_answers[0] if raw_answers and isinstance(raw_answers[0], list) else []
+            q_item = {
+                "number": num,
+                "source_number": num,
+                "source_page": int(raw.get("page") or 1),
+                "text": _text(str(raw.get("text") or ""), 3000),
+                "options": options,
+                "answer": ",".join(str(x).strip().upper() for x in first_ans if str(x).strip()),
+                "points": 1,
+                "explanation": _text(str(raw.get("explanation") or ""), 3000),
+            }
+        else:
+            btype = "short"
+            first_ans = raw_answers[0] if raw_answers and isinstance(raw_answers[0], list) else []
+            q_item = {
+                "number": num,
+                "source_number": num,
+                "source_page": int(raw.get("page") or 1),
+                "text": _text(str(raw.get("text") or ""), 3000),
+                "options": [],
+                "answer": "|".join(str(x).strip() for x in first_ans if str(x).strip()),
+                "points": 1,
+                "explanation": _text(str(raw.get("explanation") or ""), 3000),
+            }
+
+        if blocks and (
+            blocks[-1]["type"] == btype
+            and blocks[-1].get("stimulus_ref", "") == passage_id
+            and blocks[-1].get("topic", "") == topic
+            and btype != "multipart"
+        ):
+            blocks[-1]["questions"].append(q_item)
+        else:
+            blocks.append({
+                "type": btype,
+                "section": "GENERAL",
+                "title": passage_id or "",
+                "topic": topic,
+                "instructions": "",
+                "passage": passage_text,
+                "stimulus_ref": passage_id,
+                "options": [],
+                "questions": [q_item],
+            })
+
+    if payload.get("mode") == "full" and str(payload.get("essay_prompt") or "").strip():
+        blocks.append({
+            "type": "written",
+            "section": "GENERAL",
+            "title": _text(str(payload.get("essay_title") or "Esse"), 255),
+            "instructions": "",
+            "passage": "",
+            "options": [],
+            "questions": [{
+                "number": 45,
+                "source_number": 45,
+                "text": _text(str(payload.get("essay_prompt") or ""), 3000),
+                "options": [],
+                "answer": "",
+                "points": 24,
+                "explanation": "",
+            }],
+        })
+    for issue in payload.get("editorial_issues") or []:
+        warnings.append({"code": "editorial_issue", "message": str(issue)})
+    return {
+        "title": _text(str(payload.get("title") or "RASH Exam"), 255),
+        "blocks": normalize_blocks(blocks),
+        "warnings": warnings,
+    }
+
+
 def review_exam_json(data):
     if len(data) > MAX_PACKAGE_BYTES:
         raise StudioError("package_too_large")
     try:
         payload = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+        if isinstance(payload, dict) and payload.get("schema_version") == "rash-manifest-1.0":
+            return _review_rash_manifest(payload)
         validation = validate_exam_package(payload, allow_keyless=True)
+    except StudioError:
+        raise
     except (TypeError, ValueError, RecursionError):
         raise StudioError("invalid_exam_json") from None
     if not validation["valid"]:

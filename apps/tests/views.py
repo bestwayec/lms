@@ -43,7 +43,11 @@ from .serializers import (
 )
 from .visibility import can_see_test_content, visible_tests
 from .services import (
+    AttemptClosedError,
+    AttemptExpiredError,
+    AttemptHeartbeatService,
     SaveAnswerService,
+    SectionExpiredError,
     SessionLockConflictError,
     StaleRevisionError,
     StartAttemptService,
@@ -53,6 +57,7 @@ from .services import (
     TestInvalidPinError,
     TestPinLockedError,
     TestPinRequiredError,
+    award_attempt_completion_xp,
 )
 
 logger = logging.getLogger(__name__)
@@ -515,33 +520,81 @@ class SaveBatchAnswerView(APIView):
     def post(
         self, request: Request, attempt_id: int | None = None, *args: Any, **kwargs: Any
     ) -> Response:
+        from django.db import transaction
+        from django.utils import timezone
+
         effective_attempt_id = attempt_id or request.data.get("attempt_id")
         if not effective_attempt_id:
             return Response(
-                {"error": "attempt_id ko'rsatilishi shart.", "code": "attempt_id_required"},
+                {"error": "attempt_id ko'rsatilishi shart.", "code": "attempt_id_required", "confirmed": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         attempt = _own_attempt_or_404(request, int(effective_attempt_id))
         if attempt is None:
             return Response(
-                {"error": "Attempt topilmadi yoki sizga tegishli emas.", "code": "not_found"},
+                {"error": "Attempt topilmadi yoki sizga tegishli emas.", "code": "not_found", "confirmed": False},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
         answers = request.data.get("answers", [])
         if not isinstance(answers, list):
             return Response(
-                {"error": "answers massiv (list) formatida bo'lishi kerak.", "code": "invalid_payload"},
+                {"error": "answers massiv (list) formatida bo'lishi kerak.", "code": "invalid_payload", "confirmed": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Enforce server-authoritative closure / expiry BEFORE opening the batch transaction
+        # so an automatic timeout finalization can never be rolled back with a batch error.
+        if attempt.status != TestAttempt.Status.IN_PROGRESS:
+            return Response(
+                {
+                    "error": "Bu attempt allaqachon yakunlangan. Javob o'zgartirib bo'lmaydi.",
+                    "code": "ATTEMPT_CLOSED",
+                    "attempt_status": attempt.status,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if attempt.is_time_expired:
+            reason = attempt.expiry_reason or "timer_expired"
+            SubmitAttemptService._timeout_attempt(attempt)
+            attempt.refresh_from_db()
+            return Response(
+                {
+                    "error": "Vaqt tugadi! Test avtomatik yakunlandi.",
+                    "code": "DEADLINE_EXCEEDED" if reason == "scheduled_deadline_passed" else "ATTEMPT_EXPIRED",
+                    "deadline_reason": reason,
+                    "time_expired": True,
+                    "deadline_exceeded": reason == "scheduled_deadline_passed",
+                    "attempt_status": attempt.status,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_408_REQUEST_TIMEOUT,
+            )
+
+        ignore_stale = bool(request.data.get("ignore_stale", False))
+        req_token = (
+            request.data.get("session_token")
+            or request.headers.get("X-Attempt-Session-Token")
+        )
         saved_count = 0
-        from django.db import transaction
+        confirmed_items: list[dict[str, Any]] = []
+        confirmed_qids: list[int] = []
+        confirmed_blank_keys: list[str] = []
+        confirmed_keys: list[str] = []
+        skipped_stale_items: list[dict[str, Any]] = []
 
         try:
             with transaction.atomic():
                 for item in answers:
+                    if not isinstance(item, dict):
+                        continue
                     q_id = item.get("question_id") or item.get("id")
                     if not q_id:
                         continue
@@ -555,29 +608,114 @@ class SaveBatchAnswerView(APIView):
                     text_ans = item.get("text_answer") or item.get("text") or ""
                     gap_ans = item.get("gap_answers") or item.get("gaps") or {}
                     matching_ans = item.get("matching") or item.get("matching_answers") or {}
-                    written_ans = item.get("written_text") or item.get("written")
+                    written_ans = item.get("written_text") if "written_text" in item else item.get("written")
 
-                    SaveAnswerService.execute(
-                        attempt_id=int(effective_attempt_id),
-                        question_id=int(q_id),
-                        choice_ids=choice_ids,
-                        text_answer=text_ans,
-                        gap_answers=gap_ans,
-                        matching=matching_ans,
-                        written_text=written_ans,
-                        revision=item.get("revision"),
-                        session_token=item.get("session_token") or request.data.get("session_token"),
-                        annotations=item.get("annotations"),
-                        student=request.user,
-                    )
+                    try:
+                        saved_ans = SaveAnswerService.execute(
+                            attempt_id=int(effective_attempt_id),
+                            question_id=int(q_id),
+                            choice_ids=choice_ids,
+                            text_answer=text_ans,
+                            gap_answers=gap_ans,
+                            matching=matching_ans,
+                            written_text=written_ans,
+                            revision=item.get("revision"),
+                            expected_revision=item.get("expected_revision"),
+                            session_token=item.get("session_token") or req_token,
+                            annotations=item.get("annotations"),
+                            allow_clear=bool(item.get("allow_clear", False)),
+                            student=request.user,
+                        )
+                    except StaleRevisionError as stale:
+                        if ignore_stale:
+                            skipped_stale_items.append(
+                                {
+                                    "question_id": int(q_id),
+                                    "code": stale.code,
+                                    "server_revision": stale.server_revision,
+                                }
+                            )
+                            continue
+                        raise
+
                     saved_count += 1
+                    item_ack = SaveAnswerService.build_confirmation_payload(
+                        saved_ans,
+                        attempt=saved_ans.attempt if saved_ans is not None else attempt,
+                        question_id=int(q_id),
+                    )
+                    confirmed_items.append(
+                        {
+                            "question_id": item_ack["question_id"],
+                            "revision": item_ack["revision"],
+                            "saved_choices": item_ack["saved_choices"],
+                            "saved_gap_positions": item_ack["saved_gap_positions"],
+                            "confirmed_blank_keys": item_ack["confirmed_blank_keys"],
+                            "confirmed_matching_prompt_ids": item_ack["confirmed_matching_prompt_ids"],
+                            "confirmed_keys": item_ack["confirmed_keys"],
+                            "acknowledged_at": item_ack["acknowledged_at"],
+                        }
+                    )
+                    if int(q_id) not in confirmed_qids:
+                        confirmed_qids.append(int(q_id))
+                    for bk in item_ack["confirmed_blank_keys"]:
+                        if bk not in confirmed_blank_keys:
+                            confirmed_blank_keys.append(bk)
+                    for ck in item_ack["confirmed_keys"]:
+                        if ck not in confirmed_keys:
+                            confirmed_keys.append(ck)
+        except AttemptExpiredError as expired:
+            # Finalize in a fresh committed transaction after rollback.
+            try:
+                SubmitAttemptService._timeout_attempt(attempt)
+            except Exception:
+                pass
+            return Response(
+                {
+                    "error": str(expired),
+                    "code": expired.code,
+                    "deadline_reason": expired.deadline_reason,
+                    "time_expired": True,
+                    "deadline_exceeded": expired.deadline_reason == "scheduled_deadline_passed",
+                    "attempt_status": expired.attempt_status,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_408_REQUEST_TIMEOUT,
+            )
+        except AttemptClosedError as closed:
+            return Response(
+                {
+                    "error": str(closed),
+                    "code": closed.code,
+                    "attempt_status": closed.attempt_status,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except SectionExpiredError as sec_exp:
+            return Response(
+                {
+                    "error": str(sec_exp),
+                    "code": sec_exp.code,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except (StaleRevisionError, SessionLockConflictError) as conflict:
             return Response(
                 {
                     "error": str(conflict),
                     "code": conflict.code,
                     "server_revision": conflict.server_revision,
-                    "saved_count": saved_count,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
                 },
                 status=status.HTTP_409_CONFLICT,
             )
@@ -589,21 +727,30 @@ class SaveBatchAnswerView(APIView):
                 str(e),
             )
             return Response(
-                {"error": str(e), "saved_count": saved_count},
+                {"error": str(e), "confirmed": False, "saved_count": 0},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         attempt.refresh_from_db()
-        from django.utils import timezone
+        now_iso = timezone.now().isoformat()
+        deadline = attempt.deadline
 
         return Response(
             {
                 "success": True,
+                "confirmed": True,
+                "acknowledged_at": now_iso,
                 "message": f"{saved_count} ta javob muvaffaqiyatli sinxronlandi.",
                 "saved_count": saved_count,
+                "confirmed_items": confirmed_items,
+                "confirmed_question_ids": confirmed_qids,
+                "confirmed_blank_keys": confirmed_blank_keys,
+                "confirmed_keys": confirmed_keys,
+                "skipped_stale_items": skipped_stale_items,
                 "attempt_last_revision": int(attempt.last_revision or 0),
                 "remaining_seconds": attempt.remaining_seconds,
-                "server_time": timezone.now().isoformat(),
+                "deadline": deadline.isoformat() if deadline else None,
+                "server_time": now_iso,
                 "synced": True,
             },
             status=status.HTTP_200_OK,
@@ -648,15 +795,22 @@ class SaveAnswerView(APIView):
         self, request: Request, attempt_id: int, *args: Any, **kwargs: Any
     ) -> Response:
         """Javobni saqlash (barcha savol turlari; kalitlar hech qachon qaytmaydi)."""
+        from django.utils import timezone
+
         try:
-            if _own_attempt_or_404(request, attempt_id) is None:
+            attempt = _own_attempt_or_404(request, attempt_id)
+            if attempt is None:
                 return Response(
-                    {"error": "Attempt topilmadi."},
+                    {"error": "Attempt topilmadi.", "confirmed": False},
                     status=status.HTTP_404_NOT_FOUND,
                 )
             serializer = SaveAnswerSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
 
+            session_token = (
+                serializer.validated_data.get("session_token")
+                or request.headers.get("X-Attempt-Session-Token")
+            )
             answer = SaveAnswerService.execute(
                 attempt_id=attempt_id,
                 question_id=serializer.validated_data["question_id"],
@@ -666,47 +820,56 @@ class SaveAnswerView(APIView):
                 matching=serializer.validated_data.get("matching") or {},
                 written_text=serializer.validated_data.get("written_text"),
                 revision=serializer.validated_data.get("revision"),
-                session_token=serializer.validated_data.get("session_token"),
+                session_token=session_token,
                 annotations=serializer.validated_data.get("annotations"),
                 student=request.user,
             )
-            saved_choices = []
-            if hasattr(answer, "selected_choices"):
-                saved_choices = list(
-                    answer.selected_choices.values_list("id", flat=True)
-                )
-            saved_gaps = []
-            if hasattr(answer, "gap_responses"):
-                saved_gaps = sorted(
-                    answer.gap_responses.values_list("blank_position", flat=True)
-                )
-            matching_cnt = 0
-            if hasattr(answer, "matching_responses"):
-                matching_cnt = answer.matching_responses.count()
-            rem_sec = None
-            last_rev = 0
-            if hasattr(answer, "attempt") and answer.attempt:
-                rem_sec = answer.attempt.remaining_seconds
-                last_rev = int(answer.attempt.last_revision or 0)
-
-            from django.utils import timezone
-
+            ack = SaveAnswerService.build_confirmation_payload(
+                answer,
+                attempt=answer.attempt if answer is not None else attempt,
+                question_id=serializer.validated_data["question_id"],
+            )
             return Response(
                 {
                     "message": "Javob saqlandi.",
-                    "question_id": getattr(
-                        answer, "question_id", serializer.validated_data["question_id"]
-                    ),
-                    "saved_choices": saved_choices,
-                    "saved_gap_positions": saved_gaps,
-                    "saved_matching_count": matching_cnt,
-                    "written_word_count": getattr(answer, "written_word_count", 0) or 0,
-                    "revision": getattr(answer, "revision", 0) or 0,
-                    "attempt_last_revision": last_rev,
-                    "remaining_seconds": rem_sec,
-                    "server_time": timezone.now().isoformat(),
+                    **ack,
                 },
                 status=status.HTTP_200_OK,
+            )
+        except AttemptExpiredError as expired:
+            return Response(
+                {
+                    "error": str(expired),
+                    "code": expired.code,
+                    "deadline_reason": expired.deadline_reason,
+                    "time_expired": True,
+                    "deadline_exceeded": expired.deadline_reason == "scheduled_deadline_passed",
+                    "attempt_status": expired.attempt_status,
+                    "confirmed": False,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_408_REQUEST_TIMEOUT,
+            )
+        except AttemptClosedError as closed:
+            return Response(
+                {
+                    "error": str(closed),
+                    "code": closed.code,
+                    "attempt_status": closed.attempt_status,
+                    "confirmed": False,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except SectionExpiredError as sec_exp:
+            return Response(
+                {
+                    "error": str(sec_exp),
+                    "code": sec_exp.code,
+                    "confirmed": False,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
         except (StaleRevisionError, SessionLockConflictError) as conflict:
             return Response(
@@ -714,6 +877,8 @@ class SaveAnswerView(APIView):
                     "error": str(conflict),
                     "code": conflict.code,
                     "server_revision": conflict.server_revision,
+                    "confirmed": False,
+                    "server_time": timezone.now().isoformat(),
                 },
                 status=status.HTTP_409_CONFLICT,
             )
@@ -725,7 +890,7 @@ class SaveAnswerView(APIView):
                 str(e),
             )
             return Response(
-                {"error": str(e)},
+                {"error": str(e), "confirmed": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         except Exception as exc:
@@ -733,7 +898,7 @@ class SaveAnswerView(APIView):
                 "Save answer unexpected error attempt=%d: %s", attempt_id, exc
             )
             return Response(
-                {"error": "Javobni saqlashda xatolik yuz berdi.", "detail": str(exc)},
+                {"error": "Javobni saqlashda xatolik yuz berdi.", "detail": str(exc), "confirmed": False},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -802,10 +967,33 @@ class SubmitAttemptView(APIView):
                 request.headers.get("Idempotency-Key")
                 or (request.data.get("idempotency_key") if isinstance(request.data, dict) else None)
             )
+            session_token = (
+                (request.data.get("session_token") if isinstance(request.data, dict) else None)
+                or request.headers.get("X-Attempt-Session-Token")
+            )
             result = SubmitAttemptService.execute(
                 attempt_id=attempt_id,
                 student=request.user,
                 idempotency_key=idem_key,
+                session_token=session_token,
+            )
+        except SessionLockConflictError as conflict:
+            return Response(
+                {
+                    "error": str(conflict),
+                    "code": conflict.code,
+                    "server_revision": conflict.server_revision,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except AttemptClosedError as closed:
+            return Response(
+                {
+                    "error": str(closed),
+                    "code": closed.code,
+                    "attempt_status": closed.attempt_status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
         except ValueError as e:
             logger.warning(
@@ -818,35 +1006,7 @@ class SubmitAttemptView(APIView):
                 {"error": str(e)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        streak_result = None
-        try:
-            from apps.accounts.gamification import award_educational_xp
-
-            attempt_row = TestAttempt.objects.filter(pk=attempt_id).first()
-            if (
-                attempt_row is not None
-                and not attempt_row.is_preview
-                and not getattr(attempt_row, "trial_part_id", None)
-                and attempt_row.status in (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
-                and getattr(result, "grading_status", "graded") == "graded"
-            ):
-                from apps.tests.xp_rules import award_test_xp
-
-                xp = award_test_xp(request.user, result, attempt_row)
-                if xp > 0:
-                    event, is_new = award_educational_xp(
-                        request.user,
-                        event_type="test_completed",
-                        reference_id=f"attempt_{attempt_id}",
-                        xp_amount=xp,
-                        metadata={"test_id": attempt_row.test_id, "score": str(getattr(result, "score", 0))},
-                    )
-                    from apps.accounts.gamification import get_user_streak_info
-                    streak_result = get_user_streak_info(request.user)
-                    streak_result["already_awarded"] = not is_new
-                    streak_result["xp_earned"] = xp if is_new else 0
-        except Exception as e:
-            logger.warning("Streak activity record notice: %s", e)
+        streak_result = award_attempt_completion_xp(request.user, attempt_id, result)
 
         from apps.results.models import Result as ResultRow
 
@@ -894,9 +1054,72 @@ class SessionTakeoverView(APIView):
                 {"error": "Attempt topilmadi."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        channel = request.data.get("channel", "") if isinstance(request.data, dict) else ""
         try:
-            payload = TakeoverSessionService.execute(attempt_id=attempt_id, student=request.user)
+            payload = TakeoverSessionService.execute(
+                attempt_id=attempt_id,
+                student=request.user,
+                channel=str(channel or ""),
+            )
             return Response(payload, status=status.HTTP_200_OK)
+        except AttemptExpiredError as expired:
+            return Response(
+                {
+                    "error": str(expired),
+                    "code": expired.code,
+                    "deadline_reason": expired.deadline_reason,
+                    "time_expired": True,
+                    "attempt_status": expired.attempt_status,
+                },
+                status=status.HTTP_408_REQUEST_TIMEOUT,
+            )
+        except AttemptClosedError as closed:
+            return Response(
+                {
+                    "error": str(closed),
+                    "code": closed.code,
+                    "attempt_status": closed.attempt_status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AttemptHeartbeatView(APIView):
+    """POST /api/tests/attempts/{id}/heartbeat/ — server clock sync & lease validation."""
+
+    permission_classes = [IsAuthenticated, IsAttemptOwner]
+
+    def post(self, request: Request, attempt_id: int, *args: Any, **kwargs: Any) -> Response:
+        if _own_attempt_or_404(request, attempt_id) is None:
+            return Response(
+                {"error": "Attempt topilmadi."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        session_token = (
+            (request.data.get("session_token") if isinstance(request.data, dict) else None)
+            or request.headers.get("X-Attempt-Session-Token")
+        )
+        channel = request.data.get("channel", "") if isinstance(request.data, dict) else ""
+        try:
+            payload = AttemptHeartbeatService.execute(
+                attempt_id=attempt_id,
+                student=request.user,
+                session_token=session_token,
+                channel=str(channel or ""),
+            )
+            return Response(payload, status=status.HTTP_200_OK)
+        except SessionLockConflictError as conflict:
+            return Response(
+                {
+                    "error": str(conflict),
+                    "code": conflict.code,
+                    "session_valid": False,
+                    "server_revision": conflict.server_revision,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1172,6 +1395,7 @@ class FinalizeAttemptView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        streak_result = award_attempt_completion_xp(request.user, attempt_id, result)
         return Response(
             {
                 "message": "Natija yakunlandi!",
@@ -1191,6 +1415,7 @@ class FinalizeAttemptView(APIView):
                     "objective_score": str(result.objective_score),
                     "writing_score": str(result.writing_score),
                     "pending_written_count": result.pending_written_count,
+                    "streak_info": streak_result,
                 },
             },
             status=status.HTTP_200_OK,
@@ -1948,7 +2173,26 @@ class RecalculateRaschView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        from apps.tests.rash_architecture import is_english_assessment
+        from apps.tests.rash_policy import package_for
         from apps.tests.rasch_engine import RaschEngine
+
+        if is_english_assessment(test):
+            return Response(
+                {
+                    "code": "english_excluded",
+                    "detail": "Ingliz tili (IELTS / CEFR) testlari Rasch hisoblashidan mustasno.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if package_for(test) is not None:
+            return Response(
+                {
+                    "code": "use_rash_calibration_governance",
+                    "detail": "Boshqariladigan RASH paketlari uchun Calibration Governance 2.0 dan foydalaning.",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
 
         data = RaschEngine.recalculate_test_rasch(test.id)
         return Response(data, status=status.HTTP_200_OK)

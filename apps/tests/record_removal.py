@@ -67,6 +67,14 @@ def discard_derived_outcomes(attempts, reason):
             status=TestAttempt.Status.CANCELLED, voided_at=now,
             void_reason=reason[:500], is_passed=False,
         )
+        if result_ids:
+            from apps.results.models import VOIDED
+
+            Result.all_objects.filter(pk__in=result_ids).update(
+                grading_status=VOIDED,
+                is_passed=False,
+                certificate_withheld=True,
+            )
         questions = StudentAnswer.objects.filter(attempt_id=attempt.pk, is_correct=False).values("question_id")
         remaining = released_answers(attempt.student_id).filter(is_correct=False).values("question_id")
         ReviewCard.objects.filter(student_id=attempt.student_id, question_id__in=questions).exclude(

@@ -9,6 +9,126 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.8. Phase 5 — Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (2026-12-08) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
+- **Maqsad:** `feat/rash-2-0-production-excellence` tarmog‘ini kod, xavfsizlik, RBAC, Rasch matematika, Ingliz tili izolyatsiyasi, Telegram maxfiyligi, barcha 202 ta pytest fayli va jonli Playwright (`1440x900`, `1366x768`, `390x844`) bo‘yicha to‘liq auditdan o‘tkazish, topilgan haqiqiy nuqsonlarni tuzatish, `_stitch_ref/` papkasini tozalash va PR reliz hisobotini tayyorlash.
+- **Bajarildi (6 ta haqiqiy nuqson aniqlandi va tuzatildi, 0 DB migratsiyasi):**
+  - `apps/webapi/views_classroom.py`, `tests/test_spreadsheet_injection.py`: `_csv_safe()` kanonik `apps.core.spreadsheet.safe_cell()` ga o‘tkazilib boshlang‘ich bo‘shliq (`"  =HYPERLINK"`, `"\u00a0+1+1"`) va `\n` formula-in’yeksiya yuklamalari zararsizlantirildi.
+  - `frontend/src/lib/resultPresentation.ts`, `frontend/tests/phase4a-result-presentation.test.ts`: `ENGLISH_EXAM_TYPES`/`detectEnglishResult()` ga `ielts_academic`, `ielts_general`, `cefr`, `multilevel`, `english_*` qo‘shildi va `OFFICIAL_EQUIVALENT` uchun aniq `official_national_equivalence === true` talabi qatʼiy belgilandi (`?? true` xavfli fallback olib tashlandi).
+  - `frontend/src/pages/Tma.tsx`: `?tab=results` va `?tab=profile` deep-link marshrutlari `'tests'` shoxida yutilib ketish xatosi tuzatildi.
+  - `apps/notifications/services/telegram_service.py`: `_claim_log_entry()` yagona atomik `INSERT ... ON CONFLICT DO NOTHING RETURNING id` so‘roviga o‘tkazilib `SubmitAttemptService.execute()` dagi ortiqcha +3 SQL (`SAVEPOINT` + `SELECT` + `RELEASE SAVEPOINT`) bartaraf etildi va `test_hardening_pass.py` `<= 56` SQL chegarasiga qaytarildi.
+  - `frontend/src/lib/haptics.ts`: `navigator.vibrate()` oldidan `navigator.userActivation?.hasBeenActive !== false` tekshiruvi qo‘shilib Chromium Playwright’da aniqlangan konsol xatolari `0` ga tushirildi.
+  - `_stitch_ref/` Playwright Visual QA to‘liq o‘tgandan so‘ng `git rm -rf _stitch_ref/` bilan tozalandi (`0` ta havola qoldi) va [docs/RASH_2_0_RELEASE_REPORT.md](docs/RASH_2_0_RELEASE_REPORT.md) yozildi.
+  - Yakuniy tekshiruvlar: Barcha 202 ta pytest fayli (**`2,473 passed, 15 PostgreSQL-only skipped, 283 subtests passed, 0 failed, 0 deselected`** — jumladan Linux `DejaVuSans.ttf` Unicode PDF, haqiqiy Tesseract OCR va birlashgan Phase 3B + Stage 5 Telegram), `npm test` (**`91/91 PASS`**, 23 suite), `oxlint src` (**`0 warnings, 0 errors`**, 246 fayl), `tsc -b && vite build` (**`0` xato**, `4.35s`), Playwright full-stack QA (**`52/52 PASS`**, `0` console/page error, `0` HTTP 500, `0px` overflow), `manage.py check` (`0`), `makemigrations --check --dry-run` (`No changes detected`), `ruff check .` (`All checks passed!`).
+- **Jarayonda:**
+  - Yo‘q (**PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**).
+- **Keyingi qadamlar:**
+  - GitHub PR (`feat/rash-2-0-production-excellence` -> `main`) orqali owner ko‘rigi va `docs/RASH_2_0_RELEASE_REPORT.md` dagi Contabo VPS (`grandec.uz`) deploy cheklisti asosida reliz.
+- **Muhim qarorlar:**
+  - `main` ga avtomatik merge qilinmadi va production serverlarga tegilmadi; `official_national_equivalence=False` hamda `RASH_MOCK_CERTIFICATES_ENABLED=False` default xavfsiz holatda saqlandi.
+
+### 4.7. Phase 4K — Pre-Audit Polish, Zero Warnings, State Sync & Test Isolation (2026-12-08) — PHASE 4 COMPLETE
+- **Maqsad:** `Phase 5` yakuniy auditidan oldin `oxlint` ni `0 warnings, 0 errors` darajasiga tushirish, `ErrorBoundary`/`Escape`/cross-screen state yangilanishini tekshirish, `UZ`/`RU`/`EN` i18n paritetini tasdiqlash va `pytest` bot-menyu til oqishini bartaraf etish.
+- **Bajarildi:**
+  - `TakeTest.tsx`: `toggleFlag` `useCallback` ga o‘ralib keyboard shortcut `useEffect` dependency ro‘yxatiga qo‘shildi (`oxlint src` -> `0 warnings, 0 errors`).
+  - `TeacherStudio.tsx`: `AssignDialog` ga `onAssigned={() => loadTests()}` qo‘shilib tayinlashdan keyin ro‘yxat va nishonlar darhol yangilanishi ta’minlandi; `ErrorBoundary.tsx` (`UZ`/`RU`/`EN` tiklash UI), barcha Phase 4B–4D modal/drawerlarning `Escape` yopilishi, `390px` `overflow-x: auto`/`clip` va og‘ir marshrutlarning `vite build` code-splitting holati tasdiqlandi.
+  - `tests/conftest.py`: `autouse=True` `_reset_bot_menu_language` fixture qo‘shilib `test_rash_2_0_phase3_analytics_telegram.py` va `test_stage5_telegram_group_and_exam_platform.py` bitta `pytest` chaqiruvida birga o‘tishi ta’minlandi.
+  - `frontend/tests/phase4k-polish-i18n.test.ts`: `5,451` ta simmetrik `UZ`/`RU`/`EN` kalit pariteti (bo‘sh satr va ichki obyektlarsiz) hamda Ingliz tili natija/analitika/CBT/TMA helperlarida Rasch yorliqlari yo‘qligi uchun regressiya testlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`90/90 PASS`, 23 suite), `npm run lint` (`0 warnings, 0 errors`, 246 fayl), `npm run build` (`0` xato, `4.50s`), `python manage.py check` (`0` muammo), `ruff check .` (`All checks passed!`), birlashgan `pytest` (`16 passed, 1 deselected, 0 failed`), `_stitch_ref/` o‘zgarishsiz.
+- **Jarayonda:**
+  - Yo‘q (**Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) TO‘LIQ YAKUNLANDI**).
+- **Keyingi qadamlar:**
+  - **Phase 5 (Final Security/Math/Playwright Audit, `_stitch_ref/` Cleanup & PR Release Gate)** ni boshlash.
+- **Muhim qarorlar:**
+  - `_stitch_ref/` Phase 5 Playwright Visual QA tugagunicha o‘zgarishsiz saqlandi; `db.sqlite3` va vaqtinchalik skriptlar qoldirilmadi.
+
+### 4.6. Phase 4D — Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0 Integration (2026-12-08)
+- **Maqsad:** Barcha 5 fan (`uzbek`, `chemistry`, `biology`, `law`, `english`) uchun yagona **"O‘quvchilarga tayinlash"** markazi, jonli kuzatuv va Telegram eslatmalari, Telegram guruh boshqaruvi + Outbox diagnostikasi hamda 390px Telegram Mini App (`Tayinlanganlar` + Web↔TMA jonli CBT davomiyligi) ni ishlab chiqish va tekshirish.
+- **Bajarildi:**
+  - **Assignment Hub 2.0 (`AssignDialog.tsx`, `HomeworkLiveBoard.tsx`, `assignmentHub.ts`, `SmartTestCreate.tsx`, `TeacherDashboard.tsx`, `Groups.tsx`, `studio_service.py`, `views_studio.py`, `homework_service.py`, `views_homework.py`):** Ko‘p guruhli va individual o‘quvchilarga tayinlash (`available_from`, `available_until`, `time_limit_minutes`, `max_attempts`, `show_results_immediately`, `unlock_retake`), `Boshlamagan`/`Jarayonda`/`Baholash kutilmoqda`/`Tugatgan` filtrli jonli kuzatuv taxtasi, 1 bosishli Telegram deep-link nusxalash (`/start test_...`, `exam_...`, `hw_...`, `essay_...`) va guruh maxfiyligini buzmaydigan idempotent 1:1 **"Telegram eslatma yuborish"** endpointi (`POST /api/v1/school/teacher/homeworks/<id>/remind/`) joriy qilindi.
+  - **Telegram Bot Governance & Outbox (`Groups.tsx`, `TelegramConnectionCheck.tsx`, `TelegramRoster.tsx`, `PanelRashAdmin.tsx`, `views_rash_admin.py`):** 3 bosqichli ulash ustasi, admin ruxsatlari diagnostikasi, `"Faqat umumiy statistika — shaxsiy ballar yashirin"` maxfiylik nishonli `UZ`/`RU`/`EN` guruh xulosasi yuborish hamda Outbox (`Sent`/`Pending`/`Dead`/`Suppressed` kartalari + `POST /api/v1/panel/rash/telegram-outbox/retry-failed/` ommaviy xavfsiz qayta yuborish) ulandi.
+  - **TMA 2.0 (`TmaAssignedSection.tsx`, `Home.tsx`, `TestsTab.tsx`, `TestFlow.tsx`, `ResultsTab.tsx`, `RashResult.tsx`, `Tma.tsx`, `Tma.css`, `test_api.py`, `translations.json`):** **"Tayinlanganlar"** bo‘limi (muddat taymeri, 5 fan filtri, Ingliz tilini Rasch'dan qatʼiy ajratish), `TestFlow` ichida `cbtReliability.ts` asosidagi `session_token` uzatish, 25s `heartbeat`, `408` muddat tugashi va `409 SESSION_TAKEN_OVER` (`"Bu qurilmada davom ettirish"`) Web↔TMA sessiya tiklash modali, TMA natija kartalaridan Xatolar daftari/Leitner takrorlashga tezkor o‘tish va `5,451` tadan simmetrik `UZ`/`RU`/`EN` kalitlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`88/88 PASS`, 22 suite jumladan `phase4d-assignment-tma.test.ts`), `oxlint src` (`0` xato, `0` yangi ogohlantirish), `tsc -b && vite build` (`0` xato, `4.23s`), `python manage.py check` (`0` muammo), `makemigrations --check --dry-run` (`No changes detected`), `ruff check .` (`All checks passed!`), `pytest` (`68 passed, 0 failed` — `phase4d` `2/2`, `phase3b/studio/homework/tma` `56/56`, `stage5` `10/10`), `_stitch_ref/` o‘zgarishsiz. Kod commit SHA: `6fbc4ab`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4D to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili (`is_english=true`) barcha tayinlash, kuzatuv va TMA kartalarida Rasch'dan qatʼiy ajratildi; public Telegram guruhlarga shaxsiy ballar va savol xatolari chiqarilmadi; DB migratsiyasi qo‘shilmadi; `_stitch_ref/` Phase 5 gacha o‘zgarishsiz saqlandi.
+
+### 4.5. Phase 4R — Simplified 3-Step RASH Builder & Teacher Studio Fixes (2026-12-08)
+- **Maqsad:** `RashBuilderPage.tsx` konstruktorini kundalik o‘qituvchilar uchun sodda 3 bosqichli oqimga tushirish hamda `Ustoz Studiyasi`, Esse tekshiruv navbati va o‘qituvchi yon menyusidagi jonli UX xatolarini bartaraf etish.
+- **Bajarildi:**
+  - `RashBuilderPage.tsx`, `lib/phase4rHelpers.ts`, `styles/studio.css`: 3 bosqichli stepper (`1. Fan va sozlamalar`, `2. Savollar`, `3. Tekshirish va tayinlash`) joriy qilindi; ingliz tili qatʼiy chiqarilgan 4 fan (`uzbek`, `chemistry`, `biology`, `law`), 1 bosishli shablon kartalari, yig‘ilgan **Qo‘shimcha sozlamalar** (versiya, JSON eksport, tarix), **Tezkor joylash (`FastPasterWorkbench`)** va **Fayl Import** yuqori o‘ringa chiqarildi, `Umumiy matnlar` yopiq akkordeonga olindi, savollar palitrasiga holat nuqtalari va **Keyingi tugallanmagan savolga o‘tish** tugmasi qo‘shildi, 45-esse yorlig‘i `"Esse sarlavhasi"` ga tuzatilib faqat esseli fan/shablonlarda ko‘rsatildi hamda 3-bosqichga `LivePreviewModal` + `AssignDialog` (**Guruhga tayinlash**) ulandi.
+  - `TeacherStudio.tsx`, `EssayTeacherQueue.tsx`, `Layout.tsx`, `MobileNavDrawer.tsx`, `apps/webapi/views_essays.py`, `apps/tests/studio_service.py`, `lib/api.ts`, `translations.json`: **`Arxivlangan (N)`** filtri (`published + draft + archived === all`), arxivlangan testlarda **Tiklash** (`Panel.restoreTest`) va adminlar uchun `ImpactPreviewDeleteModal` orqali **Butunlay o‘chirish**, qidiruv maydoni kengligi (`1440px`/`390px`), esse navbatida haqiqiy sarlavha/`"Esse topshirig‘i"` va baholanmagan esselar uchun `"AI baholanmagan"` / `"Tekshiruv kutilmoqda"` pilli, soddalashtirilgan ustoz yon menyusi (barcha eski marshrutlar saqlangan holda) hamda `5,389` tadan simmetrik `UZ`/`RU`/`EN` kalitlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`81/81 PASS`, 19 suite jumladan `phase4r-rash-simplify.test.ts`), `oxlint src` (`0` xato), `tsc -b && vite build` (`0` xato, `3.03s`), `python manage.py check` (`0` muammo), `ruff check .` (`All checks passed!`), `pytest` (`76 passed, 20 subtests passed, 0 failed`), `_stitch_ref/` o‘zgarishsiz. Kod commit SHA: `d4365b3`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4R to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili RASH konstruktoridan qatʼiy chiqarildi; hech bir mock/mashq RASH imtihoni rasmiy UZBMB / Milliy sertifikat sifatida belgilanmadi; `_stitch_ref/` Phase 5 tozalashigacha o‘zgarishsiz saqlandi.
+
+### 4.4. Phase 4C-2 — Panel Modal Fixes, Safe Exam Deletion, Superadmin 6.0 & Calibration Governance 2.0 UI (2026-12-08)
+- **Maqsad:** Jonli `/panel` modallaridagi siqilgan input va 768p qirqilish xatolarini tuzatish, Superadmin 6.0 xavfsiz o‘chirish va bog‘liqlik rejimlarini (`default`/`detach`/`reassign`/`cascade`) ulash hamda `PanelRashAdmin` sahifasini Kalibratsiya Boshqaruvi 2.0 UI darajasiga olib chiqish.
+- **Bajarildi:**
+  - `ui.css`, `panel-list.css`, `index.css`, `PanelConfirmationSection.tsx`, `lib/panelGovernance.ts`, `AccountRetentionDialog.tsx`, `KeyCorrection.tsx`, `PermanentDeletionReview.tsx`, `TestManagementReview.tsx`, `PanelTestAttempts.tsx`: Barcha tasdiqlash inputlari `44px` balandlik va Stitch UI 2.0 fokus halqasiga o‘tkazildi; modallar qatʼiy 3 qismga (sarlavha + `68vh` skroll tana + yopishqoq footer) ajratildi; nusxalanadigan tasdiqlash iborasi pilli, faol recent-auth holatida parolni yashirish va shartlar bajarilmaguncha qatʼiy `disabled` tugmalar taʼminlandi.
+  - `ImpactPreviewDeleteModal.tsx`, `PanelDashboard.tsx`, `PanelResources.tsx`, `PanelUsers.tsx`, `PanelTests.tsx`, `lib/api.ts`: Phase 3A resurs kategoriyalari uchun `ImpactPreviewDeleteModal` (aniq taʼsir sanog‘i, `review_token` jonli taymeri + `Refresh Preview`, `default`/`detach`/`reassign`/`cascade` rejimlari, atomik ommaviy o‘chirish/amallar), `IN_PROGRESS` faol imtihonlarni superuser to‘xtatishi (`terminate_attempt`), himoyalangan yozuv nishonlari (`last_superadmin`, `financial`, `audit`, `system_account`, `approved_calibration`, `shared_active_media`) hamda Manual Results / Grade Correction / Certificate Revocation / Service-Account Replacement boshqaruvlari ulandi.
+  - `PanelRashAdmin.tsx`, `lib/rash.ts`, `translations.json`: Fan (`uzbek`, `chemistry`, `biology`, `law` — ingliz tili qatʼiy chiqarib tashlangan) va paket kesimidagi Kalibratsiya Boshqaruvi 2.0, kohort tayyorgarligi, 1PL JMLE hisoblash va JSON import, savol qiyinligi + `Infit`/`Outfit`/`SE` diagnostika jadvali, snapshot `Approve`/`Reject`/`Supersede` + tarix (`GET /api/v1/panel/rash/calibrations/<id>/`), majburiy **Calibration Impact Preview** modali (`409 impact_preview_required`/`stale_impact_preview` qayta yangilash bilan) va `official_national_equivalence=False` ochiq belgilari, shuningdek 156 ta simmetrik `UZ`/`RU`/`EN` kalit (`5,328` tadan) qo‘shildi.
+  - Tekshiruvlar: `npm test` (`73/73 PASS`, 16 suite jumladan `phase4c-panel.test.ts`), `oxlint src` (`0` xato, `/panel` fayllarida `0` ogohlantirish), `tsc -b && vite build` (`0` xato, `2.67s`), `_stitch_ref/` o‘zgarishsiz (`git diff` bo‘sh). Kod commit SHA: `b1adc2a`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4C-2 to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili testlari (`is_english=true`) Rasch kalibratsiya va nishonlaridan qatʼiy ajratildi; hech bir mock shkala rasmiy UZBMB ekvivalenti sifatida belgilanmadi; `_stitch_ref/` Phase 5 tozalashigacha o‘zgarishsiz saqlandi.
+
+### 4.3. Phase 4B — Teacher Workspace, Split-Screen Fast Paster UI, Smart Builder 3.0 & Analytics 3.0 UI (2026-12-07)
+- **Maqsad:** `feat/rash-2-0-production-excellence` tarmog'ida Ustoz kabineti (`TeacherDashboard`, `Groups`), Split-Screen Tezkor Kiritish (`FastPasterWorkbench`, `SmartTestCreate`, `TeacherAiConverter`), Smart Builder 3.0 (`TeacherStudioEditor`, `BlockCard`, `QuestionBank`, `LivePreviewModal`, `RashBuilderPage`, `TeacherStudio`), 2 bosishda Yonma-yon Esse Tekshiruvi (`EssayReviewDrawer`, `EssayTeacherQueue`) hamda Analitika 3.0 O'quvchi × Savol Matritsasi va xavfsiz eksportlarni (`ExamReport`, `TeacherGradebook`, `TeacherStudioResults`, `Analytics`) Stitch UI 2.0 tizimiga o'tkazib to'liq backend API'larga ulash.
+- **Bajarildi:**
+  - `FastPasterWorkbench.tsx`, `lib/fastPaster.ts`, `SmartTestCreate.tsx`, `TeacherAiConverter.tsx`, `lib/testing.ts`: Split-Screen Tezkor Kiritish (`/api/v1/teacher/studio/fast-paste/preview/`, `/format-chemistry/`), PDF/DOCX/rasm konvertor rejimlari (`quick`, `ocr`, `vision`, `auto`), sahifa kesimidagi progress, majburiy `review_confirmed` + `/handoff/`, ziddiyatli/kalitsiz savollar ogohlantirishi va diagnostika pillidan savol maydoniga 1 bosishda fokus o'tishi yaratildi.
+  - `TeacherStudioEditor.tsx`, `BlockCard.tsx`, `QuestionBank.tsx`, `StudentPreview.tsx`, `LivePreviewModal.tsx`, `TeacherStudio.tsx`, `RashBuilderPage.tsx`, `lib/studio.ts`, `lib/studioBuilder.ts`: Barcha 5 fan (`uzbek`, `chemistry`, `biology`, `law`, `english`) uchun shablon tanlagich (`/templates/`), `Ctrl+V` rasm yuklash (`/clipboard-image/`), Q-oraliqqa yagona matn bog'lash (`/link-passage/`), ommaviy tahrir (`/bulk-edit/`), nusxalash/qayta tartiblash, savollar banki mavzu filtri va kalitsiz Server Live Preview (`/preview/`) joriy qilindi.
+  - `TeacherDashboard.tsx`, `Groups.tsx`, `EssayReviewDrawer.tsx`, `EssayTeacherQueue.tsx`, `lib/api.ts`: Stitch UI 2.0 (`1440px`/`390px`), nusxalanadigan `#GR-XXX` guruh pilllari, Telegram ulanish nishonlari, eskirgan haftalik hisobotlarni `?auto_rebuild=1` orqali qayta qurish hamda IELTS/Multilevel/BMB/RASH esse mezonlarini yonma-yon 2 bosishda tasdiqlovchi `EssayReviewDrawer` yangilandi.
+  - `lib/analyticsPresentation.ts`, `ExamReport.tsx`, `TeacherGradebook.tsx`, `TeacherStudioResults.tsx`, `Analytics.tsx`, `styles/studio.css`, `i18n/translations.json`: 5 fan uchun O'quvchi × Savol Matritsasi, savol va o'quvchi kesimida drill-down, PDF/XLSX/CSV eksportlar, `is_english=true` testlardan Rasch atama/shkalalarini to'liq ajratish, non-English `scoring_state` shaffofligi va 176 ta yangi simmetrik `UZ`/`RU`/`EN` kalitlari (`5,158` tadan) qo'shildi.
+  - Tekshiruvlar: `npm test` (`56/56 PASS`, 8 suite jumladan `phase4b-teacher-workspace.test.ts`), `oxlint src` (`0 warnings, 0 errors`, `239` fayl), `tsc -b && vite build` (`0` xato, `2.50s`), `_stitch_ref/` o'zgarishsiz. Kod commit SHA: `9cda5df`.
+- **Jarayonda:**
+  - Yo'q (Phase 4B to'liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4C (Universal CBT 5.0 Exam Player & Superadmin `/panel` UI)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili (`is_english=true`) vedomost, eksport va chop etish blankalaridan barcha Rasch IRT atamalari qat'iyan chiqarildi; `_stitch_ref/` Phase 4C va Phase 5 tozalashgacha saqlandi.
+
+### 4.2. Phase 4A — Stitch UI 2.0 Design System, Landing, Student Workspace & 390px TMA (2026-12-07)
+- **Maqsad:** `_stitch_ref/` dizayn tizimi asosida Stitch UI 2.0 dizayn tokenlari, Dark/Light (`Academic Obsidian`/`Ivory`) rejimi, to'liq `UZ`/`RU`/`EN` lokalizatsiya, Landing, Student Dashboard, 5 fanli Test Katalogi, 5 holatli Rasch va mustaqil Ingliz tili (IELTS/CEFR) natija kartalari, Xatolar daftari/Leitner takrorlash hamda 390px Telegram Mini App interfeysini haqiqiy Phase 1–3 API'lariga ulab yakunlash.
+- **Bajarildi:**
+  - `frontend/src/styles/stitch-ui-2.css`, `ui.css`, `theme-bootstrap.js`, `ThemeContext.tsx`, `translations.json`: Dual-theme tokenlar, `.st-btn-3d` / `.st-card` / `.st-pill` / `.st-chip-row` hamda to'liq simmetrik `UZ`/`RU`/`EN` tarjimalari joriy etildi.
+  - `Landing.tsx`, `landing.css`: Interaktiv Rasch vs IELTS/CEFR namoyish vidjeti, 5 fanli showcase va shaffof baholash taqqoslashi qo'shildi.
+  - `Dashboard.tsx`, `dashboard.css`, `Tests.tsx`: 5 fan (`all`, `uzbek`, `chemistry`, `biology`, `law`, `english`) filtr pillari, 5 fan bo'yicha tezkor havolalar hamda takrorlash va xatolar daftariga chiqish ulandi.
+  - `resultPresentation.ts`, `ScoringSummaryCard.tsx`, `Results.tsx`, `TestAddictiveResults.tsx`, `CefrResultSummary.tsx`, `apps/results/serializers.py`, `apps/results/views.py`: Barcha 5 kanonik `scoring_state` nishoni (`RAW`, `EXPERIMENTAL_DYNAMIC_WEIGHTED`, `UNCALIBRATED_RASCH`, `CALIBRATED_GRANDEC_MOCK`, `OFFICIAL_EQUIVALENT`), θ/SE ko'rsatkichlari, yozma tekshiruv holati va `is_english=true` uchun Rasch'siz mustaqil Ingliz ko'nikma kartalari (`band_score`, `cefr_level`, `section_scores`) ulandi.
+  - `MistakeNotebookSection.tsx`, `LearningPath.tsx`, `UzbekCenter.tsx`, `lib/rash.ts`: 5 fan bo'yicha birlashtirilgan Xatolar daftari va qisqa javobli (`text_match`) Leitner takrorlash ulandi.
+  - `Tma.tsx`, `tma/*`: 390px TMA ichida 5 fanli test/natija filtrlari (`/tma/api/tests/`, `/tma/api/results/`), `/tma/api/attempts/<id>/result/` tahlili, Xatolar daftari/takrorlash kirishi hamda Telegram ThemeParams + safe-area himoyasi qo'shildi.
+  - Tekshiruvlar: `npm test` (`46/46 PASS`), `oxlint src` (`0 warnings, 0 errors`), `tsc -b && vite build` (`0` xato, `3162` modul), `manage.py check` (`0`), `ruff check .` (`0`), `pytest` Phase 1/3B (`15 passed, 1 deselected` — Win32 PDF DejaVu shriftidan tashqari), `_stitch_ref/` o'zgarishsiz (`git diff` bo'sh). Commit SHA: `a736d2c`.
+- **Jarayonda:**
+  - Yo'q (Phase 4A to'liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Alohida chatda **Phase 4B (Teacher Workspace & Fast Paster UI)** va **Phase 4C (CBT 5.0 & Superadmin UI)** bosqichlarini davom ettirish.
+- **Muhim qarorlar:**
+  - `_stitch_ref/` papkasi Phase 4B va 4C uchun o'zgartirilmasdan saqlandi; English natija kartalaridan har qanday Rasch atama va shkalalari qat'iyan ajratildi.
+
+### 4.1. Platform Reliability, i18n, Dark Mode Contrast & Query Optimization (2026-12-07)
+- **Maqsad:** Windows muhitidagi frontend test xatosini bartaraf etish, qolib ketgan hardcoded o'zbekcha matnlar va o'lik marshrutlarni tuzatish, Dark/Light rejim kontrast muammolarini semantic tokenlarga o'tkazish hamda `StudentDashboardView` bazaviy so'rovlarini optimallashtirish.
+- **Bajarildi:**
+  - `frontend/tests/api-paths.test.ts`: `fileURLToPath` orqali Windows yo'l xatosi (`ENOENT C:\C:\...`) tuzatildi; barcha `api()` chaqiruvlari tekshiruvdan muvaffaqiyatli o'tdi.
+  - `frontend/src/pages/TeacherDashboard.tsx` & `frontend/src/App.tsx`: `/smart-test-create` o'lik havolalari `/tests/create` ga tuzatildi va `/smart-test-create` uchun xavfsiz redirect qo'shildi.
+  - `frontend/src/pages/TestDetail.tsx`, `frontend/src/components/PassingScoresModal.tsx`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/i18n/translations.json`: Rejim tanlash oynasi, PIN kiritish, badge'lar, o'tish ballari jadvali va fan maqsadlari to'liq `uz`/`ru`/`en` i18n (53 ta simmetrik kalit) hamda modal `Escape`/ARIA qo'llab-quvvatlashiga o'tkazildi; `Dashboard.tsx` da guruhga a'zo o'quvchiga noto'g'ri ko'rinayotgan "kod kiriting" matni `dsh_group_member_desc` ga almashtirildi.
+  - Dark/Light kontrast tuzatishlari: `TestDetail.tsx`, `PassingScoresModal.tsx`, `AttendancePanel.tsx`, `CardPaymentModal.tsx`, `Results.tsx`, `MyHomework.tsx`, `StudentGroupDetail.tsx` dagi qattiq ranglar semantic tokenlarga (`--modal-bg`, `--bg-elevated`, `--text-primary`, `--info-*`, `--danger-*`, `--warning-*`, `--brand-gold-*`) o'tkazildi.
+  - `apps/webapi/views_dashboard.py`: `section_scores` faqat oxirgi 3 ta `recent` natija uchun `prefetch_related_objects` qilindi, `_essays` da 0 natijada ortiqcha query olib tashlandi va `_today_study_minutes` da `.values()`/`.values_list()` ishlatildi.
+- **Jarayonda:**
+  - Yo'q (lokal tekshiruvlar yakunlandi).
+- **Keyingi qadamlar:**
+  - `_stitch_ref` asosidagi Phase 4 UI yangilanishi kerak bo'lsa, alohida dizayn qarori bilan davom ettirish; foydalanuvchi ruxsati bilan commit/deploy qilish.
+- **Muhim qarorlar:**
+  - Barcha UI tuzatishlar mavjud `grandec-tokens.css` semantic o'zgaruvchilari asosida bajarildi; `_stitch_ref` va DB/migratsiyalar o'zgartirilmadi.
+
 ### 4.0. GRANDEC NEXT 8.0: English Learning, Premium UI/UX & AI Assessment Platform
 - **Maqsad:** BESTWAY Exam System 4.0 tajribasiga tayangan holda GRANDEC ichida to'liq English Learning Center (`/english`), Exam Engine Reliability 2.0, Exam Builder 3.0, Listening/Reading dvigatellari, Writing Studio 3.0 va AI baholash, Speaking AI 3.0, IELTS Academic/General va CEFR Multilevel v2 Mock imtihonlari, Vocabulary/Grammar studiyasi, Teacher English Workspace, Telegram `/english` + TMA hamda Admin AI Cost Control ekotizimini ishlab chiqish va mustaqil reliz auditidan o'tkazish.
 - **Bajarildi:**

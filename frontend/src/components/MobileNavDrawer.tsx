@@ -238,25 +238,21 @@ export default function MobileNavDrawer({
                     <SparklesIcon size={18} />
                     <span>{t('studio_title')}</span>
                   </NavLink>
-                  <NavLink to="/tests/create" style={linkStyle} onClick={onClose}>
-                    <SparklesIcon size={18} />
-                    <span>{t('create_smart_test', 'Yangi Test')}</span>
+                  <NavLink to="/teacher/rash-builder" style={linkStyle} onClick={onClose}>
+                    <PenLineIcon size={18} />
+                    <span>{t('nav_rash_quick_builder', 'RASH / Tezkor Test')}</span>
                   </NavLink>
-                  <NavLink to="/tests" style={linkStyle} onClick={onClose}>
+                  <NavLink to="/teacher/rash" style={linkStyle} onClick={onClose}>
                     <FileTextIcon size={18} />
-                    <span>{t('my_tests', 'Mening Testlarim')}</span>
+                    <span>{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+                  </NavLink>
+                  <NavLink to="/analytics" style={linkStyle} onClick={onClose}>
+                    <BarChartIcon size={18} />
+                    <span>{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
                   </NavLink>
                   <NavLink to="/teacher/finance" style={linkStyle} onClick={onClose}>
                     <CreditCardIcon size={18} />
                     <span>{t('tuition_title')}</span>
-                  </NavLink>
-                  <NavLink to="/teacher/ai-converter" style={linkStyle} onClick={onClose}>
-                    <SparklesIcon size={18} />
-                    <span>{t('nav_converter')}</span>
-                  </NavLink>
-                  <NavLink to="/analytics" style={linkStyle} onClick={onClose}>
-                    <BarChartIcon size={18} />
-                    <span>{t('nav_analytics')}</span>
                   </NavLink>
                   {isReviewer && (
                     <NavLink to="/teacher/essays" style={linkStyle} onClick={onClose}>

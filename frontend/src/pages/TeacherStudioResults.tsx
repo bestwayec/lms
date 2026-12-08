@@ -33,7 +33,6 @@ export default function TeacherStudioResults() {
   const data = current?.data ?? null;
   const err = current?.error ?? null;
   const loading = !current;
-  const [showMatrix, setShowMatrix] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
 
   useEffect(() => {
@@ -61,7 +60,7 @@ export default function TeacherStudioResults() {
 
   return (
     <div className="studio-page">
-      <header className="studio-top">
+      <header className="studio-top st-card" style={{ padding: '16px 20px', marginBottom: 16 }}>
         <div className="studio-top__crumbs">
           <Link to="/teacher/studio" className="studio-back">
             <ArrowLeft size={16} aria-hidden="true" /> {t('studio_title')}
@@ -76,21 +75,23 @@ export default function TeacherStudioResults() {
               onChange={(e) => setGroupId(e.target.value ? Number(e.target.value) : null)}
             >
               <option value="">{t('studio_all_groups')}</option>
-              {data.assignments.map((a) => (
-                <option key={a.group_id} value={a.group_id}>
-                  {a.group_name}
-                </option>
-              ))}
+              {data.assignments
+                .filter((a): a is typeof a & { group_id: number } => a.group_id !== null)
+                .map((a) => (
+                  <option key={a.id} value={a.group_id}>
+                    {a.group_name}
+                  </option>
+                ))}
             </select>
           )}
           {detail?.test.status === 'published' && (
-            <button type="button" className="btn sm primary" onClick={() => setAssignOpen(true)}>
+            <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setAssignOpen(true)}>
               <Share2 size={14} aria-hidden="true" /> {t('studio_assign')}
             </button>
           )}
           <span className="studio-print" role="group" aria-label={t('print_group', 'Print')}>
             {(['paper', 'sheet', 'key'] as const).map((kind) => (
-              <button key={kind} type="button" className="btn sm ghost"
+              <button key={kind} type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
                 onClick={() => void downloadPrivateFile(`/api/v1/teacher/studio/tests/${id}/print/?kind=${kind}`, `test-${id}-${kind}.pdf`)}>
                 <Download size={14} aria-hidden="true" /> {t(`print_${kind}`, kind)}
               </button>
@@ -99,7 +100,7 @@ export default function TeacherStudioResults() {
           <a
             href={StudioApi.exportUrl(id)}
             download={`test_${id}_questions.csv`}
-            className="btn sm ghost"
+            className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
             title={t('studio_export_csv', 'Savollarni CSV yuklab olish')}
           >
             <Download size={14} aria-hidden="true" /> CSV
@@ -130,42 +131,42 @@ export default function TeacherStudioResults() {
       {data && data.students > 0 && (
         <>
           <div className="studio-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
-            <div className="card studio-kpi">
+            <div className="st-card studio-kpi">
               <span>{t('studio_kpi_assigned', 'Biriktirilgan')}</span>
               <strong>{data.total_assigned ?? data.students}</strong>
             </div>
-            <div className="card studio-kpi">
+            <div className="st-card studio-kpi">
               <span>{t('studio_kpi_students', 'Topshirgan')}</span>
               <strong>{data.submitted_count ?? data.students}</strong>
             </div>
             {(data.unsubmitted_count ?? 0) > 0 && (
-              <div className="card studio-kpi is-warn">
+              <div className="st-card studio-kpi is-warn">
                 <span>{t('studio_kpi_unsubmitted', 'Topshirmagan')}</span>
                 <strong>{data.unsubmitted_count}</strong>
               </div>
             )}
             {(data.pending_review_count ?? 0) > 0 && (
-              <div className="card studio-kpi is-warn" style={{ background: 'var(--yellow-bg, #fefce8)' }}>
+              <div className="st-card studio-kpi is-warn">
                 <span>{t('studio_kpi_pending', 'Tekshirilmoqda')}</span>
                 <strong>{data.pending_review_count}</strong>
               </div>
             )}
-            <div className="card studio-kpi">
+            <div className="st-card studio-kpi">
               <span>{t('studio_kpi_average')}</span>
               <strong>{data.average != null ? `${data.average}%` : '—'}</strong>
             </div>
-            <div className="card studio-kpi">
+            <div className="st-card studio-kpi">
               <span>{t('studio_kpi_median')}</span>
               <strong>{data.median != null ? `${data.median}%` : '—'}</strong>
             </div>
-            <div className={`card studio-kpi${flagged.length ? ' is-warn' : ''}`}>
+            <div className={`st-card studio-kpi${flagged.length ? ' is-warn' : ''}`}>
               <span>{t('studio_kpi_flagged')}</span>
               <strong>{flagged.length}</strong>
             </div>
           </div>
 
           <div className="studio-results">
-            <section className="card studio-dist" aria-labelledby="studio-dist-h">
+            <section className="st-card studio-dist" aria-labelledby="studio-dist-h">
               <h2 id="studio-dist-h">{t('studio_distribution')}</h2>
               <div className="studio-dist__bars" role="list">
                 {data.distribution.map((b) => (
@@ -185,7 +186,7 @@ export default function TeacherStudioResults() {
             </section>
 
             {data.topics && data.topics.length > 0 && (
-              <section className="card studio-topics" aria-labelledby="studio-topics-h">
+              <section className="st-card studio-topics" aria-labelledby="studio-topics-h">
                 <h2 id="studio-topics-h">{t('studio_weak_topics', 'Mavzular bo‘yicha natija (eng zaifi birinchi)')}</h2>
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
                   {data.topics.map((tp) => (
@@ -219,7 +220,7 @@ export default function TeacherStudioResults() {
               </section>
             )}
 
-            <section className="card studio-heat" aria-labelledby="studio-heat-h">
+            <section className="st-card studio-heat" aria-labelledby="studio-heat-h">
               <div className="studio-heat__head">
                 <h2 id="studio-heat-h">{t('studio_heatmap')}</h2>
                 <div className="studio-legend" aria-hidden="true">
@@ -254,7 +255,7 @@ export default function TeacherStudioResults() {
           </div>
 
           {flagged.length > 0 && (
-            <section className="card studio-flagged" aria-labelledby="studio-flag-h">
+            <section className="st-card studio-flagged" aria-labelledby="studio-flag-h">
               <h2 id="studio-flag-h">
                 <AlertTriangle size={18} aria-hidden="true" /> {t('studio_flagged_title')}
               </h2>
@@ -272,53 +273,6 @@ export default function TeacherStudioResults() {
             </section>
           )}
 
-          <section className="card studio-matrix-card">
-            <button type="button" className="btn sm" aria-expanded={showMatrix} onClick={() => setShowMatrix((v) => !v)}>
-              {showMatrix ? t('studio_hide_students') : t('studio_show_students')}
-            </button>
-            {showMatrix && (
-              <div className="table-wrap studio-student-matrix">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('th_student')}</th>
-                      <th scope="col">%</th>
-                      {data.items.map((it) => (
-                        <th key={it.question_id} scope="col">
-                          {it.number}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.matrix.map((row) => (
-                      <tr key={row.attempt_id}>
-                        <th scope="row">{row.student}</th>
-                        <td>
-                          {row.is_pending ? (
-                            <span style={{ fontSize: '0.75rem', padding: '2px 6px', borderRadius: 4, background: '#fef3c7', color: '#92400e' }}>
-                              {t('status_awaiting_review', 'Kutilmoqda')}
-                            </span>
-                          ) : (
-                            `${Math.round(row.percentage ?? 0)}%`
-                          )}
-                        </td>
-                        {row.cells.map((c, i) => (
-                          <td
-                            key={i}
-                            className={c == null ? 'studio-mx is-none' : c ? 'studio-mx is-ok' : 'studio-mx is-bad'}
-                            aria-label={c == null ? t('studio_cell_blank') : c ? t('studio_cell_right') : t('studio_cell_wrong')}
-                          >
-                            {c == null ? '·' : c ? '✓' : '✗'}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
         </>
       )}
 

@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { useLang } from '../i18n/LangContext';
 import { XIcon } from './icons';
 
 interface PassingScoresModalProps {
@@ -6,10 +8,24 @@ interface PassingScoresModalProps {
 }
 
 export default function PassingScoresModal({ isOpen, onClose }: PassingScoresModalProps) {
+  const { t } = useLang();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="passing-scores-title"
       style={{
         position: 'fixed',
         inset: 0,
@@ -17,7 +33,7 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0, 0, 0, 0.65)',
+        background: 'var(--modal-backdrop)',
         backdropFilter: 'blur(8px)',
         padding: 16,
       }}
@@ -25,13 +41,14 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
     >
       <div
         style={{
-          background: '#FFFFFF',
-          color: '#0F172A',
+          background: 'var(--modal-bg)',
+          color: 'var(--text-primary)',
+          border: '1px solid var(--border-subtle)',
           maxWidth: 580,
           width: '100%',
           borderRadius: 24,
           padding: '28px 24px',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.3)',
+          boxShadow: 'var(--card-shadow)',
           position: 'relative',
           maxHeight: '90vh',
           overflowY: 'auto',
@@ -40,26 +57,27 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 26 }}>📊</span>
+            <span style={{ fontSize: 26 }} aria-hidden="true">📊</span>
             <div>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: '#0F172A' }}>
-                Rasmiy O&apos;tish Ballari 2026
+              <h2 id="passing-scores-title" style={{ margin: 0, fontSize: 18, fontWeight: 900, color: 'var(--text-primary)' }}>
+                {t('ps_title')}
               </h2>
-              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B', fontWeight: 600 }}>
-                BMB Davlat standarti va Pedagoglar attestatsiyasi talablari
+              <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
+                {t('ps_subtitle')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={t('close')}
             style={{
               width: 34,
               height: 34,
               borderRadius: 10,
-              background: '#F1F5F9',
-              border: 'none',
-              color: '#64748B',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--text-muted)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -73,42 +91,42 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
         {/* 1. BMB Milliy Sertifikat Table */}
         <div style={{ marginBottom: 20 }}>
           <h3 style={{ fontSize: 14, fontWeight: 800, color: 'var(--warning-text)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>📖</span> Milliy Sertifikat (Ona tili va adabiyot)
+            <span aria-hidden="true">📖</span> {t('ps_bmb_heading')}
           </h3>
-          <div style={{ borderRadius: 14, border: '1px solid #E2E8F0', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' }}>
+          <div style={{ borderRadius: 14, border: '1px solid var(--border-subtle)', overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left', color: 'var(--text-primary)' }}>
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Daraja</th>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Foiz</th>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Imtiyoz</th>
+                <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_grade')}</th>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_pct')}</th>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_benefit')}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 900, color: 'var(--success-text)' }}>A+</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>86% – 100%</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>Maksimal 100% ball OTMga</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>{t('ps_benefit_aplus')}</td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 900, color: 'var(--success-text)' }}>A</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>75% – 85%</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>Maksimal ball OTMga</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>{t('ps_benefit_a')}</td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--info-text)' }}>B+</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>68% – 74%</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>Tabaqalashtirilgan ball</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>{t('ps_benefit_diff')}</td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--info-text)' }}>B</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>60% – 67%</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>Tabaqalashtirilgan ball</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--info-text)' }}>{t('ps_benefit_diff')}</td>
                 </tr>
                 <tr>
                   <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--warning-text)' }}>C+ / C</td>
                   <td style={{ padding: '8px 12px', fontWeight: 700 }}>46% – 59%</td>
-                  <td style={{ padding: '8px 12px', color: '#64748B' }}>Cheklangan imtiyoz</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>{t('ps_benefit_limited')}</td>
                 </tr>
               </tbody>
             </table>
@@ -117,33 +135,33 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
 
         {/* 2. Pedagoglar Attestatsiyasi 2026 */}
         <div style={{ marginBottom: 20 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 800, color: '#8B5CF6', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🎓</span> Pedagoglar Attestatsiyasi 2026 (70% Ustama)
+          <h3 style={{ fontSize: 14, fontWeight: 800, color: 'var(--brand-primary)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span aria-hidden="true">🎓</span> {t('ps_att_heading')}
           </h3>
-          <div style={{ borderRadius: 14, border: '1px solid #E2E8F0', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left' }}>
+          <div style={{ borderRadius: 14, border: '1px solid var(--border-subtle)', overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, textAlign: 'left', color: 'var(--text-primary)' }}>
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Toifa</th>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Minimal Ball</th>
-                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>Ustama</th>
+                <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_tier')}</th>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_min_score')}</th>
+                  <th style={{ padding: '8px 12px', fontWeight: 800 }}>{t('ps_col_bonus')}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Oliy Toifa</td>
-                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>80+ ball (50 tadan)</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 800 }}>+70% oylik maosh</td>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                  <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--brand-primary)' }}>{t('ps_tier_highest')}</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>{t('ps_score_80')}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 800 }}>{t('ps_bonus_70')}</td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Birinchi Toifa</td>
-                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>70+ ball</td>
-                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>+50% ustama</td>
+                <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                  <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--brand-primary)' }}>{t('ps_tier_first')}</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>{t('ps_score_70')}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--success-text)', fontWeight: 700 }}>{t('ps_bonus_50')}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '8px 12px', fontWeight: 800, color: '#7C3AED' }}>Ikkinchi Toifa</td>
-                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>60+ ball</td>
-                  <td style={{ padding: '8px 12px', color: '#64748B' }}>Toifa tasdiqlanadi</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 800, color: 'var(--brand-primary)' }}>{t('ps_tier_second')}</td>
+                  <td style={{ padding: '8px 12px', fontWeight: 700 }}>{t('ps_score_60')}</td>
+                  <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>{t('ps_bonus_confirm')}</td>
                 </tr>
               </tbody>
             </table>
@@ -157,15 +175,15 @@ export default function PassingScoresModal({ isOpen, onClose }: PassingScoresMod
             width: '100%',
             padding: '11px 16px',
             borderRadius: 14,
-            background: 'linear-gradient(135deg, #F59E0B, #D97706)',
-            color: '#FFFFFF',
+            background: 'var(--brand-primary)',
+            color: 'var(--brand-primary-text)',
             fontWeight: 800,
             fontSize: 14,
             border: 'none',
             cursor: 'pointer',
           }}
         >
-          Yopish
+          {t('close')}
         </button>
       </div>
     </div>

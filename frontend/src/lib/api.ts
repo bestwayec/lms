@@ -768,15 +768,62 @@ export const Tests = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  takeoverSession: (attemptId: string) =>
+  takeoverSession: (attemptId: string, channel: 'web' | 'tma' = 'web') =>
     api<{
       attempt_id: number;
       session_token: string;
       last_revision: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      previous_token_invalidated?: boolean;
       remaining_seconds: number | null;
+      deadline?: string | null;
       server_time: string;
     }>(`/api/tests/attempts/${attemptId}/session-takeover/`, {
       method: 'POST',
+      body: JSON.stringify({ channel }),
+    }),
+  heartbeat: (
+    attemptId: string,
+    payload: { session_token?: string; channel?: 'web' | 'tma' } = {},
+  ) =>
+    api<{
+      attempt_id: number;
+      status: string;
+      session_valid: boolean;
+      remaining_seconds: number | null;
+      deadline?: string | null;
+      server_time: string;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      channel?: string;
+    }>(`/api/tests/attempts/${attemptId}/heartbeat/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  saveBatch: (
+    attemptId: string,
+    payload: {
+      attempt_id?: number | string;
+      session_token?: string;
+      ignore_stale?: boolean;
+      answers: Array<Record<string, unknown>>;
+    },
+  ) =>
+    api<{
+      confirmed: boolean;
+      saved_count: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      confirmed_blank_keys?: string[];
+      confirmed_matching_prompt_ids?: number[];
+      confirmed_keys?: string[];
+      remaining_seconds?: number | null;
+      deadline?: string | null;
+      server_time?: string;
+    }>(`/api/tests/attempts/${attemptId}/save-batch/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   uploadSpeakingAnswer: (attemptId: string | number, questionId: number, formData: FormData) =>
     api<{
@@ -816,11 +863,15 @@ export const Tests = {
       method: 'POST',
       body: JSON.stringify(durationSeconds ? { duration_seconds: durationSeconds } : {}),
     }),
-  submit: (attemptId: string, idempotencyKey?: string) =>
-    api<unknown>(`/api/tests/attempts/${attemptId}/submit/`, {
+  submit: (attemptId: string, idempotencyKey?: string, sessionToken?: string) => {
+    const bodyObj: Record<string, string> = {};
+    if (idempotencyKey) bodyObj.idempotency_key = idempotencyKey;
+    if (sessionToken) bodyObj.session_token = sessionToken;
+    return api<unknown>(`/api/tests/attempts/${attemptId}/submit/`, {
       method: 'POST',
-      ...(idempotencyKey ? { body: JSON.stringify({ idempotency_key: idempotencyKey }) } : {}),
-    }),
+      ...(Object.keys(bodyObj).length ? { body: JSON.stringify(bodyObj) } : {}),
+    });
+  },
   finalize: (attemptId: string) =>
     api<unknown>(`/api/tests/attempts/${attemptId}/finalize/`, {
       method: 'POST',
@@ -1872,7 +1923,7 @@ export interface ResourceRow {
   actions?: string[];
 }
 export interface ResourceDependency {
-  category: 'removed' | 'detached' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
+  category: 'removed' | 'detached' | 'reassigned' | 'selected' | 'history' | 'financial' | 'audit' | 'identity' | 'protected' | 'guard';
   model: string;
   name: string;
   links?: boolean;
@@ -1895,11 +1946,37 @@ export interface ResourceDeletionPlan {
   can_select_exam_records?: boolean;
   remove_assignments?: boolean;
   can_remove_assignments?: boolean;
+  dependency_mode?: 'default' | 'detach' | 'reassign' | 'cascade' | string;
+  reassign_to_id?: number | null;
+  supported_modes?: ('default' | 'detach' | 'reassign' | 'cascade')[];
+  impact_summary?: {
+    affected_total: number;
+    removed_count: number;
+    detached_count: number;
+    reassigned_count: number;
+    selected_count: number;
+    blocked_count: number;
+    by_model: Record<string, number>;
+  };
+  impact_digest?: string;
   review_token?: string;
   effects?: Record<string, number>;
+  recent_auth_verified?: boolean;
+  reauth_required?: boolean;
+  requires_password?: boolean;
 }
-type DestructivePayload = { reason: string; confirmation: string; password: string;
-  exam_records?: boolean; remove_assignments?: boolean; review_token?: string; review_tokens?: Record<string, string> };
+type DestructivePayload = {
+  reason: string;
+  confirmation: string;
+  password: string;
+  exam_records?: boolean;
+  remove_assignments?: boolean;
+  review_token?: string;
+  review_tokens?: Record<string, string>;
+  dependency_mode?: string;
+  reassign_to_id?: number | null;
+  strict_review?: boolean;
+};
 const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(key)}`;
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
@@ -1930,19 +2007,74 @@ export const Resources = {
     api<{ outcome: Record<string, unknown> }>(`${rcBase(key)}/${id}/actions/${encodeURIComponent(name)}/`, postJson({ reason })),
   confirmAction: (key: string, id: number, name: string, payload: DestructivePayload) =>
     api<{ outcome: Record<string, unknown> }>(`${rcBase(key)}/${id}/actions/${encodeURIComponent(name)}/`, postJson(payload)),
-  deletionPlan: (key: string, id: number, examRecords = false, assignments = false) => api<ResourceDeletionPlan>(
-    `${rcBase(key)}/${id}/delete/?exam_records=${Number(examRecords)}&remove_assignments=${Number(assignments)}`,
-  ),
+  deletionPlan: (
+    key: string,
+    id: number,
+    examRecordsOrOpts: boolean | {
+      examRecords?: boolean;
+      assignments?: boolean;
+      dependencyMode?: string;
+      reassignToId?: number | null;
+    } = false,
+    assignments = false,
+  ) => {
+    const opts = typeof examRecordsOrOpts === 'object' && examRecordsOrOpts !== null
+      ? examRecordsOrOpts
+      : { examRecords: examRecordsOrOpts, assignments };
+    const sp = new URLSearchParams({
+      exam_records: String(Number(Boolean(opts.examRecords))),
+      remove_assignments: String(Number(Boolean(opts.assignments))),
+    });
+    if (opts.dependencyMode && opts.dependencyMode !== 'default') {
+      sp.set('dependency_mode', opts.dependencyMode);
+    }
+    if (opts.reassignToId) {
+      sp.set('reassign_to_id', String(opts.reassignToId));
+    }
+    return api<ResourceDeletionPlan>(`${rcBase(key)}/${id}/delete/?${sp.toString()}`);
+  },
   remove: (key: string, id: number, payload: DestructivePayload) =>
-    api<{ deleted: boolean }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
-  bulkReview: (key: string, ids: number[], examRecords = false, removeAssignments = false) => api<{
-    selected: number; eligible: number[]; confirmation: string; exam_records?: boolean; review_tokens?: Record<string, string>;
-    remove_assignments?: boolean;
-    reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers' | 'effects'>)[];
-    retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
-  }>(`${rcBase(key)}/bulk-review/`, postJson({ ids, exam_records: examRecords, remove_assignments: removeAssignments })),
+    api<{ deleted: boolean; plan?: ResourceDeletionPlan }>(`${rcBase(key)}/${id}/delete/`, postJson(payload)),
+  bulkReview: (
+    key: string,
+    ids: number[],
+    examRecordsOrOpts: boolean | {
+      examRecords?: boolean;
+      removeAssignments?: boolean;
+      dependencyMode?: string;
+      reassignToId?: number | null;
+    } = false,
+    removeAssignments = false,
+  ) => {
+    const opts = typeof examRecordsOrOpts === 'object' && examRecordsOrOpts !== null
+      ? examRecordsOrOpts
+      : { examRecords: examRecordsOrOpts, removeAssignments };
+    return api<{
+      resource?: string;
+      selected: number;
+      found?: number;
+      eligible: number[];
+      confirmation: string;
+      exam_records?: boolean;
+      remove_assignments?: boolean;
+      dependency_mode?: string;
+      review_tokens?: Record<string, string>;
+      reviews?: (Pick<ResourceDeletionPlan, 'id' | 'title' | 'dependencies' | 'blockers' | 'effects' | 'impact_summary' | 'impact_digest'> & {
+        state?: string;
+        eligible?: boolean;
+        review_token?: string;
+      })[];
+      retained: { id: number; title: string; state: string; blockers: { category: string; name: string; count: number; detail: string }[] }[];
+    }>(`${rcBase(key)}/bulk-review/`, postJson({
+      ids,
+      exam_records: Boolean(opts.examRecords),
+      remove_assignments: Boolean(opts.removeAssignments),
+      ...(opts.dependencyMode ? { dependency_mode: opts.dependencyMode } : {}),
+      ...(opts.reassignToId ? { reassign_to_id: opts.reassignToId } : {}),
+    }));
+  },
   bulkDelete: (key: string, payload: DestructivePayload & { ids: number[]; archived_only: boolean }) =>
-    api<{ deleted: number; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
+    api<{ deleted: number; deleted_ids?: number[]; retained: { id: number; reason: string }[] }>(`${rcBase(key)}/bulk-delete/`, postJson(payload)),
   bulkAction: (key: string, payload: { ids: number[]; action: 'archive' | 'restore' | 'transfer'; owner_id?: number; reason: string }) =>
     api<{ action: string; count: number; succeeded_ids: number[]; skipped: { id: number; reason: string; detail?: string }[] }>(
       `${rcBase(key)}/bulk-action/`,
@@ -1951,9 +2083,14 @@ export const Resources = {
   mediaCleanupScan: () => api<{
     dry_run: boolean; scanned: number; eligible: number; eligible_bytes: number; referenced: number;
     protected: number; uncertain: number; deleted: number; truncated: boolean;
+    impact_digest?: string; review_token?: string;
+    recent_auth_verified?: boolean; reauth_required?: boolean; requires_password?: boolean;
     samples: { eligible: string[]; uncertain: string[]; errors: string[] };
   }>('/api/v1/panel/media-cleanup/'),
-  mediaCleanupExecute: (payload: { min_age_days?: number; limit?: number; reason: string; confirmation: string; password: string }) =>
+  mediaCleanupExecute: (payload: {
+    min_age_days?: number; limit?: number; reason: string; confirmation: string; password: string;
+    review_token?: string; require_review_token?: boolean; selected_files?: string[];
+  }) =>
     api<{ dry_run: boolean; deleted: number; errors: number; samples: { eligible: string[]; uncertain: string[]; errors: string[] } }>(
       '/api/v1/panel/media-cleanup/',
       postJson(payload),
@@ -2083,11 +2220,28 @@ export const Panel = {
     api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
   reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
     api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
-  accountDeletionPreview: (id: number) => api<AccountDeletionPreview>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  accountDeletionPreview: (id: number) => api<AccountDeletionPreview & {
+    impact_digest?: string;
+    review_token?: string;
+    recent_auth_verified?: boolean;
+    reauth_required?: boolean;
+    requires_password?: boolean;
+  }>(`/api/v1/panel/users/${id}/permanent-delete/`),
   accountLifecycle: (payload: { ids: number[]; action: AccountLifecycleAction; reason: string; confirmation: string; password: string }) =>
     api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
-  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
+  createUser: (payload: {
+    email: string;
+    password: string;
+    role: string;
+    first_name?: string;
+    last_name?: string;
+    phone?: string;
+    reason: string;
+    is_staff?: boolean;
+    is_superuser?: boolean;
+  }) => api<PanelUser>('/api/v1/panel/users/', { method: 'POST', body: JSON.stringify(payload) }),
   retireServiceAccount: (
     id: number,
     payload: { replacement_email?: string; reason: string; confirmation: string; password: string },
@@ -2644,6 +2798,10 @@ export interface WeeklyReportRow {
   student_name?: string;
   period_label: string;
   version: number;
+  is_current?: boolean;
+  is_stale?: boolean;
+  stale_reason?: string;
+  status?: string;
   generated_at: string;
   text: string;
   summary: Record<string, unknown>;
@@ -2743,6 +2901,20 @@ export const School = {
     }),
   weeklyReports: () =>
     api<{ count: number; results: WeeklyReportRow[] }>('/api/v1/school/weekly-reports/'),
+  weeklyReportDetail: (reportId: number | string, autoRebuild = true) =>
+    api<WeeklyReportRow & { deliveries?: Array<Record<string, unknown>>; history?: Array<Record<string, unknown>> }>(
+      `/api/v1/school/weekly-reports/${reportId}/${autoRebuild ? '?auto_rebuild=1' : ''}`,
+    ),
+  regenerateWeeklyReport: (reportId: number | string, reason: string) =>
+    api<{ report: WeeklyReportRow; superseded_id: number }>(`/api/v1/school/weekly-reports/${reportId}/regenerate/`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  rebuildStaleWeeklyReports: (limit = 50, reason = 'Rebuilt stale weekly reports from dashboard') =>
+    api<{ rebuilt: number; scanned: number }>('/api/v1/school/weekly-reports/rebuild-stale/', {
+      method: 'POST',
+      body: JSON.stringify({ limit, reason }),
+    }),
   myWeeklyReports: () =>
     api<{ count: number; results: WeeklyReportRow[] }>('/api/v1/billing/weekly-reports/'),
   groups: () => api<Record<string, unknown>[]>('/api/v1/school/groups/'),
@@ -3325,8 +3497,11 @@ export interface TeacherEssayCard {
   student: string;
   student_email: string;
   topic: string | null;
+  test_title?: string | null;
   topic_id: number | null;
-  total_score: number;
+  total_score: number | null;
+  ai_graded?: boolean;
+  ai_status?: 'graded' | 'not_graded' | string;
   max_score: number;
   word_count: number;
   status: string;

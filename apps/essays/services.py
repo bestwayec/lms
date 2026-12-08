@@ -1075,11 +1075,23 @@ class TeacherReviewService:
             raise PermissionDenied("Bu esseni tekshirishga ruxsatingiz yo'q.")
         rubric_scale, _display_max = detect_submission_rubric(submission)
         is_rash = rubric_scale == "rash"
+        is_exam_submission = submission.source == EssaySubmission.Source.EXAM
         if submission.status not in (
             EssaySubmission.Status.GRADED,
             EssaySubmission.Status.AI_EVALUATED,
             EssaySubmission.Status.PENDING_TEACHER,
-        ) and not (is_rash and submission.status == EssaySubmission.Status.TEACHER_REVIEWED):
+        ) and not (
+            (is_rash or is_exam_submission)
+            and submission.status == EssaySubmission.Status.TEACHER_REVIEWED
+        ) and not (
+            is_exam_submission
+            and submission.status
+            in (
+                EssaySubmission.Status.DRAFT,
+                EssaySubmission.Status.PENDING,
+                EssaySubmission.Status.ERROR,
+            )
+        ):
             raise ValueError(
                 f"Faqat baholangan esselarni tekshirish mumkin. Hozirgi holat: {submission.status}"
             )
@@ -1270,6 +1282,13 @@ class TeacherReviewService:
 
         # Update submission status — use transition guard so illegal jumps fail.
         try:
+            if is_exam_submission and submission.status == EssaySubmission.Status.ERROR:
+                submission.transition_to(EssaySubmission.Status.DRAFT)
+            if is_exam_submission and submission.status in (
+                EssaySubmission.Status.DRAFT,
+                EssaySubmission.Status.PENDING,
+            ):
+                submission.transition_to(EssaySubmission.Status.PENDING_TEACHER)
             if submission.status != EssaySubmission.Status.TEACHER_REVIEWED:
                 submission.transition_to(EssaySubmission.Status.TEACHER_REVIEWED)
         except ValueError as e:

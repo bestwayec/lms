@@ -1209,6 +1209,24 @@ class TestAttempt(models.Model):
         delta = deadline - timezone.now()
         return max(0, int(delta.total_seconds()))
 
+    @property
+    def expiry_reason(self) -> str:
+        """Distinguish scheduled exam window expiry from per-attempt timer expiry."""
+        now = timezone.now()
+        timer_deadline = (
+            self.started_at + timezone.timedelta(minutes=self.test.time_limit_minutes)
+            if self.test.has_time_limit and self.started_at
+            else None
+        )
+        window_deadline = self.test.available_until
+        if window_deadline is not None and now > window_deadline:
+            if timer_deadline is None or window_deadline <= timer_deadline:
+                return "scheduled_deadline_passed"
+        if timer_deadline is not None and now > timer_deadline:
+            return "timer_expired"
+        return ""
+
+
 
 # ---------------------------------------------------------------------------
 # StudentAnswer  (individual answer to a question within an attempt)
@@ -1857,6 +1875,28 @@ class RashCalibration(models.Model):
             models.UniqueConstraint(fields=("package", "version"), name="unique_rash_calibration_version"),
             models.CheckConstraint(condition=models.Q(standard_deviation__gt=0), name="rash_reference_positive_sd"),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            immutable_fields = (
+                "approved_at",
+                "package_id",
+                "subject",
+                "version",
+                "model_type",
+                "dataset_digest",
+                "mean",
+                "standard_deviation",
+                "difficulties",
+                "eligible_count",
+                "synthetic",
+            )
+            existing = RashCalibration.objects.filter(pk=self.pk).values(*immutable_fields).first()
+            if existing and existing["approved_at"] is not None:
+                for field_name in immutable_fields:
+                    if getattr(self, field_name) != existing[field_name]:
+                        raise ValueError("Approved calibration snapshots are immutable; create a new version instead.")
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.package} · {self.version}"

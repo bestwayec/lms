@@ -5,6 +5,8 @@ interface AudioPlayerBarProps {
   src: string;
   title?: string;
   sectionName?: string;
+  playLimit?: number | null;
+  storageKey?: string;
 }
 
 function formatAudioTime(seconds: number): string {
@@ -14,13 +16,47 @@ function formatAudioTime(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerBarProps) {
+export default function AudioPlayerBar({
+  src,
+  title,
+  sectionName,
+  playLimit = null,
+  storageKey,
+}: AudioPlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [playsUsed, setPlaysUsed] = useState<number>(() => {
+    if (!storageKey) return 0;
+    try {
+      const saved = Number(localStorage.getItem(storageKey));
+      return Number.isFinite(saved) && saved >= 0 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const countedCurrentPlayRef = useRef(false);
+  const hasLimit = typeof playLimit === 'number' && playLimit > 0;
+  const limitReached = hasLimit && playsUsed >= (playLimit as number);
+
+  const recordPlayIfNeeded = () => {
+    if (!hasLimit || countedCurrentPlayRef.current) return;
+    countedCurrentPlayRef.current = true;
+    setPlaysUsed((prev) => {
+      const next = prev + 1;
+      if (storageKey) {
+        try {
+          localStorage.setItem(storageKey, String(next));
+        } catch {
+          /* ignore */
+        }
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (audioRef.current) {
@@ -34,9 +70,13 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
+      if (limitReached) return;
       audioRef.current
         .play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          recordPlayIfNeeded();
+          setIsPlaying(true);
+        })
         .catch(() => setIsPlaying(false));
     }
   };
@@ -79,10 +119,14 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
   };
 
   const restartAudio = () => {
-    if (!audioRef.current) return;
+    if (!audioRef.current || limitReached) return;
+    countedCurrentPlayRef.current = false;
     audioRef.current.currentTime = 0;
     setCurrentTime(0);
-    audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+    audioRef.current.play().then(() => {
+      recordPlayIfNeeded();
+      setIsPlaying(true);
+    }).catch(() => {});
   };
 
   return (
@@ -112,7 +156,10 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
         preload="metadata"
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
-        onEnded={() => setIsPlaying(false)}
+        onEnded={() => {
+          setIsPlaying(false);
+          countedCurrentPlayRef.current = false;
+        }}
       />
 
       {/* Top Header info */}
@@ -134,8 +181,23 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
             <Headphones size={20} className={isPlaying ? 'animate-pulse' : ''} />
           </div>
           <div>
-            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#f1f5f9' }}>
-              {title || 'IELTS Listening Audio Track'}
+            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>{title || 'IELTS Listening Audio Track'}</span>
+              {hasLimit && (
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: limitReached ? 'rgba(239, 68, 68, 0.22)' : 'rgba(59, 130, 246, 0.2)',
+                    border: `1px solid ${limitReached ? 'rgba(248, 113, 113, 0.45)' : 'rgba(96, 165, 250, 0.4)'}`,
+                    color: limitReached ? '#fca5a5' : '#93c5fd',
+                  }}
+                >
+                  {playsUsed}/{playLimit}
+                </span>
+              )}
             </div>
             {sectionName && (
               <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>
@@ -150,6 +212,7 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
           <button
             type="button"
             onClick={restartAudio}
+            disabled={limitReached}
             title="Boshidan o'ynatish"
             style={{
               background: 'rgba(255, 255, 255, 0.06)',
@@ -211,14 +274,16 @@ export default function AudioPlayerBar({ src, title, sectionName }: AudioPlayerB
         <button
           type="button"
           onClick={togglePlay}
+          disabled={!isPlaying && limitReached}
           style={{
             width: 44,
             height: 44,
             borderRadius: '50%',
-            background: isPlaying ? '#2563eb' : '#3b82f6',
+            background: limitReached && !isPlaying ? '#475569' : isPlaying ? '#2563eb' : '#3b82f6',
             border: 'none',
             color: '#fff',
-            cursor: 'pointer',
+            cursor: limitReached && !isPlaying ? 'not-allowed' : 'pointer',
+            opacity: limitReached && !isPlaying ? 0.65 : 1,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

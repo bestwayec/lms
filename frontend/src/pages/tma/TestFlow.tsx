@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import TmaSiteLink from './TmaSiteLink';
+import ScoringSummaryCard from '../../components/ScoringSummaryCard';
 import { useLang } from '../../i18n/LangContext';
+import { Tests as TestsApi } from '../../lib/api';
+import {
+  classifyReliabilityError,
+  computeServerRemainingSeconds,
+  resolveCbtSubjectMeta,
+} from '../../lib/cbtReliability';
 import { TmaApi, tmaErrorMessage } from './api';
-import type { TmaAnswerValue, TmaQuestion, TmaSubmitResult, TmaTestStart } from './api';
-import { formatClock, hapticImpact, hapticNotify } from './telegram';
+import type { TmaAnswerValue, TmaAttemptResult, TmaQuestion, TmaSubmitResult, TmaTestStart } from './api';
+import { formatClock, hapticImpact, hapticNotify, tg } from './telegram';
 
 type Phase = 'info' | 'play' | 'result';
 type Answers = Record<number, TmaAnswerValue>;
@@ -19,10 +26,12 @@ function changedAnswers(answers: Answers, saved: Answers): Answers {
 // One start request per test at a time: a double mount (React StrictMode) or a
 // double tap shares the same request instead of racing the server.
 const inFlightStarts = new Map<number, ReturnType<typeof TmaApi.startTest>>();
-function startOnce(testId: number) {
+function startOnce(testId: number, takeover = false) {
   let pending = inFlightStarts.get(testId);
   if (!pending) {
-    pending = TmaApi.startTest(testId).finally(() => inFlightStarts.delete(testId));
+    pending = TmaApi.startTest(testId, takeover ? { takeover: true } : undefined).finally(() =>
+      inFlightStarts.delete(testId),
+    );
     inFlightStarts.set(testId, pending);
   }
   return pending;
@@ -50,53 +59,34 @@ export default function TestFlow({
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [submitConfirm, setSubmitConfirm] = useState(false);
-  const [result, setResult] = useState<TmaSubmitResult | null>(null);
+  const [result, setResult] = useState<(TmaSubmitResult & Partial<TmaAttemptResult>) | null>(null);
   const [resultTitle, setResultTitle] = useState('');
   const [attemptNonce, setAttemptNonce] = useState(0);
+
+  // Phase 2C/4D CBT reliability state
+  const [takeoverOpen, setTakeoverOpen] = useState(false);
+  const [takeoverBusy, setTakeoverBusy] = useState(false);
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
+  const [confirmedCount, setConfirmedCount] = useState(0);
+
   const timerRef = useRef<number | null>(null);
   const autoSubmittedRef = useRef(false);
   const deadlineRef = useRef(0);
   const savedAnswers = useRef<Answers>({});
   const revisions = useRef<Record<number, number>>({});
   const saveQueue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const submitIdemKeyRef = useRef<string>('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'unsaved' | 'conflict'>('idle');
 
-  const persistPending = useCallback((attempt: TmaTestStart, desired: Answers) => {
-    try {
-      sessionStorage.setItem(`tma_pending_${attempt.attempt_id}`, JSON.stringify({
-        token: attempt.session_token,
-        answers: changedAnswers(desired, savedAnswers.current),
-        revisions: revisions.current,
-      }));
-    } catch {
-      // A restricted browser may disable sessionStorage.
-    }
-  }, []);
-
-  const flushAnswers = useCallback((attempt: TmaTestStart, desired: Answers) => {
-    const flush = async () => {
-      const changes = Object.entries(changedAnswers(desired, savedAnswers.current));
-      if (!changes.length) return true;
-      setSaveState('saving');
-      try {
-        for (const [id, value] of changes) {
-          const questionId = Number(id);
-          const result = await TmaApi.saveAnswer(testId, attempt, questionId, value, revisions.current[questionId] ?? 0);
-          savedAnswers.current[questionId] = value;
-          revisions.current[questionId] = result.revision;
-        }
-        setSaveState('saved');
-        return true;
-      } catch (error) {
-        const status = (error as { status?: number }).status;
-        setSaveState(status === 409 ? 'conflict' : 'unsaved');
-        return false;
-      }
-    };
-    const queued = saveQueue.current.then(flush);
-    saveQueue.current = queued;
-    return queued;
-  }, [testId]);
+  const subjectMeta = useMemo(
+    () =>
+      resolveCbtSubjectMeta({
+        subject: start?.subject,
+        exam_type: start?.exam_type,
+        is_english: start?.is_english,
+      }),
+    [start?.subject, start?.exam_type, start?.is_english],
+  );
 
   const stopTimer = () => {
     if (timerRef.current !== null) {
@@ -107,10 +97,102 @@ export default function TestFlow({
 
   useEffect(() => stopTimer, []);
 
-  // Load (creates or resumes the attempt) — mirrors old showTestInfo().
+  const handleReliabilityError = useCallback(
+    async (err: unknown, attemptId?: number, testTitle?: string): Promise<boolean> => {
+      const info = classifyReliabilityError(err, { isMiniApp: true });
+      if (info.kind === 'session_taken_over') {
+        setTakeoverOpen(true);
+        setSaveState('conflict');
+        return true;
+      }
+      if (info.kind === 'expired' || info.kind === 'closed') {
+        stopTimer();
+        setExpiredNotice(info.message || t('cbt_expired_notice'));
+        if (attemptId) {
+          try {
+            sessionStorage.removeItem(`tma_pending_${attemptId}`);
+          } catch {
+            /* ignore */
+          }
+          try {
+            const finalRes = await TmaApi.attemptResult(attemptId);
+            setResult(finalRes);
+            setResultTitle(finalRes.test_title || testTitle || '');
+            setPhase('result');
+            return true;
+          } catch {
+            /* fall through */
+          }
+        }
+        return true;
+      }
+      return false;
+    },
+    [t],
+  );
+
+  const persistPending = useCallback((attempt: TmaTestStart, desired: Answers) => {
+    try {
+      sessionStorage.setItem(
+        `tma_pending_${attempt.attempt_id}`,
+        JSON.stringify({
+          token: attempt.session_token,
+          answers: changedAnswers(desired, savedAnswers.current),
+          revisions: revisions.current,
+        }),
+      );
+    } catch {
+      // A restricted browser may disable sessionStorage.
+    }
+  }, []);
+
+  const flushAnswers = useCallback(
+    (attempt: TmaTestStart, desired: Answers) => {
+      const flush = async () => {
+        const changes = Object.entries(changedAnswers(desired, savedAnswers.current));
+        if (!changes.length) return true;
+        setSaveState('saving');
+        try {
+          for (const [id, value] of changes) {
+            const questionId = Number(id);
+            const res = await TmaApi.saveAnswer(
+              testId,
+              attempt,
+              questionId,
+              value,
+              revisions.current[questionId] ?? 0,
+            );
+            savedAnswers.current[questionId] = value;
+            revisions.current[questionId] = res.revision;
+            if (Array.isArray(res.confirmed_question_ids)) {
+              setConfirmedCount(res.confirmed_question_ids.length);
+            } else {
+              setConfirmedCount(Object.keys(savedAnswers.current).length);
+            }
+          }
+          setSaveState('saved');
+          return true;
+        } catch (error) {
+          const handled = await handleReliabilityError(error, attempt.attempt_id, attempt.test_title);
+          if (!handled) {
+            const status = (error as { status?: number }).status;
+            setSaveState(status === 409 ? 'conflict' : 'unsaved');
+          }
+          return false;
+        }
+      };
+      const queued = saveQueue.current.then(flush);
+      saveQueue.current = queued;
+      return queued;
+    },
+    [testId, handleReliabilityError],
+  );
+
+  // Load (creates or resumes the attempt seamlessly across Web <-> TMA)
   useEffect(() => {
     let alive = true;
     autoSubmittedRef.current = false;
+    submitIdemKeyRef.current = `tma_submit_${testId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     (async () => {
       try {
         const data = await startOnce(testId);
@@ -140,11 +222,20 @@ export default function TestFlow({
         }
         savedAnswers.current = serverAnswers;
         revisions.current = serverRevisions;
+        setConfirmedCount(
+          Array.isArray(data.confirmed_question_ids)
+            ? data.confirmed_question_ids.length
+            : Object.keys(serverAnswers).length,
+        );
         const restored = { ...serverAnswers };
         try {
           const cached = sessionStorage.getItem(`tma_pending_${data.attempt_id}`);
           if (cached) {
-            const draft = JSON.parse(cached) as { token?: string; answers: Answers; revisions: Record<number, number> };
+            const draft = JSON.parse(cached) as {
+              token?: string;
+              answers: Answers;
+              revisions: Record<number, number>;
+            };
             if (draft.token === data.session_token) {
               for (const q of data.questions) {
                 if (draft.answers[q.id] !== undefined && (draft.revisions[q.id] ?? 0) === serverRevisions[q.id]) {
@@ -163,7 +254,12 @@ export default function TestFlow({
           data.is_timed ?? ((data.time_limit_minutes ?? 0) > 0 && data.remaining_seconds !== null)
         );
         if (isTestTimed) {
-          const seconds = data.remaining_seconds ?? data.time_limit_minutes * 60;
+          const serverRem = computeServerRemainingSeconds({
+            remaining_seconds: data.remaining_seconds,
+            deadline: data.deadline,
+            server_time: data.server_time,
+          });
+          const seconds = serverRem ?? data.time_limit_minutes * 60;
           deadlineRef.current = Date.now() + seconds * 1000;
           setRemaining(seconds);
         } else {
@@ -192,7 +288,10 @@ export default function TestFlow({
           setSubmitErr(t('essay_js_not_saved'));
           return;
         }
-        const data = await TmaApi.submitTest(testId, attemptId, {});
+        const data = await TmaApi.submitTest(testId, attemptId, {}, {
+          session_token: start.session_token,
+          idempotency_key: submitIdemKeyRef.current || undefined,
+        });
         try {
           sessionStorage.removeItem(`tma_pending_${attemptId}`);
         } catch {
@@ -203,31 +302,14 @@ export default function TestFlow({
         setResultTitle(start.test_title);
         setPhase('result');
       } catch (e) {
-        // Timeout auto-finalize: fetch the produced result instead.
-        const status = (e as { status?: number }).status;
-        if (status === 408) {
-          try {
-            const r = await TmaApi.attemptResult(attemptId);
-            try {
-              sessionStorage.removeItem(`tma_pending_${attemptId}`);
-            } catch {
-              /* ignore */
-            }
-            setResult(r);
-            setResultTitle(start.test_title);
-            setPhase('result');
-            return;
-          } catch {
-            /* fall through to error */
-          }
-        }
-        // Keep answers & player phase active on network/server failure so student can retry safely
+        const handled = await handleReliabilityError(e, attemptId, start.test_title);
+        if (handled) return;
         setSubmitErr(tmaErrorMessage(e, t('tma_loading_error')));
       } finally {
         setSubmitting(false);
       }
     },
-    [flushAnswers, start, testId, t],
+    [flushAnswers, handleReliabilityError, start, testId, t],
   );
 
   const isTimed = !!(
@@ -250,15 +332,86 @@ export default function TestFlow({
     return stopTimer;
   }, [phase, start, isTimed]);
 
+  // 25s server-authoritative Heartbeat loop + tab focus check (Web <-> TMA continuity)
+  useEffect(() => {
+    if (phase !== 'play' || !start || takeoverOpen || expiredNotice) return;
+    let active = true;
+
+    const beat = async () => {
+      if (!active || !start.attempt_id) return;
+      try {
+        const hb = await TestsApi.heartbeat(String(start.attempt_id), {
+          session_token: start.session_token,
+          channel: 'tma',
+        });
+        if (!active) return;
+        const serverRem = computeServerRemainingSeconds(hb);
+        if (serverRem !== null && isTimed) {
+          deadlineRef.current = Date.now() + serverRem * 1000;
+          setRemaining(serverRem);
+        }
+        if (Array.isArray(hb.confirmed_question_ids)) {
+          setConfirmedCount(hb.confirmed_question_ids.length);
+        }
+        if (hb.status === 'timeout') {
+          await handleReliabilityError({ status: 408, code: 'ATTEMPT_EXPIRED' }, start.attempt_id, start.test_title);
+        }
+      } catch (e) {
+        if (active) await handleReliabilityError(e, start.attempt_id, start.test_title);
+      }
+    };
+
+    const interval = window.setInterval(() => void beat(), 25_000);
+    const onFocus = () => void beat();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [phase, start, takeoverOpen, expiredNotice, isTimed, handleReliabilityError]);
+
+  const handleTakeoverSession = async () => {
+    if (!start) return;
+    setTakeoverBusy(true);
+    try {
+      const res = await TestsApi.takeoverSession(String(start.attempt_id), 'tma');
+      const nextStart: TmaTestStart = {
+        ...start,
+        session_token: res.session_token,
+        attempt_last_revision: res.last_revision ?? start.attempt_last_revision,
+        confirmed_question_ids: res.confirmed_question_ids ?? start.confirmed_question_ids,
+      };
+      setStart(nextStart);
+      if (isTimed) {
+        const serverRem = computeServerRemainingSeconds(res);
+        if (serverRem !== null) {
+          deadlineRef.current = Date.now() + serverRem * 1000;
+          setRemaining(serverRem);
+        }
+      }
+      if (Array.isArray(res.confirmed_question_ids)) {
+        setConfirmedCount(res.confirmed_question_ids.length);
+      }
+      setTakeoverOpen(false);
+      setSaveState('idle');
+      await flushAnswers(nextStart, answersRef.current);
+    } catch (e) {
+      await handleReliabilityError(e, start.attempt_id, start.test_title);
+    } finally {
+      setTakeoverBusy(false);
+    }
+  };
+
   // Trigger timed auto-submit outside the state updater so StrictMode never double-submits.
   useEffect(() => {
-    if (phase === 'result' || !start || !isTimed || remaining > 0 || submitting) return;
+    if (phase === 'result' || !start || !isTimed || remaining > 0 || submitting || takeoverOpen) return;
     if (autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
     stopTimer();
     hapticNotify('warning');
     void doSubmit(start.attempt_id, answersRef.current, true);
-  }, [phase, start, isTimed, remaining, submitting, doSubmit]);
+  }, [phase, start, isTimed, remaining, submitting, takeoverOpen, doSubmit]);
 
   // BackButton: inline confirmation mid-test, plain back otherwise.
   useEffect(() => {
@@ -270,24 +423,58 @@ export default function TestFlow({
     return () => setBackHandler(null);
   }, [phase, onExit, setBackHandler]);
 
+  // Telegram WebApp MainButton on 'info' and last question of 'play'
   useEffect(() => {
-    if (!start || phase !== 'play') return;
+    const mainBtn = tg()?.MainButton;
+    if (!mainBtn || !start || start.structured_exam) return;
+    if (phase === 'info') {
+      const onStart = () => {
+        setIndex(0);
+        setPhase('play');
+      };
+      mainBtn.setText(t('tma_begin'));
+      mainBtn.show();
+      mainBtn.onClick(onStart);
+      return () => {
+        mainBtn.offClick(onStart);
+        mainBtn.hide();
+      };
+    }
+    if (phase === 'play' && index === (start.questions?.length ?? 0) - 1 && !takeoverOpen) {
+      const onFinish = () => {
+        hapticImpact('heavy');
+        void doSubmit(start.attempt_id, answersRef.current);
+      };
+      mainBtn.setText(t('tma_submit'));
+      mainBtn.show();
+      mainBtn.onClick(onFinish);
+      return () => {
+        mainBtn.offClick(onFinish);
+        mainBtn.hide();
+      };
+    }
+    mainBtn.hide();
+    return undefined;
+  }, [phase, start, index, takeoverOpen, doSubmit, t]);
+
+  useEffect(() => {
+    if (!start || phase !== 'play' || takeoverOpen) return;
     persistPending(start, answers);
     if (!Object.keys(changedAnswers(answers, savedAnswers.current)).length) return;
     const timer = window.setTimeout(() => {
       void flushAnswers(start, answers).then(() => persistPending(start, answersRef.current));
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [answers, start, phase, flushAnswers, persistPending]);
+  }, [answers, start, phase, takeoverOpen, flushAnswers, persistPending]);
 
   useEffect(() => {
-    if (!start || phase !== 'play' || saveState === 'conflict') return;
+    if (!start || phase !== 'play' || saveState === 'conflict' || takeoverOpen) return;
     const retry = () => {
       void flushAnswers(start, answersRef.current).then(() => persistPending(start, answersRef.current));
     };
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [start, phase, saveState, flushAnswers, persistPending]);
+  }, [start, phase, saveState, takeoverOpen, flushAnswers, persistPending]);
 
   if (loadError) {
     return (
@@ -322,33 +509,51 @@ export default function TestFlow({
     const passed = !!result.is_passed;
     const pct = Math.round(result.percentage ?? 0);
     return (
-      <div className="tma-slide tma-center">
-        <div className={`tma-result-ico ${passed ? 'tma-ok' : 'tma-bad'}`} style={{ background: passed ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)' }}>
-          {passed ? '🎉' : '😔'}
-        </div>
-        <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 8px', color: passed ? '#16a34a' : '#dc2626' }}>
-          {passed ? `${t('em_greeting_congrats')}!` : `${t('em_greeting_sorry')}...`}
-        </h2>
-        <p className="tma-muted" style={{ marginBottom: 24 }}>
-          {resultTitle} · {passed ? t('tma_passed_msg') : t('tma_failed_msg')}
-        </p>
-        <div className="tma-card" style={{ marginBottom: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-            <div className="tma-center">
-              <p style={{ fontSize: 30, fontWeight: 800, margin: 0, color: passed ? '#16a34a' : '#dc2626' }}>{pct}%</p>
-              <p className="tma-sub">{t('tma_percent')}</p>
-            </div>
-            <div className="tma-center">
-              <p style={{ fontSize: 30, fontWeight: 800, margin: 0 }}>
-                {result.correct_answers ?? 0}/{result.total_questions ?? 0}
-              </p>
-              <p className="tma-sub">{t('tma_correct')}</p>
-            </div>
+      <div className="tma-slide" style={{ display: 'grid', gap: 12 }}>
+        {expiredNotice && (
+          <div className="tma-err" role="status">
+            {expiredNotice}
           </div>
-          <div className="tma-bar" style={{ marginBottom: 0 }}>
-            <div style={{ width: `${pct}%`, background: passed ? '#22c55e' : '#ef4444' }} />
+        )}
+        <div className="tma-center">
+          <div
+            className={`tma-result-ico ${passed ? 'tma-ok' : 'tma-bad'}`}
+            style={{ background: passed ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)' }}
+          >
+            {passed ? '🎉' : '😔'}
           </div>
+          <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 6px', color: passed ? '#16a34a' : '#dc2626' }}>
+            {passed ? `${t('em_greeting_congrats')}!` : `${t('em_greeting_sorry')}...`}
+          </h2>
+          <p className="tma-muted" style={{ margin: '0 0 8px' }}>
+            {resultTitle} · {pct}% ({result.correct_answers ?? 0}/{result.total_questions ?? 0})
+          </p>
         </div>
+
+        <ScoringSummaryCard
+          data={{
+            ...result,
+            test_subject: result.subject ?? start.subject,
+            is_english: result.is_english ?? subjectMeta.isEnglish,
+            max_score: result.max_score ?? result.total_questions,
+          }}
+        />
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <TmaSiteLink
+            to={`/learning?subject=${encodeURIComponent(subjectMeta.subject)}#mistakes`}
+            className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+          >
+            {t('tma_open_web_mistakes')}
+          </TmaSiteLink>
+          <TmaSiteLink
+            to={`/learning?subject=${encodeURIComponent(subjectMeta.subject)}`}
+            className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+          >
+            {t('tma_open_web_revision')}
+          </TmaSiteLink>
+        </div>
+
         <div className="tma-btn-row">
           <button className="tma-btn tma-btn-card" onClick={onExit}>
             {t('tma_back_home')}
@@ -362,6 +567,7 @@ export default function TestFlow({
               setAnswers({});
               setFlagged(new Set());
               setSubmitErr(null);
+              setExpiredNotice(null);
               setIndex(0);
               setPhase('info');
               setAttemptNonce((n) => n + 1);
@@ -378,29 +584,52 @@ export default function TestFlow({
     const secs = isTimed ? remaining : 0;
     return (
       <div className="tma-slide">
-        <div className="tma-card tma-center" style={{ padding: 24 }}>
-          <div className="tma-ico" style={{ background: 'rgba(59,130,246,0.2)', width: 64, height: 64, fontSize: 30, margin: '0 auto 16px' }}>
-            📝
+        <div className="tma-card tma-center" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+            <span className={`st-pill st-pill--${subjectMeta.pillTone}`}>{t(subjectMeta.labelKey)}</span>
+            <span className={`st-pill ${subjectMeta.isEnglish ? 'st-pill--indigo' : 'st-pill--neutral'}`}>
+              {subjectMeta.isEnglish ? t('cat_badge_english') : t('cat_badge_rasch')}
+            </span>
           </div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 8px' }}>{start.test_title}</h2>
+          <h2 style={{ fontSize: 19, fontWeight: 800, margin: '0 0 8px' }}>{start.test_title}</h2>
           {!!start.test_description && <p className="tma-muted">{start.test_description}</p>}
-          <div className="tma-grid2" style={{ margin: '24px 0' }}>
+          {confirmedCount > 0 && (
+            <p className="st-pill st-pill--emerald" style={{ margin: '8px auto' }}>
+              {t('tma_resumed_confirmed').replace('{n}', String(confirmedCount))}
+            </p>
+          )}
+          <div className="tma-grid2" style={{ margin: '18px 0' }}>
             <div className="tma-stat" style={{ background: 'var(--tma-elevated)' }}>
               <b>{start.total_questions}</b>
               <p>{t('tma_info_questions')}</p>
             </div>
             <div className="tma-stat" style={{ background: 'var(--tma-elevated)' }}>
               <b>{isTimed ? start.time_limit_minutes : '∞'}</b>
-              <p>{isTimed ? t('tma_info_minutes') : (t('tma_untimed') || "Vaqt chegarasiz")}</p>
+              <p>{isTimed ? t('tma_info_minutes') : (t('tma_untimed') || 'Vaqt chegarasiz')}</p>
             </div>
           </div>
-          <div className="tma-card" style={{ background: 'var(--tma-bg)', marginBottom: 24 }}>
-            <p className="tma-sub">⏱ {isTimed ? t('tma_remaining') : (t('tma_time_policy') || "Vaqt tartibi")}:</p>
-            <p style={{ fontSize: 24, fontFamily: 'ui-monospace,monospace', fontWeight: 800, margin: '4px 0 0', color: isTimed && secs < 300 ? '#dc2626' : 'var(--tma-ink)' }}>
-              {isTimed ? formatClock(secs) : (t('tma_untimed') || "Vaqt chegarasiz")}
+          <div className="tma-card" style={{ background: 'var(--tma-bg)', marginBottom: 18 }}>
+            <p className="tma-sub">⏱ {isTimed ? t('tma_remaining') : (t('tma_time_policy') || 'Vaqt tartibi')}:</p>
+            <p
+              style={{
+                fontSize: 24,
+                fontFamily: 'ui-monospace,monospace',
+                fontWeight: 800,
+                margin: '4px 0 0',
+                color: isTimed && secs < 300 ? '#dc2626' : 'var(--tma-ink)',
+              }}
+            >
+              {isTimed ? formatClock(secs) : (t('tma_untimed') || 'Vaqt chegarasiz')}
             </p>
           </div>
-          <button className="tma-btn tma-btn-hl" onClick={() => { setIndex(0); setPhase('play'); }}>
+          <button
+            className="st-btn-3d st-btn-3d--emerald"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setIndex(0);
+              setPhase('play');
+            }}
+          >
             🚀 {t('tma_begin')}
           </button>
         </div>
@@ -464,12 +693,54 @@ export default function TestFlow({
 
   return (
     <div>
+      {/* 409 SESSION_TAKEN_OVER Recovery Modal */}
+      {takeoverOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tma-takeover-title"
+          className="st-card"
+          style={{
+            marginBottom: 14,
+            borderColor: 'var(--st-streak-border)',
+            background: 'var(--tma-card)',
+            display: 'grid',
+            gap: 10,
+          }}
+        >
+          <strong id="tma-takeover-title" style={{ fontSize: 15, color: 'var(--st-streak)' }}>
+            ⚠️ {t('cbt_takeover_title')}
+          </strong>
+          <p className="tma-sub" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+            {t('cbt_takeover_body')}
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+              disabled={takeoverBusy}
+              onClick={onExit}
+            >
+              {t('cbt_takeover_back')}
+            </button>
+            <button
+              type="button"
+              className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+              disabled={takeoverBusy}
+              onClick={() => void handleTakeoverSession()}
+            >
+              {takeoverBusy ? t('loading') : t('cbt_takeover_btn')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {exitConfirm && (
         <div className="tma-err" style={{ marginBottom: 14, textAlign: 'left' }}>
           <p style={{ margin: '0 0 10px' }}>{t('tma_exit_test')}</p>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="tma-btn tma-btn-card" onClick={() => setExitConfirm(false)}>
-              Davom etish
+              {t('continue')}
             </button>
             <button
               type="button"
@@ -479,18 +750,29 @@ export default function TestFlow({
                 onExit();
               }}
             >
-              Chiqish
+              {t('exit')}
             </button>
           </div>
         </div>
       )}
 
       {submitConfirm && (
-        <div className="tma-err" style={{ marginBottom: 14, textAlign: 'left', background: 'var(--tma-accent-light)', borderColor: 'var(--tma-streak-border)', color: 'var(--tma-streak-title)' }}>
-          <p style={{ margin: '0 0 10px' }}>{unanswered} {t('tma_unanswered_suffix')}</p>
+        <div
+          className="tma-err"
+          style={{
+            marginBottom: 14,
+            textAlign: 'left',
+            background: 'var(--tma-accent-light)',
+            borderColor: 'var(--tma-streak-border)',
+            color: 'var(--tma-streak-title)',
+          }}
+        >
+          <p style={{ margin: '0 0 10px' }}>
+            {unanswered} {t('tma_unanswered_suffix')}
+          </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="tma-btn tma-btn-card" onClick={() => setSubmitConfirm(false)}>
-              Bekor qilish
+              {t('cancel')}
             </button>
             <button
               type="button"
@@ -500,7 +782,7 @@ export default function TestFlow({
                 void doSubmit(start.attempt_id, answers);
               }}
             >
-              Baribir yakunlash
+              {t('tma_submit')}
             </button>
           </div>
         </div>
@@ -515,59 +797,56 @@ export default function TestFlow({
             disabled={submitting}
             onClick={() => void doSubmit(start.attempt_id, answers)}
           >
-            🔄 Qayta yuborish
+            🔄 {t('retry')}
           </button>
         </div>
       )}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 6, flexWrap: 'wrap' }}>
+        <span className={`st-pill st-pill--${subjectMeta.pillTone}`}>{t(subjectMeta.labelKey)}</span>
+        <span className={`st-pill ${saveState === 'saved' || saveState === 'idle' ? 'st-pill--emerald' : saveState === 'conflict' ? 'st-pill--danger' : 'st-pill--amber'}`}>
+          {saveState === 'saving'
+            ? t('cd_saving')
+            : saveState === 'saved' || saveState === 'idle'
+              ? `${t('cd_saved')} (${confirmedCount})`
+              : t('essay_js_not_saved')}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <div className={`tma-timer ${isTimed ? timerClass : ''}`}>
-          ⏱ {isTimed ? formatClock(remaining) : (t('tma_untimed') || "Chegarasiz")}
+          ⏱ {isTimed ? formatClock(remaining) : (t('tma_untimed') || 'Chegarasiz')}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
             className={`tma-flag-btn ${flagged.has(q.id) ? 'flagged' : ''}`}
             onClick={() => toggleFlag(q.id)}
-            title={flagged.has(q.id) ? "Belgilangan savol" : "Savolni belgilash"}
           >
-            {flagged.has(q.id) ? '🚩 Belgilangan' : '🏳️ Belgilash'}
+            {flagged.has(q.id) ? '🚩' : '🏳️'}
           </button>
           <div className="tma-timer">
             {index + 1}/{total}
           </div>
         </div>
       </div>
-      {saveState !== 'idle' && (
+
+      {saveState === 'unsaved' && (
         <div role="status" className="tma-muted" style={{ marginBottom: 8 }}>
-          {t(saveState === 'saving' ? 'cd_saving' : saveState === 'saved' ? 'cd_saved' : 'essay_js_not_saved')}
-          {saveState === 'conflict' && (
-            <button
-              type="button"
-              className="tma-btn tma-btn-card"
-              onClick={() => {
-                setStart(null);
-                setSubmitErr(null);
-                setPhase('info');
-                setAttemptNonce((nonce) => nonce + 1);
-              }}
-            >
-              {t('refresh')}
-            </button>
-          )}
-          {saveState === 'unsaved' && (
-            <button
-              type="button"
-              className="tma-btn tma-btn-card"
-              onClick={() => void flushAnswers(start, answers).then(() => persistPending(start, answersRef.current))}
-            >
-              {t('retry')}
-            </button>
-          )}
+          <button
+            type="button"
+            className="tma-btn tma-btn-card"
+            onClick={() => void flushAnswers(start, answers).then(() => persistPending(start, answersRef.current))}
+          >
+            {t('retry')}
+          </button>
         </div>
       )}
+
       <div className="tma-bar">
         <div style={{ width: `${((index + 1) / total) * 100}%` }} />
       </div>
+
       {submitting ? (
         <div className="tma-center" style={{ padding: '48px 0' }}>
           <div className="tma-spin" />
@@ -582,7 +861,7 @@ export default function TestFlow({
             <textarea
               className="tma-textarea"
               rows={3}
-              placeholder="Javobingizni yozing"
+              placeholder={t('cbt_short_answer_ph')}
               value={textVal}
               onChange={(e) => setText(e.target.value)}
             />
@@ -601,6 +880,7 @@ export default function TestFlow({
           )}
         </div>
       )}
+
       <div className="tma-btn-row" style={{ marginTop: 0 }}>
         {index > 0 && (
           <button className="tma-btn tma-btn-card" onClick={() => setIndex(index - 1)}>
@@ -608,7 +888,11 @@ export default function TestFlow({
           </button>
         )}
         {!isLast && (
-          <button className="tma-btn tma-btn-card" style={{ background: 'var(--tma-accent)', color: '#fff', border: 'none' }} onClick={() => setIndex(index + 1)}>
+          <button
+            className="tma-btn tma-btn-card"
+            style={{ background: 'var(--tma-accent)', color: '#fff', border: 'none' }}
+            onClick={() => setIndex(index + 1)}
+          >
             {t('tma_next')}
           </button>
         )}
@@ -618,6 +902,7 @@ export default function TestFlow({
           </button>
         )}
       </div>
+
       <div className="tma-dots">
         {questions.map((item, i) => {
           const v = answers[item.id];

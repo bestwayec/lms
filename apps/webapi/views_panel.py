@@ -17,7 +17,9 @@ from apps.accounts.access import is_platform_admin
 from apps.accounts.models import AdministrativeAuditEvent, Profile, User
 from apps.accounts.services.admin_accounts import (
     account_dependency_report,
+    account_removal_digest,
     account_removal_review,
+    account_removal_review_token,
     anonymization_review,
     anonymize_account,
     lock_account_mutation,
@@ -26,6 +28,7 @@ from apps.accounts.services.admin_accounts import (
     reassign_teacher_resources,
     record_account_change,
     revoke_account_sessions,
+    verify_account_removal_review_token,
 )
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.organizations.models import LearningCenter
@@ -531,27 +534,46 @@ def test_remove_assignments_view(request, test_id: int):
 def user_permanent_delete_view(request, user_id: int):
     if request.method == "GET":
         target = get_object_or_404(User, pk=user_id)
-        collector, impact, code = account_removal_review(target)
-        return Response({
-            "eligible": collector is not None, "impact": impact, "code": code,
+        collector, impact, code = account_removal_review(target, actor=request.user)
+        payload = {
+            "eligible": collector is not None,
+            "impact": impact,
+            "code": code,
+            "impact_digest": account_removal_digest(target, impact, code),
             **account_dependency_report(target, code=code),
-        })
+        }
+        if collector is not None:
+            payload["review_token"] = account_removal_review_token(target, impact, code)
+        return Response(payload)
 
     reason, password = _deletion_credentials(request, f"DELETE ACCOUNT {user_id}")
     with transaction.atomic():
         actor, target = lock_account_mutation(request.user.pk, user_id)
         if not actor.check_password(password):
             return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
-        collector, impact, code = account_removal_review(target)
+        collector, impact, code = account_removal_review(target, actor=actor)
         if collector is None:
             return Response({
                 "detail": "Resolve the account dependencies before deleting it.", "code": code, "impact": impact,
                 **account_dependency_report(target, code=code),
             }, status=409)
+        is_privileged = target.is_superuser or target.is_staff or target.role == User.Role.ADMIN
+        must_check_token = (
+            is_privileged
+            or "review_token" in request.data
+            or request.data.get("require_review_token") is True
+        )
+        if must_check_token and not verify_account_removal_review_token(
+            request.data.get("review_token") or "", target, impact, code
+        ):
+            return Response(
+                {"detail": "The account impact preview changed or expired. Review it again.", "code": "review_changed"},
+                status=409,
+            )
         revoke_account_sessions(target)
         AdministrativeAuditEvent.objects.create(
             actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
-            details={"role": target.role, **impact},
+            details={"role": target.role, "reauthenticated": True, **impact},
         )
         collector.delete()
     return Response(status=204)
@@ -1149,9 +1171,69 @@ def user_reassign_resources_view(request, user_id: int):
     return Response({"moved": moved, "owned": owned_resources(source)})
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
 def users_view(request):
+    if request.method == "POST":
+        data = request.data if isinstance(request.data, dict) else {}
+        reason = _admin_reason(request)
+        email = str(data.get("email") or "").strip().lower()
+        password = str(data.get("password") or "")
+        role = str(data.get("role") or User.Role.STUDENT).strip().lower()
+        first_name = str(data.get("first_name") or "").strip()[:150]
+        last_name = str(data.get("last_name") or "").strip()[:150]
+        phone = str(data.get("phone") or "").strip()[:30]
+        make_staff = data.get("is_staff") is True
+        make_superuser = data.get("is_superuser") is True
+
+        if not email or "@" not in email or len(email) > 254:
+            return Response({"detail": "Enter a valid email address."}, status=400)
+        if len(password) < 8 or len(password) > 4096:
+            return Response({"detail": "Password must be at least 8 characters."}, status=400)
+        if role not in User.Role.values:
+            return Response({"detail": "Invalid role."}, status=400)
+        if (role == User.Role.ADMIN or make_staff or make_superuser) and not request.user.is_superuser:
+            return Response(
+                {"detail": "Only a platform superuser can create administrator accounts.", "code": "superuser_required"},
+                status=403,
+            )
+        if User.objects.filter(email__iexact=email).exists():
+            return Response({"detail": "An account with this email already exists."}, status=409)
+
+        with transaction.atomic():
+            if make_superuser:
+                user = User.objects.create_superuser(
+                    email=email,
+                    password=password,
+                    first_name=first_name,
+                    last_name=last_name,
+                    role=User.Role.ADMIN,
+                )
+            else:
+                user = User.objects.create_user(
+                    email=email,
+                    password=password,
+                    first_name=first_name,
+                    last_name=last_name,
+                    role=role,
+                    is_staff=make_staff or role == User.Role.ADMIN,
+                    can_create_test=bool(data.get("can_create_test", role == User.Role.TEACHER)),
+                    can_create_essay_topic=bool(data.get("can_create_essay_topic", role == User.Role.TEACHER)),
+                    is_active=True,
+                )
+            if phone:
+                profile, _ = Profile.objects.get_or_create(user=user)
+                profile.phone = phone
+                profile.save(update_fields=["phone"])
+            AdministrativeAuditEvent.objects.create(
+                actor_id=request.user.pk,
+                subject_id=user.pk,
+                action="account.created",
+                reason=reason,
+                details={"role": user.role, "is_staff": user.is_staff, "is_superuser": user.is_superuser},
+            )
+        return Response(UserAdminSerializer(user).data, status=201)
+
     qs = User.objects.select_related("subscription__plan", "branch", "learning_center", "teacher_profile")
     q = (request.GET.get("q") or "").strip()
     role = (request.GET.get("role") or "").strip()
@@ -1207,10 +1289,21 @@ def users_view(request):
     )
 
 
-@api_view(["PATCH"])
+@api_view(["GET", "PATCH"])
 @permission_classes([IsPanelAdmin])
 @transaction.atomic
 def user_details_view(request, user_id: int):
+    if request.method == "GET":
+        target = get_object_or_404(
+            User.objects.select_related("subscription__plan", "branch", "learning_center", "teacher_profile"),
+            pk=user_id,
+        )
+        audit = list(
+            AdministrativeAuditEvent.objects.filter(subject_id=target.pk)
+            .order_by("-created_at")
+            .values("actor_id", "action", "reason", "created_at")[:30]
+        )
+        return Response({**UserAdminSerializer(target).data, "audit": audit})
     new_role = request.data.get("role")
     if new_role is not None and new_role not in User.Role.values:
         return Response({"detail": "Invalid role."}, status=400)

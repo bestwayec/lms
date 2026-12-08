@@ -157,13 +157,22 @@ def _regrade_locked(attempt: TestAttempt) -> tuple[dict | None, dict | None]:
     # result notifications, which the student already received once.
     attempt.is_preview = True
     try:
-        SubmitAttemptService._grade_attempt(attempt)
+        outcome = SubmitAttemptService._grade_attempt(attempt)
     finally:
         attempt.is_preview = False
-    restored_status = status if status != TestAttempt.Status.PENDING_GRADING else None
-    updates = {"completed_at": completed_at}
-    if restored_status:
-        updates["status"] = restored_status
+    updates: dict[str, Any] = {}
+    if completed_at is not None:
+        updates["completed_at"] = completed_at
+    elif outcome.grading_status == "graded":
+        updates["completed_at"] = timezone.now()
+    # Keep attempt.status and result.grading_status strictly aligned:
+    # never force COMPLETED/TIMEOUT if written grading is still pending.
+    if outcome.grading_status == "pending_grading":
+        updates["status"] = TestAttempt.Status.PENDING_GRADING
+    elif status == TestAttempt.Status.TIMEOUT:
+        updates["status"] = TestAttempt.Status.TIMEOUT
+    else:
+        updates["status"] = TestAttempt.Status.COMPLETED
     TestAttempt.objects.filter(pk=attempt.pk).update(**updates)
     if time_taken is not None:
         Result.all_objects.filter(attempt=attempt).update(time_taken_seconds=time_taken)

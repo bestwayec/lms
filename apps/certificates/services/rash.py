@@ -82,6 +82,7 @@ def generate_rash_certificate(result):
         student_full_name=result.student.get_full_name() or result.student.email,
         course_title=result.course.title, test_title=result.test.title, percentage=float(revision.score),
         issued_at=cert.issued_at, verify_url=verify_url, rash_level=revision.level,
+        subject=result.test.subject,
     )
     cert.file = cert.file.storage.save(f"certificates/private/{token_hex(24)}.pdf", ContentFile(pdf))
     cert.status = Certificate.Status.GENERATED

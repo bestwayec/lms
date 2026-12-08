@@ -17,46 +17,113 @@ import io
 from collections import Counter, defaultdict
 from typing import Any
 
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Prefetch
 
-from apps.tests.models import GapResponse, MatchingResponse, Question, StudentAnswer, Test, TestAttempt
+from apps.tests.models import (
+    GapResponse,
+    MatchingResponse,
+    Question,
+    RashResultRevision,
+    StudentAnswer,
+    Test,
+    TestAttempt,
+)
 from apps.tests.question_review import LETTERS
+from apps.tests.rasch_core import SCORING_STATE_OFFICIAL_EQUIVALENT, resolve_scoring_state
+from apps.tests.rash_architecture import assessment_subject, is_english_assessment
 from apps.tests.rash_calibration import question_rash_label
 
 STATUS_ORDER = ("completed", "pending_grading", "expired", "in_progress", "not_started")
 
 
+def _attempt_time_spent(attempt: TestAttempt | None, result=None) -> int | None:
+    if attempt is None:
+        return None
+    if result is not None and getattr(result, "time_taken_seconds", 0):
+        return int(result.time_taken_seconds)
+    if attempt.started_at and attempt.completed_at:
+        return max(0, int((attempt.completed_at - attempt.started_at).total_seconds()))
+    return None
+
+
+def _attempt_scoring_state(test: Test, attempt: TestAttempt | None, result=None, rev=None) -> str | None:
+    """Resolve honest Phase 1 scoring_state for non-English tests; always None for English."""
+    if is_english_assessment(test) or attempt is None:
+        return None
+    if rev is not None:
+        return resolve_scoring_state(
+            scoring_tier=rev.scoring_tier or "",
+            official_national_equivalence=bool(rev.official_national_equivalence),
+        )
+    rasch_mode = (getattr(result, "rasch_mode", "") or getattr(attempt, "rasch_mode", "") or "").strip()
+    has_rasch = bool(
+        (result is not None and float(getattr(result, "rasch_score", 0) or 0) > 0)
+        or float(getattr(attempt, "rasch_score", 0) or 0) > 0
+    )
+    return resolve_scoring_state(
+        rasch_mode=rasch_mode,
+        official_national_equivalence=False,
+        has_rasch_score=has_rasch,
+    )
+
+
+def _english_skills_payload(attempt: TestAttempt | None) -> dict[str, Any] | None:
+    if attempt is None:
+        return None
+    return {
+        "band_score": float(attempt.band_score) if attempt.band_score is not None else None,
+        "cefr_level": attempt.cefr_level or "",
+        "section_scores": dict(attempt.section_scores or {}),
+    }
+
+
+def _difficulty_label(accuracy: float | None) -> str | None:
+    if accuracy is None:
+        return None
+    if accuracy >= 75.0:
+        return "easy"
+    if accuracy >= 40.0:
+        return "medium"
+    return "hard"
+
+
 def _assigned_students(test: Test, group=None, teacher=None):
     from apps.accounts.models import User
-    from apps.courses.models import Homework
+    from apps.courses.models import Homework, StudentGroup
 
-    managed_rash = hasattr(test, "rash_package")
+    managed_rash = hasattr(test, "rash_package") and not is_english_assessment(test)
     if group is not None and not managed_rash:
         return list(group.students.order_by("first_name", "last_name", "email"))
-    ids: set[int] = set()
-    assignments = Homework.objects.filter(test=test).exclude(status="cancelled").select_related("group")
+    assignments = Homework.objects.filter(test=test).exclude(status="cancelled")
     if managed_rash and group is not None:
         assignments = assignments.filter(group=group)
     if managed_rash and teacher is not None:
         from django.db.models import Q
 
         assignments = assignments.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
-    for hw in assignments:
-        if hw.group_id:
-            ids.update(hw.group.students.values_list("id", flat=True))
-        if hw.student_id:
-            ids.add(hw.student_id)
+    hw_pairs = list(assignments.values_list("group_id", "student_id"))
+    ids: set[int] = {sid for _, sid in hw_pairs if sid}
+    group_ids = {gid for gid, _ in hw_pairs if gid}
+    if group_ids:
+        ids.update(
+            StudentGroup.students.through.objects.filter(studentgroup_id__in=group_ids)
+            .values_list("user_id", flat=True)
+        )
     if not managed_rash:
         ids.update(TestAttempt.objects.filter(test=test, is_preview=False).values_list("student_id", flat=True))
+    if not ids:
+        return []
     return list(User.objects.filter(pk__in=ids).order_by("first_name", "last_name", "email"))
 
 
 def _latest_attempts(test: Test, student_ids, group=None, teacher=None) -> dict[int, TestAttempt]:
+    if not student_ids:
+        return {}
     latest: dict[int, TestAttempt] = {}
     attempts = TestAttempt.objects.filter(
         test=test, is_preview=False, voided_at__isnull=True, student_id__in=student_ids,
     ).exclude(status=TestAttempt.Status.CANCELLED).order_by("student_id", "-started_at", "-pk")
-    if hasattr(test, "rash_package"):
+    if hasattr(test, "rash_package") and not is_english_assessment(test):
         from apps.tests.rash_policy import assigned_teacher_q
 
         if teacher is not None:
@@ -66,6 +133,34 @@ def _latest_attempts(test: Test, student_ids, group=None, teacher=None) -> dict[
     for attempt in attempts:
         latest.setdefault(attempt.student_id, attempt)
     return latest
+
+
+def _prefetched_results_by_attempt(attempt_ids: list[int]) -> dict[int, Any]:
+    from apps.results.models import Result
+
+    if not attempt_ids:
+        return {}
+    revisions_prefetch = Prefetch(
+        "rash_revisions",
+        queryset=RashResultRevision.objects.select_related("calibration").order_by("-number", "-pk"),
+        to_attr="ordered_rash_revisions",
+    )
+    return {
+        r.attempt_id: r
+        for r in Result.objects.filter(attempt_id__in=attempt_ids)
+        .prefetch_related(revisions_prefetch)
+        .order_by("calculated_at", "pk")
+    }
+
+
+def _latest_revision(result) -> RashResultRevision | None:
+    if result is None:
+        return None
+    cached = getattr(result, "ordered_rash_revisions", None)
+    if cached is not None:
+        return cached[0] if cached else None
+    revs = list(result.rash_revisions.all())
+    return revs[0] if revs else None
 
 
 def _state(attempt: TestAttempt | None) -> str:
@@ -79,22 +174,47 @@ def _state(attempt: TestAttempt | None) -> str:
     }.get(attempt.status, "not_started")
 
 
-def completion(test: Test, group=None, teacher=None) -> dict[str, Any]:
-    students = _assigned_students(test, group, teacher)
-    latest = _latest_attempts(test, [s.pk for s in students], group, teacher)
+def completion(
+    test: Test,
+    group=None,
+    teacher=None,
+    *,
+    students=None,
+    latest: dict[int, TestAttempt] | None = None,
+    results_by_attempt: dict[int, Any] | None = None,
+) -> dict[str, Any]:
+    if students is None:
+        students = _assigned_students(test, group, teacher)
+    if latest is None:
+        latest = _latest_attempts(test, [s.pk for s in students], group, teacher)
+    if results_by_attempt is None:
+        results_by_attempt = _prefetched_results_by_attempt([a.pk for a in latest.values()])
+
+    english = is_english_assessment(test)
     rows = []
     for student in students:
         attempt = latest.get(student.pk)
         state = _state(attempt)
-        rows.append({
+        res = results_by_attempt.get(attempt.pk) if attempt else None
+        rev = None if english else _latest_revision(res)
+        row: dict[str, Any] = {
             "student_id": student.pk,
             "student": student.get_full_name() or student.email,
             "state": state,
             "attempt_id": attempt.pk if attempt else None,
             "percentage": float(attempt.percentage) if attempt and state in ("completed", "expired") else None,
+            "raw_score": float(res.score) if res is not None else (
+                float(attempt.score) if attempt and state in ("completed", "expired") else None
+            ),
+            "max_score": float(res.max_score) if res is not None else None,
+            "time_spent_seconds": _attempt_time_spent(attempt, res),
+            "scoring_state": _attempt_scoring_state(test, attempt, res, rev),
             "started_at": attempt.started_at if attempt else None,
             "completed_at": attempt.completed_at if attempt else None,
-        })
+        }
+        if english and attempt is not None:
+            row["english_skills"] = _english_skills_payload(attempt)
+        rows.append(row)
     counts = Counter(r["state"] for r in rows)
     return {"students": rows, "counts": {k: counts.get(k, 0) for k in STATUS_ORDER}, "total": len(rows)}
 
@@ -109,14 +229,15 @@ def option_distribution(test: Test, attempts: list[TestAttempt]) -> list[dict[st
     picks: dict[int, Counter] = defaultdict(Counter)
     blanks: Counter = Counter()
     answered: set[tuple[int, int]] = set()
-    for answer in StudentAnswer.objects.filter(attempt__in=attempts).prefetch_related("selected_choices"):
-        chosen = list(answer.selected_choices.all())
-        if chosen:
-            answered.add((answer.attempt_id, answer.question_id))
-            for choice in chosen:
-                picks[answer.question_id][choice.pk] += 1
-        elif (answer.text_answer or "").strip():
-            answered.add((answer.attempt_id, answer.question_id))
+    if attempts:
+        for answer in StudentAnswer.objects.filter(attempt__in=attempts).prefetch_related("selected_choices"):
+            chosen = list(answer.selected_choices.all())
+            if chosen:
+                answered.add((answer.attempt_id, answer.question_id))
+                for choice in chosen:
+                    picks[answer.question_id][choice.pk] += 1
+            elif (answer.text_answer or "").strip():
+                answered.add((answer.attempt_id, answer.question_id))
     out = []
     for index, q in enumerate(questions, start=1):
         choices = sorted(q.choices.all(), key=lambda c: (c.position, c.pk))
@@ -179,12 +300,20 @@ def _key_text(question: Question) -> str:
 
 def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
     """Every question with the student's answer and the key (teacher view)."""
+    from apps.essays.models import TeacherReview
+    from apps.tests.models import ExamWrittenBridge
     from apps.tests.rash_policy import package_for
     from apps.tests.rash_results import assessment_payload
 
-    pkg = package_for(test)
+    subject = assessment_subject(test)
+    english = is_english_assessment(test)
+    pkg = None if english else package_for(test)
     result = getattr(attempt, "result", None)
-    latest_rev = result.rash_revisions.select_related("calibration").first() if result and pkg else None
+    latest_rev = (
+        result.rash_revisions.select_related("calibration").order_by("-number", "-pk").first()
+        if (result and not english and (pkg is not None or result.scoring_version.startswith("rash:")))
+        else None
+    )
     difficulties = (latest_rev.calibration.difficulties or {}) if latest_rev and latest_rev.calibration_id else {}
 
     answers = {
@@ -210,7 +339,7 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             state = "correct" if answer and answer.is_correct else "incorrect"
         cfg = q.config or {}
         label = question_rash_label(q)
-        category = attempt.rash_objective_categories.get(label)
+        category = attempt.rash_objective_categories.get(label) if not english else None
         award = attempt.objective_awards.get(str(q.pk))
         if category and 0 < category[0] < category[1]:
             state = "partial_multipart"
@@ -229,7 +358,7 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             "points": q.points,
             "awarded_points": award[0] if award else None,
             "maximum_points": award[1] if award else None,
-            "grading_contribution": float(difficulties[label]) if label in difficulties and not isinstance(difficulties[label], list) else q.points,
+            "grading_contribution": float(difficulties[label]) if (not english and label in difficulties and not isinstance(difficulties[label], list)) else q.points,
             "earned_steps": category[0] if category else None,
             "maximum_steps": category[1] if category else None,
             "state": state,
@@ -239,68 +368,59 @@ def student_review(test: Test, attempt: TestAttempt) -> dict[str, Any]:
             "explanation": (q.explanation or "")[:1000],
         })
     counts = Counter(r["state"] for r in rows)
+
+    # Essay criterion scores for this attempt (when bridged to an essay submission)
+    essay_criteria: list[dict[str, Any]] = []
+    sub_ids = list(
+        ExamWrittenBridge.objects.filter(attempt=attempt, essay_submission__isnull=False)
+        .values_list("essay_submission_id", flat=True)
+    )
+    if sub_ids:
+        for rev in TeacherReview.objects.filter(submission_id__in=sub_ids):
+            for cid, val in sorted(
+                (rev.criteria_scores or {}).items(),
+                key=lambda kv: int(kv[0]) if str(kv[0]).isdigit() else 99,
+            ):
+                try:
+                    essay_criteria.append({"criterion": int(cid) if str(cid).isdigit() else str(cid), "score": float(val)})
+                except (TypeError, ValueError):
+                    continue
+
+    scoring_state = _attempt_scoring_state(test, attempt, result, latest_rev)
+    scoring_mode = "english_skill" if english else ("rasch" if (pkg is not None or latest_rev is not None) else "standard")
     return {
         "attempt_id": attempt.pk,
+        "subject": subject,
+        "is_english": english,
+        "scoring_mode": scoring_mode,
+        "scoring_state": scoring_state,
+        "is_official": bool(scoring_state == SCORING_STATE_OFFICIAL_EQUIVALENT),
         "student": attempt.student.get_full_name() or attempt.student.email,
         "status": attempt.status,
         "percentage": float(attempt.percentage) if attempt.status != TestAttempt.Status.PENDING_GRADING else None,
+        "raw_score": float(result.score) if result is not None else float(attempt.score or 0),
+        "max_score": float(result.max_score) if result is not None else float(sum(r["points"] for r in rows)),
+        "time_spent_seconds": _attempt_time_spent(attempt, result),
         "teacher_comment": (attempt.teacher_comment or "")[:500],
         "section_scores": attempt.section_scores,
-        "rash_assessment": assessment_payload(latest_rev),
+        "english_skills": _english_skills_payload(attempt) if english else None,
+        "rash_assessment": None if english else assessment_payload(latest_rev),
+        "essay_criterion_scores": essay_criteria,
         "counts": {
             **{k: counts.get(k, 0) for k in ("correct", "incorrect", "unanswered", "written")},
-            **({"partial_multipart": counts.get("partial_multipart", 0)} if attempt.rash_objective_categories else {}),
+            **({"partial_multipart": counts.get("partial_multipart", 0)} if (not english and attempt.rash_objective_categories) else {}),
         },
         "questions": rows,
         "mistakes": [r for r in rows if r["state"] in ("incorrect", "unanswered", "partial_multipart")],
     }
 
 
-def _rash_group_summary(test: Test, status: dict[str, Any], finished: list[TestAttempt]) -> dict[str, Any]:
+def _essay_criterion_averages(attempt_ids: list[int]) -> list[dict[str, Any]]:
     from apps.essays.models import TeacherReview
-    from apps.results.models import Result
     from apps.tests.models import ExamWrittenBridge
 
-    total = status["total"]
-    participated = sum(1 for s in status["students"] if s["state"] != "not_started")
-    completed_n = len(finished)
-
-    attempt_ids = [a.pk for a in finished]
-    results = list(
-        Result.objects.filter(attempt_id__in=attempt_ids)
-        .prefetch_related("rash_revisions")
-        .order_by("calculated_at", "pk")
-    )
-    raw_scores = [int(r.correct_answers or 0) for r in results]
-    calibrated_scores: list[float] = []
-    band_dist: Counter[str] = Counter()
-    by_day: dict[str, list[float]] = defaultdict(list)
-    by_attempt_rash: dict[int, dict[str, Any]] = {}
-
-    for r in results:
-        rev = r.rash_revisions.first()
-        if rev and rev.state == "final" and rev.score is not None:
-            sc = float(rev.score)
-            calibrated_scores.append(sc)
-            band_dist[rev.level or "below_46"] += 1
-            by_attempt_rash[r.attempt_id] = {
-                "raw": rev.objective_raw,
-                "essay_raw": str(rev.essay_raw) if rev.essay_raw is not None else "",
-                "calibrated_score": str(rev.score),
-                "level": rev.level or "below_46",
-            }
-        else:
-            by_attempt_rash[r.attempt_id] = {
-                "raw": rev.objective_raw if rev else r.correct_answers,
-                "essay_raw": str(rev.essay_raw) if (rev and rev.essay_raw is not None) else "",
-                "calibrated_score": "",
-                "level": "",
-            }
-        if r.calculated_at:
-            day_key = r.calculated_at.strftime("%Y-%m-%d")
-            by_day[day_key].append(float(r.percentage or 0))
-
-    # Essay criterion averages across reviewed online essays in this scope
+    if not attempt_ids:
+        return []
     sub_ids = list(
         ExamWrittenBridge.objects.filter(attempt_id__in=attempt_ids, essay_submission__isnull=False)
         .values_list("essay_submission_id", flat=True)
@@ -313,10 +433,127 @@ def _rash_group_summary(test: Test, status: dict[str, Any], finished: list[TestA
                     crit_totals[str(cid)].append(float(val))
                 except (TypeError, ValueError):
                     continue
-    essay_criteria = [
-        {"criterion": int(cid), "average": round(sum(vals) / len(vals), 2), "count": len(vals)}
+    return [
+        {"criterion": int(cid) if cid.isdigit() else cid, "average": round(sum(vals) / len(vals), 2), "count": len(vals)}
         for cid, vals in sorted(crit_totals.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 99)
     ]
+
+
+def _historical_progress(results_by_attempt: dict[int, Any]) -> list[dict[str, Any]]:
+    by_day: dict[str, list[float]] = defaultdict(list)
+    for r in results_by_attempt.values():
+        if r.calculated_at:
+            day_key = r.calculated_at.strftime("%Y-%m-%d")
+            by_day[day_key].append(float(r.percentage or 0))
+    return [
+        {"date": day, "average_raw_percentage": round(sum(vals) / len(vals), 1), "count": len(vals)}
+        for day, vals in sorted(by_day.items())
+    ]
+
+
+def _pending_grading_queue(finished: list[TestAttempt]) -> list[dict[str, Any]]:
+    from apps.tests.models import ExamWrittenBridge
+
+    pending = [a for a in finished if a.status == TestAttempt.Status.PENDING_GRADING]
+    if not pending:
+        return []
+    pending_ids = [a.pk for a in pending]
+    bridge_map: dict[int, list[int]] = defaultdict(list)
+    for aid, sub_id in ExamWrittenBridge.objects.filter(
+        attempt_id__in=pending_ids, essay_submission__isnull=False,
+    ).values_list("attempt_id", "essay_submission_id"):
+        bridge_map[aid].append(sub_id)
+    return [
+        {
+            "attempt_id": a.pk,
+            "student_id": a.student_id,
+            "student": a.student.get_full_name() or a.student.email,
+            "submitted_at": (a.completed_at or a.started_at).isoformat() if (a.completed_at or a.started_at) else None,
+            "essay_submission_ids": bridge_map.get(a.pk, []),
+        }
+        for a in pending
+    ]
+
+
+def _english_group_summary(finished: list[TestAttempt]) -> dict[str, Any]:
+    bands: list[float] = []
+    cefr_dist: Counter[str] = Counter()
+    skill_totals: dict[str, list[float]] = defaultdict(list)
+    for att in finished:
+        if att.band_score is not None:
+            bands.append(float(att.band_score))
+        if att.cefr_level:
+            cefr_dist[att.cefr_level] += 1
+        for skill, val in (att.section_scores or {}).items():
+            if isinstance(val, dict):
+                num = val.get("band") if val.get("band") is not None else val.get("percentage")
+            else:
+                num = val
+            try:
+                if num is not None:
+                    skill_totals[str(skill)].append(float(num))
+            except (TypeError, ValueError):
+                continue
+    return {
+        "scale": "english_independent_skills",
+        "average_band_score": round(sum(bands) / len(bands), 2) if bands else None,
+        "cefr_distribution": dict(sorted(cefr_dist.items())),
+        "skill_averages": {
+            skill: round(sum(vals) / len(vals), 2)
+            for skill, vals in sorted(skill_totals.items())
+        },
+        "scored_count": len(bands),
+    }
+
+
+def _rash_group_summary(
+    test: Test,
+    status: dict[str, Any],
+    finished: list[TestAttempt],
+    results_by_attempt: dict[int, Any],
+    essay_criteria: list[dict[str, Any]],
+    historical: list[dict[str, Any]],
+) -> dict[str, Any]:
+    total = status["total"]
+    participated = sum(1 for s in status["students"] if s["state"] != "not_started")
+    completed_n = len(finished)
+
+    results = list(results_by_attempt.values())
+    raw_scores = [int(r.correct_answers or 0) for r in results]
+    calibrated_scores: list[float] = []
+    band_dist: Counter[str] = Counter()
+    scoring_state_counts: Counter[str] = Counter()
+    by_attempt_rash: dict[int, dict[str, Any]] = {}
+
+    for r in results:
+        rev = _latest_revision(r)
+        s_state = _attempt_scoring_state(test, next((a for a in finished if a.pk == r.attempt_id), None), r, rev)
+        if s_state:
+            scoring_state_counts[s_state] += 1
+        is_official = s_state == SCORING_STATE_OFFICIAL_EQUIVALENT
+        if rev and rev.state == "final" and rev.score is not None:
+            sc = float(rev.score)
+            calibrated_scores.append(sc)
+            band_dist[rev.level or "below_46"] += 1
+            by_attempt_rash[r.attempt_id] = {
+                "raw": rev.objective_raw,
+                "essay_raw": str(rev.essay_raw) if rev.essay_raw is not None else "",
+                "calibrated_score": str(rev.score),
+                "level": rev.level or "below_46",
+                "state": rev.state,
+                "scoring_state": s_state,
+                "is_official": is_official,
+            }
+        else:
+            by_attempt_rash[r.attempt_id] = {
+                "raw": rev.objective_raw if rev else r.correct_answers,
+                "essay_raw": str(rev.essay_raw) if (rev and rev.essay_raw is not None) else "",
+                "calibrated_score": "",
+                "level": "",
+                "state": rev.state if rev else "practice",
+                "scoring_state": s_state,
+                "is_official": False,
+            }
 
     # Attach RASH columns onto completion student rows for UI & exports
     for row in status["students"]:
@@ -330,22 +567,22 @@ def _rash_group_summary(test: Test, status: dict[str, Any], finished: list[TestA
         "average_raw_score": round(sum(raw_scores) / len(raw_scores), 2) if raw_scores else None,
         "average_calibrated_score": round(sum(calibrated_scores) / len(calibrated_scores), 2) if calibrated_scores else None,
         "calibrated_count": len(calibrated_scores),
+        "official_count": scoring_state_counts.get(SCORING_STATE_OFFICIAL_EQUIVALENT, 0),
+        "scoring_state_counts": dict(scoring_state_counts),
         "grade_distribution": {
             band: band_dist.get(band, 0)
             for band in ("A+", "A", "B+", "B", "C+", "C", "below_46")
         },
         "essay_criterion_averages": essay_criteria,
-        "historical_progress": [
-            {"date": day, "average_raw_percentage": round(sum(vals) / len(vals), 1), "count": len(vals)}
-            for day, vals in sorted(by_day.items())
-        ],
+        "historical_progress": historical,
     }
 
 
 def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[TestAttempt]) -> dict[str, Any]:
-    """Student-by-question performance matrix supporting correct, incorrect, unanswered, and partial_multipart (40-44 a/b)."""
+    """Student-by-question performance matrix across all 5 subjects (correct, incorrect, unanswered, partial_multipart)."""
+    english = is_english_assessment(test)
     questions = list(
-        test.questions.exclude(question_type=Question.QuestionType.WRITTEN)
+        test.questions.exclude(question_type__in=[Question.QuestionType.WRITTEN, Question.QuestionType.SPEAKING_PROMPT])
         .select_related("section")
         .order_by("position", "pk")
     )
@@ -378,6 +615,7 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
             "number": n,
             "is_multipart": len(grouped_nums[n]) > 1,
             "topic": (grouped_nums[n][0].config or {}).get("topic", ""),
+            "section": grouped_nums[n][0].section.name if grouped_nums[n][0].section_id else "",
             "question_ids": [q.pk for q in grouped_nums[n]],
         }
         for n in num_order
@@ -389,25 +627,31 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
         aid = s.get("attempt_id")
         if aid not in attempt_ids:
             continue
-        categories = attempts[aid].rash_objective_categories
+        categories = {} if english else (attempts[aid].rash_objective_categories or {})
         cells: dict[str, str] = {}
         correct_total = 0
+        incorrect_total = 0
+        unanswered_total = 0
+        partial_total = 0
         fields_total = len(questions)
         for n in num_order:
             qs = grouped_nums[n]
             states = []
             for q in qs:
                 ok, has_val = ans_map.get((aid, q.pk), (None, False))
-                category = categories.get(question_rash_label(q))
+                category = categories.get(question_rash_label(q)) if categories else None
                 if not has_val:
                     states.append("unanswered")
+                    unanswered_total += 1
                 elif ok is True:
                     states.append("correct")
                     correct_total += 1
                 elif category and 0 < category[0] < category[1]:
                     states.append("partial_multipart")
+                    partial_total += 1
                 else:
                     states.append("incorrect")
+                    incorrect_total += 1
             if len(states) == 1:
                 cells[n] = states[0]
             else:
@@ -420,16 +664,26 @@ def _student_question_matrix(test: Test, status: dict[str, Any], finished: list[
                 else:
                     cells[n] = "incorrect"
         pct = round(100.0 * correct_total / fields_total, 1) if fields_total else 0.0
-        rows.append({
+        row_payload: dict[str, Any] = {
             "student_id": s["student_id"],
             "student": s["student"],
             "attempt_id": aid,
             "correct": correct_total,
+            "incorrect": incorrect_total,
+            "unanswered": unanswered_total,
+            "partial": partial_total,
             "total": fields_total,
             "accuracy": pct,
-            "rash": s.get("rash"),
+            "raw_score": s.get("raw_score"),
+            "max_score": s.get("max_score"),
+            "time_spent_seconds": s.get("time_spent_seconds"),
+            "scoring_state": s.get("scoring_state"),
+            "rash": None if english else s.get("rash"),
             "cells": cells,
-        })
+        }
+        if english:
+            row_payload["english_skills"] = s.get("english_skills")
+        rows.append(row_payload)
         if pct < 60.0:
             support_students.append({
                 "student_id": s["student_id"],
@@ -452,15 +706,65 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     from apps.tests.rash_policy import package_for
     from apps.tests.studio_service import item_analysis
 
+    subject = assessment_subject(test)
+    english = is_english_assessment(test)
+    pkg = None if english else package_for(test)
+
     base = item_analysis(test, group=group, teacher=teacher)
-    status = completion(test, group, teacher)
-    latest = _latest_attempts(test, [r["student_id"] for r in status["students"]], group, teacher)
+    students = _assigned_students(test, group, teacher)
+    latest = _latest_attempts(test, [s.pk for s in students], group, teacher)
     finished = _finished(latest)
+    # Hydrate student FK on finished attempts from already-fetched students (zero extra queries)
+    students_by_id = {s.pk: s for s in students}
+    for att in finished:
+        if att.student_id in students_by_id:
+            att.student = students_by_id[att.student_id]
+
+    results_by_attempt = _prefetched_results_by_attempt([a.pk for a in finished])
+    status = completion(test, group, teacher, students=students, latest=latest, results_by_attempt=results_by_attempt)
+
+    # Enrich per-item question difficulty metrics (and calibrated logit when available)
+    cal_difficulties: dict[str, Any] = {}
+    if not english:
+        for res in results_by_attempt.values():
+            rev = _latest_revision(res)
+            if rev and rev.calibration_id and rev.calibration.difficulties:
+                cal_difficulties = rev.calibration.difficulties
+                break
+    for item in base["items"]:
+        acc = item.get("accuracy")
+        item["difficulty_p"] = round(acc / 100.0, 3) if acc is not None else None
+        item["difficulty_label"] = _difficulty_label(acc)
+        num_key = str(item.get("number"))
+        if not english and num_key in cal_difficulties and not isinstance(cal_difficulties[num_key], list):
+            try:
+                item["difficulty_logit"] = float(cal_difficulties[num_key])
+            except (TypeError, ValueError):
+                pass
+
+    attempt_ids = [a.pk for a in finished]
+    essay_criteria = _essay_criterion_averages(attempt_ids)
+    historical = _historical_progress(results_by_attempt)
+    times = [r["time_spent_seconds"] for r in status["students"] if r.get("time_spent_seconds") is not None]
+    scoring_states = [r["scoring_state"] for r in status["students"] if r.get("scoring_state")]
+
+    base["subject"] = subject
+    base["is_english"] = english
+    base["scoring_mode"] = "english_skill" if english else ("rasch" if pkg is not None else "standard")
+    base["scoring_state"] = None if english else (scoring_states[0] if len(set(scoring_states)) == 1 else (
+        "MIXED" if scoring_states else resolve_scoring_state(official_national_equivalence=False)
+    ))
+    base["average_time_seconds"] = round(sum(times) / len(times), 1) if times else None
+    base["pending_grading_queue"] = _pending_grading_queue(finished)
+    base["essay_criterion_averages"] = essay_criteria
+    base["historical_progress"] = historical
     base["completion"] = status
     base["options"] = option_distribution(test, finished)
     base["most_missed"] = most_missed(base["items"])
-    if package_for(test) is not None:
-        base["rash_summary"] = _rash_group_summary(test, status, finished)
+    if english:
+        base["english_summary"] = _english_group_summary(finished)
+    elif pkg is not None:
+        base["rash_summary"] = _rash_group_summary(test, status, finished, results_by_attempt, essay_criteria, historical)
     matrix_data = _student_question_matrix(test, status, finished)
     base["student_question_matrix"] = {
         "columns": matrix_data["columns"],
@@ -474,13 +778,29 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
 # Exports
 # ---------------------------------------------------------------------------
 def _group_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
-    has_rash = "rash_summary" in report
-    if has_rash:
-        header = ["Student", "Status", "Raw Objective", "Essay (/24)", "Calibrated Score", "Grade Band", "Started", "Completed"]
+    if report.get("is_english"):
+        header = ["Student", "Status", "Percentage", "IELTS Band", "CEFR", "Started", "Completed"]
         rows = [
             [
                 s["student"],
                 s["state"],
+                s["percentage"] if s["percentage"] is not None else "",
+                (s.get("english_skills") or {}).get("band_score", ""),
+                (s.get("english_skills") or {}).get("cefr_level", ""),
+                s["started_at"].strftime("%Y-%m-%d %H:%M") if s["started_at"] else "",
+                s["completed_at"].strftime("%Y-%m-%d %H:%M") if s["completed_at"] else "",
+            ]
+            for s in report["completion"]["students"]
+        ]
+        return header, rows
+    has_rash = "rash_summary" in report
+    if has_rash:
+        header = ["Student", "Status", "Scoring State", "Raw Objective", "Essay (/24)", "Calibrated Score", "Grade Band", "Started", "Completed"]
+        rows = [
+            [
+                s["student"],
+                s["state"],
+                (s.get("rash") or {}).get("scoring_state") or s.get("scoring_state") or "",
                 (s.get("rash") or {}).get("raw", ""),
                 (s.get("rash") or {}).get("essay_raw", ""),
                 (s.get("rash") or {}).get("calibrated_score", ""),
@@ -517,7 +837,7 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
     if fmt == "csv":
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(header)
+        writer.writerow(safe_row(header))
         for row in rows:
             writer.writerow(safe_row(row))
         return ("﻿" + buffer.getvalue()).encode("utf-8"), "text/csv; charset=utf-8", "csv"
@@ -528,7 +848,7 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         sheet = book.active
         sheet.title = "Report"
         sheet.append(safe_row([title[:200]]))
-        sheet.append(header)
+        sheet.append(safe_row(header))
         for row in rows:
             sheet.append(safe_row(row))
         if kind == "group":
@@ -558,7 +878,7 @@ def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes
         head_cell = ParagraphStyle("ReportHeadCell", parent=styles["BodyText"], fontName=font_bold, fontSize=8, leading=10, textColor=colors.white)
         story = [Paragraph(xml_escape(title[:200]), heading), Spacer(1, 8)]
         table_rows = [[Paragraph(xml_escape(str(h)), head_cell) for h in header]] + [
-            [Paragraph(xml_escape(str(v)), cell) for v in row] for row in rows
+            [Paragraph(xml_escape("" if v is None else str(v)), cell) for v in row] for row in rows
         ]
         table = Table(table_rows, repeatRows=1)
         table.setStyle(TableStyle([

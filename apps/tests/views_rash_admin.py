@@ -53,6 +53,7 @@ from apps.tests.rash_calibration import (
     approve_calibration,
     build_eligible_cohort,
     calibration_number,
+    detect_partial_credit_items,
     estimate_rasch_calibration,
     parse_calibration_parameters,
     objective_questions,
@@ -61,7 +62,12 @@ from apps.tests.rash_calibration import (
     store_calibration,
     supersede_calibration,
 )
-from apps.tests.rash_policy import DEFAULT_SCORING_POLICY, assigned_teacher_q, resolve_scoring_policy
+from apps.tests.rash_policy import (
+    DEFAULT_SCORING_POLICY,
+    assigned_teacher_q,
+    resolve_scoring_policy,
+    scoring_policy_snapshot,
+)
 from apps.tests.rash_results import preview_calibration_impact, recalculate_package_results
 from apps.tests.rash_subjects import SUBJECT_RASCH_SPECS, spec_for_subject
 from apps.tests.rash_universal_import import (
@@ -167,6 +173,7 @@ def rash_import_preview_view(request):
             identifier=str(request.data.get("identifier") or ""),
             title=str(request.data.get("title") or ""),
             mode=str(request.data.get("mode") or "practice").strip().lower(),
+            processing_mode=str(request.data.get("processing_mode") or "auto").strip().lower(),
             allow_reserved_premium=bool(request.user.is_superuser and request.data.get("allow_reserved_premium")),
         )
     except UniversalImportError as exc:
@@ -257,6 +264,7 @@ def _serialize_calibration(cal: RashCalibration) -> dict[str, Any]:
         "mean": str(cal.mean),
         "standard_deviation": str(cal.standard_deviation),
         "eligible_count": cal.eligible_count,
+        "result_revisions_count": getattr(cal, "revisions_count", None),
         "synthetic": cal.synthetic,
         "difficulties": cal.difficulties,
         "diagnostics": cal.diagnostics,
@@ -319,7 +327,11 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         if updates:
             package.save(update_fields=list(dict.fromkeys(updates)))
 
-    calibrations = package.calibrations.select_related("approved_by", "rejected_by", "superseded_by").order_by("-created_at", "-pk")
+    calibrations = (
+        package.calibrations.annotate(revisions_count=Count("result_revisions"))
+        .select_related("approved_by", "rejected_by", "superseded_by")
+        .order_by("-created_at", "-pk")
+    )
     policy = resolve_scoring_policy(package)
     active = calibrations.filter(approved_at__isnull=False, synthetic=False, model_type=policy["model_type"]).exclude(
         status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED),
@@ -341,10 +353,7 @@ def panel_rash_package_calibrations_view(request, package_id: int):
         "cohort_exclusion_stats": exclusion_stats,
         "readiness_status": "approved" if active else ("ready_for_approval" if calibrations.filter(synthetic=False).exists() else "calibration_pending"),
         "active_calibration_id": active.pk if active else None,
-        "scoring_policy": {
-            **{k: v for k, v in policy.items() if k != "rounding_mode"},
-            "levels": [[str(m), lvl] for m, lvl in policy["levels"]],
-        },
+        "scoring_policy": scoring_policy_snapshot(package),
         "rubric_approved": package.rubric_approved_at is not None,
         "rubric_approval_reference": package.rubric_approval_reference,
         "calibrations": [_serialize_calibration(c) for c in calibrations],
@@ -421,11 +430,61 @@ def panel_rash_import_calibration_view(request, package_id: int):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+def panel_rash_calibration_detail_view(request, calibration_id: int):
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    cal = get_object_or_404(
+        RashCalibration.objects.annotate(revisions_count=Count("result_revisions")).select_related(
+            "package", "approved_by", "rejected_by", "superseded_by"
+        ),
+        pk=calibration_id,
+    )
+    audit_events = [
+        {
+            "id": ev.pk,
+            "actor_id": ev.actor_id,
+            "action": ev.action,
+            "reason": ev.reason,
+            "details": ev.details,
+            "created_at": ev.created_at.isoformat() if ev.created_at else None,
+        }
+        for ev in AdministrativeAuditEvent.objects.filter(
+            subject_id=cal.pk, action__startswith="rash."
+        ).order_by("-created_at", "-pk")[:50]
+    ]
+    return Response({
+        **_serialize_calibration(cal),
+        "package_identifier": cal.package.identifier,
+        "package_revision": cal.package.revision,
+        "manifest_digest": cal.package.manifest_digest,
+        "audit_events": audit_events,
+    })
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def panel_rash_calibration_impact_view(request, calibration_id: int):
     if not _require_superuser(request.user):
         return Response(status=403)
-    get_object_or_404(RashCalibration, pk=calibration_id)
-    return Response(preview_calibration_impact(calibration_id))
+    cal = get_object_or_404(RashCalibration, pk=calibration_id)
+    try:
+        impact = preview_calibration_impact(calibration_id)
+    except ValueError as exc:
+        return Response({"code": "impact_preview_denied", "detail": str(exc)}, status=400)
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=cal.pk,
+        action="rash.calibration_impact_previewed",
+        reason="Calibration impact preview inspected",
+        details={
+            "package_id": cal.package_id,
+            "calibration_id": cal.pk,
+            "impact_digest": impact["impact_digest"],
+            "eligible_results": impact["eligible_results"],
+            "changed_count": impact["changed_count"],
+        },
+    )
+    return Response(impact)
 
 
 @api_view(["POST"])
@@ -478,18 +537,78 @@ def panel_rash_calibration_supersede_view(request, calibration_id: int):
 def panel_rash_recalculate_view(request, package_id: int):
     if not (request.user.is_active and request.user.is_superuser):
         return Response({"code": "superuser_required"}, status=403)
+    data = request.data if isinstance(request.data, dict) else {}
+    cal_id = data.get("calibration_id")
+    dry_run = bool(data.get("dry_run", True))
+    reason = str(data.get("reason") or "")
+    pkg = get_object_or_404(RashExamPackage.objects.select_related("test"), pk=package_id)
+
+    precomputed = None
+    if not dry_run:
+        cal_qs = RashCalibration.objects.filter(
+            package=pkg, approved_at__isnull=False, synthetic=False,
+        ).exclude(status__in=(RashCalibration.Status.REJECTED, RashCalibration.Status.SUPERSEDED))
+        target_cal = cal_qs.filter(pk=cal_id).first() if cal_id is not None else cal_qs.order_by("-approved_at", "-pk").first()
+        if target_cal is not None:
+            preview_event = AdministrativeAuditEvent.objects.filter(
+                actor_id=request.user.pk,
+                subject_id=target_cal.pk,
+                action="rash.calibration_impact_previewed",
+            ).order_by("-created_at", "-pk").first()
+            if preview_event is None:
+                return Response(
+                    {
+                        "code": "impact_preview_required",
+                        "detail": "Run calibration impact preview before applying recalculation.",
+                    },
+                    status=409,
+                )
+            try:
+                precomputed = preview_calibration_impact(target_cal.pk)
+            except ValueError as exc:
+                return Response({"code": "recalculation_failed", "detail": str(exc)}, status=400)
+            supplied_digest = str(data.get("impact_digest") or "").strip()
+            recorded_digest = (preview_event.details or {}).get("impact_digest")
+            if (supplied_digest and supplied_digest != precomputed["impact_digest"]) or (
+                recorded_digest != precomputed["impact_digest"]
+            ):
+                return Response(
+                    {
+                        "code": "stale_impact_preview",
+                        "detail": "Cohort or scores changed since impact preview; run impact preview again.",
+                        "expected_impact_digest": precomputed["impact_digest"],
+                    },
+                    status=409,
+                )
+
     try:
         report = recalculate_package_results(
             package_id,
             request.user,
-            reason=str(request.data.get("reason") or ""),
-            calibration_id=request.data.get("calibration_id"),
-            dry_run=bool(request.data.get("dry_run", True)),
+            reason=reason,
+            calibration_id=cal_id,
+            dry_run=dry_run,
+            precomputed_impact=precomputed,
         )
     except RashExamPackage.DoesNotExist:
         return Response(status=404)
     except ValueError as exc:
         return Response({"code": "recalculation_failed", "detail": str(exc)}, status=400)
+
+    if dry_run and report.get("calibration_id"):
+        AdministrativeAuditEvent.objects.create(
+            actor_id=request.user.pk,
+            subject_id=report["calibration_id"],
+            action="rash.calibration_impact_previewed",
+            reason="Calibration impact dry-run previewed",
+            details={
+                "package_id": package_id,
+                "calibration_id": report["calibration_id"],
+                "impact_digest": report.get("impact_digest"),
+                "eligible_results": report.get("eligible_results"),
+                "changed_count": report.get("changed_count"),
+            },
+        )
     return Response(report)
 
 
@@ -685,10 +804,23 @@ def panel_rash_register_package_view(request):
             status=400,
         )
 
-    mode = str(data.get("mode") or RashExamPackage.Mode.FULL).strip().lower()
-    if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
-        mode = RashExamPackage.Mode.FULL
-    profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
+    if test.assessment_category == Test.AssessmentCategory.ATTESTATION:
+        raw_mode = str(data.get("mode") or RashExamPackage.Mode.PRACTICE).strip().lower()
+        if raw_mode == RashExamPackage.Mode.FULL:
+            return Response(
+                {
+                    "code": "attestation_practice_only",
+                    "detail": "Attestatsiya imtihonlari faqat mustaqil sozlanadigan 'practice' Rasch rejimida qo'llaniladi.",
+                },
+                status=400,
+            )
+        mode = RashExamPackage.Mode.PRACTICE
+        profile_key = str(data.get("profile_key") or "attestation_general").strip()[:48]
+    else:
+        mode = str(data.get("mode") or RashExamPackage.Mode.FULL).strip().lower()
+        if mode not in (RashExamPackage.Mode.PRACTICE, RashExamPackage.Mode.FULL):
+            mode = RashExamPackage.Mode.FULL
+        profile_key = str(data.get("profile_key") or spec.profile_key).strip()[:48]
     identifier = str(data.get("identifier") or f"{subj}-test-{test.pk}").strip().lower()[:64]
     confirm_review = confirmed if studio_subject else bool(data.get("confirm_review", True))
 
@@ -864,10 +996,19 @@ def rash_teacher_workspace_view(request):
     from apps.essays.models import EssaySubmission
     from apps.tests.models import ExamWrittenBridge, RashExternalEssayScore
 
+    from apps.tests.rash_architecture import ENGLISH_EXAM_TYPES, RASCH_ELIGIBLE_SUBJECTS, assessment_subject_filter
+
     user = request.user
     is_admin = _require_superuser(user)
+    req_subject = str(request.query_params.get("subject") or "").strip().lower()
+    if req_subject and req_subject in RASCH_ELIGIBLE_SUBJECTS:
+        test_filter = assessment_subject_filter(req_subject)
+        hw_filter = assessment_subject_filter(req_subject, prefix="test__")
+    else:
+        test_filter = Q(subject__in=RASCH_ELIGIBLE_SUBJECTS) & ~Q(exam_type__in=ENGLISH_EXAM_TYPES)
+        hw_filter = Q(test__subject__in=RASCH_ELIGIBLE_SUBJECTS) & ~Q(test__exam_type__in=ENGLISH_EXAM_TYPES)
 
-    my_exams_qs = Test.objects.filter(subject="uzbek").annotate(
+    my_exams_qs = Test.objects.filter(test_filter).annotate(
         annotated_questions_count=Count("questions", distinct=True),
     )
     if not is_admin:
@@ -875,6 +1016,7 @@ def rash_teacher_workspace_view(request):
     my_exams = [
         {
             "id": t.pk,
+            "subject": t.subject,
             "title": t.title,
             "status": t.status,
             "mode": getattr(getattr(t, "rash_package", None), "mode", None),
@@ -885,7 +1027,7 @@ def rash_teacher_workspace_view(request):
         for t in my_exams_qs.select_related("rash_package").order_by("-updated_at")[:50]
     ]
 
-    hw_qs = Homework.objects.filter(test__subject="uzbek").exclude(status=Homework.Status.CANCELLED).select_related("test", "group")
+    hw_qs = Homework.objects.filter(hw_filter).exclude(status=Homework.Status.CANCELLED).select_related("test", "group")
     if not is_admin:
         hw_qs = hw_qs.filter(Q(group__teacher=user) | Q(group__isnull=True, created_by=user))
     assigned_exams = [
@@ -1111,6 +1253,19 @@ def panel_rash_estimate_calibration_view(request, package_id: int):
 
     pkg_subject = (package.subject or package.test.subject or "uzbek").strip().lower()
     questions = list(objective_questions(package).order_by("position", "pk"))
+    pc_items = detect_partial_credit_items(package, questions=questions)
+    if pc_items:
+        return Response(
+            {
+                "code": "partial_credit_requires_pcm",
+                "detail": (
+                    f"Partial-credit/multipart items ({', '.join(pc_items[:5])}) require explicit "
+                    f"'{MODEL_RASCH_PCM_1PL}' calibration rather than dichotomous 1PL estimation."
+                ),
+                "partial_credit_items": pc_items,
+            },
+            status=400,
+        )
     labels = [question_rash_label(q) for q in questions]
     expected_labels = set(labels)
     strict_49 = (package.profile_key or "") == "ms_uzbek" or (
@@ -1204,14 +1359,18 @@ RASH_OUTBOX_EVENTS = (
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def panel_rash_telegram_outbox_view(request):
-    """Admin diagnostics for RASH Telegram outbox delivery state, errors, and retry status."""
+    """Admin diagnostics for Telegram outbox delivery state, errors, and retry status."""
+    from apps.notifications.outbox import outbox_enabled
+
     if not _require_superuser(request.user):
         return Response(status=403)
     status_filter = str(request.query_params.get("status") or "").strip().lower()
     event_filter = str(request.query_params.get("event") or "").strip().lower()
+    scope = str(request.query_params.get("scope") or "rash").strip().lower()
 
-    base = OutboxMessage.objects.filter(event__in=RASH_OUTBOX_EVENTS)
+    base = OutboxMessage.objects.all() if scope == "all" else OutboxMessage.objects.filter(event__in=RASH_OUTBOX_EVENTS)
     counts = dict(base.values_list("status").annotate(n=Count("pk")))
+    counts_by_event = dict(base.values_list("event").annotate(n=Count("pk")))
 
     qs = base.select_related("recipient").order_by("-created_at", "-pk")
     if status_filter:
@@ -1238,16 +1397,26 @@ def panel_rash_telegram_outbox_view(request):
         }
         for m in qs[:100]
     ]
-    return Response({"counts_by_status": counts, "results": rows})
+    return Response({
+        "outbox_enabled": outbox_enabled(),
+        "scope": scope,
+        "counts_by_status": counts,
+        "counts_by_event": counts_by_event,
+        "results": rows,
+    })
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
-    """Safely re-queue a failed/dead/suppressed RASH outbox message for worker delivery."""
+    """Safely re-queue a failed/dead/suppressed Telegram outbox message for worker delivery."""
     if not _require_superuser(request.user):
         return Response(status=403)
-    msg = get_object_or_404(OutboxMessage, pk=msg_id, event__in=RASH_OUTBOX_EVENTS)
+    scope = str(request.query_params.get("scope") or request.data.get("scope") or "rash").strip().lower()
+    if scope == "all":
+        msg = get_object_or_404(OutboxMessage, pk=msg_id)
+    else:
+        msg = get_object_or_404(OutboxMessage, pk=msg_id, event__in=RASH_OUTBOX_EVENTS)
     if msg.status == OutboxMessage.Status.SENT:
         return Response({"code": "already_sent", "detail": "Xabar allaqachon yuborilgan."}, status=409)
     now = timezone.now()
@@ -1263,7 +1432,7 @@ def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
         subject_id=msg.pk,
         action="rash.telegram_outbox_retry",
         reason=str(request.data.get("reason") or "Manual admin retry")[:500],
-        details={"event": msg.event, "dedup_key": msg.dedup_key},
+        details={"event": msg.event, "dedup_key": msg.dedup_key, "scope": scope},
     )
     return Response({
         "id": msg.pk,
@@ -1271,4 +1440,39 @@ def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
         "attempts": msg.attempts,
         "next_attempt_at": msg.next_attempt_at.isoformat(),
     })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_telegram_outbox_retry_failed_view(request):
+    """Safely re-queue all dead/suppressed outbox messages within scope for delivery."""
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    scope = str(request.query_params.get("scope") or request.data.get("scope") or "rash").strip().lower()
+    qs = OutboxMessage.objects.filter(
+        status__in=[OutboxMessage.Status.DEAD, OutboxMessage.Status.SUPPRESSED],
+    )
+    if scope != "all":
+        qs = qs.filter(event__in=RASH_OUTBOX_EVENTS)
+    now = timezone.now()
+    with transaction.atomic():
+        ids = list(qs.values_list("pk", flat=True))
+        if ids:
+            OutboxMessage.objects.filter(pk__in=ids).update(
+                status=OutboxMessage.Status.PENDING,
+                attempts=0,
+                next_attempt_at=now,
+                lease_owner="",
+                lease_expires_at=None,
+                last_error="",
+            )
+            AdministrativeAuditEvent.objects.create(
+                actor_id=request.user.pk,
+                subject_id=ids[0],
+                action="rash.telegram_outbox_retry_failed",
+                reason=str(request.data.get("reason") or "Bulk admin retry failed outbox messages")[:500],
+                details={"requeued_count": len(ids), "scope": scope, "message_ids": ids[:50]},
+            )
+    return Response({"requeued_count": len(ids), "scope": scope})
+
 

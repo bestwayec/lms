@@ -129,31 +129,68 @@ def resource_transfer_view(request, resource: str, pk: int):
         return _error(exc)
 
 
+def _optional_positive_int(raw):
+    if raw in (None, ""):
+        return None
+    if isinstance(raw, bool):
+        raise rc.ResourceError("Invalid identifier.")
+    try:
+        val = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise rc.ResourceError("Invalid identifier.") from exc
+    if not 0 < val < 2**63:
+        raise rc.ResourceError("Invalid identifier.")
+    return val
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def resource_delete_view(request, resource: str, pk: int):
-    """GET: dependency review. POST {reason, confirmation, password}: permanent deletion."""
+    """GET: dependency review. POST {reason, confirmation, password, review_token?, dependency_mode?, reassign_to_id?}: permanent deletion."""
     try:
         spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
             obj = get_object_or_404(spec.model, pk=pk)
-            select_records = request.user.is_superuser and request.query_params.get("exam_records") == "1"
+            mode = (request.query_params.get("dependency_mode") or "default").strip().lower()
+            reassign_to_id = _optional_positive_int(request.query_params.get("reassign_to_id"))
+            if mode == "cascade" and not request.user.is_superuser:
+                raise rc.ResourceError("Platform superuser required.", status=403, code="superuser_required")
+            select_records = request.user.is_superuser and (
+                request.query_params.get("exam_records") == "1"
+                or (mode == "cascade" and spec.key in rc.ASSESSMENT_RESOURCES)
+            )
             _collector, plan = rc.build_deletion_plan(
-                spec, obj, exam_records=select_records, assignments=request.query_params.get("remove_assignments") == "1",
+                spec,
+                obj,
+                exam_records=select_records,
+                assignments=request.query_params.get("remove_assignments") == "1",
+                dependency_mode=mode,
+                reassign_to_id=reassign_to_id,
             )
             plan["can_select_exam_records"] &= request.user.is_superuser
             if spec.key == "certificates" and not request.user.is_superuser:
                 plan["eligible"] = False
             return Response(plan)
         reason, _password = _deletion_credentials(request, f"DELETE {spec.key} {pk}")
+        mode = str(request.data.get("dependency_mode") or "default").strip().lower()
+        reassign_to_id = _optional_positive_int(request.data.get("reassign_to_id"))
+        review_token = request.data.get("review_token") if "review_token" in request.data else None
+        strict_review = request.data.get("strict_review") is True
         with transaction.atomic():
             actor = _reauthenticate(request)
             obj = rc.lock(spec, pk)
             plan = rc.delete(
-                spec, obj, actor, reason=reason, exam_records=request.data.get("exam_records") is True,
+                spec,
+                obj,
+                actor,
+                reason=reason,
+                exam_records=request.data.get("exam_records") is True,
                 assignments=request.data.get("remove_assignments") is True,
-                review_token=request.data.get("review_token", ""),
+                review_token=review_token,
+                dependency_mode=mode,
+                reassign_to_id=reassign_to_id,
+                strict_review=strict_review,
             )
         return Response({"deleted": True, "plan": plan})
     except rc.ResourceError as exc:
@@ -163,13 +200,28 @@ def resource_delete_view(request, resource: str, pk: int):
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
 def resource_bulk_review_view(request, resource: str):
-    """POST {ids}: per-item dependency review (read only)."""
+    """POST {ids, exam_records?, remove_assignments?, dependency_mode?, reassign_to_id?}: per-item dependency review."""
     try:
         spec = rc.get_spec(resource, request.user)
-        select_records = (request.user.is_superuser and spec.key in {"attempts", "results", *rc.ASSIGNMENT_RESOURCES}
-                          and request.data.get("exam_records") is True)
-        return Response(rc.bulk_review(spec, rc.validate_ids(request.data.get("ids")), exam_records=select_records,
-                                       assignments=request.data.get("remove_assignments") is True))
+        mode = str(request.data.get("dependency_mode") or "default").strip().lower()
+        reassign_to_id = _optional_positive_int(request.data.get("reassign_to_id"))
+        if mode == "cascade" and not request.user.is_superuser:
+            raise rc.ResourceError("Platform superuser required.", status=403, code="superuser_required")
+        select_records = (
+            request.user.is_superuser
+            and spec.key in {"attempts", "results", *rc.ASSIGNMENT_RESOURCES}
+            and (request.data.get("exam_records") is True or mode == "cascade")
+        )
+        return Response(
+            rc.bulk_review(
+                spec,
+                rc.validate_ids(request.data.get("ids")),
+                exam_records=select_records,
+                assignments=request.data.get("remove_assignments") is True,
+                dependency_mode=mode,
+                reassign_to_id=reassign_to_id,
+            )
+        )
     except rc.ResourceError as exc:
         return _error(exc)
 
@@ -178,18 +230,27 @@ def resource_bulk_review_view(request, resource: str):
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def resource_bulk_delete_view(request, resource: str):
-    """POST {ids, archived_only, reason, confirmation, password}."""
+    """POST {ids, archived_only, reason, confirmation, password, review_tokens?, dependency_mode?, reassign_to_id?}."""
     try:
         spec = rc.get_spec(resource, request.user)
         ids = rc.validate_ids(request.data.get("ids"))
         reason, _password = _deletion_credentials(request, rc.bulk_phrase(spec, ids))
         archived_only = request.data.get("archived_only", True) is not False
+        mode = str(request.data.get("dependency_mode") or "default").strip().lower()
+        reassign_to_id = _optional_positive_int(request.data.get("reassign_to_id"))
         with transaction.atomic():
             actor = _reauthenticate(request)
             outcome = rc.bulk_delete(
-                spec, ids, actor, reason=reason, archived_only=archived_only,
-                exam_records=request.data.get("exam_records") is True, review_tokens=request.data.get("review_tokens"),
+                spec,
+                ids,
+                actor,
+                reason=reason,
+                archived_only=archived_only,
+                exam_records=request.data.get("exam_records") is True,
+                review_tokens=request.data.get("review_tokens"),
                 assignments=request.data.get("remove_assignments") is True,
+                dependency_mode=mode,
+                reassign_to_id=reassign_to_id,
             )
         return Response(outcome)
     except rc.ResourceError as exc:
@@ -249,21 +310,50 @@ def resource_action_view(request, resource: str, pk: int, name: str):
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def media_cleanup_report_view(request):
-    """GET: dry-run orphan scan. POST: superuser-reauthenticated orphan cleanup execution."""
-    from apps.core.media_cleanup import scan
+    """GET: dry-run orphan scan with signed preview token. POST: superuser-reauthenticated orphan cleanup execution."""
+    from apps.core.media_cleanup import scan, verify_cleanup_review_token
 
     if request.method == "GET":
-        return Response(scan(dry_run=True, limit=200).summary())
+        min_age_days = max(_int(request.query_params.get("min_age_days"), 7), 1)
+        limit = min(max(_int(request.query_params.get("limit"), 200), 1), 500)
+        return Response(scan(min_age_days=min_age_days, limit=limit, dry_run=True).summary())
 
     if not request.user.is_superuser:
         return Response({"detail": "Platform superuser required.", "code": "superuser_required"}, status=403)
     try:
-        _reason, _password = _deletion_credentials(request, "CLEANUP ORPHAN MEDIA")
+        reason, _password = _deletion_credentials(request, "CLEANUP ORPHAN MEDIA")
         with transaction.atomic():
             actor = _reauthenticate(request)
             min_age_days = max(int(request.data.get("min_age_days", 7)), 1)
             limit = min(max(int(request.data.get("limit", 200)), 1), 500)
-            report = scan(min_age_days=min_age_days, limit=limit, dry_run=False, actor_id=actor.pk)
+            selected_files = request.data.get("selected_files")
+            if selected_files is not None and not isinstance(selected_files, list):
+                return Response({"detail": "selected_files must be a list of relative paths."}, status=400)
+            must_check_token = (
+                "review_token" in request.data
+                or request.data.get("require_review_token") is True
+                or selected_files is not None
+            )
+            if must_check_token:
+                preview = scan(
+                    min_age_days=min_age_days,
+                    limit=limit,
+                    dry_run=True,
+                    selected_files=selected_files,
+                )
+                if not verify_cleanup_review_token(request.data.get("review_token") or "", preview):
+                    return Response(
+                        {"detail": "Media cleanup preview expired or eligible files changed. Scan again.", "code": "review_changed"},
+                        status=409,
+                    )
+            report = scan(
+                min_age_days=min_age_days,
+                limit=limit,
+                dry_run=False,
+                actor_id=actor.pk,
+                reason=reason,
+                selected_files=selected_files,
+            )
         return Response(report.summary())
     except rc.ResourceError as exc:
         return _error(exc)

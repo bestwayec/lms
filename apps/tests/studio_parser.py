@@ -29,18 +29,21 @@ LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 CYR_ORDER = "АБВГДЕЖ"
 CYR_LOOKALIKE = {"А": "A", "В": "B", "С": "C", "Е": "E"}
 # Every apostrophe Uzbek Latin uses for o‘ / g‘ / tutuq belgisi.
-APOS = "['’‘ʻʼ`´]"
+APOS = "['’‘ʻʼ`´′ʹ]"
 MAX_TEXT_CHARS = 60_000
 
-BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short", "written")
+BLOCK_TYPES = ("mcq", "tfng", "matching", "gap", "short", "written", "multipart")
 SECTIONS = ("GENERAL", "READING", "LISTENING")
 
 TF_LABELS = ["TRUE", "FALSE", "NOT GIVEN"]
 YN_LABELS = ["YES", "NO", "NOT GIVEN"]
 
 QUESTION_RE = re.compile(
-    r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})\s*(?:[-–]?\s*(?:savol|topshiriq|савол|топшириқ|вопрос|задание))?"
-    r"\s*[.)]\s+(\S.*)$",
+    r"^\s*(?:Q(?:uestion)?\s*|#|№\s*|(?:Savol|Савол)\s+)?(\d{1,3})"
+    r"(?:\s*[-–]?\s*(?:savol|topshiriq|савол|топшириқ|вопрос|задание)\s*[.):\-–]?"
+    r"|(?<=#\d)\s*[.):]?|(?<=#\d\d)\s*[.):]?|(?<=#\d\d\d)\s*[.):]?"
+    r"|(?<=№\d)\s*[.):]?|(?<=№\d\d)\s*[.):]?|(?<=№\d\d\d)\s*[.):]?"
+    r"|\s*[.)])\s+(\S.*)$",
     re.IGNORECASE,
 )
 # A line made only of "number-letter" answer pairs ("1-B", "1-B 2-C 3-A", "4) A,C").
@@ -48,8 +51,15 @@ KEY_ONLY_RE = re.compile(
     r"^\s*(?:\d{1,3}\s*[-–—.)]\s*[A-Ha-hА-Жа-ж](?:\s*,\s*[A-Ha-hА-Жа-ж])*\s*[,;]?\s*)+$"
 )
 KEY_NUMBERS_RE = re.compile(r"^\s*\d{1,3}(?:\s+\d{1,3})+\s*$")
-OPTION_RE = re.compile(r"^\s*(\*)?\s*\(?([A-Ha-hА-Жа-жСс])\s*[.)]\s+(.+?)\s*(\*)?\s*$")
-INLINE_OPTION_RE = re.compile(r"(?:^|\s)(\*)?\(?([A-HА-ЖС])[.)]\s+")
+OPTION_RE = re.compile(
+    r"^\s*([*+])?\s*[\(\[]?([A-Ha-hА-Жа-жСс])\s*[.):\]]\s+(.+?)\s*([*])?\s*$"
+)
+INLINE_OPTION_RE = re.compile(r"(?:^|\s)([*+])?[\(\[]?([A-Ha-hА-Жа-жСс])[.)\]]\s+")
+INLINE_KEY_TAG_RE = re.compile(
+    r"(?:\s*(?:\[\s*(?:to" + APOS + r"?g" + APOS + r"?ri|correct|тўғри|верно|✓|✔|\+)\s*\]"
+    r"|\(\s*(?:to" + APOS + r"?g" + APOS + r"?ri|correct|тўғри|верно|✓|✔|\+)\s*\)|[✓✔]))+\s*$",
+    re.IGNORECASE,
+)
 GAP_RE = re.compile(r"\[(\d{1,3})(?:\s*:\s*([^\]]*))?\]")
 KEY_HEADER_RE = re.compile(
     r"^\s*(?:answer\s*keys?|answers?|keys?|javoblar|javob\s*kaliti|kalitlar|kalit|"
@@ -80,9 +90,26 @@ HEADING_RE = re.compile(
 )
 INSTRUCTION_RE = re.compile(
     r"^\s*(choose|write|match|complete|read|listen|answer|label|look|decide|do the following|"
-    r"which|tanlang|javob|moslang|to'ldiring|o'qing|tinglang|выберите|ответьте|заполните|прочитайте)\b",
+    r"which|tanlang|javob|moslang|to" + APOS + r"?ldiring|o" + APOS + r"?qing|tinglang|выберите|ответьте|заполните|прочитайте)\b",
     re.IGNORECASE,
 )
+
+
+def strip_inline_key_marker(body: str) -> tuple[str, bool]:
+    """Strip inline correctness markers (``*``, ``[to'g'ri]``, ``[correct]``, ``(+)``, ``✓``) from an option."""
+    text = (body or "").strip()
+    marked = False
+    if text.startswith("*"):
+        marked = True
+        text = text.lstrip("*").strip()
+    if text.endswith("*"):
+        marked = True
+        text = text.rstrip("*").strip()
+    cleaned, count = INLINE_KEY_TAG_RE.subn("", text)
+    if count:
+        marked = True
+        text = cleaned.strip()
+    return text, marked
 
 
 def option_letter(raw: str, expected_index: int) -> str:
@@ -114,12 +141,13 @@ def latin_answer(value: str, russian_order: bool) -> str:
 
 def normalize_tf(value: str, labels: list[str]) -> str:
     """Map T/F/NG, Y/N/NG and spelled-out labels onto ``labels``; '' if unknown."""
-    v = re.sub(r"[\s_.\-]+", " ", str(value or "")).strip().upper()
-    if v in ("T", "TRUE", "Y", "YES", "TO'G'RI", "ВЕРНО", "ДА"):
+    v = re.sub(APOS, "'", str(value or ""))
+    v = re.sub(r"[\s_.\-]+", " ", v).strip().upper()
+    if v in ("T", "TRUE", "Y", "YES", "TO'G'RI", "TOGRI", "ТЎҒРИ", "ВЕРНО", "ДА", "ҲА", "HA"):
         return labels[0]
-    if v in ("F", "FALSE", "N", "NO", "NOTO'G'RI", "НЕВЕРНО", "НЕТ"):
+    if v in ("F", "FALSE", "N", "NO", "NOTO'G'RI", "NOTOGRI", "НОТЎҒРИ", "НЕВЕРНО", "НЕТ", "ЙЎҚ", "YO'Q"):
         return labels[1]
-    if v in ("NG", "NOT GIVEN", "N G", "NI", "NO INFORMATION", "NOT STATED", "БЕЗ ИНФОРМАЦИИ"):
+    if v in ("NG", "NOT GIVEN", "N G", "NI", "NO INFORMATION", "NOT STATED", "BERILMAGAN", "БЕРИЛМАГАН", "БЕЗ ИНФОРМАЦИИ"):
         return labels[2]
     return ""
 
@@ -165,9 +193,10 @@ def split_inline_options(text: str) -> tuple[str, list[tuple[str, str, bool]]]:
     opts = []
     for i, m in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        body = text[m.end() : end].strip()
-        star = bool(m.group(1)) or body.endswith("*")
-        opts.append((letters[i], body.rstrip("*").strip(), star))
+        raw_body = text[m.end() : end].strip()
+        cleaned, tagged = strip_inline_key_marker(raw_body)
+        star = bool(m.group(1)) or tagged
+        opts.append((letters[i], cleaned, star))
     return head, opts
 
 
@@ -348,10 +377,12 @@ def apply_answer_key(
 
 def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, Any]:
     """Parse pasted text into ``{"blocks": [...], "answer_key": {...}, "warnings": [...]}``."""
-    text = (text or "")[:MAX_TEXT_CHARS].replace("\r\n", "\n").replace("\r", "\n")
+    raw_input = text or ""
+    truncated = len(raw_input) > MAX_TEXT_CHARS
+    text = raw_input[:MAX_TEXT_CHARS].replace("\r\n", "\n").replace("\r", "\n")
     section = default_section if default_section in SECTIONS else "GENERAL"
     blocks: list[dict[str, Any]] = []
-    warnings: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = [{"code": "text_truncated", "max": MAX_TEXT_CHARS}] if truncated else []
     key: dict[int, str] = {}
     cur = _Block(section=section)
     key_mode = False
@@ -489,8 +520,8 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
         opt = OPTION_RE.match(line)
         if opt and cur.tf_labels is None:
             raw_letter = opt.group(2)
-            star = bool(opt.group(1) or opt.group(4))
-            body = opt.group(3).strip()
+            body, tagged = strip_inline_key_marker(opt.group(3))
+            star = bool(opt.group(1) or opt.group(4) or tagged)
             if raw_letter.upper() in "БГДЖ":
                 russian_order = True
             if last_q is not None:

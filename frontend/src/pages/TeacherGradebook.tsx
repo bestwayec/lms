@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
+import { useLang } from '../i18n/LangContext';
 import {
   CheckIcon,
   ClockIcon,
@@ -11,19 +12,25 @@ import {
 import SEO from '../components/SEO';
 import StudentAttemptReviewModal from '../components/StudentAttemptReviewModal';
 import ClassroomQrModal from '../components/ClassroomQrModal';
+import ExamReport from '../components/studio/ExamReport';
 import { QrCode } from 'lucide-react';
 import {
+  api,
+  downloadPrivateFile,
   type GradebookResponse,
   type ItemAnalysisResponse,
   TeacherGradebookApi,
 } from '../lib/api';
+import { getAnalyticsModePresentation, type ExamReportFull } from '../lib/analyticsPresentation';
 
 export default function TeacherGradebook() {
   const { id = '' } = useParams();
   const { user } = useAuth();
+  const { t } = useLang();
 
-  const [activeTab, setActiveTab] = useState<'gradebook' | 'items'>('gradebook');
+  const [activeTab, setActiveTab] = useState<'gradebook' | 'matrix' | 'items'>('gradebook');
   const [data, setData] = useState<GradebookResponse | null>(null);
+  const [reportMeta, setReportMeta] = useState<ExamReportFull | null>(null);
   const [itemData, setItemData] = useState<ItemAnalysisResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -35,12 +42,14 @@ export default function TeacherGradebook() {
     setLoading(true);
     setErr(null);
     try {
-      const [gb, items] = await Promise.all([
+      const [gb, items, rep] = await Promise.all([
         TeacherGradebookApi.gradebook(id),
         TeacherGradebookApi.itemAnalysis(id).catch(() => null),
+        api<ExamReportFull>(`/api/v1/teacher/studio/tests/${id}/report/`).catch(() => null),
       ]);
       setData(gb);
       if (items) setItemData(items);
+      if (rep) setReportMeta(rep);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Natijalar vedomostini yuklab bo‘lmadi.');
     } finally {
@@ -53,6 +62,23 @@ export default function TeacherGradebook() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  const isEnglish = useMemo(() => {
+    if (reportMeta?.is_english) return true;
+    const subj = String(reportMeta?.subject || data?.subject || '').trim().toLowerCase();
+    return subj === 'english';
+  }, [data?.subject, reportMeta?.is_english, reportMeta?.subject]);
+
+  const modeMeta = useMemo(
+    () =>
+      getAnalyticsModePresentation({
+        subject: reportMeta?.subject || data?.subject,
+        is_english: isEnglish,
+        scoring_mode: reportMeta?.scoring_mode,
+        scoring_state: reportMeta?.scoring_state,
+      }),
+    [data?.subject, isEnglish, reportMeta?.scoring_mode, reportMeta?.scoring_state, reportMeta?.subject],
+  );
+
   // Filter students by search
   const filteredStudents = useMemo(() => {
     if (!data?.students) return [];
@@ -62,42 +88,53 @@ export default function TeacherGradebook() {
       (s) =>
         s.student_name.toLowerCase().includes(q) ||
         s.username.toLowerCase().includes(q) ||
-        s.rasch_grade.toLowerCase().includes(q),
+        (!isEnglish && s.rasch_grade.toLowerCase().includes(q)),
     );
-  }, [data?.students, searchQuery]);
+  }, [data?.students, isEnglish, searchQuery]);
 
   // 1-Click Export to Excel (.csv with UTF-8 BOM)
   const handleExportExcel = () => {
+    if (reportMeta) {
+      void downloadPrivateFile(
+        `/api/v1/teacher/studio/tests/${id}/report/export/?type=xlsx`,
+        `Vedomost_${id}.xlsx`,
+      ).catch((e) => setErr(e instanceof Error ? e.message : 'Export error'));
+      return;
+    }
     if (!data || !data.students || data.students.length === 0) {
       alert("Eksport qilish uchun o'quvchilar natijalari mavjud emas.");
       return;
     }
 
-    const headers = [
-      "O'rin",
-      "O'quvchi F.I.Sh",
-      "Username",
-      "Xom ball",
-      "Jami savollar",
-      "Foiz (%)",
-      "Rasch Dinamik Bali",
-      "Daraja",
-      "Sarflangan vaqt",
-      "Topshirilgan sana",
-    ];
+    const headers = isEnglish
+      ? ["O'rin", "O'quvchi F.I.Sh", 'Username', 'Xom ball', 'Jami savollar', 'Foiz (%)', 'Sarflangan vaqt', 'Topshirilgan sana']
+      : ["O'rin", "O'quvchi F.I.Sh", 'Username', 'Xom ball', 'Jami savollar', 'Foiz (%)', 'Rasch Dinamik Bali', 'Daraja', 'Sarflangan vaqt', 'Topshirilgan sana'];
 
-    const rows = data.students.map((s) => [
-      s.rank,
-      `"${s.student_name.replace(/"/g, '""')}"`,
-      `"${s.username.replace(/"/g, '""')}"`,
-      s.raw_score_num,
-      s.total_questions,
-      s.percentage,
-      s.rasch_score,
-      `"${s.rasch_grade}"`,
-      `"${s.time_spent_formatted}"`,
-      `"${s.completed_at}"`,
-    ]);
+    const rows = data.students.map((s) =>
+      isEnglish
+        ? [
+            s.rank,
+            `"${s.student_name.replace(/"/g, '""')}"`,
+            `"${s.username.replace(/"/g, '""')}"`,
+            s.raw_score_num,
+            s.total_questions,
+            s.percentage,
+            `"${s.time_spent_formatted}"`,
+            `"${s.completed_at}"`,
+          ]
+        : [
+            s.rank,
+            `"${s.student_name.replace(/"/g, '""')}"`,
+            `"${s.username.replace(/"/g, '""')}"`,
+            s.raw_score_num,
+            s.total_questions,
+            s.percentage,
+            s.rasch_score,
+            `"${s.rasch_grade}"`,
+            `"${s.time_spent_formatted}"`,
+            `"${s.completed_at}"`,
+          ],
+    );
 
     const csvContent =
       '\uFEFF' +
@@ -148,7 +185,7 @@ export default function TeacherGradebook() {
     <div style={{ maxWidth: 1140, margin: '0 auto', paddingBottom: 60 }}>
       <SEO
         title={data ? `${data.test_title} — Natijalar Vedomosti | GRANDEC` : `Vedomost #${id} | GRANDEC`}
-        description="O'quvchilarning rasmiy test natijalari vedomosti, Rasch ballari va eksport kabineti."
+        description={isEnglish ? "O'quvchilarning ingliz tili bo'yicha natijalar vedomosti va eksport kabineti." : "O'quvchilarning test natijalari vedomosti, ko'rsatkichlar va eksport kabineti."}
       />
 
       {/* Screen View Header */}
@@ -297,6 +334,10 @@ export default function TeacherGradebook() {
                 </span>
               )}
 
+              <span className={`st-pill ${modeMeta.isEnglish ? 'st-pill--indigo' : 'st-pill--amber'}`}>
+                {t(modeMeta.badgeKey)}
+              </span>
+
               {data?.created_at && (
                 <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
                   Sana: {data.created_at}
@@ -409,15 +450,11 @@ export default function TeacherGradebook() {
           </div>
         </div>
 
-        {/* Card 3: O'rtacha Rasch dinamik ball */}
+        {/* Card 3: Scoring Mode Card (English Band vs Honest Non-English Rasch) */}
         <div
-          className="card"
+          className="st-card"
           style={{
             padding: '18px 20px',
-            borderRadius: 18,
-            background: 'var(--card)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--card-shadow)',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -428,8 +465,8 @@ export default function TeacherGradebook() {
               width: 46,
               height: 46,
               borderRadius: 14,
-              background: 'rgba(245, 158, 11, 0.15)',
-              color: 'var(--warning-text)',
+              background: isEnglish ? 'rgba(99, 102, 241, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+              color: isEnglish ? 'var(--st-indigo)' : 'var(--warning-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -441,24 +478,24 @@ export default function TeacherGradebook() {
           </div>
           <div>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Rasch dinamik bali
+              {isEnglish ? t('an3_english_band', 'O‘rtacha Band') : t('an3_avg_calibrated', 'Kalibrlangan ko‘rsatkich')}
             </span>
-            <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--warning-text)', lineHeight: 1.2 }}>
-              ⭐️ {data?.avg_rasch_score || 0}
+            <div style={{ fontSize: 22, fontWeight: 900, color: isEnglish ? 'var(--st-indigo)' : 'var(--warning-text)', lineHeight: 1.2 }}>
+              {isEnglish
+                ? (reportMeta?.english_summary?.average_band_score ?? `${data?.avg_percentage ?? 0}%`)
+                : (data?.avg_rasch_score || 0)}
             </div>
-            <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>1PL IRT o&apos;rtachasi</span>
+            <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
+              {t(modeMeta.badgeKey)}
+            </span>
           </div>
         </div>
 
         {/* Card 4: Eng qiyin savol */}
         <div
-          className="card"
+          className="st-card"
           style={{
             padding: '18px 20px',
-            borderRadius: 18,
-            background: 'var(--card)',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--card-shadow)',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -482,16 +519,18 @@ export default function TeacherGradebook() {
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Eng qiyin savol
+              {t('exr_most_missed', 'Eng qiyin savol')}
             </span>
             {data?.hardest_question ? (
               <>
                 <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--danger-text)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   #{data.hardest_question.question_number}-savol ({data.hardest_question.correct_percentage}%)
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
-                  Vazni: ⭐️ {data.hardest_question.rasch_weight} ball
-                </span>
+                {!isEnglish && (
+                  <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>
+                    Vazni: {data.hardest_question.rasch_weight} ball
+                  </span>
+                )}
               </>
             ) : (
               <div style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>Yetarli ma&apos;lumot yo&apos;q</div>
@@ -500,44 +539,29 @@ export default function TeacherGradebook() {
         </div>
       </div>
 
-      {/* TABS: Vedomost vs Item Analysis */}
+      {/* TABS: Vedomost vs Analytics 3.0 Matrix vs Item Analysis */}
       <div className="no-print" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-        <div style={{ display: 'flex', gap: 8, background: 'var(--card-2)', padding: 4, borderRadius: 12, border: '1px solid var(--border)' }}>
+        <div className="st-chip-row">
           <button
             type="button"
+            className={`st-chip ${activeTab === 'gradebook' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('gradebook')}
-            style={{
-              padding: '8px 18px',
-              borderRadius: 8,
-              border: 'none',
-              background: activeTab === 'gradebook' ? 'var(--card)' : 'transparent',
-              color: activeTab === 'gradebook' ? 'var(--ink)' : 'var(--muted)',
-              fontWeight: 800,
-              fontSize: 13.5,
-              cursor: 'pointer',
-              boxShadow: activeTab === 'gradebook' ? 'var(--card-shadow)' : 'none',
-              transition: 'all 0.15s ease',
-            }}
           >
             📋 O&apos;quvchilar Vedomosti ({filteredStudents.length})
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('items')}
-            style={{
-              padding: '8px 18px',
-              borderRadius: 8,
-              border: 'none',
-              background: activeTab === 'items' ? 'var(--card)' : 'transparent',
-              color: activeTab === 'items' ? 'var(--ink)' : 'var(--muted)',
-              fontWeight: 800,
-              fontSize: 13.5,
-              cursor: 'pointer',
-              boxShadow: activeTab === 'items' ? 'var(--card-shadow)' : 'none',
-              transition: 'all 0.15s ease',
-            }}
+            className={`st-chip ${activeTab === 'matrix' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('matrix')}
           >
-            🔍 Savollar Psixometrik Tahlili ({itemData?.items?.length || 0})
+            🧩 {t('an3_matrix_title', 'O‘quvchi × Savol Matritsasi')}
+          </button>
+          <button
+            type="button"
+            className={`st-chip ${activeTab === 'items' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('items')}
+          >
+            🔍 {isEnglish ? t('an3_item_analysis', 'Savollar Tahlili') : t('an3_item_psychometrics', 'Savollar Tahlili')} ({itemData?.items?.length || 0})
           </button>
         </div>
 
@@ -596,8 +620,8 @@ export default function TeacherGradebook() {
                     <th style={{ padding: '14px 16px', width: 60, textAlign: 'center' }}>№</th>
                     <th style={{ padding: '14px 16px' }}>O&apos;quvchi F.I.Sh</th>
                     <th style={{ padding: '14px 16px', textAlign: 'center' }}>Xom ball</th>
-                    <th style={{ padding: '14px 16px', textAlign: 'center' }}>Rasch Dinamik Bali</th>
-                    <th style={{ padding: '14px 16px', textAlign: 'center' }}>Daraja</th>
+                    {!isEnglish && <th style={{ padding: '14px 16px', textAlign: 'center' }}>{t('an3_scaled_col', 'Kalibrlangan ball')}</th>}
+                    {!isEnglish && <th style={{ padding: '14px 16px', textAlign: 'center' }}>Daraja</th>}
                     <th style={{ padding: '14px 16px', textAlign: 'center' }}>Sarflangan vaqt</th>
                     <th style={{ padding: '14px 16px', textAlign: 'right' }}>Topshirilgan vaqt</th>
                     <th style={{ padding: '14px 16px', textAlign: 'center' }}>Xatolar tahlili</th>
@@ -703,7 +727,8 @@ export default function TeacherGradebook() {
                         )}
                       </td>
 
-                      {/* Rasch Score */}
+                      {/* Scaled / Rasch Score (hidden for English exams) */}
+                      {!isEnglish && (
                       <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                         {st.is_in_progress ? (
                           <span style={{ color: 'var(--muted)', fontSize: 12 }}>—</span>
@@ -721,12 +746,14 @@ export default function TeacherGradebook() {
                               fontSize: 13,
                             }}
                           >
-                            ⭐️ {st.rasch_score} ball
+                            {st.rasch_score}
                           </span>
                         )}
                       </td>
+                      )}
 
-                      {/* Grade */}
+                      {/* Grade (hidden for English exams) */}
+                      {!isEnglish && (
                       <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                         {st.is_in_progress ? (
                           <span
@@ -770,6 +797,7 @@ export default function TeacherGradebook() {
                           </span>
                         )}
                       </td>
+                      )}
 
                       {/* Time Spent */}
                       <td style={{ padding: '14px 16px', textAlign: 'center', color: 'var(--muted)', fontWeight: 600 }}>
@@ -820,7 +848,14 @@ export default function TeacherGradebook() {
         </div>
       )}
 
-      {/* TAB 2: SAVOLLAR PSIXOMETRIK TAHLILI (ITEM ANALYSIS) */}
+      {/* TAB 2: ANALYTICS 3.0 MATRIX & EXPORTS */}
+      {activeTab === 'matrix' && (
+        <div className="no-print">
+          <ExamReport testId={Number(id)} groupId={null} />
+        </div>
+      )}
+
+      {/* TAB 3: SAVOLLAR TAHLILI (ITEM ANALYSIS) */}
       {activeTab === 'items' && (
         <div
           className="no-print card"
@@ -845,7 +880,7 @@ export default function TeacherGradebook() {
                     <th style={{ padding: '14px 16px', width: 50, textAlign: 'center' }}>№</th>
                     <th style={{ padding: '14px 16px' }}>Savol matni</th>
                     <th style={{ padding: '14px 16px', textAlign: 'center' }}>To&apos;g&apos;ri topish foizi ($P_i$)</th>
-                    <th style={{ padding: '14px 16px', textAlign: 'center' }}>Rasch Vazni</th>
+                    {!isEnglish && <th style={{ padding: '14px 16px', textAlign: 'center' }}>Kalibrlash vazni</th>}
                     <th style={{ padding: '14px 16px' }}>Eng ko&apos;p chalg&apos;itgan noto&apos;g&apos;ri variant</th>
                   </tr>
                 </thead>
@@ -890,7 +925,8 @@ export default function TeacherGradebook() {
                         </div>
                       </td>
 
-                      {/* Rasch Weight */}
+                      {/* Non-English calibration weight (never displayed on English exams) */}
+                      {!isEnglish && (
                       <td style={{ padding: '14px 16px', textAlign: 'center' }}>
                         <span
                           style={{
@@ -902,12 +938,13 @@ export default function TeacherGradebook() {
                             fontSize: 12.5,
                           }}
                         >
-                          ⭐️ {it.rasch_weight} ball
+                          {it.rasch_weight}
                         </span>
                         <div style={{ fontSize: 10.5, color: 'var(--muted)', marginTop: 2 }}>
                           Logit: {it.difficulty_logit}
                         </div>
                       </td>
+                      )}
 
                       {/* Most distracting choice */}
                       <td style={{ padding: '14px 16px' }}>
@@ -948,8 +985,8 @@ export default function TeacherGradebook() {
         <div style={{ borderBottom: '2px solid #000000', paddingBottom: 14, marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: '0.05em', color: '#000000' }}>GRANDEC ACADEMIC EDTECH</div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#333333' }}>O&apos;QUVCHI NATIJALARI RASMIY VEDOMOSTI</div>
-            <div style={{ fontSize: 11, color: '#666666' }}>Milliy ta&apos;lim va baholash standarti (Rasch IRT 1PL)</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#333333' }}>O&apos;QUVCHI NATIJALARI VEDOMOSTI</div>
+            <div style={{ fontSize: 11, color: '#666666' }}>{t(modeMeta.badgeKey)}</div>
           </div>
           <div style={{ textAlign: 'right', fontSize: 11, color: '#333333' }}>
             <div><b>Sana:</b> {data?.created_at || new Date().toLocaleDateString('uz-UZ')}</div>
@@ -966,7 +1003,7 @@ export default function TeacherGradebook() {
           <div><b>Qatnashchilar:</b> {data?.total_students || 0} nafar</div>
           <div><b>O&apos;rtacha xom ball:</b> {data?.avg_raw_score || 0} / {data?.total_questions || 0}</div>
           <div><b>O&apos;rtacha foiz:</b> {data?.avg_percentage || 0}%</div>
-          <div><b>O&apos;rtacha Rasch:</b> {data?.avg_rasch_score || 0} ball</div>
+          {!isEnglish && <div><b>O&apos;rtacha ko‘rsatkich:</b> {data?.avg_rasch_score || 0} ball</div>}
           <div><b>Holati:</b> Tasdiqlangan</div>
         </div>
 
@@ -979,8 +1016,8 @@ export default function TeacherGradebook() {
               <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Foydalanuvchi</th>
               <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Xom ball</th>
               <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Foiz</th>
-              <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Rasch Bali</th>
-              <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Daraja</th>
+              {!isEnglish && <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Kalibrlangan ball</th>}
+              {!isEnglish && <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Daraja</th>}
               <th style={{ padding: '6px 8px', border: '1px solid #999', textAlign: 'center' }}>Sarflangan vaqt</th>
             </tr>
           </thead>
@@ -992,8 +1029,8 @@ export default function TeacherGradebook() {
                 <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center' }}>@{s.username}</td>
                 <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center' }}>{s.raw_score}</td>
                 <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center' }}>{s.percentage}%</td>
-                <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center', fontWeight: 'bold' }}>{s.rasch_score} ball</td>
-                <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center', fontWeight: 'bold' }}>{s.rasch_grade}</td>
+                {!isEnglish && <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center', fontWeight: 'bold' }}>{s.rasch_score}</td>}
+                {!isEnglish && <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center', fontWeight: 'bold' }}>{s.rasch_grade}</td>}
                 <td style={{ padding: '5px 8px', border: '1px solid #999', textAlign: 'center' }}>{s.time_spent_formatted}</td>
               </tr>
             ))}

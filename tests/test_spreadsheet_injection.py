@@ -111,3 +111,27 @@ def test_panel_attendance_excel_contains_no_formula_cells():
         if cell.data_type == "f" or (isinstance(cell.value, str) and cell.value.startswith(("=", "+", "-", "@")))
     ]
     assert offenders == [], offenders
+
+
+@pytest.mark.django_db
+def test_classroom_csv_neutralises_leading_whitespace_formulas():
+    teacher = _user("csv-cls-teacher@example.test", "teacher", first_name="  =HYPERLINK(\"http://evil\",\"x\")", last_name="T")
+    group = StudentGroup.objects.create(name="\u00a0+1+1", teacher=teacher)
+    student = _user("csv-cls-student@example.test", "student", first_name=" \t-cmd|' /C calc'!A0", last_name="S")
+    group.students.add(student)
+    response = _client(teacher).get(f"/api/classroom/groups/{group.id}/report/export/")
+    assert response.status_code == 200, response.content[:200]
+    assert response["Content-Type"].startswith("text/csv"), response["Content-Type"]
+    rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+    cells = [cell for row in rows for cell in row]
+    assert cells
+    assert not [c for c in cells if c.lstrip(" \t\r\n\v\f\u00a0\ufeff").startswith(("=", "+", "-", "@")) and not c.startswith("'")], cells
+    assert any(c.startswith("'\u00a0+1+1") for c in cells), cells
+    assert any("=HYPERLINK" in c and c.startswith("'") for c in cells), cells
+
+    from apps.webapi.views_classroom import _csv_safe
+
+    assert _csv_safe("  =HYPERLINK(\"http://evil\",\"x\")") == "'  =HYPERLINK(\"http://evil\",\"x\")"
+    assert _csv_safe("\u00a0+1+1") == "'\u00a0+1+1"
+    assert _csv_safe("\n-1+1") == "'\n-1+1"
+

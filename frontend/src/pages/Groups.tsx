@@ -9,6 +9,12 @@ import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from
 import { useAuth } from '../auth/authState';
 import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
+import { Bell, Check, Copy, Eye, Send, ShieldCheck } from 'lucide-react';
+import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
+import AssignDialog from '../components/studio/AssignDialog';
+import { StudioApi, type RashLibraryEntry, type StudioListItem } from '../lib/studio';
+import { RashApi } from '../lib/rash';
+import { formatTelegramDeepLinks } from '../lib/assignmentHub';
 import type {
   GroupMember,
   GroupMembershipHistoryItem,
@@ -16,6 +22,7 @@ import type {
   SchoolGroup,
 } from '../lib/school';
 import {
+  HomeworkAPI,
   broadcastGroupVedomost,
   errMessage,
   getGroupMembershipHistory,
@@ -98,6 +105,16 @@ export default function Groups() {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [lifecycleBusyId, setLifecycleBusyId] = useState<number | null>(null);
+  const [copiedCodeGroupId, setCopiedCodeGroupId] = useState<number | null>(null);
+
+  const copyGroupCodePill = (groupId: number, rawCode: string) => {
+    const clean = rawCode.startsWith('#') ? rawCode : `#${rawCode}`;
+    void navigator.clipboard.writeText(clean);
+    setCopiedCodeGroupId(groupId);
+    window.setTimeout(() => {
+      setCopiedCodeGroupId((prev) => (prev === groupId ? null : prev));
+    }, 2000);
+  };
   const [broadcastingId, setBroadcastingId] = useState<number | null>(null);
 
   const handleBroadcastVedomost = async (group: SchoolGroup) => {
@@ -639,7 +656,7 @@ export default function Groups() {
             const isLoadingAnalytics = analyticsLoading === g.id;
 
             return (
-              <div key={g.id} className="card group-workspace__card">
+              <div key={g.id} className="st-card group-workspace__card">
                 {isEditing ? (
                   <form onSubmit={saveEdit} className="form">
                     <label>
@@ -665,13 +682,40 @@ export default function Groups() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
                         <strong style={{ fontSize: '1.05rem' }}>{g.name}</strong>
                         {g.status === 'archived' && (
-                          <span className="badge" style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
-                            Arxivlangan
+                          <span className="st-pill">
+                            {t('pt_status_archived', 'Arxivlangan')}
                           </span>
                         )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {g.telegram_chat_id && <span className="badge green">Telegram</span>}
+                        {(() => {
+                          const rawInvite = g.invite_code || g.group_code || `GR-${g.id}`;
+                          const inviteTag = rawInvite.startsWith('#') ? rawInvite : `#${rawInvite}`;
+                          const copied = copiedCodeGroupId === g.id;
+                          return (
+                            <button
+                              type="button"
+                              className={`st-pill ${copied ? 'st-pill--emerald' : 'st-pill--gold'} st-copy-pill`}
+                              onClick={() => copyGroupCodePill(g.id, inviteTag)}
+                              title={t('td_copy_invite_hint', 'Taklif kodini nusxalash')}
+                            >
+                              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                              <span>{copied ? t('td_copied_pill', 'Nusxalandi!') : inviteTag}</span>
+                            </button>
+                          );
+                        })()}
+                        <button
+                          type="button"
+                          className={`st-pill ${g.telegram_chat_id ? 'st-pill--emerald' : 'st-pill--amber'}`}
+                          onClick={() => {
+                            if (!open) navigate(`${overview}/manage/${g.id}`);
+                            setGroupTabs((prev) => ({ ...prev, [g.id]: 'telegram' }));
+                          }}
+                        >
+                          {g.telegram_chat_id
+                            ? `Telegram: ${g.telegram_chat_title || t('td_tg_linked', 'Ulangan')}`
+                            : t('td_tg_not_linked', 'Telegram ulanmagan')}
+                        </button>
                       </div>
                     </div>
                     <p className="muted small">
@@ -680,7 +724,7 @@ export default function Groups() {
                       {g.teacher_name ? ` · ${g.teacher_name}` : ''}
                     </p>
                     {g.description ? <p className="muted small">{g.description}</p> : null}
-                    {/* Telegram 1-Click Link, Manual Fallback & Broadcast Vedomost Box */}
+                    {/* Telegram 1-Click Link, Linking Wizard, Localized Summary & Diagnostics */}
                     {open && tab === 'telegram' && (() => {
                       const code = g.invite_code || g.group_code || String(g.id);
                       const studentJoinLink = `https://grandec.uz/join/${code}`;
@@ -688,13 +732,23 @@ export default function Groups() {
                       const isBroadcasting = broadcastingId === g.id;
                       const isTgConnected = Boolean(g.telegram_chat_id);
                       return (
-                        <div className="tg-panel">
+                        <div className="tg-panel" style={{ display: 'grid', gap: 12 }}>
+                          {!isTgConnected && (
+                            <div className="st-card" style={{ padding: 14, borderColor: 'var(--st-streak-border)', display: 'grid', gap: 6 }}>
+                              <strong style={{ fontSize: 13.5 }}>{t('tgp_wizard_title')}</strong>
+                              <ol className="small" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 3 }}>
+                                <li>{t('tgp_wizard_step1')}</li>
+                                <li>{t('tgp_wizard_step2').replace('{cmd}', manualCmd)}</li>
+                                <li>{t('tgp_wizard_step3')}</li>
+                              </ol>
+                            </div>
+                          )}
                           <div className="tg-panel__actions">
                             <a href={`https://t.me/uz_essaygrader_bot?startgroup=link_${encodeURIComponent(code)}`}
-                              target="_blank" rel="noopener noreferrer" className="btn sm tg-panel__link">
+                              target="_blank" rel="noopener noreferrer" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
                               {isTgConnected ? t('tgp_replace', 'Replace the Telegram group') : t('tgp_connect', 'Connect a Telegram group')}
                             </a>
-                            <button type="button" className="btn sm primary" disabled={isBroadcasting || !isTgConnected}
+                            <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" disabled={isBroadcasting || !isTgConnected}
                               title={!isTgConnected ? t('tgp_connect_first', 'Connect a Telegram group first') : undefined}
                               onClick={() => void handleBroadcastVedomost(g)}>
                               {isBroadcasting ? t('tgp_sending', 'Sending…') : t('tgp_send_report', 'Send ranking and report')}
@@ -714,6 +768,7 @@ export default function Groups() {
                               {t('tgp_student_link', 'Student link:')} <strong>{studentJoinLink}</strong>
                             </button>
                           </div>
+                          <GroupTelegramSummaryBox groupId={g.id} isTgConnected={isTgConnected} />
                           <TelegramConnectionCheck groupId={g.id} />
                           <TelegramRoster groupId={g.id} />
                         </div>
@@ -771,17 +826,17 @@ export default function Groups() {
                 {/* Detail — Tabs for Members, History, Attendance and Analytics */}
                 {open && !isEditing && (
                   <div style={{ marginTop: 14, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 12 }}>
-                    <div className="group-workspace__tabs">
+                    <div className="group-workspace__tabs st-chip-row">
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'members' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'members' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'members' }))}
                       >
                         {t('grp_members')} ({students.length})
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'history' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'history' ? 'is-active' : ''}`}
                         onClick={() => {
                           setGroupTabs((prev) => ({ ...prev, [g.id]: 'history' }));
                           if (!historyData[g.id]) void loadHistory(g.id);
@@ -791,14 +846,14 @@ export default function Groups() {
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'attendance' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'attendance' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'attendance' }))}
                       >
                         {t('attendance', 'Attendance')}
                       </button>
                       <button
                         type="button"
-                        className={`btn sm ${tab === 'analytics' ? 'primary' : 'ghost'}`}
+                        className={`st-chip ${tab === 'analytics' ? 'is-active' : ''}`}
                         onClick={() => {
                           setGroupTabs((prev) => ({ ...prev, [g.id]: 'analytics' }));
                           if (!analyticsData[g.id]) void loadAnalytics(g.id);
@@ -806,10 +861,10 @@ export default function Groups() {
                       >
                         {t('analytics')}
                       </button>
-                      <button type="button" className={`btn sm ${tab === 'telegram' ? 'primary' : 'ghost'}`}
+                      <button type="button" className={`st-chip ${tab === 'telegram' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: 'telegram' }))}>Telegram</button>
                       {(['tests', 'lessons', 'assignments', 'reports', 'settings'] as const).map((item) => (
-                        <button key={item} type="button" className={`btn sm ${tab === item ? 'primary' : 'ghost'}`}
+                        <button key={item} type="button" className={`st-chip ${tab === item ? 'is-active' : ''}`}
                           aria-pressed={tab === item} onClick={() => setGroupTabs((previous) => ({ ...previous, [g.id]: item }))}>
                           {t(`group_workspace_${item}`, item.charAt(0).toUpperCase() + item.slice(1))}
                         </button>
@@ -1494,6 +1549,9 @@ type ClassroomItem = {
   id: number;
   title?: string;
   lesson_id?: number;
+  test_id?: number | null;
+  essay_topic_id?: number | null;
+  content_type?: string;
   lesson__title?: string;
   lesson__content_body?: string;
   lesson__content_url?: string;
@@ -1503,6 +1561,104 @@ type ClassroomItem = {
   start_date?: string | null;
 };
 
+function GroupTelegramSummaryBox({ groupId, isTgConnected }: { groupId: number; isTgConnected: boolean }) {
+  const { t, lang } = useLang();
+  const [assignments, setAssignments] = useState<ClassroomItem[]>([]);
+  const [selectedHwId, setSelectedHwId] = useState<number | ''>('');
+  const [summaryLang, setSummaryLang] = useState<'uz' | 'ru' | 'en'>(
+    lang === 'ru' || lang === 'en' ? lang : 'uz',
+  );
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api<{ assignments?: ClassroomItem[] }>(`/api/v1/school/groups/${groupId}/content/`)
+      .then((res) => {
+        if (!active) return;
+        const testAssigns = (res.assignments || []).filter((a) => a.test_id);
+        setAssignments(testAssigns);
+        if (testAssigns.length > 0) setSelectedHwId(testAssigns[0].id);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [groupId]);
+
+  const sendSummary = async () => {
+    if (!selectedHwId) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await RashApi.queueGroupSummary(Number(selectedHwId), true, true, {
+        language: summaryLang,
+        allowAllSubjects: true,
+      });
+      setFeedback({ ok: true, text: t('rash_group_summary_queued') });
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setFeedback({
+        ok: false,
+        text: code === 'group_privacy_blocked'
+          ? t('tgp_privacy_blocked_err')
+          : t('rash_group_summary_unavailable'),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="st-card" style={{ padding: 14, display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <strong className="small">{t('tgp_summary_dispatch_title')}</strong>
+        <span className="st-pill st-pill--emerald" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <ShieldCheck size={12} aria-hidden="true" />
+          <span>{t('tgp_privacy_badge')}</span>
+        </span>
+      </div>
+      {assignments.length === 0 ? (
+        <p className="muted small" style={{ margin: 0 }}>{t('tgp_summary_no_assignments')}</p>
+      ) : (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <select
+            value={selectedHwId}
+            onChange={(e) => setSelectedHwId(Number(e.target.value))}
+            style={{ minHeight: 36, borderRadius: 10, padding: '0 10px', flex: '1 1 200px' }}
+          >
+            {assignments.map((a) => (
+              <option key={a.id} value={a.id}>{a.title}</option>
+            ))}
+          </select>
+          <select
+            value={summaryLang}
+            onChange={(e) => setSummaryLang(e.target.value as 'uz' | 'ru' | 'en')}
+            aria-label={t('tgp_summary_lang')}
+            style={{ minHeight: 36, borderRadius: 10, padding: '0 10px' }}
+          >
+            <option value="uz">UZ (O‘zbekcha)</option>
+            <option value="ru">RU (Русский)</option>
+            <option value="en">EN (English)</option>
+          </select>
+          <button
+            type="button"
+            className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+            disabled={busy || !isTgConnected || !selectedHwId}
+            onClick={() => void sendSummary()}
+          >
+            <Send size={13} aria-hidden="true" />{' '}
+            {busy ? t('tgp_sending') : t('tgp_dispatch_summary_btn')}
+          </button>
+        </div>
+      )}
+      {feedback && (
+        <p className="small" role="status" style={{ margin: 0, color: feedback.ok ? 'var(--st-emerald)' : 'var(--st-danger)', fontWeight: 700 }}>
+          {feedback.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }) {
   const { t } = useLang();
   const [data, setData] = useState<Record<ContentTab, ClassroomItem[]>>();
@@ -1510,6 +1666,13 @@ function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }
   const [reload, setReload] = useState(0);
   const [editor, setEditor] = useState<ClassroomItem | 'new' | null>(null);
   const [notice, setNotice] = useState('');
+  const [liveHwId, setLiveHwId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [remindBusyId, setRemindBusyId] = useState<number | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [publishedTests, setPublishedTests] = useState<StudioListItem[] | null>(null);
+  const [assignFor, setAssignFor] = useState<RashLibraryEntry | null>(null);
+
   useEffect(() => {
     let current = true;
     api<Record<ContentTab, ClassroomItem[]>>(`/api/v1/school/groups/${groupId}/content/`).then((result) => {
@@ -1520,25 +1683,133 @@ function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }
   if (error) return <Alert tone="danger">{error}</Alert>;
   if (!data) return <p role="status">{t('loading')}</p>;
   const items = data[tab];
+
+  const openAssignPicker = () => {
+    setPickerOpen((v) => !v);
+    if (publishedTests === null) {
+      void StudioApi.list({ status: 'published' }).then(setPublishedTests).catch(() => setPublishedTests([]));
+    }
+  };
+
   return <div className="group-workspace__lessons">
     {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
     {tab === 'lessons' && <div className="group-workspace__toolbar">
       <button type="button" className="btn primary sm" onClick={() => setEditor('new')}>{t('lesson_new')}</button>
     </div>}
+    {(tab === 'tests' || tab === 'assignments') && (
+      <div className="group-workspace__toolbar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={openAssignPicker}>
+          <Send size={13} aria-hidden="true" /> {t('studio_assign')}
+        </button>
+      </div>
+    )}
+    {pickerOpen && (
+      <div className="st-card" style={{ padding: 12, marginBottom: 10, display: 'grid', gap: 8 }}>
+        <strong className="small">{t('assign_pick_published_test')}</strong>
+        {publishedTests === null ? (
+          <p className="muted small" style={{ margin: 0 }}>{t('loading')}</p>
+        ) : publishedTests.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>{t('studio_no_tests')}</p>
+        ) : (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {publishedTests.slice(0, 12).map((tst) => (
+              <button
+                key={tst.id}
+                type="button"
+                className="st-chip"
+                onClick={() => {
+                  void StudioApi.detail(tst.id).then((d) => {
+                    setAssignFor({ id: d.test.id, title: d.test.title, links: d.links, assignments: d.assignments });
+                    setPickerOpen(false);
+                  });
+                }}
+              >
+                <span>{tst.title}</span>
+                <span className="st-pill">{t(`subject_${tst.subject}`, tst.subject)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
     {!items.length ? <p className="muted">{t(tab === 'lessons' ? 'lesson_empty' : 'group_content_empty', 'No items have been assigned.')}</p>
-      : <ul className="group-workspace__content">{items.map((item) => <li key={item.id}>
-        <div className="group-workspace__item-main">
-          <strong>{item.lesson__title || item.title}</strong>
-          <span className="muted small">{t(`pt_status_${item.status}`, item.status)}
-            {item.start_date && ` · ${t('lesson_opens')} ${new Date(item.start_date).toLocaleDateString()}`}
-            {item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}
-            {item.has_attachment && ` · ${t('lesson_has_file')}`}</span>
-        </div>
-        {tab === 'lessons' && item.lesson_id && <button type="button" className="btn ghost sm" onClick={() => setEditor(item)}>{t('edit')}</button>}
-      </li>)}</ul>}
+      : <ul className="group-workspace__content">{items.map((item) => {
+        const deep = tab === 'assignments'
+          ? (item.test_id
+            ? formatTelegramDeepLinks('test', item.test_id)
+            : item.essay_topic_id
+              ? formatTelegramDeepLinks('essay', item.essay_topic_id)
+              : formatTelegramDeepLinks('hw', item.id))
+          : null;
+        return (
+          <li key={item.id}>
+            <div className="group-workspace__item-main">
+              <strong>{item.lesson__title || item.title}</strong>
+              <span className="muted small">{t(`pt_status_${item.status}`, item.status)}
+                {item.start_date && ` · ${t('lesson_opens')} ${new Date(item.start_date).toLocaleDateString()}`}
+                {item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}
+                {item.has_attachment && ` · ${t('lesson_has_file')}`}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {tab === 'lessons' && item.lesson_id && <button type="button" className="btn ghost sm" onClick={() => setEditor(item)}>{t('edit')}</button>}
+              {tab === 'assignments' && (
+                <>
+                  <button type="button" className="btn sm" onClick={() => setLiveHwId(item.id)}>
+                    <Eye size={13} aria-hidden="true" /> {t('hw_live_open')}
+                  </button>
+                  {deep && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(deep.startCommand);
+                        setCopiedId(item.id);
+                        window.setTimeout(() => setCopiedId((p) => (p === item.id ? null : p)), 2000);
+                      }}
+                    >
+                      {copiedId === item.id ? <Check size={13} /> : <Copy size={13} />}{' '}
+                      <span className="st-font-mono">{copiedId === item.id ? t('studio_copied') : deep.startCommand}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={remindBusyId === item.id}
+                    onClick={() => {
+                      setRemindBusyId(item.id);
+                      void HomeworkAPI.remindPending(item.id)
+                        .then((r) => setNotice(
+                          t('assign_remind_sent_summary')
+                            .replace('{queued}', String(r.queued_count))
+                            .replace('{pending}', String(r.pending_count)),
+                        ))
+                        .catch((e) => setError(errMessage(e)))
+                        .finally(() => setRemindBusyId(null));
+                    }}
+                  >
+                    <Bell size={13} aria-hidden="true" /> {t('assign_send_tg_reminder')}
+                  </button>
+                </>
+              )}
+            </div>
+          </li>
+        );
+      })}</ul>}
     {editor && <LessonEditor groupId={groupId} item={editor === 'new' ? null : editor}
       onClose={() => setEditor(null)}
       onSaved={(message) => { setEditor(null); setNotice(message); setReload((n) => n + 1); }} />}
+    {liveHwId !== null && <HomeworkLiveBoard homeworkId={liveHwId} onClose={() => setLiveHwId(null)} />}
+    {assignFor && (
+      <AssignDialog
+        testId={assignFor.id}
+        testTitle={assignFor.title}
+        links={assignFor.links}
+        assignments={assignFor.assignments}
+        initialGroupId={groupId}
+        onClose={() => setAssignFor(null)}
+        onAssigned={() => setReload((n) => n + 1)}
+      />
+    )}
   </div>;
 }
 

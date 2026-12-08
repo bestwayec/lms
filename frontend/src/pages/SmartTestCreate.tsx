@@ -1,85 +1,52 @@
-import { useLang } from '../i18n/LangContext';
-const SAMPLE_BIO = `1. O'simlik hujayrasi qobig'i qaysi moddadan tuzilgan?
-*A) Sellyuloza
-B) Xitin
-C) Murein
-D) Glikogen
-
-2. Odam organizmida qon aylanishining katta doirasi qayerdan boshlanadi?
-A) O'ng qorinchadan
-*B) Chap qorinchadan
-C) O'ng bo'lmadan
-D) Chap bo'lmadan
-
-3. Monogibrid chatishtirishda F2 bo'g'inda fenotip bo'yicha ajralish nisbati qanday bo'ladi?
-*A) 3:1
-B) 1:2:1
-C) 9:3:3:1
-D) 1:1`;
-
-const SAMPLE_CHEM = `1. Sulfat kislota (H2SO4) dagi oltingugurtning oksidlanish darajasini toping.
-A) +4
-*B) +6
-C) -2
-D) +2
-
-2. Quyidagi birikmalardan qaysi biri aldegidlarga mansub?
-A) CH3-COOH
-*B) CH3-CHO
-C) C2H5-OH
-D) CH3-O-CH3
-
-3. 200 g 10% li osh tuzi eritmasida necha gramm tuz erigan?
-A) 10 g
-*B) 20 g
-C) 30 g
-D) 40 g`;
-
-const SAMPLE_LAW = `1. O'zbekiston Respublikasining Konstitutsiyasiga muvofiq, davlat hokimiyatining birdan-bir manbai kim?
-*A) Xalq
-B) Oliy Majlis
-C) Prezident
-D) Vazirlar Mahkamasi
-
-2. Fuqarolik muomala layoqati to'liq hajmda qaysi yoshdan boshlab vujudga keladi?
-A) 14 yoshdan
-B) 16 yoshdan
-*C) 18 yoshdan
-D) 21 yoshdan
-
-3. Mehnat kodeksiga ko'ra, xodim uchun haftalik ish vaqtining normal muddati necha soatdan oshmasligi kerak?
-*A) 40 soatdan
-B) 36 soatdan
-C) 48 soatdan
-D) 35 soatdan`;
-
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
   Copy,
   ExternalLink,
-  HelpCircle,
-  Sparkles,
-  Trash2,
-  Zap,
-  ShieldAlert,
-  BookOpen,
-  Send,
-  Edit3,
+  Layers,
   Lock,
   QrCode,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Zap,
 } from 'lucide-react';
 import ClassroomQrModal from '../components/ClassroomQrModal';
-import { Tabs } from '../components/ui';
-import { api } from '../lib/api';
-import { parseSmartTestText, type ParsedQuestion, type SupportedSubject } from '../lib/testParser';
+import FastPasterWorkbench from '../components/studio/FastPasterWorkbench';
+import { useLang } from '../i18n/LangContext';
+import { api, type ApiError } from '../lib/api';
+import {
+  STUDIO_SUBJECTS,
+  StudioApi,
+  type FastPastePreviewResult,
+  type RashLibraryEntry,
+  type SectionCode,
+  type StudioBlock,
+} from '../lib/studio';
+import AssignDialog from '../components/studio/AssignDialog';
 
-const DRAFT_STORAGE_KEY = 'grandec_smart_test_draft_v1';
+const DRAFT_STORAGE_KEY = 'grandec_smart_test_draft_v2';
+
+function nextWeekDueIso(): string {
+  return new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+}
+
+const SAMPLE_DEFAULT = `1. Alisher Navoiy qachon va qayerda tavallud topgan?
+A) 1483-yil Andijonda
+B) 1441-yil 9-fevralda Hirotda
+C) 1336-yil Keshda
+D) 1530-yil Kobulda
+
+2. "O'tkan kunlar" romanining muallifi kim?
+A) Cho'lpon
+B) Fitrat
+C) Abdulla Qodiriy
+D) Oybek`;
 
 interface SmartTestDraft {
-  subject?: SupportedSubject;
+  subject?: string;
   title?: string;
   timeLimit?: number;
   strictAntiCheat?: boolean;
@@ -89,218 +56,39 @@ interface SmartTestDraft {
   accessPin?: string;
   customCode?: string;
   rawText?: string;
+  answerKeyText?: string;
   savedAt?: number;
 }
 
-function loadSmartTestDraft(): SmartTestDraft | null {
+function loadDraft(): SmartTestDraft | null {
   try {
     const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SmartTestDraft;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return parsed;
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
     return null;
   }
 }
-
-const SAMPLE_15_LITERATURE = `1. Alisher Navoiy qachon va qayerda tavallud topgan?
-*A) 1441-yil 9-fevralda Hirotda
-B) 1483-yil 14-fevralda Andijonda
-C) 1336-yil 9-aprelda Keshda
-D) 1530-yil Kobulda
-
-2. Alisher Navoiy yaratgan ilk 'Xamsa' necha dostonni o'z ichiga oladi?
-A) 3 ta doston
-B) 4 ta doston
-*C) 5 ta doston
-D) 7 ta doston
-
-3. "Hayrat ul-abror" dostoni qanday janrda yozilgan?
-A) Sarguzasht doston
-*B) Ta'limiy-falsafiy doston
-C) Qahramonlik dostoni
-D) Romantik doston
-
-4. Zaxiriddin Muhammad Boburning shoh asari qaysi?
-A) Xamsa
-*B) Boburnoma
-C) Shohnoma
-D) Devoni Foniy
-
-5. "Boburnoma" asari qaysi tilda bitilgan?
-*A) Sof turkiy (o'zbek) tilida
-B) Arab tilida
-C) Fors-tojik tilida
-D) Urdu tilida
-
-6. Abdulla Qodiriyning ilk o'zbek romani qaysi?
-A) Mehrobdan chayon
-*B) O'tkan kunlar
-C) Jinlar bazmi
-D) Obid ketmon
-
-7. "O'tkan kunlar" romanida Otabekning birinchi rafiqasi kim?
-*A) Kumushbibi
-B) Zaynab
-C) Xushro'ybibi
-D) Oftoboyim
-
-8. Cho'lponning "Kecha va kunduz" romanidagi bosh qahramon qizning ismi nima?
-A) Kumush
-*B) Zebi
-C) Robiya
-D) Anorxon
-
-9. Fitrat qalamiga mansub "Abulfayzxon" asarining janri nima?
-*A) Tarixiy tragediya (drama)
-B) Komediya
-C) Lirik doston
-D) Roman
-
-10. Usmon Nosir qaysi yilda tavallud topgan?
-A) 1905-yil
-B) 1908-yil
-*C) 1912-yil
-D) 1920-yil
-
-11. O'tkir Hoshimovning "Dunyoning ishlari" asari qanday mavzuda?
-A) Urush qahramonlari
-*B) Onalarni ardoqlash va xotiralari
-C) Yoshlar sevgisi
-D) Sayohat xotiralari
-
-12. Erkin Vohidovning mashhur qasidasi qanday nomlanadi?
-*A) O'zbegim
-B) Ona tilim
-C) Do'stlik
-D) Bahor
-
-13. Abdulla Oripov O'zbekiston Respublikasining qaysi davlat ramzi muallifi?
-A) Davlat bayrog'i
-*B) Davlat madhiyasi
-C) Davlat gerbi
-D) Konstitutsiya muqaddimasi
-
-14. "Ruhlar isyoni" dostoni qaysi shoir qalamiga mansub?
-A) Erkin Vohidov
-*B) Erkin Samandar
-C) Abdulla Oripov
-D) Rauf Parfi
-
-15. Shukur Xolmirzayev qaysi janrning yetuk ustasi hisoblanadi?
-*A) Psixologik hikoya va qissa
-B) Masal
-C) Drama
-D) Qasida`;
-
-const SAMPLE_10_GRAMMAR = `1. O'zbek tilida nechta unli tovush mavjud?
-A) 5 ta
-*B) 6 ta
-C) 8 ta
-D) 9 ta
-
-2. Qaysi qatorda faqat jarangli undoshlar berilgan?
-*A) b, d, g, z, v
-B) p, t, k, s, f
-C) m, n, l, r, q
-D) x, h, ch, sh, j
-
-3. Qaysi so'zda tutuq belgisi tovushni ajratish uchun xizmat qilgan?
-A) san'at
-*B) jur'at
-C) a'lo
-D) ma'sul
-
-4. Quyidagi so'zlardan qaysi biri sifat so'z turkumiga mansub?
-*A) Shirin
-B) Tezlik
-C) Yugurdi
-D) Maktab
-
-5. Qaysi gapda vositasiz to'ldiruvchi qatnashgan?
-*A) Kitobni do'stimga berdim.
-B) Uyga tezda yetib keldik.
-C) Bahorda gullar ochildi.
-D) Dars soat to'qqizda boshlanadi.
-
-6. "Yozmoq" fe'lining o'tgan zamon shakli qaysi?
-A) Yozmoqda
-B) Yozadi
-*C) Yozdi
-D) Yozmoqchi
-
-7. Qaysi javobda qo'shma ot berilgan?
-*A) Toshkent
-B) Kitobxon
-C) Bog'bon
-D) Gullar
-
-8. "Ko'm-ko'k" so'zi sifatning qaysi darajasiga kiradi?
-*A) Orttirma daraja
-B) Qiyosiy daraja
-C) Oddiy daraja
-D) Kichraytirish darajasi
-
-9. Bosh va ergash gapdan tashkil topgan gap turi nima deyiladi?
-*A) Ergashgan qo'shma gap
-B) Bog'langan qo'shma gap
-C) Bog'lovchisiz qo'shma gap
-D) Sodda gap
-
-10. Qaysi so'z imloviy jihatdan to'g'ri yozilgan?
-A) Muxim
-*B) Muhim
-C) Muhiym
-D) Muxym`;
-
-const SAMPLE_5_ENGLISH = `1. Which of the following is a synonym for 'meticulous'?
-A) Careless
-*B) Thorough and careful
-C) Rapid
-D) Hasty
-
-2. Identify the correct sentence in passive voice:
-A) The chef prepares the dinner.
-*B) The dinner was prepared by the chef.
-C) The chef was preparing dinner.
-D) The dinner prepares the chef.
-
-3. Choose the appropriate preposition: 'She has been living in London ___ 2018.'
-A) for
-*B) since
-C) during
-D) in
-
-4. What is the main theme of IELTS Academic Writing Task 1?
-*A) Describing factual data from charts or graphs
-B) Writing a personal opinion letter
-C) Telling an imaginative story
-D) Composing a poem
-
-5. Which word has a negative connotation?
-A) Ambitious
-B) Determined
-*C) Ruthless
-D) Confident`;
 
 export default function SmartTestCreate() {
   const { t } = useLang();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const paramGroupId = searchParams.get('groupId');
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [initialDraft] = useState<SmartTestDraft | null>(() => loadSmartTestDraft());
-  const [draftNotice, setDraftNotice] = useState<boolean>(() => Boolean(initialDraft?.rawText));
-  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
 
-  // Test Settings
-  const [subject, setSubject] = useState<SupportedSubject>(initialDraft?.subject ?? 'uzbek');
+  const [initialDraft] = useState<SmartTestDraft | null>(() => loadDraft());
+  const [draftNotice, setDraftNotice] = useState<boolean>(() => Boolean(initialDraft?.rawText));
+
+  const [subject, setSubject] = useState<string>(
+    initialDraft?.subject && STUDIO_SUBJECTS.includes(initialDraft.subject as (typeof STUDIO_SUBJECTS)[number])
+      ? initialDraft.subject
+      : 'uzbek',
+  );
   const [title, setTitle] = useState(initialDraft?.title ?? '');
   const [timeLimit, setTimeLimit] = useState<number>(
-    typeof initialDraft?.timeLimit === 'number' ? initialDraft.timeLimit : 20,
+    typeof initialDraft?.timeLimit === 'number' ? initialDraft.timeLimit : 30,
   );
-  const [isStrictMode, setIsStrictMode] = useState(Boolean(initialDraft?.strictAntiCheat));
   const [strictAntiCheat, setStrictAntiCheat] = useState(Boolean(initialDraft?.strictAntiCheat));
   const [accessType, setAccessType] = useState<'PUBLIC' | 'PRO_ONLY' | 'STUDENTS_ONLY'>(
     initialDraft?.accessType ?? 'PUBLIC',
@@ -310,48 +98,13 @@ export default function SmartTestCreate() {
   const [autoArchive, setAutoArchive] = useState(Boolean(initialDraft?.autoArchive));
   const [accessPin, setAccessPin] = useState(initialDraft?.accessPin ?? '');
   const [customCode, setCustomCode] = useState(initialDraft?.customCode ?? '');
+  const [section, setSection] = useState<SectionCode>('GENERAL');
 
-  const insertAtCursor = (content: string) => {
-    const el = textareaRef.current;
-    if (!el) {
-      setRawText((prev) => (prev ? prev + content : content.trim()));
-      return;
-    }
-    const start = el.selectionStart ?? el.value.length;
-    const end = el.selectionEnd ?? el.value.length;
-    const val = el.value;
-    const nextVal = val.slice(0, start) + content + val.slice(end);
-    setRawText(nextVal);
-    requestAnimationFrame(() => {
-      el.selectionStart = el.selectionEnd = start + content.length;
-      el.focus();
-    });
-  };
+  const [rawText, setRawText] = useState(initialDraft?.rawText ?? SAMPLE_DEFAULT);
+  const [answerKeyText, setAnswerKeyText] = useState(initialDraft?.answerKeyText ?? '1-B, 2-C');
+  const [preview, setPreview] = useState<FastPastePreviewResult | null>(null);
 
-  useEffect(() => {
-    api.get<{ id: number; name: string; student_count?: number }[]>('/api/v1/school/groups/')
-      .then((res) => {
-        if (Array.isArray(res)) {
-          setGroups(res.map((g) => ({ id: g.id, name: g.name, student_count: g.student_count || 0 })));
-          if (paramGroupId) {
-            setAssignedGroupId(paramGroupId);
-            setAccessType('STUDENTS_ONLY');
-          } else if (res.length > 0) {
-            setAssignedGroupId(String(res[0].id));
-          }
-        }
-      })
-      .catch(() => {});
-  }, [paramGroupId]);
-
-  // Raw text input & questions
-  const [rawText, setRawText] = useState(initialDraft?.rawText ?? SAMPLE_15_LITERATURE);
-  const [readingPassage, setReadingPassage] = useState('');
-  const [questions, setQuestions] = useState<ParsedQuestion[]>([]);
-  const [editingQIdx, setEditingQIdx] = useState<number | null>(null);
-
-  // UI state
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'publish' | 'draft' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<{
     test_id: number;
@@ -363,8 +116,26 @@ export default function SmartTestCreate() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [assignFor, setAssignFor] = useState<RashLibraryEntry | null>(null);
+  const [assignLoading, setAssignLoading] = useState(false);
 
-  // Persist local draft silently while composing; guard accidental tab close
+  useEffect(() => {
+    api
+      .get<{ id: number; name: string; student_count?: number }[]>('/api/v1/school/groups/')
+      .then((res) => {
+        if (Array.isArray(res)) {
+          setGroups(res.map((g) => ({ id: g.id, name: g.name, student_count: g.student_count || 0 })));
+          if (paramGroupId) {
+            setAssignedGroupId(paramGroupId);
+            setAccessType('STUDENTS_ONLY');
+          } else if (res.length > 0 && !assignedGroupId) {
+            setAssignedGroupId(String(res[0].id));
+          }
+        }
+      })
+      .catch(() => {});
+  }, [paramGroupId, assignedGroupId]);
+
   useEffect(() => {
     if (createdResult) return undefined;
     const timer = window.setTimeout(() => {
@@ -375,1414 +146,454 @@ export default function SmartTestCreate() {
             subject,
             title,
             timeLimit,
-            strictAntiCheat: strictAntiCheat || isStrictMode,
+            strictAntiCheat,
             accessType,
             assignedGroupId,
             autoArchive,
             accessPin,
             customCode,
             rawText,
+            answerKeyText,
             savedAt: Date.now(),
           } satisfies SmartTestDraft),
         );
       } catch {
-        // storage quota full or disabled
+        /* ignore quota errors */
       }
-    }, 500);
+    }, 600);
     return () => window.clearTimeout(timer);
-  }, [subject, title, timeLimit, strictAntiCheat, isStrictMode, accessType, assignedGroupId, autoArchive, accessPin, customCode, rawText, createdResult]);
+  }, [
+    subject,
+    title,
+    timeLimit,
+    strictAntiCheat,
+    accessType,
+    assignedGroupId,
+    autoArchive,
+    accessPin,
+    customCode,
+    rawText,
+    answerKeyText,
+    createdResult,
+  ]);
 
-  useEffect(() => {
-    const hasUnsaved = Boolean(rawText.trim()) && !createdResult && rawText !== SAMPLE_15_LITERATURE;
-    if (!hasUnsaved) return undefined;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [rawText, createdResult]);
-
-  // Reparse before committing a render when the source text or subject changes.
-  const [lastParse, setLastParse] = useState<{ rawText: string; subject: SupportedSubject; title: string } | null>(null);
-  if (!lastParse || lastParse.rawText !== rawText || lastParse.subject !== subject || lastParse.title !== title) {
-    setLastParse({ rawText, subject, title });
-    const res = parseSmartTestText(rawText, subject);
-    setQuestions(res.questions);
-    if (res.readingPassage) {
-      setReadingPassage(res.readingPassage);
-    }
-    if (!title && res.questions.length > 0) {
-      if (subject === 'adabiyot') {
-        setTitle(`8-sinf Adabiyot — ${res.questions.length} talik oraliq nazorat`);
-      } else if (subject === 'milliy') {
-        setTitle(`Milliy Sertifikat — ${res.questions.length} talik BMB Diagnostika`);
-      } else if (subject === 'english') {
-        setTitle(`English CBT Mock — ${res.questions.length} Questions`);
-      } else if (subject === 'biology') {
-        setTitle(`Biologiya — ${res.questions.length} talik test`);
-      } else if (subject === 'chemistry') {
-        setTitle(`Kimyo — ${res.questions.length} talik test`);
-      } else if (subject === 'law') {
-        setTitle(`Huquqshunoslik — ${res.questions.length} talik test`);
-      } else {
-        setTitle(`Ona tili — ${res.questions.length} talik mavzulashtirilgan test`);
-      }
-    }
-  }
-
-  const unansweredCount = useMemo(() => {
-    return questions.filter((q) => !q.correctAnswer).length;
-  }, [questions]);
-
-  // Click choice to toggle correct answer
-  const handleSelectChoice = (questionIndex: number, choiceCode: string) => {
-    setQuestions((prev) => {
-      const copy = [...prev];
-      const q = { ...copy[questionIndex] };
-      q.correctAnswer = choiceCode;
-      q.hasExplicitAnswer = true;
-      copy[questionIndex] = q;
-      return copy;
-    });
-  };
-
-  // Inline edit question text
-  const handleUpdateQuestionText = (questionIndex: number, newText: string) => {
-    setQuestions((prev) => {
-      const copy = [...prev];
-      copy[questionIndex] = { ...copy[questionIndex], text: newText };
-      return copy;
-    });
-  };
-
-  // Delete question
-  const handleDeleteQuestion = (questionIndex: number) => {
-    setQuestions((prev) => {
-      const filtered = prev.filter((_, idx) => idx !== questionIndex);
-      return filtered.map((q, idx) => ({ ...q, order: idx + 1 }));
-    });
-    if (editingQIdx === questionIndex) {
-      setEditingQIdx(null);
-    }
-  };
-
-  // Submit test
-  const handlePublish = async () => {
-    if (questions.length === 0) {
-      setErrorMsg('Saqlash uchun kamida 1 ta savol bo‘lishi lozim.');
-      return;
-    }
-    if (unansweredCount > 0) {
-      setErrorMsg(
-        `Diqqat! ${unansweredCount} ta savolda to‘g‘ri javob belgilanmagan. Iltimos, o‘ng tomondagi kartochkalarda to‘g‘ri variant ustiga bosing.`
-      );
-      return;
-    }
-
-    setBusy(true);
+  const clearDraft = () => {
+    setDraftNotice(false);
+    setCreatedResult(null);
+    setTitle('');
+    setRawText('');
+    setAnswerKeyText('');
+    setCustomCode('');
+    setAccessPin('');
     setErrorMsg(null);
-
-    const payload = {
-      test_title: title.trim() || `${questions.length} talik test`,
-      subject,
-      time_limit_minutes: Number(timeLimit) || 0,
-      is_strict_mode: isStrictMode || strictAntiCheat,
-      strict_anti_cheat: strictAntiCheat || isStrictMode,
-      access_type: accessType,
-      assigned_group_id: accessType === 'STUDENTS_ONLY' && assignedGroupId ? Number(assignedGroupId) : undefined,
-      auto_archive_on_completion: autoArchive,
-      access_pin: accessPin.trim() || undefined,
-      custom_code: customCode.trim() || undefined,
-      reading_passage: readingPassage.trim(),
-      questions: questions.map((q, idx) => ({
-        order: idx + 1,
-        text: q.text,
-        choices: q.choices,
-        correct_answer: q.correctAnswer || 'A',
-        explanation: q.explanation,
-      })),
-    };
-
     try {
-      const res = await api.post<{
-        success: boolean;
-        test_id: number;
-        mock_code: string;
-        share_url?: string;
-        title: string;
-        questions_count: number;
-      }>('/api/tests/smart-create/', payload);
-
-      setCreatedResult({
-        test_id: res.test_id,
-        mock_code: res.mock_code,
-        share_url: `${window.location.origin}/tests/${res.test_id}`,
-        title: res.title,
-        questions_count: res.questions_count,
-      });
-      setDraftNotice(false);
-      try {
-        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-      } catch {
-        // ignore storage errors
-      }
-      setQrOpen(true);
-    } catch (err2: unknown) {
-      const msg = err2 instanceof Error ? err2.message : 'Testni saqlashda xatolik yuz berdi.';
-      setErrorMsg(msg);
-    } finally {
-      setBusy(false);
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      /* ignore */
     }
   };
 
   const copyToClipboard = (text: string, type: 'link' | 'code') => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text);
     if (type === 'link') {
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
+      window.setTimeout(() => setCopiedLink(false), 2200);
     } else {
       setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2500);
+      window.setTimeout(() => setCopiedCode(false), 2200);
     }
   };
 
-  const clearDraft = () => {
-    setDraftNotice(false);
-    setTitle('');
-    setRawText('');
-    setCustomCode('');
-    setAccessPin('');
+  const resolveAudience = () =>
+    accessType === 'STUDENTS_ONLY'
+      ? ('GROUP_ONLY' as const)
+      : accessType === 'PRO_ONLY'
+      ? ('GROUP_AND_SUBSCRIBERS' as const)
+      : ('PUBLIC_FREE' as const);
+
+  const openInStudioBuilder = async (blocks: StudioBlock[]) => {
+    if (!blocks.length || busy) return;
+    setBusy('draft');
+    setErrorMsg(null);
     try {
+      const resolvedTitle =
+        title.trim() || `${t(`studio_subject_${subject}`, subject)} — ${preview?.stats.total_questions ?? blocks.length}`;
+      const detail = await StudioApi.create({
+        title: resolvedTitle,
+        subject,
+        time_limit_minutes: Number(timeLimit) || 30,
+        audience: resolveAudience(),
+        blocks,
+      });
+      try {
+        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        /* ignore */
+      }
+      navigate(`/teacher/studio/${detail.test.id}/edit`);
+    } catch (e) {
+      const apiErr = e as ApiError;
+      setErrorMsg(apiErr?.message || t('err_retry_js'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePublish = async (blocks: StudioBlock[], hasIssues: boolean, hasConflicts: boolean) => {
+    if (!blocks.length || busy) return;
+    if (hasConflicts) {
+      setErrorMsg(t('fp_block_conflicts', 'Ziddiyatli javob kalitlari bor! Avval o‘ng oynadagi qizil belgilangan savollarni hal qiling.'));
+      return;
+    }
+    if (hasIssues) {
+      setErrorMsg(t('fp_block_issues', 'Barcha savollarda matn va javob kaliti to‘liq bo‘lishi shart (taxminiy kalit qo‘yilmaydi).'));
+      return;
+    }
+
+    setBusy('publish');
+    setErrorMsg(null);
+    const totalCount = blocks.reduce((acc, b) => acc + (b.questions?.length || 0), 0);
+    const resolvedTitle = title.trim() || `${t(`studio_subject_${subject}`, subject)} — ${totalCount}`;
+
+    const isPureSingleMcq =
+      blocks.every((b) => b.type === 'mcq') &&
+      blocks.every((b) => (b.questions || []).every((q) => !q.multiple_answers && !q.answer.includes(',')));
+
+    try {
+      if (isPureSingleMcq) {
+        const flatQuestions = blocks.flatMap((b) =>
+          (b.questions || []).map((q) => ({
+            order: q.number,
+            text: q.text,
+            choices: q.options.map((text, idx) => ({ code: String.fromCharCode(65 + idx), text })),
+            correct_answer: q.answer,
+            explanation: q.explanation || '',
+          })),
+        );
+        const passageText = blocks.map((b) => b.passage.trim()).filter(Boolean).join('\n\n');
+        const res = await api.post<{
+          success: boolean;
+          test_id: number;
+          mock_code: string;
+          title: string;
+          questions_count: number;
+        }>('/api/tests/smart-create/', {
+          test_title: resolvedTitle,
+          subject,
+          time_limit_minutes: Number(timeLimit) || 0,
+          is_strict_mode: strictAntiCheat,
+          strict_anti_cheat: strictAntiCheat,
+          access_type: accessType,
+          assigned_group_id: accessType === 'STUDENTS_ONLY' && assignedGroupId ? Number(assignedGroupId) : undefined,
+          auto_archive_on_completion: autoArchive,
+          access_pin: accessPin.trim() || undefined,
+          custom_code: customCode.trim() || undefined,
+          reading_passage: passageText,
+          questions: flatQuestions,
+        });
+        setCreatedResult({
+          test_id: res.test_id,
+          mock_code: res.mock_code,
+          share_url: `${window.location.origin}/tests/${res.test_id}`,
+          title: res.title,
+          questions_count: res.questions_count,
+        });
+        setQrOpen(true);
+      } else {
+        const created = await StudioApi.create({
+          title: resolvedTitle,
+          subject,
+          time_limit_minutes: Number(timeLimit) || 30,
+          audience: resolveAudience(),
+          blocks,
+        });
+        const published = await StudioApi.publish(created.test.id);
+        if (accessType === 'STUDENTS_ONLY' && assignedGroupId) {
+          await StudioApi.assign(published.test.id, { group_id: Number(assignedGroupId), due_at: nextWeekDueIso() }).catch(() => {});
+        }
+        setCreatedResult({
+          test_id: published.test.id,
+          mock_code: published.test.mock_code || published.links.join_code,
+          share_url: `${window.location.origin}/tests/${published.test.id}`,
+          title: published.test.title,
+          questions_count: totalCount,
+        });
+        setQrOpen(true);
+      }
+      setDraftNotice(false);
       window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {
-      // ignore storage errors
+    } catch (e) {
+      const apiErr = e as ApiError;
+      setErrorMsg(apiErr?.message || t('err_retry_js'));
+    } finally {
+      setBusy(null);
     }
   };
 
   return (
-    <div style={{ minHeight: '100%', padding: '20px 16px 80px' }}>
-      <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-      <header className="gx-page-header">
-        <div>
-          <Link to="/tests" className="muted small"><ArrowLeft size={14} aria-hidden="true" /> {t('tests')}</Link>
-          <h1>{t('x_smart_title')}</h1>
-        </div>
-        <div className="gx-page-actions"><Link to="/teacher/studio" className="btn">{t('studio_title')}</Link></div>
-      </header>
-
-      {draftNotice && !createdResult && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            padding: '10px 14px',
-            borderRadius: 12,
-            background: 'var(--info-bg)',
-            border: '1px solid var(--info-border)',
-            color: 'var(--info-text)',
-            fontSize: 13,
-            marginBottom: 16,
-          }}
-        >
-          <span>💾 Avvalgi kiritilgan test qoralamasi avtomatik tiklandi.</span>
-          <button type="button" className="btn ghost sm" onClick={clearDraft}>
-            Qoralamani tozalash
-          </button>
-        </div>
-      )}
-
-      {/* Success Modal / Banner */}
-      {createdResult && (
-        <div
-          style={{
-            background: 'var(--bg-surface)',
-            borderRadius: 24,
-            border: '2px solid var(--success-border)',
-            boxShadow: 'var(--shadow-md)',
-            padding: 28,
-            marginBottom: 28,
-            textAlign: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: '50%',
-              background: 'var(--success-bg)',
-              border: '2px solid var(--success-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
-          >
-            <Check size={32} color="#10B981" />
+    <div className="st-smart-create">
+      <div style={{ maxWidth: 1400, margin: '0 auto', display: 'grid', gap: 18 }}>
+        <header className="gx-page-header">
+          <div>
+            <Link to="/tests" className="muted small">
+              <ArrowLeft size={14} aria-hidden="true" /> {t('tests')}
+            </Link>
+            <h1 className="st-font-display" style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.4rem)', margin: '4px 0 0' }}>
+              {t('x_smart_title')}
+            </h1>
           </div>
-          <h2 style={{ fontSize: 22, fontWeight: 900, color: 'var(--text-primary)', margin: '0 0 6px' }}>
-            🎉 {t('x_smart_published')}
-          </h2>
-          <p style={{ fontSize: 14, color: 'var(--text-secondary)', margin: '0 0 24px' }}>
-            «{createdResult.title}» testi bazaga yozildi ({createdResult.questions_count} ta savol). O‘quvchilarga havola yoki maxsus kod orqali ulashing:
-          </p>
+          <div className="gx-page-actions">
+            <Link to="/teacher/studio" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+              {t('studio_title')}
+            </Link>
+            <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
+              {t('nav_converter')}
+            </Link>
+          </div>
+        </header>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-              gap: 16,
-              maxWidth: 760,
-              margin: '0 auto 28px',
-            }}
-          >
-            {/* Mock Code Card */}
-            <div
-              style={{
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 16,
-                padding: 18,
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-                Tezkor Ulanish Kodi (PIN)
-              </div>
-              <div style={{ fontSize: 26, fontWeight: 900, color: 'var(--brand-primary)', letterSpacing: '1px', marginBottom: 12 }}>
-                {createdResult.mock_code}
-              </div>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(createdResult.mock_code, 'code')}
-                className="btn sm"
-                style={{
-                  background: copiedCode ? '#10B981' : 'var(--bg-surface)',
-                  color: copiedCode ? '#FFFFFF' : 'var(--text-primary)',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  padding: '7px 16px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
-                {copiedCode ? <Check size={14} /> : <Copy size={14} />}
-                {copiedCode ? 'Nusxalandi!' : 'Kodni nusxalash'}
-              </button>
+        {draftNotice && !createdResult && (
+          <div className="studio-alert is-warn" role="status" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>💾 {t('fp_draft_restored', 'Avvalgi kiritilgan test qoralamasi avtomatik tiklandi.')}</span>
+            <button type="button" className="btn sm ghost" onClick={clearDraft}>
+              {t('studio_draft_discard_btn', 'Tozalash')}
+            </button>
+          </div>
+        )}
+
+        {createdResult && (
+          <section className="st-card" style={{ borderColor: 'var(--st-emerald-border)', textAlign: 'center', display: 'grid', gap: 16 }}>
+            <div style={{ display: 'inline-flex', margin: '0 auto', width: 56, height: 56, borderRadius: '50%', background: 'var(--st-emerald-soft)', color: 'var(--st-emerald)', alignItems: 'center', justifyContent: 'center' }}>
+              <Check size={28} />
             </div>
-
-            {/* Direct Link Card */}
-            <div
-              style={{
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 16,
-                padding: 18,
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-                To‘g‘ridan-to‘g‘ri Havola
-              </div>
-              <div
-                style={{
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: 'var(--text-primary)',
-                  marginBottom: 12,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  padding: '4px 8px',
-                  background: 'var(--bg-surface)',
-                  borderRadius: 8,
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                {createdResult.share_url}
-              </div>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(createdResult.share_url, 'link')}
-                className="btn sm"
-                style={{
-                  background: copiedLink ? '#10B981' : 'var(--bg-surface)',
-                  color: copiedLink ? '#FFFFFF' : 'var(--text-primary)',
-                  border: '1px solid var(--border-strong)',
-                  borderRadius: 10,
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  padding: '7px 16px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
-                {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-                {copiedLink ? 'Nusxalandi!' : 'Havolani nusxalash'}
-              </button>
-            </div>
-          </div>
-
-          {/* Action Buttons: Telegram Share & Open Test */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
-            {/* Telegram Share Button */}
-            <a
-              href={`https://t.me/share/url?url=${encodeURIComponent(createdResult.share_url)}&text=${encodeURIComponent(
-                `🏆 GRAND EDUCATION — Yangi test e'lon qilindi!\n\n📖 Test: ${createdResult.title}\n🔢 Savollar soni: ${createdResult.questions_count} ta\n🔑 Ulanish kodi: ${createdResult.mock_code}\n\n👇 Testni yechish uchun quyidagi havola ustiga bosing:`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn"
-              style={{
-                background: '#0088cc',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: 14,
-                padding: '12px 24px',
-                borderRadius: 12,
-                border: 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                textDecoration: 'none',
-                boxShadow: '0 4px 14px rgba(0, 136, 204, 0.3)',
-              }}
-            >
-              <Send size={16} />
-              <span>{t('x_share_group')}</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/tests/${createdResult.test_id}`)}
-              style={{
-                background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: 14,
-                padding: '12px 26px',
-                borderRadius: 12,
-                border: 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                boxShadow: '0 4px 16px rgba(217, 119, 6, 0.35)',
-              }}
-            >
-              <span>{t('x_view_test')}</span>
-              <ExternalLink size={16} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate(`/tests/${createdResult.test_id}/gradebook`)}
-              style={{
-                background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: 14,
-                padding: '12px 24px',
-                borderRadius: 12,
-                border: 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                boxShadow: '0 4px 16px rgba(16, 185, 129, 0.35)',
-              }}
-            >
-              <span>📊</span>
-              <span>{t('x_view_gradebook')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setQrOpen(true)}
-              style={{
-                background: 'linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: 14,
-                padding: '12px 22px',
-                borderRadius: 12,
-                border: 'none',
-                boxShadow: '0 4px 14px rgba(14, 165, 233, 0.35)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-              }}
-            >
-              <QrCode size={16} />
-              <span>📱 {t('x_class_qr')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={clearDraft}
-              className="btn secondary"
-              style={{
-                fontWeight: 700,
-                fontSize: 14,
-                padding: '12px 20px',
-                borderRadius: 12,
-              }}
-            >
-              + Yana yangi test yaratish
-            </button>
-          </div>
-        </div>
-      )}
-
-      {createdResult && qrOpen && (
-        <ClassroomQrModal
-          isOpen={qrOpen}
-          onClose={() => setQrOpen(false)}
-          title={createdResult.title}
-          code={createdResult.mock_code}
-          webUrl={createdResult.share_url}
-          tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=test_${createdResult.test_id}`}
-          subtitle={t('x_class_qr_hint')}
-        />
-      )}
-
-      {/* Settings Form Card */}
-      <div
-        className="card"
-        style={{
-          background: 'var(--bg-surface)',
-          borderRadius: 20,
-          border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-sm)',
-          padding: 24,
-          marginBottom: 20,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
-          <Sparkles size={16} color="#D97706" />
-          <span>{t('x_test_settings')}</span>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 18 }}>
-          {/* Test Nomi */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Test Nomi <span style={{ color: 'var(--danger-text)' }}>*</span>
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Masalan: 8-sinf Adabiyot — 15 talik oraliq nazorat"
-              required
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: 10,
-                border: '1px solid var(--border-strong)',
-                fontSize: 13.5,
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                background: 'var(--bg-elevated)',
-              }}
-            />
-          </div>
-
-          {/* Fani va Yo‘nalishi */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Fani va Yo‘nalishi
-            </label>
-            <select
-              value={subject}
-              onChange={(e) => setSubject(e.target.value as SupportedSubject)}
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: 10,
-                border: '1px solid var(--border-strong)',
-                fontSize: 13.5,
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                background: 'var(--bg-elevated)',
-              }}
-            >
-              <option value="uzbek">Ona tili (Grammatika va amaliyot)</option>
-              <option value="adabiyot">📚 Adabiyot (Tarixiy va badiiy asarlar)</option>
-              <option value="milliy">🏛️ Milliy sertifikat (BMB Davlat standarti)</option>
-              <option value="english">Ingliz tili (IELTS / CEFR Multi-level)</option>
-              <option value="biology">🧬 Biologiya (Milliy sertifikat & DTM)</option>
-              <option value="chemistry">🧪 Kimyo (Milliy sertifikat & DTM)</option>
-              <option value="law">⚖️ Huquqshunoslik (Yurisprudensiya & Konstitutsiya)</option>
-            </select>
-          </div>
-
-          {/* Vaqt Limiti */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Vaqt Limiti: <span style={{ color: 'var(--brand-primary)' }}>{timeLimit === 0 ? 'Cheksiz' : `${timeLimit} daqiqa`}</span>
-            </label>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {[15, 20, 30, 45, 60, 180, 0].map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => setTimeLimit(mins)}
-                  style={{
-                    minHeight: 40,
-                    minWidth: 44,
-                    padding: '6px 10px',
-                    borderRadius: 8,
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: timeLimit === mins ? 'var(--brand-primary)' : 'var(--bg-elevated)',
-                    color: timeLimit === mins ? '#FFFFFF' : 'var(--text-secondary)',
-                    border: timeLimit === mins ? '1px solid var(--brand-primary)' : '1px solid var(--border-subtle)',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {mins === 0 ? 'Cheksiz' : `${mins}m`}
+            <h2 style={{ margin: 0 }}>{t('x_smart_published')}</h2>
+            <p className="muted" style={{ margin: 0 }}>
+              {createdResult.title} · {createdResult.questions_count} {t('converter_questions', 'ta savol')}
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
+              <div className="st-card" style={{ background: 'var(--st-bg-elevated)' }}>
+                <div className="muted small">{t('fp_mock_pin', 'Tezkor ulanish kodi')}</div>
+                <div className="st-font-mono" style={{ fontSize: 24, fontWeight: 900, color: 'var(--st-emerald)', margin: '6px 0 10px' }}>
+                  {createdResult.mock_code}
+                </div>
+                <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" onClick={() => copyToClipboard(createdResult.mock_code, 'code')}>
+                  {copiedCode ? <Check size={14} /> : <Copy size={14} />}{' '}
+                  {copiedCode ? t('copied', 'Nusxalandi!') : t('copy_code', 'Kodni nusxalash')}
                 </button>
-              ))}
+              </div>
+              <div className="st-card" style={{ background: 'var(--st-bg-elevated)' }}>
+                <div className="muted small">{t('fp_direct_link', 'To‘g‘ridan-to‘g‘ri havola')}</div>
+                <div className="st-font-mono small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: '8px 0 12px' }}>
+                  {createdResult.share_url}
+                </div>
+                <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" onClick={() => copyToClipboard(createdResult.share_url, 'link')}>
+                  {copiedLink ? <Check size={14} /> : <Copy size={14} />}{' '}
+                  {copiedLink ? t('copied', 'Nusxalandi!') : t('copy_link', 'Havolani nusxalash')}
+                </button>
+              </div>
             </div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(createdResult.share_url)}&text=${encodeURIComponent(`${createdResult.title} · ${createdResult.mock_code}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="st-btn-3d st-btn-3d--indigo"
+              >
+                <Send size={15} /> {t('x_share_group')}
+              </a>
+              <button type="button" className="st-btn-3d st-btn-3d--amber" onClick={() => navigate(`/tests/${createdResult.test_id}`)}>
+                {t('x_view_test')} <ExternalLink size={15} />
+              </button>
+              <button type="button" className="st-btn-3d st-btn-3d--emerald" onClick={() => navigate(`/tests/${createdResult.test_id}/gradebook`)}>
+                {t('x_view_gradebook')}
+              </button>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--emerald"
+                disabled={assignLoading}
+                onClick={() => {
+                  setAssignLoading(true);
+                  void StudioApi.detail(createdResult.test_id)
+                    .then((d) => setAssignFor({ id: d.test.id, title: d.test.title, links: d.links, assignments: d.assignments }))
+                    .catch((e) => setErrorMsg(e instanceof Error ? e.message : t('err_retry_js')))
+                    .finally(() => setAssignLoading(false));
+                }}
+              >
+                <Send size={15} /> {assignLoading ? t('loading') : t('studio_assign')}
+              </button>
+              <button type="button" className="st-btn-3d st-btn-3d--neutral" onClick={() => setQrOpen(true)}>
+                <QrCode size={15} /> {t('x_class_qr')}
+              </button>
+              <button type="button" className="st-btn-3d st-btn-3d--neutral" onClick={clearDraft}>
+                + {t('studio_new_test', 'Yangi test')}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {createdResult && qrOpen && (
+          <ClassroomQrModal
+            isOpen={qrOpen}
+            onClose={() => setQrOpen(false)}
+            title={createdResult.title}
+            code={createdResult.mock_code}
+            webUrl={createdResult.share_url}
+            tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=test_${createdResult.test_id}`}
+            subtitle={t('x_class_qr_hint')}
+          />
+        )}
+
+        {assignFor && (
+          <AssignDialog
+            testId={assignFor.id}
+            testTitle={assignFor.title}
+            links={assignFor.links}
+            assignments={assignFor.assignments}
+            onClose={() => setAssignFor(null)}
+          />
+        )}
+
+        {/* Settings Card */}
+        <section className="st-card" style={{ display: 'grid', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800 }}>
+            <Sparkles size={16} color="var(--st-gold)" />
+            <span>{t('x_test_settings')}</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 14 }}>
+            <label className="studio-field">
+              <span>{t('studio_test_title', 'Test nomi')} *</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t('studio_test_title_ph', 'Masalan: Kimyo — 15 talik oraliq nazorat')}
+              />
+            </label>
+            <label className="studio-field">
+              <span>{t('studio_minutes', 'Vaqt limiti (daqiqa)')}</span>
+              <input
+                type="number"
+                min={0}
+                max={600}
+                value={timeLimit}
+                onChange={(e) => setTimeLimit(Math.max(0, Math.min(600, Number(e.target.value) || 0)))}
+              />
+            </label>
+            <label className="studio-field">
+              <span>{t('fp_custom_code', 'Maxsus kod (ixtiyoriy)')}</span>
+              <input
+                type="text"
+                value={customCode}
+                onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
+                placeholder="#MOCK-15"
+              />
+            </label>
+            <label className="studio-field">
+              <span>{t('fp_access_pin', 'Kirish PIN (ixtiyoriy)')}</span>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={accessPin}
+                  onChange={(e) => setAccessPin(e.target.value.replace(/\D/g, ''))}
+                  placeholder="1234"
+                  style={{ paddingLeft: 32 }}
+                />
+                <Lock size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--st-text-muted)' }} />
+              </div>
+            </label>
           </div>
 
-          {/* Maxsus Kod */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Maxsus Ulanish Kodi (Ixtiyoriy)
-            </label>
-            <input
-              type="text"
-              value={customCode}
-              onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
-              placeholder="#MOCK-15 (bo'sh qolsa avtomatik)"
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                borderRadius: 10,
-                border: '1px solid var(--border-strong)',
-                fontSize: 13.5,
-                fontWeight: 700,
-                color: 'var(--brand-primary)',
-                background: 'var(--bg-elevated)',
-                letterSpacing: '1px',
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Permissions, Privacy & Security Settings */}
-        <div style={{ marginTop: 20, paddingTop: 18, borderTop: '1px dashed var(--border-subtle)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: 18 }}>
-          {/* Access Type Selection */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8 }}>
-              Kirish Huquqi (Access Type):
-            </label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="st-chip-row" role="group" aria-label={t('studio_audience', 'Kirish huquqi')}>
               {(
                 [
-                  { type: 'PUBLIC', label: '🌐 Ommaviy' },
-                  { type: 'PRO_ONLY', label: '⚡️ Faqat PRO' },
-                  { type: 'STUDENTS_ONLY', label: '👥 Faqat guruhim' },
+                  { type: 'PUBLIC', label: t('fp_access_public', 'Ommaviy') },
+                  { type: 'PRO_ONLY', label: t('fp_access_pro', 'Faqat PRO') },
+                  { type: 'STUDENTS_ONLY', label: t('fp_access_group', 'Faqat guruhim') },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.type}
                   type="button"
+                  className={`st-chip${accessType === item.type ? ' is-active' : ''}`}
                   onClick={() => setAccessType(item.type)}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: 10,
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    border: accessType === item.type ? '2px solid var(--warning-border)' : '1px solid var(--border-subtle)',
-                    background: accessType === item.type ? 'var(--warning-bg)' : 'var(--bg-elevated)',
-                    color: accessType === item.type ? 'var(--warning-text)' : 'var(--text-secondary)',
-                    transition: 'all 0.15s ease',
-                  }}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
 
-            {accessType === 'STUDENTS_ONLY' && (
-              <div style={{ marginTop: 10 }}>
-                <label style={{ display: 'block', fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  Biriktiriladigan Guruh:
-                </label>
-                {groups.length > 0 ? (
-                  <select
-                    value={assignedGroupId}
-                    onChange={(e) => setAssignedGroupId(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 12px',
-                      borderRadius: 10,
-                      border: '1.5px solid var(--brand-primary)',
-                      background: 'var(--bg-elevated)',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name} ({g.student_count} ta o&apos;quvchi)
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <p style={{ margin: 0, fontSize: 12, color: 'var(--danger-text)' }}>
-                    Sizda hali guruhlar yo&apos;q. Avval [Guruhlar] bo&apos;limida guruh yarating.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Access PIN Code */}
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8 }}>
-              Kirish PIN Kodi (Ixtiyoriy 4 xonali):
-            </label>
-            <div style={{ position: 'relative' }}>
-              <input
-                type="text"
-                maxLength={4}
-                value={accessPin}
-                onChange={(e) => setAccessPin(e.target.value.replace(/\D/g, ''))}
-                placeholder="Bo'sh bo'lsa PIN so'ralmaydi"
-                style={{
-                  width: '100%',
-                  padding: '9px 12px 9px 34px',
-                  borderRadius: 10,
-                  border: '1px solid var(--border-strong)',
-                  fontSize: 13,
-                  fontWeight: 700,
-                  letterSpacing: '2px',
-                  background: 'var(--bg-elevated)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <Lock size={15} color="var(--text-muted)" style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }} />
-            </div>
-            <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)' }}>
-              Faqat PIN kodni bilgan o&apos;quvchilar testni boshlay oladi.
-            </p>
-          </div>
-
-          {/* Anti-cheat and Auto-archive checkboxes */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'center' }}>
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: strictAntiCheat || isStrictMode ? 'var(--danger-text)' : 'var(--text-primary)',
-                cursor: 'pointer',
-                padding: '8px 12px',
-                borderRadius: 10,
-                background: strictAntiCheat || isStrictMode ? 'var(--danger-bg)' : 'var(--bg-elevated)',
-                border: strictAntiCheat || isStrictMode ? '1px solid var(--danger-border)' : '1px solid var(--border-subtle)',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={strictAntiCheat || isStrictMode}
-                onChange={(e) => {
-                  setStrictAntiCheat(e.target.checked);
-                  setIsStrictMode(e.target.checked);
-                }}
-                style={{ accentColor: '#EF4444' }}
-              />
-              <ShieldAlert size={16} color={strictAntiCheat || isStrictMode ? '#EF4444' : 'var(--text-muted)'} />
-              <span>Strict Exam Mode & Anti-Cheat (3 marta vkladkadan chiqishda avto-yakunlash)</span>
-            </label>
-
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: autoArchive ? 'var(--warning-text)' : 'var(--text-primary)',
-                cursor: 'pointer',
-                padding: '8px 12px',
-                borderRadius: 10,
-                background: autoArchive ? 'var(--warning-bg)' : 'var(--bg-elevated)',
-                border: autoArchive ? '1px solid var(--warning-border)' : '1px solid var(--border-subtle)',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={autoArchive}
-                onChange={(e) => setAutoArchive(e.target.checked)}
-                style={{ accentColor: '#D97706' }}
-              />
-              <span>📦 Barcha o&apos;quvchilar topshirgach (yoki 24 soatdan so&apos;ng) avtomatik arxivlash</span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile Pane Switcher (< 960px) */}
-      <div className="smart-mobile-tabs">
-        <Tabs
-          value={mobilePane}
-          onChange={(next) => setMobilePane(next === 'preview' ? 'preview' : 'editor')}
-          items={[
-            { id: 'editor', label: '✏️ Matn muharriri' },
-            { id: 'preview', label: "👁️ Jonli ko'rish", count: questions.length },
-          ]}
-        />
-      </div>
-
-      {/* Main 2-Column Split: Paste Input (Left) vs Live Preview (Right) */}
-      <div className="smart-split">
-        {/* LEFT COLUMN: SMART PASTE INPUT */}
-        <div
-          className={`smart-split-pane ${mobilePane !== 'editor' ? 'is-hidden-mobile' : ''}`}
-          style={{
-            background: 'var(--bg-surface)',
-            borderRadius: 20,
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-sm)',
-            padding: 24,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BookOpen size={18} color="#D97706" />
-              <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>{t('x_smart_raw_text')}</strong>
-            </div>
-
-            {/* Quick Demo Fill Buttons */}
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('adabiyot');
-                  setTitle('8-sinf Adabiyot — 15 talik oraliq nazorat');
-                  setRawText(SAMPLE_15_LITERATURE);
-                }}
-                title="15 talik Adabiyot testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-strong)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
+            {accessType === 'STUDENTS_ONLY' && groups.length > 0 && (
+              <select
+                value={assignedGroupId}
+                onChange={(e) => setAssignedGroupId(e.target.value)}
+                aria-label={t('groups')}
+                style={{ maxWidth: 280 }}
               >
-                📋 15 talik Adabiyot
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('uzbek');
-                  setTitle('Ona tili — 10 talik grammatika testi');
-                  setRawText(SAMPLE_10_GRAMMAR);
-                }}
-                title="10 talik Grammatika testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-strong)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                📋 10 talik Grammatika
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('english');
-                  setTitle('English CBT Mock — 5 Questions');
-                  setRawText(SAMPLE_5_ENGLISH);
-                }}
-                title="5 talik Ingliz tili testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-strong)',
-                  color: 'var(--text-secondary)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                📋 English
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('biology');
-                  setTitle('Biologiya — 3 talik namunaviy test');
-                  setRawText(SAMPLE_BIO);
-                }}
-                title="Biologiya testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--success-bg)',
-                  border: '1px solid var(--success-border)',
-                  color: 'var(--success-text)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                🧬 Biologiya
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('chemistry');
-                  setTitle('Kimyo — 3 talik namunaviy test');
-                  setRawText(SAMPLE_CHEM);
-                }}
-                title="Kimyo testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--warning-bg)',
-                  border: '1px solid var(--warning-border)',
-                  color: 'var(--warning-text)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                🧪 Kimyo
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubject('law');
-                  setTitle('Huquqshunoslik — 3 talik namunaviy test');
-                  setRawText(SAMPLE_LAW);
-                }}
-                title="Huquq testini namuna sifatida yuklash"
-                style={{
-                  background: 'var(--info-bg)',
-                  border: '1px solid var(--info-border)',
-                  color: 'var(--info-text)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                ⚖️ Huquq
-              </button>
-              <button
-                type="button"
-                onClick={() => setRawText('')}
-                title="Tozalash"
-                style={{
-                  background: 'var(--danger-bg)',
-                  border: '1px solid var(--danger-border)',
-                  color: 'var(--danger-text)',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  padding: '4px 8px',
-                  cursor: 'pointer',
-                }}
-              >
-                <Trash2 size={12} />
-              </button>
-            </div>
-          </div>
-
-          <div
-            style={{
-              background: 'var(--warning-bg)',
-              border: '1px solid var(--warning-border)',
-              borderRadius: 12,
-              padding: '10px 14px',
-              fontSize: 12,
-              color: 'var(--warning-text)',
-              lineHeight: 1.5,
-              marginBottom: 14,
-            }}
-          >
-            <strong>💡 Format yo‘riqnomasi:</strong> Savol raqami (<code>1.</code>, <code>1)</code>), variantlar (<code>A)</code>, <code>B)</code> yoki <code>(A)</code>, <code>A.</code>). To‘g‘ri javobni variant oldiga <code>*</code> yoki <code>+</code> qo‘yib (masalan: <code>*A)</code>), yoki savol tagiga <code>Javob: B</code>, <code>Ans: C</code> deb yozing.
-          </div>
-
-            {/* Quick Question Type Templates & Science Symbol Toolbar */}
-            <div style={{ marginTop: 12, marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {/* Question Templates */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>{t('x_templates')}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextNum = questions.length + 1;
-                    insertAtCursor(`\n\n${nextNum}. Savol matni bu yerga yoziladi?\n*A) To'g'ri javob\nB) Noto'g'ri javob 1\nC) Noto'g'ri javob 2\nD) Noto'g'ri javob 3\nJavob: A`);
-                  }}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border-strong)',
-                    background: 'var(--bg-elevated)',
-                    color: 'var(--text-secondary)',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + Oddiy test (1–32)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextNum = questions.length + 1;
-                    insertAtCursor(`\n\n${nextNum}. Moslikni aniqlang:\n1. Modda A   a. Xususiyat 1\n2. Modda B   b. Xususiyat 2\n3. Modda C   c. Xususiyat 3\nA) 1-a, 2-b, 3-c\n*B) 1-b, 2-c, 3-a\nC) 1-c, 2-a, 3-b\nD) 1-a, 2-c, 3-b\nJavob: B`);
-                  }}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: 8,
-                    border: '1px solid var(--warning-border)',
-                    background: 'var(--warning-bg)',
-                    color: 'var(--warning-text)',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + Moslashtirish Matritsasi (33–35)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextNum = questions.length + 1;
-                    insertAtCursor(`\n\n${nextNum}. Masala matni bu yerga yoziladi:\na) birinchi qism hisobi (g)?\nJavob: 12.4\nb) ikkinchi qism hisobi (ml)?\nJavob: 5.8`);
-                  }}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: 8,
-                    border: '1px solid var(--success-border)',
-                    background: 'var(--success-bg)',
-                    color: 'var(--success-text)',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + 2 Qismli Ochiq Masala (36–45)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextNum = questions.length + 1;
-                    insertAtCursor(`\n\n${nextNum}. Bo'sh joyni to'ldiring: O'zbekiston poytaxti _____ shahri.\n*A) Toshkent\nB) Samarqand\nC) Buxoro\nD) Xiva\nJavob: A`);
-                  }}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: 8,
-                    border: '1px solid var(--info-border)',
-                    background: 'var(--info-bg)',
-                    color: 'var(--info-text)',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + Gap-Fill / Matnli savol
-                </button>
-              </div>
-
-              {/* Science & Math Symbol Toolbar */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', background: 'var(--bg-elevated)', padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginRight: 4 }}>
-                  ⚡️ Formulalar & Indekslar:
-                </span>
-                {['₂', '₃', '₄', '⁴', '⁺', '⁻', '²⁺', '³⁺', '²⁻', '→', '⇌', '√', '°C', 'Δ', '≈', '≠', 'π', 'α', 'β', '±', '¹', '²', '³', '⁵'].map((sym) => (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() => insertAtCursor(sym)}
-                    style={{
-                      padding: '4px 8px',
-                      borderRadius: 6,
-                      border: '1px solid var(--border-strong)',
-                      background: 'var(--bg-surface)',
-                      color: 'var(--text-primary)',
-                      fontSize: 13,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      minWidth: 28,
-                      textAlign: 'center',
-                    }}
-                    title={`"${sym}" belgisini kursor turgan joyga qo'yish`}
-                  >
-                    {sym}
-                  </button>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.student_count})
+                  </option>
                 ))}
-              </div>
+              </select>
+            )}
+
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label className="st-fast-paster__check">
+                <input type="checkbox" checked={strictAntiCheat} onChange={(e) => setStrictAntiCheat(e.target.checked)} />
+                <ShieldAlert size={14} /> <span>{t('fp_strict_mode', 'Strict Anti-Cheat')}</span>
+              </label>
+              <label className="st-fast-paster__check">
+                <input type="checkbox" checked={autoArchive} onChange={(e) => setAutoArchive(e.target.checked)} />
+                <span>{t('fp_auto_archive', 'Avto-arxivlash')}</span>
+              </label>
             </div>
-
-          <textarea
-            ref={textareaRef}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="Test matnini bu yerga tashlang (Ctrl+V)..."
-            rows={20}
-            style={{
-              width: '100%',
-              padding: 16,
-              borderRadius: 16,
-              border: '1.5px solid var(--border-strong)',
-              fontSize: 13.5,
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-elevated)',
-              lineHeight: 1.65,
-              resize: 'vertical',
-              outline: 'none',
-              transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.borderColor = '#D97706';
-              e.currentTarget.style.boxShadow = 'var(--focus-ring)';
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.borderColor = 'var(--border-strong)';
-              e.currentTarget.style.boxShadow = 'none';
-            }}
-          />
-        </div>
-
-        {/* RIGHT COLUMN: INTERACTIVE LIVE PREVIEW */}
-        <div
-          className={`smart-split-pane ${mobilePane !== 'preview' ? 'is-hidden-mobile' : ''}`}
-          style={{
-            background: 'var(--bg-surface)',
-            borderRadius: 20,
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-sm)',
-            padding: 24,
-          }}
-        >
-          {/* Header Stats & Publish Button */}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 12,
-              paddingBottom: 16,
-              borderBottom: '1px solid var(--border-subtle)',
-              marginBottom: 18,
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 10px',
-                    borderRadius: 20,
-                    background: questions.length > 0 ? 'var(--success-bg)' : 'var(--danger-bg)',
-                    color: questions.length > 0 ? 'var(--success-text)' : 'var(--danger-text)',
-                    fontSize: 12.5,
-                    fontWeight: 800,
-                  }}
-                >
-                  {questions.length > 0 ? `✅ ${questions.length} ta savol aniqlandi` : '❌ Savollar topilmadi'}
-                </span>
-                {unansweredCount > 0 && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '4px 10px',
-                      borderRadius: 20,
-                      background: 'var(--warning-bg)',
-                      color: 'var(--warning-text)',
-                      fontSize: 11.5,
-                      fontWeight: 800,
-                    }}
-                  >
-                    ⚠️ {unansweredCount} ta javobsiz
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Save & Publish Action */}
-            <button
-              type="button"
-              onClick={handlePublish}
-              disabled={busy || questions.length === 0}
-              style={{
-                background: questions.length === 0 ? 'var(--disabled-bg)' : 'var(--brand-primary)',
-                color: questions.length === 0 ? 'var(--disabled-text)' : '#FFFFFF',
-                fontWeight: 900,
-                fontSize: 14,
-                padding: '10px 22px',
-                borderRadius: 12,
-                border: 'none',
-                cursor: questions.length === 0 || busy ? 'not-allowed' : 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                boxShadow: questions.length > 0 ? '0 4px 14px rgba(217, 119, 6, 0.3)' : 'none',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {busy ? (
-                t('x_saving')
-              ) : (
-                <>
-                  <Zap size={16} />
-                  <span>{t('x_save_test_code')}</span>
-                </>
-              )}
-            </button>
           </div>
+        </section>
 
-          {/* Error Message */}
-          {errorMsg && (
-            <div
-              role="alert"
-              style={{
-                padding: '12px 16px',
-                borderRadius: 12,
-                background: 'var(--danger-bg)',
-                border: '1px solid var(--danger-border)',
-                color: 'var(--danger-text)',
-                fontSize: 13,
-                fontWeight: 600,
-                marginBottom: 16,
-              }}
-            >
-              {errorMsg}
+        {errorMsg && (
+          <div className="studio-alert is-bad" role="alert">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Split-Screen Teacher Fast Paster */}
+        <FastPasterWorkbench
+          subject={subject}
+          onSubjectChange={setSubject}
+          title={title}
+          timeLimitMinutes={timeLimit}
+          rawText={rawText}
+          onRawTextChange={setRawText}
+          answerKeyText={answerKeyText}
+          onAnswerKeyTextChange={setAnswerKeyText}
+          section={section}
+          onSectionChange={setSection}
+          disabled={busy !== null}
+          onPreviewChange={setPreview}
+          onConverterHandoff={(res) => navigate(`/teacher/studio/${res.test_id}/edit`)}
+          renderActions={({ blocks, hasIssues, hasConflicts }) => (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--neutral"
+                disabled={busy !== null || !blocks.length}
+                onClick={() => void openInStudioBuilder(blocks)}
+              >
+                <Layers size={15} /> {t('fp_open_smart_builder', 'Smart Builder 3.0 da tahrirlash')}
+              </button>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--emerald"
+                disabled={busy !== null || !blocks.length}
+                onClick={() => void handlePublish(blocks, hasIssues, hasConflicts)}
+              >
+                <Zap size={15} /> {busy === 'publish' ? t('x_saving') : t('x_save_test_code')}
+              </button>
             </div>
           )}
-
-          {/* Questions Scrollable List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxHeight: '650px', overflowY: 'auto', paddingRight: 6 }}>
-            {questions.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-                <HelpCircle size={40} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
-                <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>
-                  Chap tomonga test matnini tashlang yoki namunalardan birini tanlang.
-                </p>
-              </div>
-            ) : (
-              questions.map((q, qIdx) => {
-                const hasCorrect = Boolean(q.correctAnswer);
-                const isEditingThis = editingQIdx === qIdx;
-                return (
-                  <div
-                    key={q.order}
-                    style={{
-                      background: hasCorrect ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-                      borderRadius: 18,
-                      border: hasCorrect ? '1.5px solid var(--success-border)' : '1.5px solid var(--warning-border)',
-                      boxShadow: 'var(--shadow-sm)',
-                      padding: '18px 20px',
-                      position: 'relative',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    {/* Header */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span
-                          style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: '50%',
-                            background: 'var(--brand-primary)',
-                            color: '#FFFFFF',
-                            fontSize: 12,
-                            fontWeight: 800,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {q.order}
-                        </span>
-                        <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>
-                          Savol #{q.order}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        {!hasCorrect && (
-                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--warning-text)', background: 'var(--warning-bg)', padding: '2px 8px', borderRadius: 6 }}>
-                            Javob tanlanmagan
-                          </span>
-                        )}
-
-                        {/* Inline Edit Button */}
-                        <button
-                          type="button"
-                          onClick={() => setEditingQIdx(isEditingThis ? null : qIdx)}
-                          title="Savol matnini tahrirlash"
-                          style={{
-                            background: isEditingThis ? 'var(--bg-elevated)' : 'transparent',
-                            border: 'none',
-                            color: isEditingThis ? 'var(--text-primary)' : 'var(--text-muted)',
-                            borderRadius: 6,
-                            cursor: 'pointer',
-                            padding: '4px 6px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                          }}
-                        >
-                          <Edit3 size={14} />
-                          <span>{isEditingThis ? t('x_done') : t('x_edit')}</span>
-                        </button>
-
-                        {/* Delete Question Button */}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteQuestion(qIdx)}
-                          title={t('x_remove_question')}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--text-muted)',
-                            cursor: 'pointer',
-                            padding: 4,
-                          }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Question Text (or inline edit textarea) */}
-                    {isEditingThis ? (
-                      <div style={{ marginBottom: 14 }}>
-                        <textarea
-                          value={q.text}
-                          onChange={(e) => handleUpdateQuestionText(qIdx, e.target.value)}
-                          rows={3}
-                          style={{
-                            width: '100%',
-                            padding: '8px 12px',
-                            borderRadius: 10,
-                            border: '1.5px solid var(--brand-primary)',
-                            background: 'var(--bg-surface)',
-                            color: 'var(--text-primary)',
-                            fontSize: 13,
-                            fontWeight: 600,
-                            lineHeight: 1.5,
-                            fontFamily: 'inherit',
-                          }}
-                        />
-                      </div>
-                    ) : (
-                      <p
-                        onClick={() => setEditingQIdx(qIdx)}
-                        title="Matnni tahrirlash uchun bosing"
-                        style={{
-                          fontSize: 13.5,
-                          fontWeight: 600,
-                          color: 'var(--text-primary)',
-                          margin: '0 0 14px',
-                          lineHeight: 1.5,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {q.text}
-                      </p>
-                    )}
-
-                    {/* Options (Clickable to select correct answer) */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 8 }}>
-                      {q.choices.map((c) => {
-                        const isCorrect = q.correctAnswer === c.code;
-                        return (
-                          <button
-                            key={c.code}
-                            type="button"
-                            onClick={() => handleSelectChoice(qIdx, c.code)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 10,
-                              padding: '10px 12px',
-                              borderRadius: 10,
-                              border: isCorrect ? '1.5px solid var(--success-border)' : '1px solid var(--border-subtle)',
-                              background: isCorrect ? 'var(--success-bg)' : 'var(--bg-surface)',
-                              color: isCorrect ? 'var(--success-text)' : 'var(--text-primary)',
-                              cursor: 'pointer',
-                              textAlign: 'left',
-                              fontSize: 12.5,
-                              fontWeight: isCorrect ? 700 : 500,
-                              transition: 'all 0.12s ease',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: '50%',
-                                background: isCorrect ? '#10B981' : 'var(--bg-elevated)',
-                                color: isCorrect ? '#FFFFFF' : 'var(--text-secondary)',
-                                fontSize: 11,
-                                fontWeight: 800,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                              }}
-                            >
-                              {isCorrect ? '✓' : c.code}
-                            </span>
-                            <span style={{ flex: 1, wordBreak: 'break-word' }}>{c.text}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
+        />
       </div>
     </div>
   );

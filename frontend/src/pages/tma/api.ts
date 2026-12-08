@@ -5,6 +5,7 @@
  */
 import { api, apiErrorBody } from '../../lib/api';
 import type { StudentInsightsResponse } from '../../lib/api';
+import type { TmaAssignedItem } from '../../lib/assignmentHub';
 
 export interface TmaTestSummary {
   id: number;
@@ -14,6 +15,10 @@ export interface TmaTestSummary {
   time_limit_minutes: number;
   is_timed?: boolean;
   assessment_category?: string;
+  subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
+  scoring_mode?: string;
   audience_mode?: string;
   total_questions: number;
   difficulty: string;
@@ -42,13 +47,20 @@ export interface TmaTestStart {
   structured_exam?: boolean;
   result_id?: number | null;
   session_token?: string;
+  attempt_last_revision?: number;
+  confirmed_question_ids?: number[];
   test_title: string;
   test_description?: string;
+  subject?: string;
+  is_english?: boolean;
+  exam_type?: string;
   time_limit_minutes: number;
   is_timed?: boolean;
   total_questions: number;
   started_at?: string | null;
   remaining_seconds: number | null;
+  deadline?: string | null;
+  server_time?: string | null;
   questions: TmaQuestion[];
 }
 
@@ -67,14 +79,56 @@ export interface TmaSubmitResult {
   time_expired?: boolean;
 }
 
+export interface TmaAttemptQuestionDetail {
+  id?: number;
+  order?: number;
+  question_text: string;
+  is_correct: boolean;
+  is_unanswered?: boolean;
+  student_answer?: string;
+  correct_answer?: string;
+  explanation?: string;
+}
+
 export interface TmaAttemptResult extends TmaSubmitResult {
   test_title?: string;
   time_taken_seconds?: number;
+  subject?: string;
+  is_english?: boolean;
+  is_rash?: boolean;
+  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  grading_status?: string;
+  scoring_state?: string;
+  rash_assessment?: {
+    score?: number | string | null;
+    level?: string | null;
+    theta?: number | string | null;
+    person_se?: number | string | null;
+    scoring_state?: string | null;
+    scoring_tier?: string | null;
+    official_national_equivalence?: boolean | null;
+    objective_standardized?: number | string | null;
+    essay_standardized?: number | string | null;
+  } | null;
+  english_skills?: {
+    band_score?: string | number | null;
+    cefr_level?: string | null;
+    section_scores?: Record<string, unknown> | null;
+  } | null;
+  question_details?: TmaAttemptQuestionDetail[];
 }
 
 export interface TmaResultItem {
   id?: number;
+  attempt_id?: number | null;
+  subject?: string;
+  is_english?: boolean;
   is_rash?: boolean;
+  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  grading_status?: string;
+  scoring_state?: string;
+  rash_assessment?: TmaAttemptResult['rash_assessment'];
+  english_skills?: TmaAttemptResult['english_skills'];
   test_title: string;
   course_title?: string;
   percentage: number;
@@ -192,12 +246,31 @@ export function tmaErrorMessage(err: unknown, fallback: string): string {
 
 export const TmaApi = {
   profile: () => api<TmaProfile>('/tma/api/profile/'),
-  tests: () => api<{ tests: TmaTestSummary[] }>('/tma/api/tests/'),
-  results: () => api<{ results: TmaResultItem[] }>('/tma/api/results/'),
-  startTest: (testId: number) =>
-    api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, { method: 'POST', body: '{}' }),
+  tests: (subject?: string) =>
+    api<{ tests: TmaTestSummary[] }>(
+      `/tma/api/tests/${subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : ''}`,
+    ),
+  results: (subject?: string) =>
+    api<{ results: TmaResultItem[] }>(
+      `/tma/api/results/${subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : ''}`,
+    ),
+  startTest: (testId: number, opts?: { takeover?: boolean }) =>
+    api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, {
+      method: 'POST',
+      body: JSON.stringify(opts?.takeover ? { takeover: true } : {}),
+    }),
   saveAnswer: (testId: number, attempt: TmaTestStart, questionId: number, answer: TmaAnswerValue, revision: number) =>
-    api<{ saved: boolean; revision: number }>(`/tma/api/tests/${testId}/answer/`, {
+    api<{
+      saved: boolean;
+      confirmed?: boolean;
+      revision: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      acknowledged_at?: string;
+      server_time?: string;
+      remaining_seconds?: number | null;
+      deadline?: string | null;
+    }>(`/tma/api/tests/${testId}/answer/`, {
       method: 'POST',
       body: JSON.stringify({
         attempt_id: attempt.attempt_id,
@@ -207,11 +280,26 @@ export const TmaApi = {
         ...(Array.isArray(answer) ? { choice_ids: answer } : answer),
       }),
     }),
-  submitTest: (testId: number, attemptId: number, answers: Record<number, TmaAnswerValue>) =>
+  submitTest: (
+    testId: number,
+    attemptId: number,
+    answers: Record<number, TmaAnswerValue>,
+    opts?: { session_token?: string; idempotency_key?: string },
+  ) =>
     api<TmaSubmitResult>(`/tma/api/tests/${testId}/submit/`, {
       method: 'POST',
-      body: JSON.stringify({ attempt_id: attemptId, answers }),
+      headers: opts?.idempotency_key ? { 'Idempotency-Key': opts.idempotency_key } : undefined,
+      body: JSON.stringify({
+        attempt_id: attemptId,
+        answers,
+        ...(opts?.session_token ? { session_token: opts.session_token } : {}),
+        ...(opts?.idempotency_key ? { idempotency_key: opts.idempotency_key } : {}),
+      }),
     }),
+  assignedItems: (status = 'all') =>
+    api<{ results: TmaAssignedItem[]; count: number }>(
+      `/api/v1/school/student/homeworks/${status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
   attemptResult: (attemptId: number) =>
     api<TmaAttemptResult>(`/tma/api/attempts/${attemptId}/result/`),
   essayTopics: () => api<{ topics: TmaEssayTopic[] }>('/tma/api/essays/topics/'),

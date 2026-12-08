@@ -217,6 +217,7 @@ function AnimatedRoutes() {
             <Route path="/profile" element={<Profile />} />
             <Route path="/tests" element={<Tests />} />
             <Route path="/tests/create" element={<SmartTestCreate />} />
+            <Route path="/smart-test-create" element={<Navigate to="/tests/create" replace />} />
             {/* <Navigate to="/tests/:id"> does not interpolate params — it sent
                 users to the literal path "/tests/:id". Keep the real id. */}
             <Route path="/tests/run/:id" element={<TestDetailRedirect />} />

@@ -19,7 +19,7 @@ from apps.tests.ai_converter import (
     MAX_SCANNED_PAGES, MAX_UPLOAD_BYTES, ConverterError, convert_document_to_test_data,
     converter_capabilities, save_converted_test,
 )
-from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES, answer_key, combine_converted
+from apps.tests.converter_batch import MAX_KEY_BYTES, MAX_SOURCES, combine_converted
 from apps.tests.import_extract import ImportError_, MAX_PDF_PAGES
 from apps.tests.studio_service import StudioError
 
@@ -80,6 +80,27 @@ class AiConvertDocumentView(APIView):
             total += key_file.size
         if total > MAX_UPLOAD_BYTES or (key_file and key_file.size > MAX_KEY_BYTES):
             return Response({"code": "file_too_large"}, status=413)
+        allowed_subjects = {"uzbek", "english", "biology", "chemistry", "law"}
+        raw_subject = str(request.data.get("subject", "uzbek") or "").lower().strip()
+        subject = raw_subject if raw_subject in allowed_subjects else "uzbek"
+        mode = str(request.data.get("mode", "auto"))
+
+        from apps.tests.converter_batch import answer_key_detailed
+        from apps.tests.universal_import import validate_mode_for_sources
+
+        try:
+            validate_mode_for_sources(
+                mode,
+                [upload.name for upload in files],
+                has_text=bool(pasted.strip()),
+                key_filename=key_file.name if key_file else "",
+            )
+        except ImportError_ as exc:
+            return Response(
+                {"error": ConverterError.user_message, "code": exc.code, **exc.extra},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+
         allowed, limit = consume_feature_cap(request.user, "converter")
         if not allowed:
             return Response(
@@ -87,19 +108,15 @@ class AiConvertDocumentView(APIView):
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
-        allowed_subjects = {"uzbek", "english", "biology", "chemistry", "law"}
-        raw_subject = str(request.data.get("subject", "uzbek") or "").lower().strip()
-        subject = raw_subject if raw_subject in allowed_subjects else "uzbek"
-        mode = str(request.data.get("mode", "auto"))
         try:
-            key = answer_key(key_file.read(), key_file.name) if key_file else None
+            key_info = answer_key_detailed(key_file.read(), key_file.name) if key_file else None
             results = [convert_document_to_test_data(
                 file_bytes=upload.read(), filename=upload.name, content_type=upload.content_type,
                 subject=subject, mode=mode,
             ) for upload in files]
             if pasted.strip():
                 results.append(convert_document_to_test_data(text_bytes, "pasted-exam.txt", "text/plain", subject, mode=mode))
-            parsed_data = combine_converted(results, key=key) if len(results) > 1 or key else results[0]
+            parsed_data = combine_converted(results, key_info=key_info) if len(results) > 1 or key_info else results[0]
             record_ai_success("converter")
             return Response(
                 {"success": True, "data": parsed_data}, status=status.HTTP_200_OK

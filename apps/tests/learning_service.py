@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.results.models import Result
 from apps.tests.models import Choice, LearningGoal, Question, ReviewCard, StudentAnswer, Test, TestAttempt
-from apps.tests.rash_architecture import ENGLISH_EXAM_TYPES, assessment_subject, assessment_subject_filter
+from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter
 
 RELEASED = (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
 REVIEWABLE_TYPES = (
@@ -138,7 +138,7 @@ def learning_overview(student, subject: str) -> dict[str, Any]:
     topics = topic_stats(student, subject)
     weak = [t for t in topics if t["answered"] >= 3 and t["accuracy"] < 60][:5]
     review_cards = ReviewCard.objects.filter(assessment_subject_filter(subject, "question__test__"), student=student)
-    due = review_cards.filter(due_at__lte=now).count()
+    due = review_cards.filter(due_at__lte=now, is_resolved=False).count()
     difficulty = _next_difficulty(recent)
     recommendations: list[dict[str, Any]] = []
     if due:
@@ -177,51 +177,92 @@ def learning_overview(student, subject: str) -> dict[str, Any]:
 # Spaced repetition (Leitner)
 # ---------------------------------------------------------------------------
 def sync_review_cards(student, subject: str = "") -> int:
-    """Create cards for released mistakes that are not in the deck yet."""
-    wrong = released_answers(student, subject).filter(
-        is_correct=False, question__question_type__in=REVIEWABLE_TYPES,
-    ).values_list("question_id", "attempt__test__subject", "attempt__test__exam_type").distinct()[:500]
+    """Create cards for released mistakes across all 5 subjects without Uzbek-only assumptions."""
+    wrong = (
+        released_answers(student, subject)
+        .filter(is_correct=False, question__question_type__in=REVIEWABLE_TYPES)
+        .select_related("attempt__test")
+        .order_by("-answered_at")[:500]
+    )
     existing = set(ReviewCard.objects.filter(student=student).values_list("question_id", flat=True))
     now = timezone.now()
-    cards = [ReviewCard(student=student, question_id=qid, subject="english" if exam in ENGLISH_EXAM_TYPES else subj, due_at=now)
-             for qid, subj, exam in wrong if qid and qid not in existing]
+    seen_new: set[int] = set()
+    cards: list[ReviewCard] = []
+    for ans in wrong:
+        qid = ans.question_id
+        if not qid or qid in existing or qid in seen_new:
+            continue
+        seen_new.add(qid)
+        cards.append(
+            ReviewCard(
+                student=student,
+                question_id=qid,
+                subject=assessment_subject(ans.attempt.test),
+                due_at=now,
+            )
+        )
     ReviewCard.objects.bulk_create(cards, ignore_conflicts=True)
     return len(cards)
 
 
 def due_cards(student, subject: str = "", limit: int = 10) -> list[dict[str, Any]]:
-    qs = ReviewCard.objects.filter(student=student, due_at__lte=timezone.now()).select_related("question__test")
+    qs = ReviewCard.objects.filter(
+        student=student, due_at__lte=timezone.now(), is_resolved=False,
+    ).select_related("question__test", "question__section")
     if subject:
         qs = qs.filter(assessment_subject_filter(subject, "question__test__"))
     cards = list(qs.order_by("due_at", "box")[:limit])
     choices: dict[int, list[Choice]] = {}
-    for c in Choice.objects.filter(question_id__in=[card.question_id for card in cards]).order_by("position", "pk"):
-        choices.setdefault(c.question_id, []).append(c)
-    return [{
-        "id": card.pk, "box": card.box, "subject": assessment_subject(card.question.test),
-        "question": {
-            "text": card.question.text, "type": card.question.question_type,
-            "passage": (card.question.passage or "")[:1500],
-            "choices": [{"id": c.pk, "text": c.text} for c in choices.get(card.question_id, [])],
-        },
-    } for card in cards]
+    if cards:
+        for c in Choice.objects.filter(question_id__in=[card.question_id for card in cards]).order_by("position", "pk"):
+            choices.setdefault(c.question_id, []).append(c)
+    out = []
+    for card in cards:
+        card_subject = assessment_subject(card.question.test)
+        out.append({
+            "id": card.pk,
+            "question_id": card.question_id,
+            "box": card.box,
+            "subject": card_subject,
+            "topic": _topic_of(card.question, card_subject),
+            "question": {
+                "text": card.question.text,
+                "type": card.question.question_type,
+                "passage": (card.question.passage or "")[:1500],
+                "choices": [{"id": c.pk, "text": c.text} for c in choices.get(card.question_id, [])],
+            },
+        })
+    return out
 
 
-def _correct(question: Question, choice_ids: list[int], text: str) -> bool:
+def _correct(question: Question, choice_ids: list[int], text: str, *, subject: str = "") -> bool:
     keys = set(question.choices.filter(is_correct=True).values_list("pk", flat=True))
     if keys:
         return set(choice_ids) == keys
-    accepted = {k.strip().lower() for k in (question.correct_text or "").split("|") if k.strip()}
-    return bool(accepted) and text.strip().lower() in accepted
+    accepted_list = [k.strip() for k in (question.correct_text or "").split("|") if k.strip()]
+    if not accepted_list:
+        return False
+    subj = subject or (assessment_subject(question.test) if question.test_id else "uzbek")
+    if subj != "english":
+        from apps.tests.rash_subjects import check_subject_short_answer
+
+        return check_subject_short_answer(text, accepted_list, subject=subj)
+    accepted = {k.lower() for k in accepted_list}
+    return text.strip().lower() in accepted
 
 
 @transaction.atomic
 def answer_card(student, card_id: int, *, choice_ids: list[int] | None = None, text: str = "") -> dict[str, Any]:
-    card = ReviewCard.objects.select_for_update().select_related("question").get(pk=card_id, student=student)
+    card = (
+        ReviewCard.objects.select_for_update()
+        .select_related("question__test")
+        .get(pk=card_id, student=student)
+    )
     now = timezone.now()
     if card.due_at > now:
         raise ValueError("This card is not due yet.")
-    correct = _correct(card.question, [int(i) for i in (choice_ids or [])], text or "")
+    card_subject = assessment_subject(card.question.test) if card.question.test_id else (card.subject or "uzbek")
+    correct = _correct(card.question, [int(i) for i in (choice_ids or [])], text or "", subject=card_subject)
     card.reviews += 1
     card.last_reviewed_at = now
     if correct:
@@ -229,12 +270,15 @@ def answer_card(student, card_id: int, *, choice_ids: list[int] | None = None, t
     else:
         card.box = 1
         card.lapses += 1
+        card.is_resolved = False
+        card.resolved_at = None
     card.due_at = now + timedelta(days=INTERVALS[card.box])
-    card.save(update_fields=["box", "due_at", "reviews", "lapses", "last_reviewed_at"])
+    card.save(update_fields=["box", "due_at", "reviews", "lapses", "last_reviewed_at", "is_resolved", "resolved_at"])
     q = card.question
     return {
         "correct": correct,
         "box": card.box,
+        "subject": card_subject,
         "next_due": card.due_at,
         "correct_choice_ids": sorted(q.choices.filter(is_correct=True).values_list("pk", flat=True)),
         "correct_text": q.correct_text if not q.choices.exists() else "",

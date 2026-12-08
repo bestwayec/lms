@@ -24,7 +24,7 @@ from apps.tests.studio_service import import_test_file
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_SCANNED_PAGES = 8
 IMAGE_FORMATS = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
-DOCUMENT_FORMATS = {".pdf", ".docx", ".txt", ".csv", ".tsv", ".xlsx", ".json"}
+DOCUMENT_FORMATS = {".pdf", ".docx", ".pptx", ".txt", ".csv", ".tsv", ".xlsx", ".json"}
 CONVERTER_MODES = {"auto", "quick", "ocr", "vision"}
 VISION_FEATURE = "converter_vision"
 VISION_COOLDOWN_KEY = "converter:vision_cooldown"
@@ -63,9 +63,15 @@ def converter_capabilities() -> dict[str, Any]:
     }
 
 
-def _transcribe_pages(pages: list[bytes], *, provider=None) -> ocr.OCRResult:
+def _transcribe_pages(
+    pages: list[bytes],
+    *,
+    provider=None,
+    languages: tuple[str, ...] | None = None,
+) -> ocr.OCRResult:
     selected = converter_ocr_provider() if provider is None else provider
-    extract = partial(ocr.extract_text, pages, languages=(*ocr.DEFAULT_LANGUAGES, "en"), max_pages=MAX_SCANNED_PAGES)
+    langs = languages if languages is not None else (*ocr.DEFAULT_LANGUAGES, "en")
+    extract = partial(ocr.extract_text, pages, languages=langs, max_pages=MAX_SCANNED_PAGES)
     if selected != "openrouter_vision":
         return extract(provider=selected)
     try:
@@ -92,7 +98,13 @@ def _transcribe_pages(pages: list[bytes], *, provider=None) -> ocr.OCRResult:
         return extract(provider="tesseract")
 
 
-def _scan_pdf(data: bytes, indices: list[int], *, provider=None) -> list[str]:
+def _scan_pdf(
+    data: bytes,
+    indices: list[int],
+    *,
+    provider=None,
+    languages: tuple[str, ...] | None = None,
+) -> list[str]:
     if len(indices) > MAX_SCANNED_PAGES:
         raise ImportError_("too_many_scan_pages", limit=MAX_SCANNED_PAGES)
     selected = converter_ocr_provider() if provider is None else provider
@@ -120,7 +132,12 @@ def _scan_pdf(data: bytes, indices: list[int], *, provider=None) -> list[str]:
                 pages.append(result.stdout)
         except (OSError, subprocess.SubprocessError):
             raise ImportError_("scan_render_failed") from None
-    result = _transcribe_pages(pages) if provider is None else _transcribe_pages(pages, provider=provider)
+    kwargs: dict[str, Any] = {}
+    if provider is not None:
+        kwargs["provider"] = provider
+    if languages is not None:
+        kwargs["languages"] = languages
+    result = _transcribe_pages(pages, **kwargs)
     if len(indices) == 1:
         return [result.text]
     if len(result.pages) != len(indices) or any(not page.text.strip() for page in result.pages):
@@ -150,6 +167,8 @@ def _legacy_questions(blocks: list[dict]) -> list[dict]:
 def convert_document_to_test_data(
     file_bytes: bytes, filename: str, content_type: str, subject: str = "uzbek", *, mode="auto",
 ) -> dict[str, Any]:
+    from apps.tests.universal_import import ocr_languages_for_subject
+
     if mode not in CONVERTER_MODES:
         raise ImportError_("invalid_mode")
     suffix = Path(filename).suffix.lower()
@@ -159,35 +178,63 @@ def convert_document_to_test_data(
     if mode == "quick" and suffix in IMAGE_FORMATS:
         raise ImportError_("mode_requires_text")
     extracted = None
+    provider_used = ""
     if suffix in IMAGE_FORMATS:
-        detected_type = ocr.validate_image_bytes(file_bytes)
+        detected_type = ocr.validate_image_bytes(file_bytes, max_bytes=MAX_UPLOAD_BYTES)
         if detected_type != IMAGE_FORMATS[suffix]:
             raise ImportError_("extension_mismatch")
-        result = _transcribe_pages([file_bytes]) if provider is None else _transcribe_pages([file_bytes], provider=provider)
+        langs = ocr_languages_for_subject(subject)
+        kwargs: dict[str, Any] = {}
+        if provider is not None:
+            kwargs["provider"] = provider
+        if subject == "english":
+            kwargs["languages"] = langs
+        result = _transcribe_pages([file_bytes], **kwargs)
+        provider_used = getattr(result, "provider", "") or provider or ""
         extracted = Extracted(kind="image", text=result.text, warnings=[{"code": "ocr_review"}])
     elif suffix not in DOCUMENT_FORMATS:
         raise ImportError_("unsupported_format")
+    scan_cb = None
+    if mode != "quick":
+        scan_kwargs: dict[str, Any] = {}
+        if provider is not None:
+            scan_kwargs["provider"] = provider
+        if subject == "english":
+            scan_kwargs["languages"] = ocr_languages_for_subject(subject)
+        scan_cb = partial(_scan_pdf, **scan_kwargs) if scan_kwargs else _scan_pdf
     return assemble_conversion(
         file_bytes, filename, extracted=extracted, max_bytes=MAX_UPLOAD_BYTES,
-        scan_pages=None if mode == "quick" else (partial(_scan_pdf, provider=provider) if provider else _scan_pdf),
-        force_scan=provider is not None, layout=True, subject=subject, mode=mode,
+        scan_pages=scan_cb, force_scan=provider is not None, layout=True,
+        subject=subject, mode=mode, provider_used=provider_used,
     )
 
 
-def assemble_conversion(file_bytes, filename, *, subject, mode, **extract_options):
-    result = import_test_file(file_bytes, filename, **extract_options)
+def assemble_conversion(file_bytes, filename, *, subject, mode, provider_used: str = "", **extract_options):
+    result = import_test_file(file_bytes, filename, subject=subject, **extract_options)
     if result["source"]["kind"] == "pdf":
         from apps.tests.converter_diagrams import diagram_candidates
 
         candidates = diagram_candidates(file_bytes, result["blocks"])
         if candidates:
             result["source"]["diagrams"] = candidates
+    warnings = result.get("warnings") or []
+    ocr_used = bool(
+        mode in ("ocr", "vision")
+        or result["source"]["kind"] == "image"
+        or any(isinstance(w, dict) and w.get("code") == "ocr_review" for w in warnings)
+    )
+    ai_used = bool(mode == "vision" or provider_used == "openrouter_vision")
+    review_required = bool(ocr_used or ai_used or result.get("report", {}).get("missing_answers", 0) > 0)
     return {
         **result,
         "test_title": result.get("title") or Path(filename).stem[:200],
         "reading_passage": next((block["passage"] for block in result["blocks"] if block.get("passage")), ""),
         "subject": subject,
         "mode": mode,
+        "ocr_used": ocr_used,
+        "ai_used": ai_used,
+        "review_required": review_required,
+        "provider_used": provider_used,
         "questions": _legacy_questions(result["blocks"]),
     }
 
@@ -214,6 +261,25 @@ def save_converted_test(
     Ustoz tomonidan tahrirlangan va tasdiqlangan savollarni bazada Test, Question va Choice
     obyektlari sifatida saqlaydi hamda unikal #MOCK-... kodi bilan nashr etadi.
     """
+    save_as_draft = bool(payload.get("save_as_draft", False))
+    conversion_job_id = payload.get("conversion_job_id")
+    if conversion_job_id:
+        from apps.tests.models import ConversionJob
+        from apps.tests.universal_import import job_requires_ocr_review
+
+        job = ConversionJob.objects.filter(pk=conversion_job_id, owner=teacher).first()
+        if job is None:
+            raise ValueError("Konvertatsiya vazifasi topilmadi.")
+        confirmed = bool(payload.get("review_confirmed")) or bool((job.review_draft or {}).get("review_confirmed"))
+        if job_requires_ocr_review(job) and not save_as_draft and not confirmed:
+            raise ValueError("OCR/AI natijasini nashr qilishdan oldin tasdiqlang (review_confirmed=True).")
+    elif not save_as_draft and (
+        payload.get("ocr_used")
+        or payload.get("ai_used")
+        or payload.get("source_mode") in ("ocr", "vision")
+    ) and payload.get("review_confirmed") is not True:
+        raise ValueError("OCR/AI natijasini nashr qilishdan oldin tasdiqlang (review_confirmed=True).")
+
     title = str(payload.get("test_title") or payload.get("title") or "").strip() or "Yangi Test"
     raw_subject = str(payload.get("subject") or "uzbek").strip().lower()
     valid_subjects = {"biology", "chemistry", "law", "english", "uzbek"}
@@ -241,7 +307,7 @@ def save_converted_test(
     # Agar savollar massivi berilmagan bo'lsa, xom matn orqali parse qilish
     if not questions_data and payload.get("raw_text"):
         raw_text = str(payload["raw_text"]).encode()
-        parsed = import_test_file(raw_text, "pasted.txt")
+        parsed = import_test_file(raw_text, "pasted.txt", subject=norm_subject)
         questions_data = _legacy_questions(parsed["blocks"])
         if not reading_passage_text:
             reading_passage_text = next((block["passage"] for block in parsed["blocks"] if block.get("passage")), "")
@@ -321,8 +387,8 @@ def save_converted_test(
         time_limit_minutes=time_limit,
         pass_percentage=pass_percentage,
         is_strict_mode=strict_anti_cheat,
-        status=Test.Status.PUBLISHED,
-        is_active=True,
+        status=Test.Status.DRAFT if save_as_draft else Test.Status.PUBLISHED,
+        is_active=not save_as_draft,
         mock_code=mock_code,
         shuffle_choices=False,
     )

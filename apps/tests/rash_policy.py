@@ -22,6 +22,10 @@ DEFAULT_SCORING_POLICY = {
     "rubric_version": RUBRIC_VERSION,
     "rounding": "ROUND_HALF_UP",
     "decimal_places": 2,
+    "scale_mean": "50",
+    "scale_sd": "10",
+    "scale_min": "0",
+    "scale_max": "100",
     "levels": [[minimum, name] for minimum, name in LEVELS],
 }
 EXCEPTIONAL_ESSAY_DECISIONS = (
@@ -36,9 +40,33 @@ EXCEPTIONAL_ESSAY_DECISIONS = (
 )
 
 
+def _parse_scale_decimal(raw: object, default: str, name: str) -> Decimal:
+    value = default if raw is None else raw
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite number.")
+    try:
+        parsed = Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError(f"Invalid {name}: {raw!r}") from None
+    if not parsed.is_finite():
+        raise ValueError(f"{name} must be a finite number.")
+    return parsed
+
+
 def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
-    """Return validated, versioned scoring policy (thresholds + rounding) for a package."""
+    """Return validated, versioned scoring policy (scale, thresholds + rounding) for a package."""
     custom = snapshot if snapshot is not None else (getattr(package, "scoring_policy", None) or {})
+    scale_mean = _parse_scale_decimal(custom.get("scale_mean"), DEFAULT_SCORING_POLICY["scale_mean"], "scale_mean")
+    scale_sd = _parse_scale_decimal(custom.get("scale_sd"), DEFAULT_SCORING_POLICY["scale_sd"], "scale_sd")
+    scale_min = _parse_scale_decimal(custom.get("scale_min"), DEFAULT_SCORING_POLICY["scale_min"], "scale_min")
+    scale_max = _parse_scale_decimal(custom.get("scale_max"), DEFAULT_SCORING_POLICY["scale_max"], "scale_max")
+    if scale_sd <= 0:
+        raise ValueError("scale_sd must be strictly positive.")
+    if scale_min >= scale_max:
+        raise ValueError("scale_min must be strictly less than scale_max.")
+    if not scale_min <= scale_mean <= scale_max:
+        raise ValueError(f"scale_mean ({scale_mean}) must lie within [{scale_min}, {scale_max}].")
+
     raw_levels = custom.get("levels") or DEFAULT_SCORING_POLICY["levels"]
     levels: list[tuple[Decimal, str]] = []
     for entry in raw_levels:
@@ -47,11 +75,13 @@ def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
                 threshold = Decimal(str(entry[0]))
             except InvalidOperation:
                 raise ValueError(f"Invalid scoring threshold: {entry[0]!r}") from None
-            if not threshold.is_finite() or not 0 <= threshold <= 100:
-                raise ValueError(f"Scoring threshold out of range [0, 100]: {threshold}")
+            if not threshold.is_finite() or not scale_min <= threshold <= scale_max:
+                raise ValueError(f"Scoring threshold out of range [{scale_min}, {scale_max}]: {threshold}")
             levels.append((threshold, str(entry[1]).strip()[:12]))
     if not levels:
         levels = [(Decimal(str(m)), name) for m, name in LEVELS]
+        if any(not scale_min <= threshold <= scale_max for threshold, _ in levels):
+            raise ValueError(f"Scoring thresholds must lie within [{scale_min}, {scale_max}].")
     levels.sort(key=lambda pair: pair[0], reverse=True)
     try:
         decimal_places = int(custom.get("decimal_places", 2))
@@ -72,6 +102,10 @@ def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
         "rounding": rounding_name,
         "rounding_mode": ALLOWED_ROUNDING_MODES[rounding_name],
         "decimal_places": decimal_places,
+        "scale_mean": scale_mean,
+        "scale_sd": scale_sd,
+        "scale_min": scale_min,
+        "scale_max": scale_max,
         "levels": levels,
     }
 
@@ -79,6 +113,8 @@ def resolve_scoring_policy(package=None, *, snapshot=None) -> dict:
 def scoring_policy_snapshot(package) -> dict:
     policy = resolve_scoring_policy(package)
     policy.pop("rounding_mode")
+    for key in ("scale_mean", "scale_sd", "scale_min", "scale_max"):
+        policy[key] = str(policy[key])
     policy["levels"] = [[str(threshold), level] for threshold, level in policy["levels"]]
     return policy
 

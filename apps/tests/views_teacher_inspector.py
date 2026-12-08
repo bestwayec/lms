@@ -355,144 +355,177 @@ class TeacherUpdateAttemptScoreView(APIView):
         tags=["Teacher Analytics"],
     )
     def patch(self, request: Request, attempt_id: int, *args: Any, **kwargs: Any) -> Response:
-        try:
-            attempt = TestAttempt.objects.select_related("test", "student").get(id=attempt_id)
-        except TestAttempt.DoesNotExist:
-            return Response({"error": "Test urinishi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
+        from django.db import transaction
+        from django.utils import timezone as _tz
 
-        test = attempt.test
-        user = request.user
-
-        # Permission check: must be teacher or admin/staff; student cannot grade own attempt!
-        if attempt.student_id == user.id and not (user.is_superuser or is_platform_admin(user)):
-            return Response(
-                {"error": "O'quvchi o'z ballini tahrirlay olmaydi."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        if not _can_inspect_test_or_attempt(user, test, attempt) or (not user.is_superuser and getattr(user, "role", "") not in ("teacher", "admin", "center_admin")):
-            return Response(
-                {"error": "Ushbu urinish ballini tahrirlash uchun o'qituvchi yoki admin huquqi talab qilinadi."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        if hasattr(test, "rash_package"):
-            return Response({"code": "rash_revision_required"}, status=status.HTTP_409_CONFLICT)
+        from apps.results.models import Result, ResultSectionScore
+        from apps.tests.reconciliation import reconcile_academic_change
 
         data = request.data
         if not isinstance(data, dict):
             return Response({"error": "Noto'g'ri so'rov formati."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 1. Update TestAttempt fields
-        if "score" in data:
+        user = request.user
+        with transaction.atomic():
             try:
-                attempt.score = Decimal(str(data["score"]))
-            except Exception:
-                return Response({"error": "Noto'g'ri 'score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
+                attempt = (
+                    TestAttempt.objects.select_related("test", "student")
+                    .select_for_update(of=("self",))
+                    .get(id=attempt_id)
+                )
+            except TestAttempt.DoesNotExist:
+                return Response({"error": "Test urinishi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
-        if "raw_score" in data:
-            try:
-                attempt.raw_score = int(data["raw_score"])
-            except Exception:
-                return Response({"error": "Noto'g'ri 'raw_score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
+            test = attempt.test
 
-        # Max score calculation for percentage if needed
-        all_questions = test.questions.all()
-        total_q_count = all_questions.count()
-        max_possible_points = sum(q.points for q in all_questions) or (total_q_count if total_q_count > 0 else 100)
+            # Permission check: must be teacher or admin/staff; student cannot grade own attempt!
+            if attempt.student_id == user.id and not (user.is_superuser or is_platform_admin(user)):
+                return Response(
+                    {"error": "O'quvchi o'z ballini tahrirlay olmaydi."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
-        if "percentage" in data:
-            try:
-                pct = Decimal(str(data["percentage"]))
-                attempt.percentage = min(Decimal("100.00"), max(Decimal("0.00"), pct))
-            except Exception:
-                return Response({"error": "Noto'g'ri 'percentage' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
-        elif "score" in data and max_possible_points > 0:
-            pct = (Decimal(str(attempt.score)) / Decimal(str(max_possible_points))) * Decimal("100.0")
-            attempt.percentage = min(Decimal("100.00"), max(Decimal("0.00"), round(pct, 2)))
+            if not _can_inspect_test_or_attempt(user, test, attempt) or (
+                not user.is_superuser
+                and getattr(user, "role", "") not in ("teacher", "admin", "center_admin")
+            ):
+                return Response(
+                    {"error": "Ushbu urinish ballini tahrirlash uchun o'qituvchi yoki admin huquqi talab qilinadi."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if hasattr(test, "rash_package"):
+                return Response({"code": "rash_revision_required"}, status=status.HTTP_409_CONFLICT)
 
-        if "is_passed" in data:
-            attempt.is_passed = bool(data["is_passed"])
-        else:
-            attempt.is_passed = attempt.percentage >= Decimal(str(test.pass_percentage or 60))
+            if attempt.voided_at is not None or attempt.status == TestAttempt.Status.CANCELLED:
+                return Response(
+                    {"error": "Bekor qilingan urinish ballini tahrirlab bo'lmaydi.", "code": "attempt_voided"},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if attempt.status == TestAttempt.Status.IN_PROGRESS:
+                return Response(
+                    {"error": "Davom etayotgan urinish ballini tahrirlab bo'lmaydi.", "code": "attempt_in_progress"},
+                    status=status.HTTP_409_CONFLICT,
+                )
 
-        from apps.tests.rash_architecture import is_english_assessment
+            # 1. Update TestAttempt fields
+            if "score" in data:
+                try:
+                    attempt.score = Decimal(str(data["score"]))
+                except Exception:
+                    return Response({"error": "Noto'g'ri 'score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
 
-        english_assessment = is_english_assessment(attempt.test)
-        if "band_score" in data:
-            try:
-                attempt.band_score = Decimal(str(data["band_score"])) if data["band_score"] is not None else None
-            except Exception:
-                return Response({"error": "Noto'g'ri 'band_score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
-        elif english_assessment:
-            from apps.tests.score_converter import raw_to_ielts_band
-            raw_val = attempt.raw_score or int(attempt.score)
-            attempt.band_score = raw_to_ielts_band(raw_val, total_questions=total_q_count or 40)
+            if "raw_score" in data:
+                try:
+                    attempt.raw_score = int(data["raw_score"])
+                except Exception:
+                    return Response({"error": "Noto'g'ri 'raw_score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if "cefr_level" in data:
-            attempt.cefr_level = str(data["cefr_level"] or "")
-        elif english_assessment:
-            from apps.tests.score_converter import raw_to_cefr_multilevel
-            raw_val = attempt.raw_score or int(attempt.score)
-            cefr_val, _ = raw_to_cefr_multilevel(raw_val, max_score=total_q_count or 40)
-            if cefr_val:
-                attempt.cefr_level = cefr_val
+            # Max score calculation for percentage if needed
+            all_questions = test.questions.all()
+            total_q_count = all_questions.count()
+            max_possible_points = sum(q.points for q in all_questions) or (
+                total_q_count if total_q_count > 0 else 100
+            )
 
-        if "teacher_comment" in data:
-            attempt.teacher_comment = str(data["teacher_comment"]).strip()
+            if "percentage" in data:
+                try:
+                    pct = Decimal(str(data["percentage"]))
+                    attempt.percentage = min(Decimal("100.00"), max(Decimal("0.00"), pct))
+                except Exception:
+                    return Response({"error": "Noto'g'ri 'percentage' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
+            elif "score" in data and max_possible_points > 0:
+                pct = (Decimal(str(attempt.score)) / Decimal(str(max_possible_points))) * Decimal("100.0")
+                attempt.percentage = min(Decimal("100.00"), max(Decimal("0.00"), round(pct, 2)))
 
-        if "section_scores" in data and isinstance(data["section_scores"], dict):
-            attempt.section_scores = data["section_scores"]
+            if "is_passed" in data:
+                attempt.is_passed = bool(data["is_passed"])
+            else:
+                attempt.is_passed = attempt.percentage >= Decimal(str(test.pass_percentage or 60))
 
-        attempt.teacher_overridden = True
-        attempt.graded_by = user
-        if attempt.status == TestAttempt.Status.PENDING_GRADING:
-            from django.utils import timezone as _tz
+            from apps.tests.rash_architecture import is_english_assessment
 
-            attempt.status = TestAttempt.Status.COMPLETED
-            if attempt.completed_at is None:
-                attempt.completed_at = _tz.now()
-        attempt.save()
-
-        # 2. Synchronize Result & ResultSectionScore
-        from apps.results.models import Result, ResultSectionScore
-        result = Result.objects.filter(attempt=attempt).first()
-        if result:
-            result.score = attempt.score
-            result.percentage = attempt.percentage
-            result.is_passed = attempt.is_passed
-            result.grading_status = "graded"
-            result.save()
-
-            if isinstance(attempt.section_scores, dict):
-                for sec_key, sec_val in attempt.section_scores.items():
-                    sec_code = str(sec_key).upper()
-                    if isinstance(sec_val, dict):
-                        earned = Decimal(str(sec_val.get("earned", 0)))
-                        maximum = Decimal(str(sec_val.get("maximum", 0)))
-                        sec_name = sec_val.get("name", sec_code)
-                    else:
-                        earned = Decimal(str(sec_val))
-                        maximum = Decimal(str(sec_val))
-                        sec_name = sec_code
-                    ResultSectionScore.objects.update_or_create(
-                        result=result,
-                        section_code=sec_code,
-                        defaults={
-                            "earned": earned,
-                            "maximum": maximum,
-                            "section_name": sec_name,
-                        },
+            english_assessment = is_english_assessment(attempt.test)
+            if "band_score" in data:
+                try:
+                    attempt.band_score = (
+                        Decimal(str(data["band_score"])) if data["band_score"] is not None else None
                     )
+                except Exception:
+                    return Response({"error": "Noto'g'ri 'band_score' qiymati."}, status=status.HTTP_400_BAD_REQUEST)
+            elif english_assessment:
+                from apps.tests.score_converter import raw_to_ielts_band
 
-            # Invalidate diagnostics cache
-            from django.core.cache import cache
-            cache.delete(f"ai_tutor_diagnostics_r{result.id}")
+                raw_val = attempt.raw_score or int(attempt.score)
+                attempt.band_score = raw_to_ielts_band(raw_val, total_questions=total_q_count or 40)
+
+            if "cefr_level" in data:
+                attempt.cefr_level = str(data["cefr_level"] or "")
+            elif english_assessment:
+                from apps.tests.score_converter import raw_to_cefr_multilevel
+
+                raw_val = attempt.raw_score or int(attempt.score)
+                cefr_val, _ = raw_to_cefr_multilevel(raw_val, max_score=total_q_count or 40)
+                if cefr_val:
+                    attempt.cefr_level = cefr_val
+
+            if "teacher_comment" in data:
+                attempt.teacher_comment = str(data["teacher_comment"]).strip()
+
+            if "section_scores" in data and isinstance(data["section_scores"], dict):
+                attempt.section_scores = data["section_scores"]
+
+            attempt.teacher_overridden = True
+            attempt.graded_by = user
+            if attempt.status == TestAttempt.Status.PENDING_GRADING:
+                attempt.status = TestAttempt.Status.COMPLETED
+                if attempt.completed_at is None:
+                    attempt.completed_at = _tz.now()
+            attempt.save()
+
+            # 2. Synchronize Result & ResultSectionScore
+            result = Result.objects.select_for_update().filter(attempt=attempt).first()
+            if result:
+                result.score = attempt.score
+                result.percentage = attempt.percentage
+                result.is_passed = attempt.is_passed
+                result.grading_status = "graded"
+                result.save()
+
+                if isinstance(attempt.section_scores, dict):
+                    for sec_key, sec_val in attempt.section_scores.items():
+                        sec_code = str(sec_key).upper()
+                        if isinstance(sec_val, dict):
+                            earned = Decimal(str(sec_val.get("earned", 0)))
+                            maximum = Decimal(str(sec_val.get("maximum", 0)))
+                            sec_name = sec_val.get("name", sec_code)
+                        else:
+                            earned = Decimal(str(sec_val))
+                            maximum = Decimal(str(sec_val))
+                            sec_name = sec_code
+                        ResultSectionScore.objects.update_or_create(
+                            result=result,
+                            section_code=sec_code,
+                            defaults={
+                                "earned": earned,
+                                "maximum": maximum,
+                                "section_name": sec_name,
+                            },
+                        )
+
+            reconcile_academic_change(
+                attempt_ids=[attempt.pk],
+                test_ids=[attempt.test_id],
+                student_ids=[attempt.student_id],
+                actor=user,
+                reason="teacher_score_override",
+            )
 
         return Response(
             {
                 "success": True,
                 "message": "Urinish balli muvaffaqiyatli saqlandi.",
                 "attempt_id": attempt.id,
+                "status": attempt.status,
                 "score": float(attempt.score),
                 "raw_score": attempt.raw_score,
                 "percentage": float(attempt.percentage),

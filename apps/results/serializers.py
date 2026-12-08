@@ -20,6 +20,67 @@ from .models import Certificate, Result
 # ---------------------------------------------------------------------------
 
 
+def _result_english_skills(obj: Result) -> tuple[bool, dict[str, Any] | None]:
+    """Return (is_english, english_skills) using already-selected attempt fields."""
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if not is_english_assessment(obj.test):
+        return False, None
+    attempt = getattr(obj, "attempt", None)
+    return True, {
+        "band_score": str(attempt.band_score) if attempt and attempt.band_score is not None else None,
+        "cefr_level": (attempt.cefr_level or "") if attempt else "",
+        "section_scores": (attempt.section_scores or {}) if attempt else {},
+    }
+
+
+def _result_rash_payload(obj: Result) -> dict[str, Any] | None:
+    """Return Rasch revision summary for non-English Rasch-versioned results."""
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if is_english_assessment(obj.test) or not (obj.scoring_version or "").startswith("rash:"):
+        return None
+    from apps.tests.rash_results import assessment_payload
+
+    cache = getattr(obj, "_prefetched_objects_cache", {})
+    if "rash_revisions" in cache:
+        revs = list(cache["rash_revisions"])
+        rev = revs[0] if revs else None
+    else:
+        rev = obj.rash_revisions.first()
+    return assessment_payload(rev)
+
+
+def _result_scoring_metadata(obj: Result) -> tuple[str, bool]:
+    """Return canonical (scoring_state, official_national_equivalence) without triggering N+1."""
+    from apps.tests.rasch_core import SCORING_STATE_RAW, resolve_scoring_state
+    from apps.tests.rash_architecture import is_english_assessment
+
+    if is_english_assessment(obj.test):
+        return SCORING_STATE_RAW, False
+    if (obj.scoring_version or "").startswith("rash:"):
+        cache = getattr(obj, "_prefetched_objects_cache", {})
+        if "rash_revisions" in cache:
+            revs = list(cache["rash_revisions"])
+            rev = revs[0] if revs else None
+        else:
+            rev = obj.rash_revisions.first()
+        if rev is not None:
+            official = bool(rev.official_national_equivalence)
+            return (
+                resolve_scoring_state(
+                    scoring_tier=rev.scoring_tier,
+                    official_national_equivalence=official,
+                ),
+                official,
+            )
+    has_rasch_score = bool(obj.max_rasch_score and obj.max_rasch_score > 0)
+    return (
+        resolve_scoring_state(rasch_mode=obj.rasch_mode, has_rasch_score=has_rasch_score),
+        False,
+    )
+
+
 class ResultListSerializer(serializers.ModelSerializer):
     """
     Natija list serializer — tez yuklash uchun lightweight.
@@ -37,6 +98,11 @@ class ResultListSerializer(serializers.ModelSerializer):
     certificate_status = serializers.SerializerMethodField()
     bmb_grade = serializers.CharField(read_only=True)
     bmb_info = serializers.DictField(read_only=True)
+    scoring_state = serializers.SerializerMethodField()
+    official_national_equivalence = serializers.SerializerMethodField()
+    is_english = serializers.SerializerMethodField()
+    english_skills = serializers.SerializerMethodField()
+    rash_assessment = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -47,6 +113,8 @@ class ResultListSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "is_english",
+            "english_skills",
             "course",
             "course_title",
             "student_name",
@@ -58,6 +126,8 @@ class ResultListSerializer(serializers.ModelSerializer):
             "calculated_at",
             "grading_status",
             "scoring_version",
+            "scoring_state",
+            "official_national_equivalence",
             "certificate_status",
             "bmb_grade",
             "bmb_info",
@@ -67,7 +137,23 @@ class ResultListSerializer(serializers.ModelSerializer):
             "rasch_mode",
             "rasch_grade_label",
             "rasch_explanation",
+            "rash_assessment",
         ]
+
+    def get_is_english(self, obj: Result) -> bool:
+        return _result_english_skills(obj)[0]
+
+    def get_english_skills(self, obj: Result) -> dict[str, Any] | None:
+        return _result_english_skills(obj)[1]
+
+    def get_rash_assessment(self, obj: Result) -> dict[str, Any] | None:
+        return _result_rash_payload(obj)
+
+    def get_scoring_state(self, obj: Result) -> str:
+        return _result_scoring_metadata(obj)[0]
+
+    def get_official_national_equivalence(self, obj: Result) -> bool:
+        return _result_scoring_metadata(obj)[1]
 
     def get_certificate_status(self, obj: Result) -> str:
         from apps.certificates.services.generation import (
@@ -120,6 +206,10 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     subject_analysis = serializers.SerializerMethodField()
     branch_info = serializers.SerializerMethodField()
     share_data = serializers.SerializerMethodField()
+    scoring_state = serializers.SerializerMethodField()
+    official_national_equivalence = serializers.SerializerMethodField()
+    is_english = serializers.SerializerMethodField()
+    english_skills = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -133,6 +223,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "is_english",
+            "english_skills",
             "cefr_summary",
             "trial_part",
             "course",
@@ -151,6 +243,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "objective_score",
             "writing_score",
             "scoring_version",
+            "scoring_state",
+            "official_national_equivalence",
             "rubric_version",
             "question_details",
             "section_scores",
@@ -168,12 +262,20 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
 
-    def get_rash_assessment(self, obj: Result):
-        if not obj.scoring_version.startswith("rash:"):
-            return None
-        from apps.tests.rash_results import assessment_payload
+    def get_is_english(self, obj: Result) -> bool:
+        return _result_english_skills(obj)[0]
 
-        return assessment_payload(obj.rash_revisions.first())
+    def get_english_skills(self, obj: Result) -> dict[str, Any] | None:
+        return _result_english_skills(obj)[1]
+
+    def get_scoring_state(self, obj: Result) -> str:
+        return _result_scoring_metadata(obj)[0]
+
+    def get_official_national_equivalence(self, obj: Result) -> bool:
+        return _result_scoring_metadata(obj)[1]
+
+    def get_rash_assessment(self, obj: Result):
+        return _result_rash_payload(obj)
 
     def get_section_scores(self, obj: Result) -> list[dict[str, Any]]:
         """Bo'lim kesimidagi ballar (obyektiv + yozma)."""
@@ -450,18 +552,45 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             )
             earned_points = 0.0
             qmax = float(q.points or 1.0)
+            award = (getattr(obj.attempt, "objective_awards", None) or {}).get(str(q.id)) if obj.attempt_id else None
             if not reveal_answers:
                 pass  # partial credit would reveal correctness while answers are withheld
+            elif isinstance(award, (list, tuple)) and len(award) >= 1:
+                try:
+                    earned_points = float(award[0])
+                except (TypeError, ValueError):
+                    earned_points = qmax if is_correct else 0.0
             elif is_correct:
                 earned_points = qmax
             elif q.question_type == "dual_open_calc" and student_text_answer:
                 corr_parts = [p.strip() for p in (q.correct_text or "").split("|", 1)]
                 stud_parts = [p.strip() for p in student_text_answer.split("|", 1)]
-                a_ok = bool(len(stud_parts) > 0 and len(corr_parts) > 0 and stud_parts[0].replace(",", ".").lower() == corr_parts[0].replace(",", ".").lower())
-                b_ok = bool(len(stud_parts) > 1 and len(corr_parts) > 1 and stud_parts[1].replace(",", ".").lower() == corr_parts[1].replace(",", ".").lower())
-                if a_ok:
+                subj = (getattr(obj.test, "subject", "") or "").strip().lower()
+                from apps.tests.rash_architecture import is_english_assessment
+
+                use_subj_eval = not is_english_assessment(obj.test) and subj in ("chemistry", "biology", "law")
+                tol_raw = (q.config or {}).get("numeric_tolerance")
+                try:
+                    tol_val = float(tol_raw) if tol_raw is not None and tol_raw != "" else None
+                except (TypeError, ValueError):
+                    tol_val = None
+
+                def _part_ok(part_idx: int) -> bool:
+                    if len(stud_parts) <= part_idx or len(corr_parts) <= part_idx:
+                        return False
+                    s_part, c_part = stud_parts[part_idx], corr_parts[part_idx]
+                    if use_subj_eval:
+                        from apps.tests.rash_subjects import check_subject_short_answer
+
+                        opts = [opt.strip() for opt in c_part.split(";") if opt.strip()]
+                        return check_subject_short_answer(
+                            s_part, opts, subject=subj, numeric_tolerance=tol_val,
+                        )
+                    return s_part.replace(",", ".").lower() == c_part.replace(",", ".").lower()
+
+                if _part_ok(0):
                     earned_points += qmax / 2.0
-                if b_ok:
+                if _part_ok(1):
                     earned_points += qmax / 2.0
             elif q.question_type == "matching_matrix" and student_text_answer:
                 corr_items = [it.strip().lower() for it in (q.correct_text or "").replace("|", ",").split(",") if it.strip()]

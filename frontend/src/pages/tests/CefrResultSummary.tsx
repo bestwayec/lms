@@ -37,7 +37,7 @@ export default function CefrResultSummary({ data, showEstimateNotice = false }: 
 
   return (
     <div className="card cefr-result">
-      {showEstimateNotice && <p className="cefr-result-note">{t('cefr_result_estimate_note')}</p>}
+      {showEstimateNotice && <p className="cefr-result-note">{t('en_card_estimate_note')}</p>}
 
       <div className="table-wrap">
         <table className="data">

@@ -171,7 +171,11 @@ def group_content_view(request, group_id: int):
                 "due_date", "start_date", "status",
             )[:100]
         ],
-        "assignments": list(assignments.order_by("-due_date", "-pk").values("id", "title", "due_date", "status")[:100]),
+        "assignments": list(
+            assignments.order_by("-due_date", "-pk").values(
+                "id", "title", "due_date", "status", "test_id", "essay_topic_id", "content_type",
+            )[:100]
+        ),
     })
 
 

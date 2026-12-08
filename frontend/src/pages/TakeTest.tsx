@@ -51,6 +51,17 @@ import {
   saveAnswerOffline,
   syncOfflineBatch,
 } from '../utils/offlineExam';
+import {
+  classifyReliabilityError,
+  computeServerRemainingSeconds,
+  createInitialSyncTracker,
+  markQuestionPending,
+  reconcileServerAck,
+  resolveCbtSubjectMeta,
+  summarizeSubmitState,
+  type CbtSyncTracker,
+  type ServerAckPayload,
+} from '../lib/cbtReliability';
 
 interface Choice {
   id: number;
@@ -79,6 +90,7 @@ interface PassageDef {
   source?: string;
   order: number;
   audio_url?: string;
+  audio_play_limit?: number | null;
 }
 
 interface SectionDef {
@@ -146,7 +158,14 @@ interface AttemptDetail {
   section_progress?: SectionProgressDef[];
   subject?: string;
   exam_type?: string;
+  is_english?: boolean;
   audio_url?: string;
+  audio_play_limit?: number | null;
+  session_token?: string;
+  attempt_last_revision?: number;
+  confirmed_question_ids?: number[];
+  deadline?: string | null;
+  server_time?: string | null;
   is_strict_mode?: boolean;
   violation_count?: number;
   cheating_detected?: boolean;
@@ -347,6 +366,17 @@ export default function TakeTest() {
   const [isMobile, setIsMobile] = useState<boolean>(
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
+  const [mobilePassageOpen, setMobilePassageOpen] = useState(false);
+
+  // Phase 2C/4C Reliability: session_token lease, server ACK vs pending tracker, 408 expiry, 409 takeover
+  const sessionTokenRef = useRef<string>(
+    typeof window !== 'undefined' ? localStorage.getItem(`cbt_session_token_${attemptId}`) || '' : ''
+  );
+  const [syncTracker, setSyncTracker] = useState<CbtSyncTracker>(() => createInitialSyncTracker());
+  const [takeoverModalOpen, setTakeoverModalOpen] = useState(false);
+  const [takeoverBusy, setTakeoverBusy] = useState(false);
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
+  const expiryRedirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Strict Exam Mode (Anti-Cheat)
   const [violationCount, setViolationCount] = useState<number>(0);
@@ -369,6 +399,35 @@ export default function TakeTest() {
     };
   }, []);
 
+  const handleReliabilityFailure = useCallback(
+    (errObj: unknown): boolean => {
+      const info = classifyReliabilityError(errObj);
+      if (info.kind === 'expired' || info.kind === 'closed') {
+        submittedRef.current = true;
+        setSyncTracker((prev) => ({ ...prev, state: 'expired' }));
+        setExpiredNotice(t('cbt_expired_notice'));
+        if (expiryRedirectTimerRef.current) clearTimeout(expiryRedirectTimerRef.current);
+        expiryRedirectTimerRef.current = setTimeout(() => {
+          navigate(info.redirectPath || '/results', { replace: true });
+        }, 1200);
+        return true;
+      }
+      if (info.kind === 'session_taken_over') {
+        setSyncTracker((prev) => ({ ...prev, state: 'conflict' }));
+        setTakeoverModalOpen(true);
+        return true;
+      }
+      return false;
+    },
+    [navigate, t],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (expiryRedirectTimerRef.current) clearTimeout(expiryRedirectTimerRef.current);
+    };
+  }, []);
+
   const load = useCallback(async () => {
     setLoadError(null);
     let lastErr: unknown = null;
@@ -379,7 +438,16 @@ export default function TakeTest() {
         const a = (await TestsApi.attempt(attemptId)) as unknown as AttemptDetail;
         setAttempt(a);
         void cacheExamData(attemptId, a);
-        setRemaining(a.remaining_seconds);
+        if (a.session_token) {
+          sessionTokenRef.current = a.session_token;
+          try {
+            localStorage.setItem(`cbt_session_token_${attemptId}`, a.session_token);
+          } catch {
+            /* ignore */
+          }
+        }
+        const serverRem = computeServerRemainingSeconds(a);
+        setRemaining(serverRem !== null ? serverRem : a.remaining_seconds);
         if (typeof a.violation_count === 'number') {
           setViolationCount(a.violation_count);
         }
@@ -387,6 +455,31 @@ export default function TakeTest() {
           setCheatedModalOpen(true);
         }
         const draft = loadDraft(attemptId);
+        const serverConfirmed: number[] = Array.isArray(a.confirmed_question_ids)
+          ? a.confirmed_question_ids
+          : (a.questions ?? [])
+              .filter(
+                (q) =>
+                  (q.selected_choice_ids ?? []).length > 0 ||
+                  Boolean(q.text_answer) ||
+                  Object.keys(q.gap_answers ?? {}).length > 0 ||
+                  Object.keys(q.matching ?? {}).length > 0 ||
+                  Boolean(q.written_text),
+              )
+              .map((q) => q.id);
+        const draftPendingIds: number[] = [];
+        for (const q of a.questions ?? []) {
+          if (draft[q.id] && !serverConfirmed.includes(q.id)) {
+            draftPendingIds.push(q.id);
+          }
+        }
+        setSyncTracker(
+          createInitialSyncTracker(
+            serverConfirmed,
+            draftPendingIds,
+            a.attempt_last_revision ?? 0,
+          ),
+        );
         setAnswers((prev) => {
           if (Object.keys(prev).length > 0) return prev;
           const init: Answers = {};
@@ -475,13 +568,16 @@ export default function TakeTest() {
     [attemptId, flagged],
   );
 
-  const toggleFlag = (qId: number) => {
-    setFlagged((prev) => {
-      const next = { ...prev, [qId]: !prev[qId] };
-      persist(answers, next);
-      return next;
-    });
-  };
+  const toggleFlag = useCallback(
+    (qId: number) => {
+      setFlagged((prev) => {
+        const next = { ...prev, [qId]: !prev[qId] };
+        persist(answers, next);
+        return next;
+      });
+    },
+    [answers, persist],
+  );
 
   // Countdown — backend auto-timeouts on expiry (AttemptDetailView +
   // SaveAnswerService), so at zero we auto-submit once.
@@ -526,7 +622,11 @@ export default function TakeTest() {
             });
           }
         }
-        const out = (await TestsApi.submit(attemptId)) as unknown as {
+        const out = (await TestsApi.submit(
+          attemptId,
+          undefined,
+          sessionTokenRef.current || undefined,
+        )) as unknown as {
           result?: SubmitResult;
         } & SubmitResult;
         const r: SubmitResult = (out.result ?? out) as SubmitResult;
@@ -563,6 +663,10 @@ export default function TakeTest() {
           }
         }
       } catch (e) {
+        if (handleReliabilityFailure(e)) {
+          setSubmitting(false);
+          return;
+        }
         submittedRef.current = false;
         setErr(
           (e instanceof Error ? e.message : t('err_retry_js')) +
@@ -571,7 +675,7 @@ export default function TakeTest() {
         setSubmitting(false);
       }
     },
-    [attempt, answers, saved, failed, attemptId, submitting, t],
+    [attempt, answers, saved, failed, attemptId, submitting, t, handleReliabilityFailure],
   );
 
   // Record visibility changes in strict mode for review without changing the exam state.
@@ -618,7 +722,8 @@ export default function TakeTest() {
         return;
       }
 
-      // Persist offline to IndexedDB immediately
+      // Mark locally pending before server ACK and persist offline to IndexedDB immediately
+      setSyncTracker((prev) => markQuestionPending(prev, q.id));
       void saveAnswerOffline(attemptId, q.id, {
         choice_ids: cur.choices,
         text_answer: cur.text,
@@ -643,24 +748,30 @@ export default function TakeTest() {
               gap_answers: cur.gaps,
               matching: cur.matching,
               written_text: q.question_type === 'written' ? cur.written : undefined,
+              ...(sessionTokenRef.current ? { session_token: sessionTokenRef.current } : {}),
             };
-            const res = (await TestsApi.saveAnswer(attemptId, payload)) as unknown as {
-              remaining_seconds?: number | null;
-            };
+            const res = (await TestsApi.saveAnswer(attemptId, payload)) as unknown as ServerAckPayload;
             acknowledgedAnswers.current[q.id] = cur;
             setSaved((s) => ({ ...s, [q.id]: true }));
+            setSyncTracker((prev) => reconcileServerAck(prev, res, [q.id]));
             setFailed((f) => {
               if (!(q.id in f)) return f;
               const next = { ...f };
               delete next[q.id];
               return next;
             });
-            if (typeof res?.remaining_seconds === 'number') {
-              setRemaining(res.remaining_seconds);
+            const serverRem = computeServerRemainingSeconds(res || {});
+            if (serverRem !== null) {
+              setRemaining(serverRem);
             }
             return; // Success!
           } catch (e) {
             lastErr = e;
+            const info = classifyReliabilityError(e);
+            if (info.kind === 'expired' || info.kind === 'closed' || info.kind === 'session_taken_over') {
+              handleReliabilityFailure(e);
+              return;
+            }
             if (attemptNum < 3) {
               await new Promise((resolve) => setTimeout(resolve, attemptNum * 350));
             }
@@ -676,7 +787,7 @@ export default function TakeTest() {
       saveTail.current = request;
       await request;
     },
-    [answers, attempt, attemptId, t],
+    [answers, attempt, attemptId, t, handleReliabilityFailure],
   );
 
   const saveDebounced = useCallback(
@@ -731,6 +842,12 @@ export default function TakeTest() {
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         setCurrentQIndex((idx) => Math.min(attempt.questions.length - 1, idx + 1));
+      } else if (e.key === 'f' || e.key === 'F') {
+        const q = attempt.questions[currentQIndex];
+        if (q) {
+          e.preventDefault();
+          toggleFlag(q.id);
+        }
       } else if (['1', '2', '3', '4', '5', 'a', 'b', 'c', 'd', 'e', 'A', 'B', 'C', 'D', 'E'].includes(e.key)) {
         const q = attempt.questions[currentQIndex];
         if (q && (q.question_type === 'single' || q.question_type === 'multiple')) {
@@ -752,7 +869,7 @@ export default function TakeTest() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [singleMode, attempt, currentQIndex, submitting, confirmOpen, result, pick]);
+  }, [singleMode, attempt, currentQIndex, submitting, confirmOpen, result, pick, toggleFlag]);
 
   const editText = (q: Question, text: string) => {
     const cur = answers[q.id] ?? emptyEntry();
@@ -830,28 +947,131 @@ export default function TakeTest() {
     const goOnline = () => {
       setOffline(false);
       const token = getTokens().access || undefined;
-      syncOfflineBatch(attemptId, token).then((res) => {
-        if (res.syncedCount > 0) {
+      setSyncTracker((prev) => ({ ...prev, state: prev.pendingIds.length ? 'syncing' : prev.state }));
+      syncOfflineBatch(attemptId, token, sessionTokenRef.current || undefined).then((res) => {
+        if (res.status === 408 || res.status === 409) {
+          handleReliabilityFailure({ status: res.status, code: res.errorCode, ...(res.ack || {}) });
+          return;
+        }
+        if (res.success && res.syncedCount > 0) {
+          setSyncTracker((prev) =>
+            reconcileServerAck(prev, (res.ack || { confirmed: true }) as ServerAckPayload, res.syncedQuestionIds),
+          );
+          for (const qid of res.syncedQuestionIds) {
+            setSaved((s) => ({ ...s, [qid]: true }));
+          }
           setJustSynced(true);
           setTimeout(() => setJustSynced(false), 5000);
         }
       });
       void retryRef.current();
     };
-    const goOffline = () => setOffline(true);
+    const goOffline = () => {
+      setOffline(true);
+      setSyncTracker((prev) => ({ ...prev, state: 'offline' }));
+    };
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
     };
-  }, [attemptId]);
+  }, [attemptId, handleReliabilityFailure]);
 
   // A reload or an accidental back/close asks first; answers are already saved on the server.
   const inProgress =
     !!attempt &&
     !result &&
     !['completed', 'timeout', 'cancelled', 'pending_grading'].includes(attempt.status);
+
+  // Server-authoritative Heartbeat (25s interval + tab focus) for clock sync & session lease validation
+  useEffect(() => {
+    if (!inProgress || takeoverModalOpen || expiredNotice) return;
+    let active = true;
+    const ping = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const hb = await TestsApi.heartbeat(attemptId, {
+          session_token: sessionTokenRef.current || undefined,
+          channel: 'web',
+        });
+        if (!active) return;
+        const serverRem = computeServerRemainingSeconds(hb);
+        if (serverRem !== null) {
+          setRemaining(serverRem);
+        }
+        if (Array.isArray(hb.confirmed_question_ids) || typeof hb.attempt_last_revision === 'number') {
+          setSyncTracker((prev) =>
+            reconcileServerAck(
+              prev,
+              {
+                confirmed: true,
+                confirmed_question_ids: hb.confirmed_question_ids,
+                attempt_last_revision: hb.attempt_last_revision,
+                server_time: hb.server_time,
+              },
+              hb.confirmed_question_ids || [],
+            ),
+          );
+        }
+      } catch (e) {
+        if (!active) return;
+        handleReliabilityFailure(e);
+      }
+    };
+    const timerId = setInterval(() => {
+      void ping();
+    }, 25000);
+    const onFocus = () => {
+      if (!document.hidden) void ping();
+    };
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      clearInterval(timerId);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [inProgress, takeoverModalOpen, expiredNotice, attemptId, handleReliabilityFailure]);
+
+  const handleTakeoverSession = async () => {
+    setTakeoverBusy(true);
+    try {
+      const res = await TestsApi.takeoverSession(attemptId, 'web');
+      sessionTokenRef.current = res.session_token;
+      try {
+        localStorage.setItem(`cbt_session_token_${attemptId}`, res.session_token);
+      } catch {
+        /* ignore */
+      }
+      const serverRem = computeServerRemainingSeconds(res);
+      if (serverRem !== null) setRemaining(serverRem);
+      setSyncTracker((prev) =>
+        reconcileServerAck(
+          { ...prev, state: prev.pendingIds.length ? 'pending' : 'confirmed' },
+          {
+            confirmed: true,
+            confirmed_question_ids: res.confirmed_question_ids,
+            attempt_last_revision: res.attempt_last_revision ?? res.last_revision,
+            server_time: res.server_time,
+          },
+          res.confirmed_question_ids || [],
+        ),
+      );
+      setTakeoverModalOpen(false);
+      // Replay any locally queued offline answers under the new session_token
+      const token = getTokens().access || undefined;
+      const batchRes = await syncOfflineBatch(attemptId, token, res.session_token);
+      if (batchRes.success && batchRes.syncedCount > 0) {
+        setSyncTracker((prev) =>
+          reconcileServerAck(prev, (batchRes.ack || { confirmed: true }) as ServerAckPayload, batchRes.syncedQuestionIds),
+        );
+      }
+    } catch (e) {
+      handleReliabilityFailure(e);
+    } finally {
+      setTakeoverBusy(false);
+    }
+  };
   useEffect(() => {
     if (!inProgress) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -922,13 +1142,27 @@ export default function TakeTest() {
     attempt.status === 'pending_grading';
 
   const tools = examToolPolicy(attempt.subject, attempt.exam_type);
-  const answeredCount = attempt.questions.filter((q) => {
-    const a = answers[q.id];
-    if (!a) return false;
-    return entryHasContent(q, a);
-  }).length;
-  const unanswered = attempt.questions.length - answeredCount;
-  const flaggedCount = Object.values(flagged).filter(Boolean).length;
+  const subjectMeta = resolveCbtSubjectMeta(attempt);
+  const answeredSet = new Set<number>(
+    attempt.questions.filter((q) => {
+      const a = answers[q.id];
+      return Boolean(a && entryHasContent(q, a));
+    }).map((q) => q.id),
+  );
+  const flaggedSet = new Set<number>(
+    Object.entries(flagged)
+      .filter(([, v]) => Boolean(v))
+      .map(([k]) => Number(k)),
+  );
+  const submitSummary = summarizeSubmitState(
+    attempt.questions.map((q) => q.id),
+    answeredSet,
+    flaggedSet,
+    syncTracker,
+  );
+  const answeredCount = submitSummary.answered;
+  const unanswered = submitSummary.unanswered;
+  const flaggedCount = submitSummary.flaggedCount;
   const failedCount = Object.keys(failed).length;
   const isTimeCritical = remaining !== null && remaining <= 300;
   const timerClass =
@@ -1943,6 +2177,35 @@ export default function TakeTest() {
             )}
 
             <span
+              className={`st-pill st-pill--${subjectMeta.pillTone}`}
+              data-subject={subjectMeta.subject}
+              data-rasch-badges={subjectMeta.showRaschBadges ? 'true' : 'false'}
+            >
+              {t(subjectMeta.labelKey)}
+            </span>
+
+            <span
+              className={`st-pill ${
+                syncTracker.state === 'conflict' || syncTracker.state === 'expired'
+                  ? 'st-pill--danger'
+                  : offline || syncTracker.state === 'offline' || syncTracker.pendingIds.length > 0
+                    ? 'st-pill--amber'
+                    : 'st-pill--emerald'
+              }`}
+              role="status"
+              aria-live="polite"
+              title={`Confirmed: ${syncTracker.confirmedIds.length} · Pending: ${syncTracker.pendingIds.length}`}
+            >
+              {syncTracker.state === 'syncing'
+                ? t('cbt_sync_syncing')
+                : offline || syncTracker.state === 'offline'
+                  ? `${t('cbt_sync_offline')} (${syncTracker.pendingIds.length})`
+                  : syncTracker.pendingIds.length > 0
+                    ? `${t('cbt_sync_pending')}: ${syncTracker.pendingIds.length}`
+                    : `${t('cbt_sync_confirmed')}: ${syncTracker.confirmedIds.length}`}
+            </span>
+
+            <span
               style={{
                 fontSize: 13,
                 fontWeight: 800,
@@ -2015,6 +2278,23 @@ export default function TakeTest() {
           <span>Sinxronlandi: Barcha oflayn javoblar serverga muvaffaqiyatli yuklandi!</span>
         </div>
       )}
+      {expiredNotice && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            marginBottom: '16px',
+            background: 'rgba(239, 68, 68, 0.14)',
+            border: '1px solid rgba(239, 68, 68, 0.45)',
+            borderRadius: '12px',
+            color: 'var(--danger-text)',
+            fontWeight: 700,
+            fontSize: '14px',
+          }}
+        >
+          ⏳ {expiredNotice}
+        </div>
+      )}
       {err && <p className="error">{err}</p>}
 
       {finished && !result && (
@@ -2044,6 +2324,8 @@ export default function TakeTest() {
           src={activeAudioUrl}
           title={attempt.test_title}
           sectionName={activeSection?.name}
+          playLimit={currentQuestion?.passage?.audio_play_limit ?? attempt.audio_play_limit ?? null}
+          storageKey={`cbt_audio_plays_${attemptId}_${currentQuestion?.passage?.id ?? activeSection?.id ?? 'main'}`}
         />
       )}
 
@@ -2102,7 +2384,8 @@ export default function TakeTest() {
             <span>
               <kbd className="hotkey-kbd">←</kbd> <kbd className="hotkey-kbd">→</kbd> {t('hotkey_questions')} ·{' '}
               <kbd className="hotkey-kbd">A</kbd> <kbd className="hotkey-kbd">B</kbd>{' '}
-              <kbd className="hotkey-kbd">C</kbd> <kbd className="hotkey-kbd">D</kbd> {t('hotkey_select')}
+              <kbd className="hotkey-kbd">C</kbd> <kbd className="hotkey-kbd">D</kbd> {t('hotkey_select')} ·{' '}
+              <kbd className="hotkey-kbd">F</kbd> {t('cbt_hotkey_flag')}
             </span>
           </div>
         )}
@@ -2133,7 +2416,23 @@ export default function TakeTest() {
             {t('take_answered_stat') || 'ta belgilandi'} ·{' '}
             <span style={{ color: 'var(--danger-text)', fontWeight: 700 }}>{unanswered}</span>{' '}
             {t('take_left_stat') || 'ta qoldi'}
-            {flaggedCount > 0 && (
+            {submitSummary.pendingCount > 0 && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: 'var(--warning-text)',
+                marginBottom: 14,
+                fontSize: '0.88rem',
+              }}
+            >
+              ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
+            </div>
+          )}
+
+          {flaggedCount > 0 && (
               <>
                 {' '}·{' '}
                 <span style={{ color: 'var(--warning-text)', fontWeight: 700 }}>🚩 {flaggedCount}</span>{' '}
@@ -2146,6 +2445,7 @@ export default function TakeTest() {
           {attempt.questions.map((q, i) => {
             const a = answers[q.id];
             const done = Boolean(a && entryHasContent(q, a));
+            const isPending = syncTracker.pendingIds.includes(q.id);
             const isActive = singleMode && safeQIndex === i;
             const isFlagged = Boolean(flagged[q.id]);
             return (
@@ -2159,12 +2459,12 @@ export default function TakeTest() {
                     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }
                 }}
-                className={`q-palette-badge${isActive ? ' active' : ''}${done ? ' done' : ''}${failed[q.id] ? ' rose' : ''}${isFlagged ? ' flagged' : ''}`}
-                title={`Savol ${i + 1}${isFlagged ? ' (Shubhali savol)' : ''}`}
+                className={`q-palette-badge${isActive ? ' active' : ''}${done ? ' done' : ''}${failed[q.id] ? ' rose' : ''}${isFlagged ? ' flagged' : ''}${isPending ? ' pending' : ''}`}
+                title={`Savol ${i + 1}${isFlagged ? ' (Shubhali savol)' : ''}${isPending ? ' (Navbatda)' : ''}`}
                 aria-current={isActive ? 'true' : undefined}
                 style={{
                   position: 'relative',
-                  border: isFlagged ? '2px solid #f59e0b' : undefined,
+                  border: isFlagged ? '2px solid #f59e0b' : isPending ? '2px dashed #f59e0b' : undefined,
                   boxShadow: isFlagged ? '0 0 8px rgba(245, 158, 11, 0.4)' : undefined,
                 }}
               >
@@ -2216,10 +2516,33 @@ export default function TakeTest() {
             transition={{ duration: 0.15 }}
           >
             {currentQuestion.passage ? (
-              <div className="single-q-split has-passage">
-                <PassageCard passage={currentQuestion.passage} />
-                <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
-              </div>
+              isMobile ? (
+                <div>
+                  <div style={{ marginBottom: 10 }}>
+                    <button
+                      type="button"
+                      className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                      aria-expanded={mobilePassageOpen}
+                      onClick={() => setMobilePassageOpen((v) => !v)}
+                      style={{ width: '100%', justifyContent: 'space-between' }}
+                    >
+                      <span>📖 {currentQuestion.passage.title || t('cbt_passage_open')}</span>
+                      <span>{mobilePassageOpen ? t('cbt_passage_close') : t('cbt_passage_open')}</span>
+                    </button>
+                    {mobilePassageOpen && (
+                      <div style={{ marginTop: 8 }}>
+                        <PassageCard passage={currentQuestion.passage} />
+                      </div>
+                    )}
+                  </div>
+                  <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
+                </div>
+              ) : (
+                <div className="single-q-split has-passage">
+                  <PassageCard passage={currentQuestion.passage} />
+                  <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
+                </div>
+              )
             ) : (
               <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
             )}
@@ -2330,6 +2653,22 @@ export default function TakeTest() {
               </div>
             </div>
           </div>
+
+          {submitSummary.pendingCount > 0 && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: 'var(--warning-text)',
+                marginBottom: 14,
+                fontSize: '0.88rem',
+              }}
+            >
+              ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
+            </div>
+          )}
 
           {flaggedCount > 0 && (
             <div
@@ -2810,7 +3149,23 @@ export default function TakeTest() {
             <span style={{ color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
               Palitra ☰
             </span>
-            {flaggedCount > 0 && (
+            {submitSummary.pendingCount > 0 && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                color: 'var(--warning-text)',
+                marginBottom: 14,
+                fontSize: '0.88rem',
+              }}
+            >
+              ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
+            </div>
+          )}
+
+          {flaggedCount > 0 && (
               <span
                 style={{
                   background: 'rgba(245, 158, 11, 0.25)',
@@ -2965,6 +3320,55 @@ export default function TakeTest() {
               </div>
             )
           )}
+        </div>
+      )}
+
+      {/* 409 SESSION_TAKEN_OVER Recovery Modal */}
+      {takeoverModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.85)',
+            backdropFilter: 'blur(10px)',
+            zIndex: 10020,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <div className="st-card" style={{ maxWidth: 460, width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <ShieldAlert size={24} style={{ color: 'var(--st-streak)' }} />
+              <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                {t('cbt_takeover_title')}
+              </h3>
+            </div>
+            <p className="muted" style={{ fontSize: '0.92rem', lineHeight: 1.55, marginBottom: 18 }}>
+              {t('cbt_takeover_body')}
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                disabled={takeoverBusy}
+                onClick={() => navigate('/tests')}
+              >
+                {t('cbt_takeover_back')}
+              </button>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+                disabled={takeoverBusy}
+                onClick={handleTakeoverSession}
+              >
+                {takeoverBusy ? t('loading') : t('cbt_takeover_btn')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

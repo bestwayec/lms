@@ -98,6 +98,63 @@ T: dict[str, dict[str, str]] = {
     "assignment_other_group": {"uz": "Bu test boshqa guruhga biriktirilgan.", "ru": "Этот тест уже назначен другой группе.", "en": "This test is already assigned to another classroom."},
     "assignment_reverify": {"uz": "Hisobingizni qayta tasdiqlang.", "ru": "Подтвердите свой аккаунт повторно.", "en": "Verify your account again."},
     "assignment_rejected": {"uz": "Testni ushbu guruhga biriktirib bo‘lmadi. Nashr va guruh holatini tekshiring.", "ru": "Не удалось назначить тест этой группе. Проверьте публикацию теста и статус группы.", "en": "The assignment could not be saved. Check that the test is published and the classroom is active."},
+    # ---- deep links (exam / test / homework / essay) -----------------------
+    "deep_link_test_open": {"uz": "⚡️ Testni Telegramda boshlash", "ru": "⚡️ Начать тест в Telegram", "en": "⚡️ Start exam in Telegram"},
+    "deep_link_test_prompt": {
+        "uz": "📝 <b>{title}</b>\n\n📚 Fan: <b>{subject}</b>\n❓ Savollar soni: <b>{count}</b>\n⏱ Ajratilgan vaqt: <b>{duration}</b>\n\nTestni boshlash uchun quyidagi tugmani bosing:",
+        "ru": "📝 <b>{title}</b>\n\n📚 Предмет: <b>{subject}</b>\n❓ Вопросов: <b>{count}</b>\n⏱ Время: <b>{duration}</b>\n\nНажмите кнопку ниже, чтобы начать:",
+        "en": "📝 <b>{title}</b>\n\n📚 Subject: <b>{subject}</b>\n❓ Questions: <b>{count}</b>\n⏱ Time limit: <b>{duration}</b>\n\nTap below to begin:",
+    },
+    "deep_link_unlimited": {"uz": "cheklanmagan", "ru": "без ограничения", "en": "unlimited"},
+    "deep_link_minutes": {"uz": "{minutes} daqiqa", "ru": "{minutes} мин.", "en": "{minutes} min"},
+    "deep_link_test_not_found": {
+        "uz": "ℹ️ Havoladagi test topilmadi yoki sizga ochiq emas. Asosiy menyu ochiladi.",
+        "ru": "ℹ️ Тест по ссылке не найден или недоступен вам. Открываю главное меню.",
+        "en": "ℹ️ The linked exam was not found or is not assigned to you. Opening the main menu.",
+    },
+    "deep_link_hw_open": {"uz": "📚 Vazifani ochish", "ru": "📚 Открыть задание", "en": "📚 Open homework"},
+    "deep_link_hw_prompt": {
+        "uz": "📚 <b>{title}</b>\n\n📅 Muddat: <b>{due}</b>\n\nVazifani bajarish uchun quyidagi tugmani bosing:",
+        "ru": "📚 <b>{title}</b>\n\n📅 Срок сдачи: <b>{due}</b>\n\nНажмите кнопку ниже, чтобы открыть задание:",
+        "en": "📚 <b>{title}</b>\n\n📅 Due date: <b>{due}</b>\n\nTap below to open your homework:",
+    },
+    "deep_link_hw_not_found": {
+        "uz": "ℹ️ Havoladagi vazifa topilmadi yoki sizga biriktirilmagan.",
+        "ru": "ℹ️ Задание по ссылке не найдено или не назначено вам.",
+        "en": "ℹ️ The linked homework was not found or is not assigned to you.",
+    },
+    "deep_link_essay_open": {"uz": "✍️ Esseni ochish", "ru": "✍️ Открыть эссе", "en": "✍️ Open essay"},
+    "deep_link_essay_prompt": {
+        "uz": "✍️ <b>{title}</b>\n\nEsseni boshlash uchun quyidagi tugmani bosing:",
+        "ru": "✍️ <b>{title}</b>\n\nНажмите кнопку ниже, чтобы перейти к эссе:",
+        "en": "✍️ <b>{title}</b>\n\nTap below to open the essay assignment:",
+    },
+    "deep_link_essay_not_found": {
+        "uz": "ℹ️ Havoladagi esse mavzusi topilmadi yoki sizga ochiq emas.",
+        "ru": "ℹ️ Тема эссе по ссылке не найдена или недоступна вам.",
+        "en": "ℹ️ The linked essay was not found or is not available to you.",
+    },
+    # ---- group privacy replies ---------------------------------------------
+    "group_leaderboard_unbound": {
+        "uz": "Bu guruh LMS guruhiga bog'lanmagan.",
+        "ru": "Эта группа не привязана к классу GRANDEC.",
+        "en": "This chat is not linked to a GRANDEC classroom.",
+    },
+    "group_leaderboard_forbidden": {
+        "uz": "🔒 Batafsil natijalar faqat guruhning tasdiqlangan ustoziga shaxsiy chatda yuboriladi.",
+        "ru": "🔒 Подробные оценки отправляются только подтверждённому учителю группы в личный чат.",
+        "en": "🔒 Detailed grades are sent privately only to this classroom's verified teacher.",
+    },
+    "group_leaderboard_sent_privately": {
+        "uz": "📊 Batafsil hisobot ustozning shaxsiy chatiga yuborildi (guruhda shaxsiy baholar oshkor qilinmaydi).",
+        "ru": "📊 Подробный отчёт отправлен учителю в личный чат (личные оценки в группе не публикуются).",
+        "en": "📊 Detailed report sent privately to the teacher (individual grades are not posted in the group).",
+    },
+    "group_leaderboard_dm_required": {
+        "uz": "Hisobotni olish uchun bot bilan shaxsiy suhbatni boshlang.",
+        "ru": "Откройте личный чат с ботом, чтобы получить отчёт.",
+        "en": "Start a private chat with the bot to receive the report.",
+    },
     # ---- generic -----------------------------------------------------------
     "error_try_later": {"uz": "⚠️ Xatolik yuz berdi. Iltimos, keyinroq urinib ko'ring.", "ru": "⚠️ Произошла ошибка. Попробуйте позже.", "en": "⚠️ Something went wrong. Please try again later."},
 }

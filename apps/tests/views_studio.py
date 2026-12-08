@@ -74,17 +74,19 @@ def _reviewable_attempts(request, test, group=None):
 
 def _detail(test: Test) -> dict[str, Any]:
     blocks = svc.load_blocks(test)
+    detailed = svc.validate_blocks_detailed(svc.normalize_blocks(_without_urls(blocks)), subject=test.subject)
     return {
         "test": svc.summarize_test(test),
         "blocks": blocks,
-        "issues": svc.validate_blocks(svc.normalize_blocks(_without_urls(blocks))),
+        "issues": detailed["issues"],
+        "diagnostics": detailed["diagnostics"],
         "assignments": svc.assignments_for(test, teacher=test.created_by if package_for(test) else None),
         "links": svc.share_links(test),
     }
 
 
 def _without_urls(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{k: v for k, v in b.items() if k not in ("audio_url", "image_url")} for b in blocks]
+    return svc._strip_block_urls(blocks)
 
 
 @api_view(["POST"])
@@ -108,7 +110,8 @@ def studio_validate_view(request):
         blocks = svc.normalize_blocks(request.data.get("blocks"))
     except svc.StudioError as e:
         return _err(e)
-    return Response({"issues": svc.validate_blocks(blocks)})
+    subject = str(request.data.get("subject") or "uzbek").strip().lower()
+    return Response(svc.validate_blocks_detailed(blocks, subject=subject))
 
 
 @api_view(["GET", "POST"])
@@ -290,16 +293,38 @@ def studio_assign_view(request, test_id: int):
             rash_package__superseded_at__isnull=True, status=Test.Status.PUBLISHED,
         ), pk=test_id)
     try:
-        payload = svc.assign_test(
-            user=request.user,
-            test=test,
-            group_id=request.data.get("group_id"),
-            due_at=request.data.get("due_at"),
-            student_id=request.data.get("student_id"),
-            time_limit_minutes=request.data.get("time_limit_minutes"),
-            max_attempts=request.data.get("max_attempts"),
-            idempotency_key=request.data.get("idempotency_key"),
-        )
+        group_ids = request.data.get("group_ids")
+        student_ids = request.data.get("student_ids")
+        if isinstance(group_ids, list) or isinstance(student_ids, list):
+            payload = svc.assign_test_targets(
+                user=request.user,
+                test=test,
+                group_id=request.data.get("group_id"),
+                group_ids=group_ids if isinstance(group_ids, list) else None,
+                student_id=request.data.get("student_id"),
+                student_ids=student_ids if isinstance(student_ids, list) else None,
+                due_at=request.data.get("due_at"),
+                time_limit_minutes=request.data.get("time_limit_minutes"),
+                max_attempts=request.data.get("max_attempts"),
+                idempotency_key=request.data.get("idempotency_key"),
+                available_from=request.data.get("available_from"),
+                show_results_immediately=request.data.get("show_results_immediately"),
+                unlock_retake=bool(request.data.get("unlock_retake", False)),
+            )
+        else:
+            payload = svc.assign_test(
+                user=request.user,
+                test=test,
+                group_id=request.data.get("group_id"),
+                due_at=request.data.get("due_at"),
+                student_id=request.data.get("student_id"),
+                time_limit_minutes=request.data.get("time_limit_minutes"),
+                max_attempts=request.data.get("max_attempts"),
+                idempotency_key=request.data.get("idempotency_key"),
+                available_from=request.data.get("available_from"),
+                show_results_immediately=request.data.get("show_results_immediately"),
+                unlock_retake=bool(request.data.get("unlock_retake", False)),
+            )
     except svc.StudioError as e:
         return _err(e)
     return Response(payload, status=201)
@@ -411,6 +436,7 @@ def studio_question_bank_view(request):
         subject=(request.GET.get("subject") or "")[:20],
         query=request.GET.get("q") or "",
         block_type=(request.GET.get("type") or "")[:20],
+        topic=(request.GET.get("topic") or "")[:40],
         exclude_test=int(exclude) if exclude and exclude.isdecimal() and len(exclude) < 12 else None,
     )})
 
@@ -590,3 +616,166 @@ def studio_rash_revisions_view(request, test_id: int):
         "revision": new_pkg.revision,
         "revisions": list_rash_revisions(new_test),
     }, status=201)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2B — Teacher Fast Paster & Smart Builder 3.0 Endpoints
+# ---------------------------------------------------------------------------
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_fast_paste_preview_view(request):
+    """Deterministic (<100ms, 0 AI) Word/Telegram fast paste + optional bulk answer-key reconciliation."""
+    from apps.tests.fast_paster import fast_paste_preview
+
+    raw_text = request.data.get("text", "")
+    answer_key_text = request.data.get("answer_key", "")
+    if not isinstance(raw_text, str):
+        return Response({"code": "text_required"}, status=400)
+    if answer_key_text is not None and not isinstance(answer_key_text, str):
+        return Response({"code": "invalid_answer_key"}, status=400)
+    subject = str(request.data.get("subject") or "uzbek").strip().lower()
+    section = str(request.data.get("section") or "GENERAL").strip().upper()
+    auto_format_chem = bool(request.data.get("auto_format_chemistry", False))
+    try:
+        result = fast_paste_preview(
+            raw_text,
+            answer_key_text=answer_key_text or "",
+            subject=subject,
+            section=section,
+            auto_format_chemistry=auto_format_chem,
+        )
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(result, status=200)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_format_chemistry_view(request):
+    """Format plain-text chemistry notation or editor blocks cleanly into Unicode formulas & arrows."""
+    from apps.tests.chemistry_formatter import format_chemistry_blocks, format_chemistry_text
+
+    if "blocks" in request.data and isinstance(request.data.get("blocks"), list):
+        return Response(format_chemistry_blocks(request.data["blocks"]), status=200)
+    text = request.data.get("text")
+    if not isinstance(text, str):
+        return Response({"code": "text_required"}, status=400)
+    if len(text) > MAX_TEXT_CHARS:
+        return Response({"code": "text_too_long", "max": MAX_TEXT_CHARS}, status=400)
+    return Response(format_chemistry_text(text), status=200)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+@parser_classes([MultiPartParser, FormParser])
+def studio_clipboard_image_view(request):
+    """Direct Ctrl+V clipboard screenshot/diagram upload with strict magic-byte & Pillow EXIF-strip validation."""
+    upload = request.FILES.get("file") or request.FILES.get("image")
+    if upload is None:
+        return Response({"code": "file_required"}, status=400)
+    raw_test_id = request.data.get("test_id")
+    test_id: int | None = None
+    if raw_test_id not in (None, ""):
+        try:
+            test_id = int(raw_test_id)
+        except (TypeError, ValueError):
+            return Response({"code": "invalid_test_id"}, status=400)
+    target = str(request.data.get("target") or "question").strip().lower()
+    try:
+        payload = svc.store_clipboard_image(request.user, upload, test_id=test_id, target=target)
+    except svc.StudioError as exc:
+        if exc.code == "not_found":
+            return Response({"code": "not_found"}, status=404)
+        return _err(exc)
+    return Response(payload, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_templates_view(request):
+    """Subject-specific Smart Builder 3.0 templates & topic taxonomies across all 5 subjects."""
+    subject = (request.GET.get("subject") or "").strip().lower() or None
+    try:
+        return Response(svc.subject_templates(subject), status=200)
+    except svc.StudioError as exc:
+        return _err(exc)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_link_passage_view(request, test_id: int):
+    """Atomically attach ONE shared passage to a question range (e.g. Q15–Q20) without duplicating text."""
+    _own_test(request, test_id)
+    try:
+        out = svc.link_shared_passage(
+            request.user,
+            test_id,
+            passage_title=str(request.data.get("title") or request.data.get("passage_title") or ""),
+            passage_text=str(request.data.get("passage") or request.data.get("passage_text") or ""),
+            question_numbers=request.data.get("question_numbers"),
+            from_question=request.data.get("from_question"),
+            to_question=request.data.get("to_question"),
+            stimulus_ref=str(request.data.get("stimulus_ref") or ""),
+            section=request.data.get("section"),
+        )
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(out, status=200)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_reorder_questions_view(request, test_id: int):
+    """Reorder questions via drag-and-drop or keyboard move while preserving keys and passages."""
+    _own_test(request, test_id)
+    try:
+        out = svc.reorder_test_questions(request.user, test_id, order=request.data.get("order"))
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(out, status=200)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_duplicate_question_view(request, test_id: int):
+    """Duplicate a single question card right after the source and renumber sequentially."""
+    _own_test(request, test_id)
+    try:
+        out = svc.duplicate_test_question(
+            request.user,
+            test_id,
+            question_number=request.data.get("question_number"),
+        )
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(out, status=200)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_bulk_edit_view(request, test_id: int):
+    """Atomically apply points/topic/explanation/section/delete to a list of question numbers."""
+    _own_test(request, test_id)
+    try:
+        out = svc.bulk_edit_test_questions(
+            request.user,
+            test_id,
+            question_numbers=request.data.get("question_numbers"),
+            updates=request.data.get("updates"),
+        )
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(out, status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStudioTeacher])
+def studio_live_preview_view(request, test_id: int):
+    """Return exact student-facing Live Preview payload (strictly zero answer keys leaked)."""
+    _own_test(request, test_id)
+    try:
+        out = svc.live_student_preview(request.user, test_id)
+    except svc.StudioError as exc:
+        return _err(exc)
+    return Response(out, status=200)
+

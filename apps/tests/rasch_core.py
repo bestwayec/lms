@@ -34,6 +34,79 @@ SCORING_TIERS = (
     SCORING_TIER_OFFICIAL_EQUIVALENT,
 )
 
+# Canonical 5-state scoring classification required across Rasch 2.0 surfaces.
+SCORING_STATE_RAW = "RAW"
+SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED = "EXPERIMENTAL_DYNAMIC_WEIGHTED"
+SCORING_STATE_UNCALIBRATED_RASCH = "UNCALIBRATED_RASCH"
+SCORING_STATE_CALIBRATED_GRANDEC_MOCK = "CALIBRATED_GRANDEC_MOCK"
+SCORING_STATE_OFFICIAL_EQUIVALENT = "OFFICIAL_EQUIVALENT"
+
+SCORING_STATES = (
+    SCORING_STATE_RAW,
+    SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED,
+    SCORING_STATE_UNCALIBRATED_RASCH,
+    SCORING_STATE_CALIBRATED_GRANDEC_MOCK,
+    SCORING_STATE_OFFICIAL_EQUIVALENT,
+)
+
+
+def resolve_scoring_state(
+    *,
+    scoring_tier: str = "",
+    rasch_mode: str = "",
+    official_national_equivalence: bool = False,
+    has_rasch_score: bool = False,
+) -> str:
+    """Resolve the canonical 5-state scoring state from persisted scoring metadata."""
+    tier = (scoring_tier or "").strip()
+    mode = (rasch_mode or "").strip().lower()
+    if official_national_equivalence and tier == SCORING_TIER_OFFICIAL_EQUIVALENT:
+        return SCORING_STATE_OFFICIAL_EQUIVALENT
+    if tier in (SCORING_TIER_CALIBRATED_MOCK, SCORING_TIER_CALIBRATED_PCM):
+        return SCORING_STATE_CALIBRATED_GRANDEC_MOCK
+    if tier == SCORING_TIER_UNCALIBRATED_RASCH or mode == "uncalibrated":
+        return SCORING_STATE_UNCALIBRATED_RASCH
+    if tier == SCORING_TIER_RAW:
+        return SCORING_STATE_RAW
+    if tier == SCORING_TIER_DYNAMIC_PRACTICE or mode == "practice" or (not tier and not mode and has_rasch_score):
+        return SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED
+    return SCORING_STATE_RAW
+
+
+def transform_ability_to_scale(
+    theta: float | Decimal,
+    ref_mean: Decimal | float | str,
+    ref_sd: Decimal | float | str,
+    *,
+    scale_mean: Decimal | float | str = Decimal("50"),
+    scale_sd: Decimal | float | str = Decimal("10"),
+    scale_min: Decimal | float | str = Decimal("0"),
+    scale_max: Decimal | float | str = Decimal("100"),
+) -> Decimal:
+    """Linearly transform person ability theta onto a configured reporting scale.
+
+    T = scale_mean + scale_sd * (theta - ref_mean) / ref_sd
+    """
+    theta_f = float(theta)
+    if not math.isfinite(theta_f):
+        raise ValueError("Person ability theta must be finite.")
+    mu = Decimal(str(ref_mean))
+    sigma = Decimal(str(ref_sd))
+    s_mean = Decimal(str(scale_mean))
+    s_sd = Decimal(str(scale_sd))
+    s_min = Decimal(str(scale_min))
+    s_max = Decimal(str(scale_max))
+    if not (mu.is_finite() and sigma.is_finite() and sigma > 0):
+        raise ValueError("Reference mean and positive standard deviation are required.")
+    if not (s_mean.is_finite() and s_sd.is_finite() and s_sd > 0):
+        raise ValueError("Scale mean and positive scale standard deviation are required.")
+    if not (s_min.is_finite() and s_max.is_finite() and s_min < s_max):
+        raise ValueError("Scale bounds must satisfy scale_min < scale_max.")
+    scaled = s_mean + s_sd * (Decimal(str(theta_f)) - mu) / sigma
+    if not s_min <= scaled <= s_max:
+        raise ValueError("The standardized objective result is outside the current reporting range.")
+    return scaled
+
 
 def logistic(x: float) -> float:
     """Numerically stable sigmoid 1 / (1 + exp(-x)) for any finite float."""
@@ -190,19 +263,48 @@ def pcm_person_se(theta: float, step_difficulties: Mapping[str, Sequence[float]]
     return 1 / math.sqrt(max(information, 1e-12))
 
 
+def pcm_person_fit_and_se(
+    theta: float,
+    step_responses: Mapping[str, tuple[int, int]],
+    step_difficulties: Mapping[str, Sequence[float]],
+) -> dict[str, float]:
+    """Compute conditional SE, person Infit, and person Outfit under Masters' PCM."""
+    variance_sum = 0.0
+    residual_sum = 0.0
+    outfit_sum = 0.0
+    n_items = 0
+    for key, (earned, _max_steps) in step_responses.items():
+        if key not in step_difficulties:
+            continue
+        probs = _pcm_category_probs(theta, step_difficulties[key])
+        expected = sum(k * pk for k, pk in enumerate(probs))
+        var_i = max(sum((k - expected) ** 2 * pk for k, pk in enumerate(probs)), 1e-12)
+        err2 = (float(earned) - expected) ** 2
+        variance_sum += var_i
+        residual_sum += err2
+        outfit_sum += err2 / var_i
+        n_items += 1
+    if n_items == 0:
+        return {"se": 0.0, "infit": 1.0, "outfit": 1.0}
+    var_safe = max(variance_sum, 1e-12)
+    return {
+        "se": round(1.0 / math.sqrt(var_safe), 4),
+        "infit": round(residual_sum / var_safe, 4),
+        "outfit": round(outfit_sum / n_items, 4),
+    }
+
+
 def is_connected_bipartite(rows: Sequence[Mapping[str, bool | None]], labels: Sequence[str]) -> bool:
     """Check whether non-extreme persons and non-extreme items form a single connected bipartite component."""
     if not rows or not labels:
         return False
-    n_persons = len(rows)
-    n_items = len(labels)
     active_persons = [
         i for i, r in enumerate(rows)
-        if 0 < sum(1 for lb in labels if r.get(lb) is True) < n_items
+        if 0 < sum(1 for lb in labels if r.get(lb) is True) < sum(1 for lb in labels if r.get(lb) is not None)
     ]
     active_items = [
         j for j, lb in enumerate(labels)
-        if 0 < sum(1 for r in rows if r.get(lb) is True) < n_persons
+        if 0 < sum(1 for r in rows if r.get(lb) is True) < sum(1 for r in rows if r.get(lb) is not None)
     ]
     if not active_persons or not active_items:
         return False
@@ -247,23 +349,26 @@ def compute_item_diagnostics(
 ) -> dict[str, Any]:
     """Compute per-item SE, infit, outfit, raw-score distribution, and bipartite connectivity diagnostics."""
     labels = sorted(difficulties)
-    score_abilities: dict[int, float | None] = {}
+    score_abilities: dict[tuple[int, tuple[str, ...]], float | None] = {}
     count = len(rows)
-    correct, variance, residual, outfit, totals = (Counter() for _ in range(5))
+    observed, correct, variance, residual, outfit, totals = (Counter() for _ in range(6))
     for row in rows:
-        raw = sum(1 for lb in labels if row.get(lb) is True)
+        answered_labels = tuple(lb for lb in labels if row.get(lb) is not None)
+        raw = sum(1 for lb in answered_labels if row.get(lb) is True)
         totals[raw] += 1
-        if raw not in score_abilities:
-            score_abilities[raw] = estimate_1pl_ability(row, difficulties)
-        theta = score_abilities[raw]
+        cache_key = (raw, answered_labels)
+        if cache_key not in score_abilities:
+            score_abilities[cache_key] = estimate_1pl_ability(row, difficulties)
+        theta = score_abilities[cache_key]
         if theta is None:
             continue
-        for label in labels:
+        for label in answered_labels:
             logit = float(difficulties[label])
             p = rasch_1pl_prob(theta, logit)
             information = max(p * (1.0 - p), 1e-12)
             outcome = 1.0 if row.get(label) else 0.0
             error = (outcome - p) ** 2
+            observed[label] += 1
             correct[label] += int(outcome)
             variance[label] += information
             residual[label] += error
@@ -285,12 +390,13 @@ def compute_item_diagnostics(
     misfit_items = 0
     high_se_items = 0
     for label in labels:
-        prop = correct[label] / count if count else 0.0
+        obs_i = observed[label]
+        prop = correct[label] / obs_i if obs_i else 0.0
         var_i = max(variance[label], 1e-12)
         infit = round(residual[label] / var_i, 4)
-        outfit_val = round(outfit[label] / max(count, 1), 4)
+        outfit_val = round(outfit[label] / max(obs_i, 1), 4)
         se = round(1.0 / math.sqrt(var_i), 4)
-        if correct[label] in (0, count):
+        if obs_i == 0 or correct[label] in (0, obs_i):
             warnings.append(f"Item {label} has no observed response variation.")
         elif prop < 0.05 or prop > 0.95:
             extreme_items += 1
@@ -299,8 +405,9 @@ def compute_item_diagnostics(
         if se > 0.5:
             high_se_items += 1
         items[label] = {
+            "observed": obs_i,
             "correct": correct[label],
-            "incorrect": count - correct[label],
+            "incorrect": obs_i - correct[label],
             "observed_accuracy": round(prop, 4),
             "infit": infit,
             "outfit": outfit_val,
@@ -332,13 +439,13 @@ def estimate_1pl_jmle(
     labels: Sequence[str],
     *,
     subject: str = "uzbek",
-    max_iter: int = 40,
+    max_iter: int = 80,
     tol: float = 1e-5,
 ) -> dict[str, Any]:
     """PROX-initialized 1PL Rasch Joint Maximum Likelihood Estimator (JMLE).
 
     Estimates mean-centered item difficulties b_j with (L-1)/L JMLE bias correction,
-    reference ability mean/SD, and item/graph diagnostics.
+    reference ability mean/SD, and item/graph diagnostics. Supports missing (``None``) cells.
     """
     sorted_labels = sorted(labels)
     if len(sorted_labels) < 2:
@@ -352,61 +459,116 @@ def estimate_1pl_jmle(
     ]
     n_persons = len(rows)
     n_items = len(sorted_labels)
+    obs = [[row.get(lb) is not None for lb in sorted_labels] for row in rows]
     matrix = [[1 if row.get(lb) is True else 0 for lb in sorted_labels] for row in rows]
 
-    item_totals = [sum(matrix[p][j] for p in range(n_persons)) for j in range(n_items)]
-    person_totals = [sum(matrix[p]) for p in range(n_persons)]
+    item_counts = [sum(1 for p in range(n_persons) if obs[p][j]) for j in range(n_items)]
+    item_totals = [sum(matrix[p][j] for p in range(n_persons) if obs[p][j]) for j in range(n_items)]
 
     b = [
-        max(-6.0, min(6.0, math.log((n_persons - t + 0.5) / (t + 0.5))))
-        for t in item_totals
+        max(-6.0, min(6.0, math.log((max(n_j, 1) - t + 0.5) / (t + 0.5))))
+        for n_j, t in zip(item_counts, item_totals)
     ]
-    mean_b = sum(b) / n_items
-    b = [val - mean_b for val in b]
 
-    theta = [
-        max(-6.0, min(6.0, math.log((r + 0.5) / (n_items - r + 0.5))))
-        for r in person_totals
-    ]
+    # Iteratively trim extreme persons and extreme items so the core submatrix
+    # satisfies exact marginal balance (sum_p r_p == sum_j t_j) without limit cycles.
+    active_p = set(range(n_persons))
+    active_j = set(range(n_items))
+    changed = True
+    while changed and active_p and active_j:
+        changed = False
+        drop_p = {
+            p for p in active_p
+            if not (
+                0
+                < sum(matrix[p][j] for j in active_j if obs[p][j])
+                < sum(1 for j in active_j if obs[p][j])
+            )
+        }
+        if drop_p:
+            active_p -= drop_p
+            changed = True
+        drop_j = {
+            j for j in active_j
+            if not (
+                0
+                < sum(matrix[p][j] for p in active_p if obs[p][j])
+                < sum(1 for p in active_p if obs[p][j])
+            )
+        }
+        if drop_j:
+            active_j -= drop_j
+            changed = True
 
     converged = False
     iterations = 0
-    for it in range(1, max_iter + 1):
-        iterations = it
-        max_delta = 0.0
-        for p in range(n_persons):
-            target = n_items * (person_totals[p] + 0.5) / (n_items + 1.0)
-            exp_sum = 0.0
-            info_sum = 0.0
-            tp = theta[p]
-            for j in range(n_items):
-                pr = rasch_1pl_prob(tp, b[j])
-                exp_sum += pr
-                info_sum += pr * (1.0 - pr)
-            step = max(-1.0, min(1.0, (target - exp_sum) / max(info_sum, 1e-6)))
-            new_t = max(-8.0, min(8.0, tp + step))
-            max_delta = max(max_delta, abs(new_t - tp))
-            theta[p] = new_t
+    last_max_delta = 0.0
 
-        for j in range(n_items):
-            target = n_persons * (item_totals[j] + 0.5) / (n_persons + 1.0)
-            exp_sum = 0.0
-            info_sum = 0.0
-            bj = b[j]
-            for p in range(n_persons):
-                pr = rasch_1pl_prob(theta[p], bj)
-                exp_sum += pr
-                info_sum += pr * (1.0 - pr)
-            step = max(-1.0, min(1.0, (exp_sum - target) / max(info_sum, 1e-6)))
-            new_b = max(-8.0, min(8.0, bj + step))
-            max_delta = max(max_delta, abs(new_b - bj))
-            b[j] = new_b
+    if len(active_p) >= 1 and len(active_j) >= 2:
+        p_cnt = {p: sum(1 for j in active_j if obs[p][j]) for p in active_p}
+        p_tot = {p: float(sum(matrix[p][j] for j in active_j if obs[p][j])) for p in active_p}
+        j_cnt = {j: sum(1 for p in active_p if obs[p][j]) for j in active_j}
+        j_tot = {j: float(sum(matrix[p][j] for p in active_p if obs[p][j])) for j in active_j}
 
-        mean_b = sum(b) / n_items
-        b = [val - mean_b for val in b]
-        if max_delta < tol:
-            converged = True
-            break
+        for j in active_j:
+            b[j] = max(-6.0, min(6.0, math.log((j_cnt[j] - j_tot[j]) / j_tot[j])))
+        mean_core_b = sum(b[j] for j in active_j) / len(active_j)
+        for j in active_j:
+            b[j] -= mean_core_b
+
+        theta = {
+            p: max(-6.0, min(6.0, math.log(p_tot[p] / (p_cnt[p] - p_tot[p]))))
+            for p in active_p
+        }
+
+        for it in range(1, max_iter + 1):
+            iterations = it
+            prev_b = {j: b[j] for j in active_j}
+            prev_t = {p: theta[p] for p in active_p}
+
+            for p in active_p:
+                tp = theta[p]
+                exp_sum = 0.0
+                info_sum = 0.0
+                for j in active_j:
+                    if not obs[p][j]:
+                        continue
+                    pr = rasch_1pl_prob(tp, b[j])
+                    exp_sum += pr
+                    info_sum += pr * (1.0 - pr)
+                step = max(-1.0, min(1.0, (p_tot[p] - exp_sum) / max(info_sum, 1e-6)))
+                theta[p] = max(-8.0, min(8.0, tp + step))
+
+            for j in active_j:
+                bj = b[j]
+                exp_sum = 0.0
+                info_sum = 0.0
+                for p in active_p:
+                    if not obs[p][j]:
+                        continue
+                    pr = rasch_1pl_prob(theta[p], bj)
+                    exp_sum += pr
+                    info_sum += pr * (1.0 - pr)
+                step = max(-1.0, min(1.0, (exp_sum - j_tot[j]) / max(info_sum, 1e-6)))
+                b[j] = max(-8.0, min(8.0, bj + step))
+
+            mean_core_b = sum(b[j] for j in active_j) / len(active_j)
+            for j in active_j:
+                b[j] -= mean_core_b
+            for p in active_p:
+                theta[p] -= mean_core_b
+
+            max_delta = max(
+                *(abs(b[j] - prev_b[j]) for j in active_j),
+                *(abs(theta[p] - prev_t[p]) for p in active_p),
+            )
+            last_max_delta = max_delta
+            if max_delta < tol:
+                converged = True
+                break
+
+    mean_b = sum(b) / n_items
+    b = [val - mean_b for val in b]
 
     bias_factor = (n_items - 1.0) / n_items
     b_corrected = [round(val * bias_factor, 4) for val in b]
@@ -421,6 +583,9 @@ def estimate_1pl_jmle(
     diag["estimation"] = "jmle-1pl-bias-corrected"
     diag["converged"] = converged
     diag["iterations"] = iterations
+    diag["max_delta"] = round(last_max_delta, 8)
+    diag["active_persons"] = len(active_p)
+    diag["active_items"] = len(active_j)
     if not converged:
         diag["advisory_warnings"].append(f"JMLE did not fully converge within {max_iter} iterations; review item stability.")
     if variance_pop <= 1e-8:

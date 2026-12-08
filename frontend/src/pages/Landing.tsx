@@ -25,7 +25,6 @@ const EXAM_PREVIEW_SET = '/brand/landing/preview-exam-560.webp 560w, /brand/land
 const MINI_APP_PREVIEW = '/brand/landing/preview-mini-app.webp';
 const MINI_APP_PREVIEW_SET = '/brand/landing/preview-mini-app-188.webp 188w, /brand/landing/preview-mini-app.webp 349w';
 
-/* Inline 24px stroke icons (no icon-font / extra chunk on the public page). */
 const ICONS: Record<string, string> = {
   arrow: 'M4 12h15m-6-6 6 6-6 6',
   people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm5-3.9a4 4 0 0 1 0 7.8',
@@ -44,8 +43,17 @@ const ICONS: Record<string, string> = {
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d={ICONS[name]} />
     </svg>
   );
@@ -58,18 +66,24 @@ const SUBJECT_ICON: Record<Subject, keyof typeof ICONS> = {
   law: 'cap',
   uzbek: 'pen',
 };
-/* Landing order of the five subject cards. */
-const SUBJECT_ORDER: Subject[] = ['english', 'chemistry', 'biology', 'law', 'uzbek'];
+
+const SUBJECT_ORDER: Subject[] = ['uzbek', 'chemistry', 'biology', 'law', 'english'];
 
 type Track = { key: string; icon: keyof typeof ICONS; to: string; subject: Subject; track?: string };
 const TRACKS: Track[] = [
-  { key: 'nc', icon: 'pen', to: '/tests', subject: 'uzbek', track: 'national_certificate' },
-  { key: 'att', icon: 'cap', to: '/tests', subject: 'uzbek', track: 'attestation' },
+  { key: 'nc', icon: 'pen', to: '/tests?subject=uzbek', subject: 'uzbek', track: 'national_certificate' },
+  { key: 'att', icon: 'cap', to: '/tests?subject=uzbek', subject: 'uzbek', track: 'attestation' },
   { key: 'en', icon: 'book', to: '/english', subject: 'english', track: 'ielts' },
   { key: 'essay', icon: 'file', to: '/essays', subject: 'uzbek' },
 ];
 
-/** Same keys ExamTracks/SubjectSwitcher already use, so /tests opens on that subject. */
+const SAMPLE_CHOICES: Array<{ code: 'A' | 'B' | 'C' | 'D'; key: string }> = [
+  { code: 'A', key: 'lp2_sample_a' },
+  { code: 'B', key: 'lp2_sample_b' },
+  { code: 'C', key: 'lp2_sample_c' },
+  { code: 'D', key: 'lp2_sample_d' },
+];
+
 function rememberSubject(subject: Subject, track?: string) {
   try {
     localStorage.setItem('lms_subject', subject);
@@ -77,7 +91,7 @@ function rememberSubject(subject: Subject, track?: string) {
     localStorage.setItem('landing_subject', subject);
     if (track) localStorage.setItem('grandec_selected_track', track);
   } catch {
-    /* private mode — the catalogue falls back to its default subject */
+    /* private mode fallback */
   }
   window.dispatchEvent(new CustomEvent('subject-changed', { detail: subject }));
 }
@@ -96,16 +110,26 @@ export default function Landing() {
   const [reviews, setReviews] = useState<PublicFeedbackItem[]>([]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [scoresOpen, setScoresOpen] = useState(false);
+  const [demoMode, setDemoMode] = useState<'rasch' | 'english'>('rasch');
+  const [samplePick, setSamplePick] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
 
   useEffect(() => {
     let alive = true;
     Billing.plans()
-      .then((res) => { if (alive) setPlans(res.results || []); })
-      .catch(() => { if (alive) setPlans([]); });
+      .then((res) => {
+        if (alive) setPlans(res.results || []);
+      })
+      .catch(() => {
+        if (alive) setPlans([]);
+      });
     FeedbackApi.listPublic()
-      .then((res) => { if (alive) setReviews((res.results || []).slice(0, 3)); })
+      .then((res) => {
+        if (alive) setReviews((res.results || []).slice(0, 3));
+      })
       .catch(() => undefined);
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const cabinetTo = user ? landingFor(user) : '/login';
@@ -114,7 +138,7 @@ export default function Landing() {
     [plans],
   );
 
-  const openSubject = (subject: Subject, to = '/tests', track?: string) => {
+  const openSubject = (subject: Subject, to = `/tests?subject=${subject}`, track?: string) => {
     rememberSubject(subject, track);
     navigate(to);
   };
@@ -162,17 +186,22 @@ export default function Landing() {
             <Link className="lp2-btn lp2-btn--ghost lp2-login" to={cabinetTo}>
               {user ? t('lp2_cabinet') : t('lp2_login')}
             </Link>
-            <details className="lp2-menu" onKeyDown={(event) => {
-              if (event.key === 'Escape' && event.currentTarget.open) {
-                event.currentTarget.open = false;
-                event.currentTarget.querySelector('summary')?.focus();
-              }
-            }} onClick={(event) => {
-              if (event.target instanceof Element && event.target.closest('a')) event.currentTarget.open = false;
-            }}>
+            <details
+              className="lp2-menu"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && event.currentTarget.open) {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }
+              }}
+              onClick={(event) => {
+                if (event.target instanceof Element && event.target.closest('a')) event.currentTarget.open = false;
+              }}
+            >
               <summary className="lp2-icon-btn" aria-label={t('lp2_nav_menu')}><Icon name="menu" /></summary>
               <nav aria-label={t('lp2_nav_menu')}>
                 {navLinks}
+                <Link to="/tma">{t('lp_stitch_open_tma')}</Link>
                 <div className="lp2-menu__lang"><LanguageSwitcher /></div>
               </nav>
             </details>
@@ -190,37 +219,167 @@ export default function Landing() {
               </h1>
               <p className="lp2-lead">{t('lp2_lead')}</p>
               <div className="lp2-hero__cta">
-                <Link className="lp2-btn lp2-btn--primary" to="/tests">{t('lp2_cta_tests')}<Icon name="arrow" /></Link>
+                <Link className="lp2-btn lp2-btn--primary" to="/tests">
+                  {t('lp2_cta_tests')}
+                  <Icon name="arrow" />
+                </Link>
+                <Link className="lp2-btn lp2-btn--ghost" to="/tma">
+                  <Icon name="send" />
+                  {t('lp92_open_mini_app')}
+                </Link>
                 <a className="lp2-btn lp2-btn--ghost" href={BOT_URL} target="_blank" rel="noreferrer">
-                  <Icon name="send" />{t('lp2_cta_bot')}
+                  {t('lp2_cta_bot')}
                 </a>
               </div>
+              <div className="lp2-trust-pills">
+                <span className="st-pill st-pill--emerald">{t('lp_stitch_badge_rasch')}</span>
+                <span className="st-pill st-pill--indigo">{t('lp_stitch_badge_english')}</span>
+              </div>
             </div>
-            <figure className="lp2-hero__product">
-              <div className="lp2-hero__exam">
-                <span className="lp2-hero__preview-label" aria-hidden="true"><Icon name="file" />{t('cbt_tests')}</span>
-                <img src={EXAM_PREVIEW} srcSet={EXAM_PREVIEW_SET} sizes="(max-width: 767px) 67vw, 398px" width={1050} height={592}
-                  fetchPriority="high" alt={t('lp92_exam_alt')} />
+
+            <div className="lp2-playground">
+              <div className="lp2-playground__tabs" role="tablist" aria-label={t('lp_stitch_transparency_title')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={demoMode === 'rasch'}
+                  className={`lp2-playground__tab${demoMode === 'rasch' ? ' is-active' : ''}`}
+                  onClick={() => setDemoMode('rasch')}
+                >
+                  {t('lp_stitch_mode_rasch')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={demoMode === 'english'}
+                  className={`lp2-playground__tab${demoMode === 'english' ? ' is-active' : ''}`}
+                  onClick={() => setDemoMode('english')}
+                >
+                  {t('lp_stitch_mode_english')}
+                </button>
               </div>
-              <div className="lp2-hero__phone">
-                <img src={MINI_APP_PREVIEW} srcSet={MINI_APP_PREVIEW_SET} sizes="(max-width: 767px) 24vw, 145px" width={349} height={760}
-                  alt={t('lp92_telegram_alt')} />
-              </div>
-            </figure>
+
+              {demoMode === 'rasch' ? (
+                <div className="lp2-playground__body">
+                  <div className="lp2-playground__head">
+                    <span className="st-pill st-pill--emerald">{t('lp2_sample_subject')}</span>
+                    <span className="lp2-small lp2-muted st-font-mono">{t('lp2_sample_meta')}</span>
+                  </div>
+                  <p className="lp2-playground__q">{t('lp2_sample_q')}</p>
+                  <div className="lp2-playground__opts" aria-label={t('lp_stitch_sample_hint')}>
+                    {SAMPLE_CHOICES.map((opt) => {
+                      const isPicked = samplePick === opt.code;
+                      const isRight = opt.code === 'B';
+                      const cls = isPicked ? (isRight ? ' is-correct' : ' is-wrong') : '';
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          className={`lp2-opt${cls}`}
+                          onClick={() => setSamplePick(opt.code)}
+                        >
+                          <span className="lp2-opt__key">{opt.code}</span>
+                          <span>{t(opt.key)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="lp2-playground__note">
+                    {samplePick === 'B'
+                      ? t('lp_stitch_sample_correct')
+                      : samplePick !== null
+                        ? t('lp_stitch_sample_retry')
+                        : t('lp_stitch_sample_hint')}
+                  </p>
+                </div>
+              ) : (
+                <div className="lp2-playground__body">
+                  <div className="lp2-playground__head">
+                    <span className="st-pill st-pill--indigo">{t('subject_english')} · IELTS & CEFR</span>
+                    <span className="lp2-small lp2-muted st-font-mono">Band 7.5 · B2</span>
+                  </div>
+                  <div className="lp2-en-grid">
+                    <div className="lp2-en-skill"><span>Listening</span><strong>7.5</strong></div>
+                    <div className="lp2-en-skill"><span>Reading</span><strong>8.0</strong></div>
+                    <div className="lp2-en-skill"><span>Writing</span><strong>6.5</strong></div>
+                    <div className="lp2-en-skill"><span>Speaking</span><strong>7.0</strong></div>
+                  </div>
+                  <p className="lp2-playground__note">{t('lp_stitch_en_sample_note')}</p>
+                </div>
+              )}
+
+              <figure className="lp2-hero__product">
+                <div className="lp2-hero__exam">
+                  <span className="lp2-hero__preview-label" aria-hidden="true">
+                    <Icon name="file" />
+                    {t('cbt_tests')}
+                  </span>
+                  <img
+                    src={EXAM_PREVIEW}
+                    srcSet={EXAM_PREVIEW_SET}
+                    sizes="(max-width: 767px) 67vw, 340px"
+                    width={1050}
+                    height={592}
+                    fetchPriority="high"
+                    alt={t('lp92_exam_alt')}
+                  />
+                </div>
+                <div className="lp2-hero__phone">
+                  <img
+                    src={MINI_APP_PREVIEW}
+                    srcSet={MINI_APP_PREVIEW_SET}
+                    sizes="(max-width: 767px) 24vw, 130px"
+                    width={349}
+                    height={760}
+                    alt={t('lp92_telegram_alt')}
+                  />
+                </div>
+              </figure>
+            </div>
           </div>
         </section>
 
         <section className="lp2-section lp2-wrap" aria-labelledby="lp2-subjects">
           <h2 id="lp2-subjects">{t('lp2_subjects_title')}</h2>
+          <p className="lp2-section__sub">{t('lp_stitch_subjects_sub')}</p>
           <div className="lp2-subject-list">
-            {SUBJECT_ORDER.filter((s) => VALID_SUBJECTS.includes(s)).map((s) => (
-              <button key={s} type="button" className="lp2-subject" onClick={() => openSubject(s)}>
-                <span className="lp2-tile"><Icon name={SUBJECT_ICON[s]} /></span>
-                <span className="lp2-subject__copy"><span className="lp2-card__title">{t(`subject_${s}`)}</span>
-                  <span className="lp2-card__desc">{t(`lp2_subj_${s}_d`)}</span></span>
-                <Icon name="arrow" />
-              </button>
-            ))}
+            {SUBJECT_ORDER.filter((s) => VALID_SUBJECTS.includes(s)).map((s) => {
+              const isEn = s === 'english';
+              return (
+                <button key={s} type="button" className="lp2-subject" onClick={() => openSubject(s)}>
+                  <span className={`lp2-tile${isEn ? ' lp2-tile--indigo' : ''}`}>
+                    <Icon name={SUBJECT_ICON[s]} />
+                  </span>
+                  <span className="lp2-subject__copy">
+                    <span className="lp2-card__title">{t(`subject_${s}`)}</span>
+                    <span className="lp2-card__desc">{t(`lp2_subj_${s}_d`)}</span>
+                    <span className="lp2-subject__foot">
+                      <span className={`st-pill ${isEn ? 'st-pill--indigo' : 'st-pill--emerald'}`}>
+                        {isEn ? t('lp_stitch_badge_english') : t('lp_stitch_badge_rasch')}
+                      </span>
+                    </span>
+                  </span>
+                  <Icon name="arrow" />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lp2-split-scoring" aria-label={t('lp_stitch_transparency_title')}>
+            <article className="lp2-scoring-box lp2-scoring-box--rasch">
+              <span className="st-pill st-pill--emerald" style={{ justifySelf: 'start' }}>
+                {t('lp_stitch_badge_rasch')}
+              </span>
+              <h3>{t('lp_stitch_mode_rasch')}</h3>
+              <p>{t('lp_stitch_transparency_rasch')}</p>
+            </article>
+            <article className="lp2-scoring-box lp2-scoring-box--english">
+              <span className="st-pill st-pill--indigo" style={{ justifySelf: 'start' }}>
+                {t('lp_stitch_badge_english')}
+              </span>
+              <h3>{t('lp_stitch_mode_english')}</h3>
+              <p>{t('lp_stitch_transparency_english')}</p>
+            </article>
           </div>
         </section>
 
@@ -231,29 +390,51 @@ export default function Landing() {
               <div className="lp2-product__copy">
                 <h3>{t('lp92_exam_title')}</h3>
                 <p>{t('lp92_exam_body')}</p>
-                <Link className="lp2-text-link" to="/tests">{t('lp2_cta_tests')} <Icon name="arrow" /></Link>
+                <Link className="lp2-text-link" to="/tests">
+                  {t('lp2_cta_tests')} <Icon name="arrow" />
+                </Link>
               </div>
-              <img className="lp2-product__shot" src={EXAM_PREVIEW} srcSet={EXAM_PREVIEW_SET}
-                sizes="(max-width: 767px) calc(100vw - 68px), 650px" width={1050} height={592}
-                loading="lazy" decoding="async" alt={t('lp92_exam_alt')} />
+              <img
+                className="lp2-product__shot"
+                src={EXAM_PREVIEW}
+                srcSet={EXAM_PREVIEW_SET}
+                sizes="(max-width: 767px) calc(100vw - 68px), 650px"
+                width={1050}
+                height={592}
+                loading="lazy"
+                decoding="async"
+                alt={t('lp92_exam_alt')}
+              />
             </article>
             <article className="lp2-product lp2-product--telegram">
               <div className="lp2-product__copy">
                 <h3>{t('lp92_telegram_title')}</h3>
                 <p>{t('lp92_telegram_body')}</p>
-                <Link className="lp2-text-link" to="/tma">{t('lp92_open_mini_app')} <Icon name="arrow" /></Link>
+                <Link className="lp2-text-link" to="/tma">
+                  {t('lp92_open_mini_app')} <Icon name="arrow" />
+                </Link>
               </div>
-              <img className="lp2-product__shot" src={MINI_APP_PREVIEW} srcSet={MINI_APP_PREVIEW_SET}
-                sizes="132px" width={349} height={760}
-                loading="lazy" decoding="async" alt={t('lp92_telegram_alt')} />
+              <img
+                className="lp2-product__shot"
+                src={MINI_APP_PREVIEW}
+                srcSet={MINI_APP_PREVIEW_SET}
+                sizes="132px"
+                width={349}
+                height={760}
+                loading="lazy"
+                decoding="async"
+                alt={t('lp92_telegram_alt')}
+              />
             </article>
             <article className="lp2-product lp2-product--classroom">
-              <span className="lp2-tile"><Icon name="people" /></span>
+              <span className="lp2-tile lp2-tile--amber"><Icon name="people" /></span>
               <div className="lp2-product__copy">
                 <h3>{t('lp92_classroom_title')}</h3>
                 <p>{t('lp92_classroom_body')}</p>
               </div>
-              <Link className="lp2-text-link" to="/join">{t('lp92_join_classroom')} <Icon name="arrow" /></Link>
+              <Link className="lp2-text-link" to="/join">
+                {t('lp92_join_classroom')} <Icon name="arrow" />
+              </Link>
             </article>
           </div>
         </section>
@@ -263,7 +444,9 @@ export default function Landing() {
           <div className="lp2-grid lp2-grid--4">
             {TRACKS.map((tr) => (
               <button key={tr.key} type="button" className="lp2-card" onClick={() => openSubject(tr.subject, tr.to, tr.track)}>
-                <span className="lp2-tile"><Icon name={tr.icon} /></span>
+                <span className={`lp2-tile${tr.subject === 'english' ? ' lp2-tile--indigo' : ''}`}>
+                  <Icon name={tr.icon} />
+                </span>
                 <span className="lp2-card__title">{t(`lp2_tr_${tr.key}`)}</span>
                 <span className="lp2-card__desc">{t(`lp2_tr_${tr.key}_d`)}</span>
               </button>
@@ -294,7 +477,7 @@ export default function Landing() {
                   const isPro = /pro|premium/i.test(p.code || p.plan_type || '');
                   return (
                     <article key={p.id} className={`lp2-card lp2-plan${isPro ? ' is-pro' : ''}`}>
-                      <h3>{p.name}{isPro && <span className="gx-pro">PRO</span>}</h3>
+                      <h3>{p.name}{isPro && <span className="st-pill st-pill--gold">PRO</span>}</h3>
                       <p className="lp2-plan__price">
                         {price > 0 ? <>{formatPrice(price)} <small>so‘m</small></> : t('lp2_pricing_free')}
                       </p>
@@ -353,6 +536,7 @@ export default function Landing() {
             <Link to="/verify">{t('lp2_footer_verify')}</Link>
             <button type="button" onClick={() => setScoresOpen(true)}>{t('lp2_footer_scores')}</button>
             <button type="button" onClick={() => setFeedbackOpen(true)}>{t('lp2_footer_feedback')}</button>
+            <Link to="/tma">{t('lp_stitch_open_tma')}</Link>
             <a href={BOT_URL} target="_blank" rel="noreferrer">{t('lp2_footer_bot')}</a>
           </nav>
           <span className="lp2-small lp2-muted">© {YEAR} GRANDEC · grandec.uz</span>

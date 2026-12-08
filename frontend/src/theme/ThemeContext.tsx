@@ -47,7 +47,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.colorScheme = resolvedTheme;
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.content = resolvedTheme === 'dark' ? '#090D16' : '#F8FAFC';
+      metaTheme.content = resolvedTheme === 'dark' ? '#0B0D10' : '#F8F9FA';
     }
   }, [resolvedTheme]);
 

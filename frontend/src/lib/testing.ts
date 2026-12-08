@@ -39,8 +39,17 @@ export interface TestListItem {
 
 export interface ResultListItem {
   id: number;
+  attempt_id?: number | null;
   test?: number;
   test_title?: string;
+  test_subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
+  english_skills?: {
+    band_score?: string | number | null;
+    cefr_level?: string | null;
+    section_scores?: Record<string, unknown> | null;
+  } | null;
   course?: number;
   course_title?: string;
   student_name?: string;
@@ -50,6 +59,8 @@ export interface ResultListItem {
   is_passed?: boolean;
   certificate_status?: string;
   scoring_version?: string;
+  scoring_state?: string;
+  official_national_equivalence?: boolean;
   grading_status?: string;
   time_taken_seconds?: number;
   calculated_at?: string;
@@ -57,6 +68,17 @@ export interface ResultListItem {
   max_rasch_score?: string | number;
   rasch_grade?: string;
   rasch_explanation?: string;
+  rash_assessment?: {
+    score?: number | string | null;
+    level?: string | null;
+    theta?: number | string | null;
+    person_se?: number | string | null;
+    scoring_state?: string | null;
+    scoring_tier?: string | null;
+    official_national_equivalence?: boolean | null;
+    objective_standardized?: number | string | null;
+    essay_standardized?: number | string | null;
+  } | null;
   [key: string]: unknown;
 }
 
@@ -146,6 +168,15 @@ export interface ConvertedTestResult extends FileImportResult {
 }
 
 export type ConversionMode = 'auto' | 'quick' | 'ocr' | 'vision';
+export interface ConversionPageMeta {
+  page: number;
+  ocr?: boolean;
+  status?: 'pending' | 'complete' | 'failed' | 'blank' | 'skipped' | string;
+  error_code?: string;
+  page_mode?: string;
+  retries?: number;
+  chars?: number;
+}
 export interface ConversionJob {
   id: number;
   status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled';
@@ -153,13 +184,18 @@ export interface ConversionJob {
   mode: ConversionMode;
   completed_sources: number;
   total_sources: number;
+  progress_percent?: number;
+  review_required?: boolean;
+  review_confirmed?: boolean;
+  studio_test_id?: number | null;
   error_code: string;
   retries: number;
   updated_at: string;
   sources?: { id: number; position: number; filename: string; is_key: boolean; size: number;
-    total_pages: number; completed_pages: number; pending_page: number | null; can_reprocess: boolean }[];
+    total_pages: number; completed_pages: number; pending_page: number | null; can_reprocess: boolean;
+    pages?: ConversionPageMeta[] }[];
   output?: ConvertedTestResult;
-  review?: { revision: number; based_on_retry: number; blocks: StudioBlock[] } | null;
+  review?: { revision: number; based_on_retry: number; blocks: StudioBlock[]; review_confirmed?: boolean; reviewed_at?: string; studio_test_id?: number } | null;
   partial?: { position: number; questions_count: number }[];
 }
 
@@ -169,11 +205,53 @@ export const Conversion = {
   detail: (id: number) => api.get<ConversionJob>(`${conversionPath}${id}/`),
   create: (form: FormData) => api.post<ConversionJob>(conversionPath, form),
   action: (id: number, action: 'cancel' | 'retry') => api.post<ConversionJob>(`${conversionPath}${id}/`, { action }),
-  reprocess: (id: number, sourceId: number, page: number) =>
-    api.post<ConversionJob>(`${conversionPath}${id}/`, { action: 'reprocess_page', source_id: sourceId, page }),
-  saveReview: (id: number, revision: number, extractionRetry: number, basedOnRetry: number, blocks: StudioBlock[]) =>
-    api<{ revision: number }>(`${conversionPath}${id}/review/`, {
-      method: 'PUT', body: JSON.stringify({ revision, extraction_retry: extractionRetry, based_on_retry: basedOnRetry, blocks }),
+  reprocess: (id: number, sourceId: number, page: number, pageMode?: 'ocr' | 'vision' | 'auto') =>
+    api.post<ConversionJob>(`${conversionPath}${id}/`, {
+      action: 'reprocess_page',
+      source_id: sourceId,
+      page,
+      ...(pageMode ? { page_mode: pageMode } : {}),
+    }),
+  saveReview: (
+    id: number,
+    revision: number,
+    extractionRetry: number,
+    basedOnRetry: number,
+    blocks: StudioBlock[],
+    reviewConfirmed?: boolean,
+  ) =>
+    api<{ revision: number; review_confirmed?: boolean }>(`${conversionPath}${id}/review/`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        revision,
+        extraction_retry: extractionRetry,
+        based_on_retry: basedOnRetry,
+        blocks,
+        ...(reviewConfirmed !== undefined ? { review_confirmed: reviewConfirmed } : {}),
+      }),
+    }),
+  handoff: (
+    id: number,
+    payload: {
+      title?: string;
+      subject?: string;
+      time_limit_minutes?: number;
+      assessment_category?: string;
+      review_confirmed: boolean;
+      create_new?: boolean;
+    },
+  ) =>
+    api<{
+      test_id: number;
+      title: string;
+      subject: string;
+      status: string;
+      reused?: boolean;
+      review_confirmed?: boolean;
+      studio_url?: string;
+    }>(`${conversionPath}${id}/handoff/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   preview: (job: number, source: number, page: number) =>
     apiBlob(`${conversionPath}${job}/sources/${source}/pages/${page}/`),

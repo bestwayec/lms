@@ -145,7 +145,7 @@ def validate_image_bytes(data: bytes, *, max_bytes: int | None = None) -> str:
 
     if width * height > MAX_PIXELS:
         raise OCRValidationError("Rasm o'lchami juda katta.")
-    if fmt not in {"JPEG", "PNG", "WEBP", "HEIF", "MPO", "GIF", "BMP", "TIFF"}:
+    if fmt not in {"JPEG", "PNG", "WEBP", "HEIF", "MPO"}:
         raise OCRValidationError(f"Qo'llab-quvvatlanmaydigan rasm formati: {fmt}")
     for mime, expected in ALLOWED_MIME_TYPES.items():
         if expected == fmt:
@@ -222,10 +222,24 @@ class NullOCRProvider:
 _PROMPT = (
     "Transcribe the handwritten or printed text in these page images "
     "exactly as written. Do not translate, correct, summarize or add anything. "
-    "Preserve line breaks, original numbering, option labels, and spelling. The text may be "
-    "Uzbek Latin, Uzbek Cyrillic, Russian or English. Return ONLY the transcribed text, "
-    "without commentary or markdown fences."
+    "Preserve line breaks, original numbering, option labels, spelling, "
+    "chemical/mathematical formulas, subscripts, superscripts, and reaction arrows verbatim. "
+    "NEVER invent, guess, or complete missing answer keys or missing options. "
+    "The text may be Uzbek Latin, Uzbek Cyrillic, Russian or English. "
+    "Return ONLY the transcribed text, without commentary or markdown fences."
 )
+
+
+def _strip_markdown_fences(text: str) -> str:
+    s = text.strip()
+    if s.startswith("```"):
+        lines = s.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        s = "\n".join(lines).strip()
+    return s
 
 
 class OpenRouterVisionProvider:
@@ -234,7 +248,12 @@ class OpenRouterVisionProvider:
     name = "openrouter_vision"
 
     def __init__(self, model: str | None = None):
-        self.model = model or getattr(settings, "ESSAY_OCR_VISION_MODEL", "") or ""
+        self.model = (
+            model
+            or getattr(settings, "CONVERTER_VISION_MODEL", "")
+            or getattr(settings, "ESSAY_OCR_VISION_MODEL", "")
+            or ""
+        )
 
     def _api_key(self) -> str:
         return (
@@ -275,10 +294,12 @@ class OpenRouterVisionProvider:
                 }
             )
 
+        max_tokens = int(getattr(settings, "CONVERTER_VISION_MAX_TOKENS", 4096))
         body = json.dumps(
             {
                 "model": self.model,
                 "temperature": 0,
+                "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": content}],
             }
         ).encode("utf-8")
@@ -309,11 +330,16 @@ class OpenRouterVisionProvider:
             raise OCRFailed("Rasmdan matn ajratib bo'lmadi (aloqa xatosi).") from exc
 
         try:
-            text = payload["choices"][0]["message"]["content"]
+            choice = payload["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise OCRFailed("Multimodal AI javobi token limiti sababli kesildi.")
+            text = choice["message"]["content"]
+        except OCRFailed:
+            raise
         except (KeyError, IndexError, TypeError) as exc:
             raise OCRFailed("OCR xizmati bo'sh javob qaytardi.") from exc
 
-        text = text.strip() if isinstance(text, str) else ""
+        text = _strip_markdown_fences(text) if isinstance(text, str) else ""
         if not text:
             raise OCRFailed("OCR xizmati bo'sh matn qaytardi.")
 

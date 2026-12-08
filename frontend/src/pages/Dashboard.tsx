@@ -38,56 +38,56 @@ export interface SubjectGoalConfig {
 
 const SUBJECT_GOAL_CONFIG: Record<string, SubjectGoalConfig> = {
   chemistry: {
-    goalText: '🧪 Kimyo Milliy Sertifikat (A+) / Tibbiyot Yo‘nalishi',
+    goalText: 'dsh_track_chemistry',
     badgeClass: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
     badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.3)' },
   },
   uzbek: {
-    goalText: '🇺🇿 BMB Milliy Sertifikat (A+) / BMBA Majburiy va Asosiy Fan',
+    goalText: 'dsh_track_uzbek',
     badgeClass: 'text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/30',
     badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(14, 165, 233, 0.12)', borderColor: 'rgba(14, 165, 233, 0.3)' },
   },
   biology: {
-    goalText: '🧬 Biologiya Milliy Sertifikat (A+) / 45 talik CBT',
+    goalText: 'dsh_track_biology',
     badgeClass: 'text-teal-600 dark:text-teal-400 bg-teal-500/10 border-teal-500/30',
     badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(6, 182, 212, 0.12)', borderColor: 'rgba(6, 182, 212, 0.3)' },
   },
   law: {
-    goalText: '⚖️ Davlat va Huquq Asoslari (Milliy Sertifikat / BMBA)',
+    goalText: 'dsh_track_law',
     badgeClass: 'text-purple-600 dark:text-purple-400 bg-purple-500/10 border-purple-500/30',
     badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(139, 92, 246, 0.12)', borderColor: 'rgba(139, 92, 246, 0.3)' },
   },
   english: {
-    goalText: '🇬🇧 IELTS Academic (Band 7.5) / CEFR C1',
+    goalText: 'dsh_track_english',
     badgeClass: 'text-blue-600 dark:text-blue-400 bg-blue-500/10 border-blue-500/20',
     badgeStyle: { color: 'var(--text-primary)', backgroundColor: 'rgba(59, 130, 246, 0.12)', borderColor: 'rgba(59, 130, 246, 0.3)' },
   },
 };
 
-function resolveTrackBadge(userExamTarget?: string, subject?: string): string {
+function resolveTrackBadgeKey(userExamTarget?: string, subject?: string): string {
   const currentSub = subject || 'uzbek';
   const cfg = SUBJECT_GOAL_CONFIG[currentSub] || SUBJECT_GOAL_CONFIG.uzbek;
   const target = String(userExamTarget || '').toLowerCase();
 
   if (currentSub === 'english') {
-    if (target === 'ielts') return '🎓 IELTS Academic';
-    if (target === 'cefr' || target === 'multilevel') return '🇬🇧 CEFR Multi-level';
+    if (target === 'ielts') return 'dsh_track_english_ielts';
+    if (target === 'cefr' || target === 'multilevel') return 'dsh_track_english_cefr';
     return cfg.goalText;
   }
   if (currentSub === 'chemistry') {
-    if (target.includes('dtm')) return '🩺 BMBA (DTM) Tibbiyot Yo‘nalishi';
+    if (target.includes('dtm')) return 'dsh_track_chemistry_dtm';
     return cfg.goalText;
   }
   if (currentSub === 'biology') {
-    if (target.includes('dtm') || target.includes('cbt')) return '🧬 Biologiya 45 talik CBT Arena';
+    if (target.includes('dtm') || target.includes('cbt')) return 'dsh_track_biology_cbt';
     return cfg.goalText;
   }
   if (currentSub === 'law') {
-    if (target.includes('bmba')) return '🏛️ BMBA Yurisprudensiya Bloki';
+    if (target.includes('bmba')) return 'dsh_track_law_bmba';
     return cfg.goalText;
   }
   // uzbek
-  if (target === 'bmba' || target === 'dtm') return '🏛️ BMBA (DTM) Asosiy Blok';
+  if (target === 'bmba' || target === 'dtm') return 'dsh_track_uzbek_dtm';
   return cfg.goalText;
 }
 
@@ -171,7 +171,7 @@ export default function Dashboard() {
       }
       navigate(`/tests?code=${encodeURIComponent(clean)}`);
     } catch {
-      setPinErr("Bunday kodli test topilmadi");
+      setPinErr(t('dsh_pin_not_found'));
       hapticNotify('error');
     } finally {
       setPinBusy(false);
@@ -191,7 +191,7 @@ export default function Dashboard() {
     setGroupJoinError(null);
     try {
       const res = await StudentGroupDetailApi.joinByCode(code);
-      toast.success(res.message || 'Guruhga muvaffaqiyatli qo‘shildingiz!');
+      toast.success(res.message || t('dsh_group_joined_ok'));
       const gid = (res.group as any)?.id || (res as any).group_id;
       if (gid) {
         navigate(`/groups/${gid}`);
@@ -199,7 +199,7 @@ export default function Dashboard() {
         window.location.reload();
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Guruh kodi topilmadi yoki muddat o‘tgan';
+      const msg = err instanceof Error ? err.message : t('dsh_group_join_err');
       setGroupJoinError(msg);
       toast.error(msg);
     } finally {
@@ -248,7 +248,7 @@ export default function Dashboard() {
   const hasActivity = Boolean(ind && (ind.tests_taken > 0 || ind.essays.count > 0));
 
   // Daily Goal calculation
-  const trackBadgeLabel = resolveTrackBadge(data?.daily_goal?.target_exam || user?.exam_target || user?.target_exam, subject);
+  const trackBadgeLabel = t(resolveTrackBadgeKey(data?.daily_goal?.target_exam || user?.exam_target || user?.target_exam, subject));
 
   const dateOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(lang) : '');
   const sectionName = useCallback(
@@ -462,11 +462,19 @@ export default function Dashboard() {
                 <strong>{t('dsh_questions_left_prefix').replace('{n}', String(remainingQuestions))}</strong>
                 {' — '}{t('dsh_questions_left_suffix')}
               </p>
-              <div className="dsh-today__actions">
-                <Link to={data.resume?.route || '/tests'} className="btn primary">
+              <div className="dsh-today__actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <Link to={data.resume?.route || '/tests?subject=all'} className="st-btn-3d st-btn-3d--emerald">
                   {data.resume?.title || t('dsh_continue_plan_cta')} <span aria-hidden="true">→</span>
                 </Link>
-                <Link to="/my-homework" className="btn">{t('my_homework_title')}</Link>
+                <Link to="/learning?subject=all" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+                  {t('dsh_revision_cta')}
+                </Link>
+                <Link to="/learning?subject=all#mistakes" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+                  {t('dsh_mistakes_cta')}
+                </Link>
+                <Link to="/my-homework" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
+                  {t('my_homework_title')}
+                </Link>
               </div>
               <div className="dsh-today__week" role="list" aria-label={t('next92_weekly_activity')}>
                 {weekDays.map((day, index) => (
@@ -831,7 +839,7 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  {t('dsh_group_not_member_desc')}
+                  {t('dsh_group_member_desc')}
                 </p>
               </div>
 
@@ -911,7 +919,7 @@ export default function Dashboard() {
 
       {/* Structured Multi-Card Shimmer Skeleton */}
       {!data && !failed && (
-        <div className="dsh-skeleton-grid" aria-busy="true" aria-label="Yuklanmoqda">
+        <div className="dsh-skeleton-grid" aria-busy="true" aria-label={t('loading')}>
           {/* Hero Skeleton */}
           <div className="dsh-skeleton" style={{ padding: 20, minHeight: 88, display: 'grid', gap: 10 }}>
             <div className="dsh-skeleton-line" style={{ width: '48%', height: 18 }} />
@@ -946,6 +954,32 @@ export default function Dashboard() {
         <section className="dsh-card dsh-empty">
           <h2>{t('dsh_empty_title')}</h2>
           <p>{t(subject === 'english' ? 'dsh_empty_english' : 'dsh_empty_uzbek')}</p>
+        </section>
+      )}
+
+      {isStudent && (
+        <section className="dsh-card" aria-labelledby="dsh-5subj-head">
+          <div className="dsh-card__head">
+            <h2 id="dsh-5subj-head">{t('dsh_5subjects_title')}</h2>
+            <Link to="/tests?subject=all">{t('cat_filter_all')}</Link>
+          </div>
+          <div className="dsh-subjects-bar">
+            {(['uzbek', 'chemistry', 'biology', 'law', 'english'] as const).map((subj) => {
+              const isEn = subj === 'english';
+              return (
+                <Link
+                  key={subj}
+                  to={isEn ? '/tests?subject=english' : `/tests?subject=${subj}`}
+                  className="dsh-subj-tile"
+                >
+                  <strong>{t(`subject_${subj}`)}</strong>
+                  <span className={`st-pill ${isEn ? 'st-pill--indigo' : 'st-pill--emerald'}`} style={{ justifySelf: 'start' }}>
+                    {isEn ? t('cat_badge_english') : t('cat_badge_rasch')}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
         </section>
       )}
 
@@ -1008,7 +1042,7 @@ export default function Dashboard() {
         <section className="dsh-card">
           <div className="dsh-card__head">
             <h2>{t('dsh_weak_title')}</h2>
-            <small>Yo&apos;nalishingiz bo&apos;yicha tavsiya etilgan mashqlar</small>
+            <small>{t('cat_practice_banner_desc')}</small>
           </div>
           <ul className="dsh-list">
             {(data.recommended_practice || []).map((w) => {
@@ -1021,8 +1055,8 @@ export default function Dashboard() {
                 >
                   <div className="dsh-list__main">
                     <strong>{partLabel(w)}</strong>
-                    <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      Diagnostik mashq · Bo&apos;lim bo&apos;yicha amaliyot
+                    <span style={{ fontSize: 12, color: 'var(--st-text-muted)' }}>
+                      {t('cat_test_fallback_desc')}
                     </span>
                   </div>
                   <Link
@@ -1030,7 +1064,7 @@ export default function Dashboard() {
                     className="dsh-weak-pill"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    🎯 Mashq qilish →
+                    {t('dsh_fix_mistake_cta')} →
                   </Link>
                 </li>
               );

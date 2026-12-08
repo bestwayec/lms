@@ -47,6 +47,8 @@ def _report_payload(report: WeeklyGroupReport, user) -> dict:
         "period_label": report.period_label,
         "version": report.version,
         "is_current": report.is_current,
+        "is_stale": bool(report.is_stale),
+        "stale_reason": report.stale_reason or "",
         "status": report.status,
         "generated_at": report.generated_at.isoformat(),
         "generated_by": report.generated_by_id,
@@ -178,6 +180,16 @@ def weekly_report_detail_view(request, report_id: int):
     if report is None or not _owns(request.user, report.group):
         # A group id the caller does not own is "not found", never "forbidden".
         return Response({"detail": "Hisobot topilmadi."}, status=404)
+    if (
+        report.is_current
+        and report.is_stale
+        and str(request.query_params.get("auto_rebuild", "")).lower() in ("1", "true", "yes")
+    ):
+        report = services.regenerate(
+            report,
+            actor=request.user,
+            reason=f"auto_rebuild_stale: {report.stale_reason or 'academic_change'}"[:200],
+        )
     payload = _report_payload(report, request.user)
     payload["deliveries"] = [
         {
@@ -230,6 +242,16 @@ def weekly_student_report_detail_view(request, report_id: int):
         allowed = report.student_id == request.user.pk
     if not allowed:
         return Response({"detail": "Hisobot topilmadi."}, status=404)
+    if (
+        report.is_stale
+        and (is_platform_admin(request.user) or role == "teacher")
+        and str(request.query_params.get("auto_rebuild", "")).lower() in ("1", "true", "yes")
+    ):
+        report = services.regenerate(
+            report,
+            actor=request.user,
+            reason=f"auto_rebuild_stale: {report.stale_reason or 'academic_change'}"[:200],
+        )
     return _weekly_student_report_detail_payload(report)
 
 
@@ -247,6 +269,8 @@ def _weekly_student_report_detail_payload(report):
             "period_start": report.period_start.isoformat(),
             "period_end": report.period_end.isoformat(),
             "version": report.version,
+            "is_stale": bool(report.is_stale),
+            "stale_reason": report.stale_reason or "",
             "generated_at": report.generated_at.isoformat(),
             "summary": report.summary,
             "text": delivery.student_report_text(report),
@@ -341,6 +365,12 @@ def weekly_report_send_view(request, report_id: int):
         and report.group.teacher_id != request.user.pk
     ):
         return Response({"detail": "Hisobotni yuborish huquqi yo'q."}, status=403)
+    if report.is_stale:
+        report = services.regenerate(
+            report,
+            actor=request.user,
+            reason=f"auto_rebuild_before_send: {report.stale_reason or 'academic_change'}"[:200],
+        )
     results = []
     sent = failed = skipped = 0
     for recipient in delivery.recipients_for_group(report.group):

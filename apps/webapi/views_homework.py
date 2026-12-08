@@ -28,6 +28,7 @@ from apps.courses.homework_service import (
     get_teacher_homework_roster,
     grade_custom_submission,
     save_student_homework_progress,
+    send_homework_pending_reminders,
     start_student_homework,
     submit_student_homework,
 )
@@ -150,6 +151,13 @@ def teacher_homework_live_view(request, homework_id: int):
     resp["ETag"] = etag
     resp["Cache-Control"] = "private, no-cache"
     return resp
+
+
+@api_view(["POST"])
+@permission_classes([IsTeacherOrAdmin])
+def teacher_homework_remind_view(request, homework_id: int):
+    """POST /api/v1/school/teacher/homeworks/<id>/remind/ — idempotent private reminders."""
+    return _service_call(send_homework_pending_reminders, request.user, homework_id)
 
 
 @api_view(["POST"])

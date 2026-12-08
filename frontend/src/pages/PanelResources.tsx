@@ -1,14 +1,25 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, Dropdown, EmptyState, Modal } from '../components/ui';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
+import PanelConfirmationSection from '../components/panel/PanelConfirmationSection';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import {
   Resources,
   type ResourceCatalogueItem,
-  type ResourceDeletionPlan,
   type ResourceRow,
 } from '../lib/api';
+import {
+  REVIEW_TOKEN_TTL_SECONDS,
+  computeTokenRemainingSeconds,
+  formatCountdown,
+  isReviewTokenStaleError,
+  requiresPasswordReauth,
+  validateDestructiveConfirmation,
+  type DependencyMode,
+} from '../lib/panelGovernance';
 
 type Dialog =
   | { kind: 'record'; row: ResourceRow; resource: string }
@@ -18,7 +29,7 @@ type Dialog =
   | { kind: 'action'; row: ResourceRow; name: string }
   | { kind: 'edit'; row: ResourceRow | null }
   | { kind: 'bulk' }
-  | { kind: 'bulk_action'; action: 'archive' | 'restore' }
+  | { kind: 'bulk_action'; action: 'archive' | 'restore' | 'transfer' }
   | { kind: 'cleanup' };
 
 const PAGE_SIZE = 25;
@@ -44,8 +55,11 @@ function errorText(err: unknown, fallback: string): string {
 export default function PanelResources() {
   const { t } = useLang();
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [catalogue, setCatalogue] = useState<ResourceCatalogueItem[]>([]);
-  const [resource, setResource] = useState('groups');
+  const paramResource = searchParams.get('resource') || '';
+  const [selectedResource, setSelectedResource] = useState(() => paramResource || 'groups');
+  const resource = paramResource || selectedResource;
   const [query, setQuery] = useState('');
   const [globalSearch, setGlobalSearch] = useState(false);
   const [state, setState] = useState<'' | 'active' | 'archived'>('');
@@ -64,9 +78,8 @@ export default function PanelResources() {
   }, [t]);
 
   const load = useCallback(() => {
-    setError('');
     Resources.list(resource, { q: query, state, page, page_size: PAGE_SIZE })
-      .then((r) => setData(r))
+      .then((r) => { setData(r); setError(''); })
       .catch((err) => setError(errorText(err, t('error'))));
   }, [resource, query, state, page, t]);
 
@@ -76,10 +89,11 @@ export default function PanelResources() {
   }, [load, query]);
 
   function switchResource(key: string) {
-    setResource(key);
+    setSelectedResource(key);
     setPage(1);
     setSelected([]);
     setData(undefined);
+    setSearchParams(key === 'groups' ? {} : { resource: key }, { replace: true });
   }
 
   function done(message: string) {
@@ -95,88 +109,144 @@ export default function PanelResources() {
   const allSelected = rows.length > 0 && rows.every((r) => selected.includes(r.id));
 
   return (
-    <div className="rc-page">
-      <p className="muted small"><Link to="/panel">← {t('panel_back')}</Link></p>
-      <header className="rc-head">
+    <div className="st-panel-page rc-page">
+      <p className="muted small" style={{ margin: 0 }}><Link to="/panel">← {t('panel_back')}</Link></p>
+      <header className="st-panel-header">
         <div>
-          <h1>{t('rc_title', 'Resource Center')}</h1>
-          <p className="muted">{t('rc_subtitle', 'Manage platform records. Every deletion is reviewed against its dependencies first.')}</p>
+          <h1>{t('rc_title')}</h1>
+          <p>{t('rc_subtitle')}</p>
         </div>
-        {spec?.creatable && (
-          <button type="button" className="btn" onClick={() => setDialog({ kind: 'edit', row: null })}>
-            {t('rc_create', 'Create')}
-          </button>
-        )}
+        <div className="gx-page-actions">
+          <Link className="btn secondary sm" to="/panel/users">{t('next93_account_lifecycle')}</Link>
+          {spec?.creatable && (
+            <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setDialog({ kind: 'edit', row: null })}>
+              + {t('rc_create')}
+            </button>
+          )}
+        </div>
       </header>
 
-      <nav className="rc-types" aria-label={t('rc_types', 'Resource types')}>
-        <Link className="btn secondary" to="/panel/users">{t('next93_account_lifecycle')}</Link>
+      <nav className="st-chip-row rc-types" aria-label={t('rc_types')}>
         {catalogue.map((item) => (
-          <button key={item.key} type="button" aria-pressed={item.key === resource}
-            className={item.key === resource ? 'on' : ''} onClick={() => switchResource(item.key)}>
+          <button
+            key={item.key}
+            type="button"
+            aria-pressed={item.key === resource}
+            className={`st-chip${item.key === resource ? ' is-active' : ''}`}
+            onClick={() => switchResource(item.key)}
+          >
             <span>{label(item.key)}</span>
-            <b>{item.count}</b>
+            <span className="st-chip__count">{item.count}</span>
           </button>
         ))}
       </nav>
 
-      <div className="rc-toolbar">
-        <input type="search" aria-label={t('rc_search', 'Search')} placeholder={t('rc_search', 'Search')}
-          value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
-        {spec?.archivable && (
-          <select aria-label={t('rc_state', 'State')} value={state}
-            onChange={(e) => { setState(e.target.value as typeof state); setPage(1); }}>
-            <option value="">{t('rc_state_all', 'All')}</option>
-            <option value="active">{t('rc_state_active', 'Active')}</option>
-            <option value="archived">{t('rc_state_archived', 'Archived')}</option>
-          </select>
-        )}
-        {selected.length > 0 && spec?.archivable && <>
-          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'bulk_action', action: 'archive' })}>
-            {t('rc_bulk_archive', 'Archive selected ({n})').replace('{n}', String(selected.length))}
+      <div className="st-card" style={{ padding: 14 }}>
+        <div className="rc-toolbar">
+          <input
+            type="search"
+            aria-label={t('rc_search')}
+            placeholder={t('rc_search')}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+          />
+          {spec?.archivable && (
+            <select
+              aria-label={t('rc_state')}
+              value={state}
+              onChange={(e) => { setState(e.target.value as typeof state); setPage(1); }}
+            >
+              <option value="">{t('rc_state_all')}</option>
+              <option value="active">{t('rc_state_active')}</option>
+              <option value="archived">{t('rc_state_archived')}</option>
+            </select>
+          )}
+          <button type="button" className="btn secondary sm" onClick={() => setGlobalSearch(true)}>
+            {t('next10_global_search')}
           </button>
-          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'bulk_action', action: 'restore' })}>
-            {t('rc_bulk_restore', 'Restore selected ({n})').replace('{n}', String(selected.length))}
-          </button>
-        </>}
+          {user?.is_superuser && (
+            <button type="button" className="btn secondary sm" onClick={() => setDialog({ kind: 'cleanup' })}>
+              {t('rc_orphan_media')}
+            </button>
+          )}
+        </div>
+
         {selected.length > 0 && (
-          <button type="button" className="btn danger" onClick={() => setDialog({ kind: 'bulk' })}>
-            {t('rc_bulk_delete', 'Delete selected ({n})').replace('{n}', String(selected.length))}
-          </button>
-        )}
-        <button type="button" className="btn secondary" onClick={() => setGlobalSearch(true)}>{t('next10_global_search')}</button>
-        {user?.is_superuser && (
-          <button type="button" className="btn secondary" onClick={() => setDialog({ kind: 'cleanup' })}>
-            {t('rc_orphan_media', 'Orphan Media Cleanup')}
-          </button>
+          <div className="pu-bulk" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--st-border-subtle)' }}>
+            <strong>{t('next93_selected').replace('{n}', String(selected.length))}</strong>
+            {spec?.archivable && (
+              <>
+                <button type="button" className="btn secondary sm" onClick={() => setDialog({ kind: 'bulk_action', action: 'archive' })}>
+                  {t('rc_bulk_archive').replace('{n}', String(selected.length))}
+                </button>
+                <button type="button" className="btn secondary sm" onClick={() => setDialog({ kind: 'bulk_action', action: 'restore' })}>
+                  {t('rc_bulk_restore').replace('{n}', String(selected.length))}
+                </button>
+              </>
+            )}
+            {spec?.transferable && (
+              <button type="button" className="btn secondary sm" onClick={() => setDialog({ kind: 'bulk_action', action: 'transfer' })}>
+                {t('panel_bulk_transfer').replace('{n}', String(selected.length))}
+              </button>
+            )}
+            <button type="button" className="btn danger sm" onClick={() => setDialog({ kind: 'bulk' })}>
+              {t('rc_bulk_delete').replace('{n}', String(selected.length))}
+            </button>
+            <button type="button" className="btn ghost sm" onClick={() => setSelected([])}>
+              {t('next93_clear_selection')}
+            </button>
+          </div>
         )}
       </div>
 
-      {globalSearch && <GlobalResourceSearch onClose={() => setGlobalSearch(false)}
-        onSelect={(key, row) => { setGlobalSearch(false); setDialog({ kind: 'record', row, resource: key }); }} />}
+      {globalSearch && (
+        <GlobalResourceSearch
+          onClose={() => setGlobalSearch(false)}
+          onSelect={(key, row) => { setGlobalSearch(false); setDialog({ kind: 'record', row, resource: key }); }}
+        />
+      )}
       {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && <Alert tone="danger" onClose={() => setError('')}>{error}</Alert>}
+
+      {resource === 'manual_results' && (
+        <Alert tone="info">{t('panel_manual_result_provenance_hint')}</Alert>
+      )}
+      {resource === 'student_answers' && (
+        <Alert tone="warning">{t('panel_grade_correction_reconcile_hint')}</Alert>
+      )}
+      {resource === 'certificates' && (
+        <Alert tone="info">{t('panel_certificates_governance_hint')}</Alert>
+      )}
+      {resource === 'rash_calibrations' && (
+        <Alert tone="info">
+          {t('panel_rash_calibration_gov_hint')}{' '}
+          <Link to="/panel/rash" style={{ fontWeight: 700 }}>{t('rash_admin_nav')} →</Link>
+        </Alert>
+      )}
 
       {data && rows.length === 0 && (
-        <EmptyState icon="∅" title={t('rc_empty', 'No records match')} description={t('rc_empty_hint', 'Change the search or state filter.')} />
+        <EmptyState icon="∅" title={t('rc_empty')} description={t('rc_empty_hint')} />
       )}
 
       {rows.length > 0 && (
-        <div className="card pt-list">
+        <div className="st-card pt-list" style={{ padding: 0 }}>
           <table className="pt-table rc-table">
             <thead>
               <tr>
                 <th className="pt-c-check">
                   <label className="pt-check">
-                    <input type="checkbox" checked={allSelected}
-                      onChange={() => setSelected(allSelected ? [] : rows.map((r) => r.id))} />
-                    <span className="pt-check__label">{t('rc_select_all', 'Select all')}</span>
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={() => setSelected(allSelected ? [] : rows.map((r) => r.id))}
+                    />
+                    <span className="pt-check__label">{t('rc_select_all')}</span>
                   </label>
                 </th>
-                <th className="pt-c-title">{t('rc_col_record', 'Record')}</th>
-                <th>{t('rc_col_state', 'State')}</th>
-                {spec?.transferable && <th>{t('rc_col_owner', 'Owner')}</th>}
-                <th className="pt-c-actions"><span className="pt-check__label">{t('rc_col_actions', 'Actions')}</span></th>
+                <th className="pt-c-title">{t('rc_col_record')}</th>
+                <th>{t('rc_col_state')}</th>
+                {spec?.transferable && <th>{t('rc_col_owner')}</th>}
+                <th className="pt-c-actions"><span className="pt-check__label">{t('rc_col_actions')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -184,12 +254,15 @@ export default function PanelResources() {
                 <tr key={row.id} className={selected.includes(row.id) ? 'is-selected' : ''}>
                   <td className="pt-c-check">
                     <label className="pt-check">
-                      <input type="checkbox" checked={selected.includes(row.id)}
-                        onChange={() => setSelected((s) => s.includes(row.id) ? s.filter((x) => x !== row.id) : [...s, row.id])} />
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(row.id)}
+                        onChange={() => setSelected((s) => s.includes(row.id) ? s.filter((x) => x !== row.id) : [...s, row.id])}
+                      />
                       <span className="pt-check__label">{row.title}</span>
                     </label>
                   </td>
-                  <td className="pt-c-title" data-label={t('rc_col_record', 'Record')}>
+                  <td className="pt-c-title" data-label={t('rc_col_record')}>
                     {row.editor ? <Link className="pt-title" to={row.editor}>{row.title}</Link> : <span className="pt-title">{row.title}</span>}
                     <div className="pt-meta">
                       <span>#{row.id}</span>
@@ -198,23 +271,28 @@ export default function PanelResources() {
                       ))}
                     </div>
                   </td>
-                  <td data-label={t('rc_col_state', 'State')}>
-                    <span className={`pt-status is-${row.state === 'active' ? 'published' : row.state}`}>{t(`rc_state_${row.state}`, row.state)}</span>
+                  <td data-label={t('rc_col_state')}>
+                    <span className={`st-pill ${row.state === 'active' ? 'st-pill--emerald' : row.state === 'draft' ? 'st-pill--amber' : ''}`}>
+                      {t(`rc_state_${row.state}`, row.state)}
+                    </span>
                   </td>
-                  {spec?.transferable && <td data-label={t('rc_col_owner', 'Owner')} className="muted small">{row.owner?.label ?? '—'}</td>}
+                  {spec?.transferable && <td data-label={t('rc_col_owner')} className="muted small">{row.owner?.label ?? '—'}</td>}
                   <td className="pt-c-actions">
-                    <Dropdown trigger={<span className="btn secondary pt-more" aria-label={t('rc_col_actions', 'Actions')}>⋯</span>} items={[
-                      { id: 'record', label: t('next10_record_details'), onClick: () => setDialog({ kind: 'record', row, resource }) },
-                      ...(spec && spec.editable.length ? [{ id: 'edit', label: t('rc_edit', 'Edit'), onClick: () => setDialog({ kind: 'edit', row }) }] : []),
-                      ...(spec?.transferable ? [{ id: 'transfer', label: t('rc_transfer', 'Transfer ownership'), onClick: () => setDialog({ kind: 'transfer', row }) }] : []),
-                      ...(spec?.archivable ? [row.state === 'archived'
-                        ? { id: 'restore', label: t('rc_restore', 'Restore'), onClick: () => setDialog({ kind: 'state', row, action: 'restore' }) }
-                        : { id: 'archive', label: t('rc_archive', 'Archive'), onClick: () => setDialog({ kind: 'state', row, action: 'archive' }) }] : []),
-                      ...(row.actions ?? []).filter((name) => user?.is_superuser || !REAUTH_ACTIONS[name]).map((name) => ({
-                        id: name, label: t(`rc_action_${name}`, name), onClick: () => setDialog({ kind: 'action', row, name }),
-                      })),
-                      { id: 'delete', label: t('rc_delete', 'Review deletion'), danger: true, onClick: () => setDialog({ kind: 'delete', row }) },
-                    ]} />
+                    <Dropdown
+                      trigger={<span className="btn secondary pt-more" aria-label={t('rc_col_actions')}>⋯</span>}
+                      items={[
+                        { id: 'record', label: t('next10_record_details'), onClick: () => setDialog({ kind: 'record', row, resource }) },
+                        ...(spec && spec.editable.length ? [{ id: 'edit', label: t('rc_edit'), onClick: () => setDialog({ kind: 'edit', row }) }] : []),
+                        ...(spec?.transferable ? [{ id: 'transfer', label: t('rc_transfer'), onClick: () => setDialog({ kind: 'transfer', row }) }] : []),
+                        ...(spec?.archivable ? [row.state === 'archived'
+                          ? { id: 'restore', label: t('rc_restore'), onClick: () => setDialog({ kind: 'state', row, action: 'restore' }) }
+                          : { id: 'archive', label: t('rc_archive'), onClick: () => setDialog({ kind: 'state', row, action: 'archive' }) }] : []),
+                        ...(row.actions ?? []).filter((name) => user?.is_superuser || !REAUTH_ACTIONS[name]).map((name) => ({
+                          id: name, label: t(`rc_action_${name}`, name), onClick: () => setDialog({ kind: 'action', row, name }),
+                        })),
+                        { id: 'delete', label: t('rc_delete'), danger: true, onClick: () => setDialog({ kind: 'delete', row }) },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}
@@ -225,36 +303,91 @@ export default function PanelResources() {
 
       {data && totalPages > 1 && (
         <div className="pt-pager">
-          <span className="muted small">{t('rc_page', 'Page {p} of {n}').replace('{p}', String(page)).replace('{n}', String(totalPages))}</span>
+          <span className="muted small">{t('rc_page').replace('{p}', String(page)).replace('{n}', String(totalPages))}</span>
           <span className="pt-actions">
-            <button type="button" className="btn secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('rc_prev', 'Previous')}</button>
-            <button type="button" className="btn secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>{t('rc_next', 'Next')}</button>
+            <button type="button" className="btn secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('rc_prev')}</button>
+            <button type="button" className="btn secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>{t('rc_next')}</button>
           </span>
         </div>
       )}
 
       {dialog?.kind === 'record' && <ResourceDetails resource={dialog.resource} row={dialog.row} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'delete' && <DeletionDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
-        onDone={() => done(t('rc_deleted', 'Deleted permanently.'))} />}
-      {dialog?.kind === 'state' && <ReasonDialog title={dialog.action === 'archive' ? t('rc_archive', 'Archive') : t('rc_restore', 'Restore')}
-        subtitle={dialog.row.title} onClose={() => setDialog(null)}
-        onSubmit={(reason) => Resources.setState(resource, dialog.row.id, dialog.action, reason)}
-        onDone={() => done(dialog.action === 'archive' ? t('rc_archived', 'Archived.') : t('rc_restored', 'Restored.'))} />}
-      {dialog?.kind === 'action' && REAUTH_ACTIONS[dialog.name] && <VerifiedActionDialog resource={resource} row={dialog.row}
-        name={dialog.name} onClose={() => setDialog(null)} onDone={() => done(t('rc_action_done', 'Done.'))} />}
-      {dialog?.kind === 'action' && !REAUTH_ACTIONS[dialog.name] && <ReasonDialog title={t(`rc_action_${dialog.name}`, dialog.name)} subtitle={dialog.row.title}
-        onClose={() => setDialog(null)} onSubmit={(reason) => Resources.action(resource, dialog.row.id, dialog.name, reason)}
-        onDone={() => done(t('rc_action_done', 'Done.'))} />}
-      {dialog?.kind === 'transfer' && <TransferDialog resource={resource} row={dialog.row} onClose={() => setDialog(null)}
-        onDone={() => done(t('rc_transferred', 'Ownership transferred.'))} />}
-      {dialog?.kind === 'edit' && spec && <EditDialog resource={resource} fields={spec.editable} createIntegers={spec.create_integer_fields ?? []} row={dialog.row}
-        onClose={() => setDialog(null)} onDone={() => done(t('rc_saved', 'Saved.'))} />}
-      {dialog?.kind === 'bulk' && <BulkDialog resource={resource} ids={selected} onClose={() => setDialog(null)}
-        onDone={(n) => done(t('rc_bulk_done', '{n} deleted. Retained records are listed in the review.').replace('{n}', String(n)))} />}
-      {dialog?.kind === 'bulk_action' && <BulkActionDialog resource={resource} ids={selected} action={dialog.action} onClose={() => setDialog(null)}
-        onDone={(n) => done(t('rc_bulk_action_done', '{n} records updated.').replace('{n}', String(n)))} />}
-      {dialog?.kind === 'cleanup' && <MediaCleanupDialog onClose={() => setDialog(null)}
-        onDone={(n) => done(t('rc_cleanup_done', '{n} orphaned files cleaned.').replace('{n}', String(n)))} />}
+      {dialog?.kind === 'delete' && (
+        <ImpactPreviewDeleteModal
+          resource={resource}
+          row={dialog.row}
+          onClose={() => setDialog(null)}
+          onDeleted={() => done(t('rc_deleted'))}
+        />
+      )}
+      {dialog?.kind === 'state' && (
+        <ReasonDialog
+          title={dialog.action === 'archive' ? t('rc_archive') : t('rc_restore')}
+          subtitle={dialog.row.title}
+          onClose={() => setDialog(null)}
+          onSubmit={(reason) => Resources.setState(resource, dialog.row.id, dialog.action, reason)}
+          onDone={() => done(dialog.action === 'archive' ? t('rc_archived') : t('rc_restored'))}
+        />
+      )}
+      {dialog?.kind === 'action' && REAUTH_ACTIONS[dialog.name] && (
+        <VerifiedActionDialog
+          resource={resource}
+          row={dialog.row}
+          name={dialog.name}
+          onClose={() => setDialog(null)}
+          onDone={() => done(t('rc_action_done'))}
+        />
+      )}
+      {dialog?.kind === 'action' && !REAUTH_ACTIONS[dialog.name] && (
+        <ReasonDialog
+          title={t(`rc_action_${dialog.name}`, dialog.name)}
+          subtitle={dialog.row.title}
+          onClose={() => setDialog(null)}
+          onSubmit={(reason) => Resources.action(resource, dialog.row.id, dialog.name, reason)}
+          onDone={() => done(t('rc_action_done'))}
+        />
+      )}
+      {dialog?.kind === 'transfer' && (
+        <TransferDialog
+          resource={resource}
+          row={dialog.row}
+          onClose={() => setDialog(null)}
+          onDone={() => done(t('rc_transferred'))}
+        />
+      )}
+      {dialog?.kind === 'edit' && spec && (
+        <EditDialog
+          resource={resource}
+          fields={spec.editable}
+          createIntegers={spec.create_integer_fields ?? []}
+          row={dialog.row}
+          onClose={() => setDialog(null)}
+          onDone={() => done(t('rc_saved'))}
+        />
+      )}
+      {dialog?.kind === 'bulk' && (
+        <BulkDialog
+          resource={resource}
+          ids={selected}
+          onClose={() => setDialog(null)}
+          onDone={(n) => done(t('rc_bulk_done').replace('{n}', String(n)))}
+        />
+      )}
+      {dialog?.kind === 'bulk_action' && (
+        <BulkActionDialog
+          resource={resource}
+          ids={selected}
+          action={dialog.action}
+          onClose={() => setDialog(null)}
+          onDone={(n) => done(t('rc_bulk_action_done').replace('{n}', String(n)))}
+        />
+      )}
+      {dialog?.kind === 'cleanup' && (
+        <MediaCleanupDialog
+          onClose={() => setDialog(null)}
+          onDone={(n) => done(t('rc_cleanup_done').replace('{n}', String(n)))}
+        />
+      )}
     </div>
   );
 }
@@ -278,15 +411,17 @@ function useSubmit() {
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  return { busy, error, setError, run };
 }
 
 function ReasonField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   const { t } = useLang();
-  return <>
-    <label htmlFor={id}>{t('pt_delete_reason', 'Administrative reason')}</label>
-    <textarea id={id} rows={3} minLength={10} maxLength={500} required value={value} onChange={(e) => onChange(e.target.value)} />
-  </>;
+  return (
+    <>
+      <label htmlFor={id}>{t('pt_delete_reason')}</label>
+      <textarea id={id} rows={3} minLength={10} maxLength={500} required value={value} onChange={(e) => onChange(e.target.value)} />
+    </>
+  );
 }
 
 function VerifiedActionDialog({ resource, row, name, onClose, onDone }: {
@@ -297,30 +432,59 @@ function VerifiedActionDialog({ resource, row, name, onClose, onDone }: {
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
   const { busy, error, run } = useSubmit();
-  const title = t(`rc_action_${name}`);
+  const title = t(`rc_action_${name}`, name);
   const phrase = `${REAUTH_ACTIONS[name]} ${row.id}`;
+  const validation = validateDestructiveConfirmation({
+    reason,
+    confirmation,
+    expectedPhrase: phrase,
+    password,
+    passwordRequired: true,
+  });
+  const ready = validation.valid && !busy;
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (confirmation !== phrase) return;
+    if (!ready) return;
     void run(() => Resources.confirmAction(resource, row.id, name, { reason: reason.trim(), confirmation, password }),
       onDone, t('error')).finally(() => setPassword(''));
   };
-  return <Modal open title={title} subtitle={row.title} onClose={() => !busy && onClose()} footer={<>
-    <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-    <button type="submit" className="btn danger" form="rc-verified-action"
-      disabled={busy || confirmation !== phrase || !password || reason.trim().length < 10}>{title}</button>
-  </>}>
-    <Alert tone="warning">{t(`rc_impact_${name}`)}</Alert>
-    {error && <Alert tone="danger">{error}</Alert>}
-    <form id="rc-verified-action" className="pt-deletion-form" onSubmit={submit}>
-      <ReasonField id="rc-action-reason" value={reason} onChange={setReason} />
-      <label htmlFor="rc-action-confirm">{t('pt_delete_confirmation').replace('{phrase}', phrase)}</label>
-      <input id="rc-action-confirm" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" required />
-      <label htmlFor="rc-action-password">{t('pt_delete_password')}</label>
-      <input id="rc-action-password" value={password} onChange={(event) => setPassword(event.target.value)}
-        type="password" autoComplete="current-password" required />
-    </form>
-  </Modal>;
+
+  return (
+    <Modal
+      open
+      title={title}
+      subtitle={`${row.title} · #${row.id}`}
+      onClose={() => !busy && onClose()}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="submit" className="btn danger" form="rc-verified-action" disabled={!ready}>
+            {busy ? t('pt_processing') : title}
+          </button>
+        </>
+      }
+    >
+      <div style={{ marginBottom: 12 }}>
+        <Alert tone="warning">{t(`rc_impact_${name}`, title)}</Alert>
+      </div>
+      {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
+      <PanelConfirmationSection
+        formId="rc-verified-action"
+        targetLabel={`${row.title} (#${row.id})`}
+        phrase={phrase}
+        reason={reason}
+        onReasonChange={setReason}
+        confirmation={confirmation}
+        onConfirmationChange={setConfirmation}
+        password={password}
+        onPasswordChange={setPassword}
+        passwordRequired
+        busy={busy}
+        onSubmit={submit}
+      />
+    </Modal>
+  );
 }
 
 function ReasonDialog({ title, subtitle, onClose, onSubmit, onDone }: {
@@ -330,16 +494,26 @@ function ReasonDialog({ title, subtitle, onClose, onSubmit, onDone }: {
   const [reason, setReason] = useState('');
   const { busy, error, run } = useSubmit();
   const submit = (e: FormEvent) => { e.preventDefault(); run(() => onSubmit(reason.trim()), onDone, t('error')); };
-  return <Modal open title={title} subtitle={subtitle} onClose={() => !busy && onClose()} maxWidth={480}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-reason" className="btn" disabled={busy || reason.trim().length < 10}>{title}</button>
-    </>}>
-    {error && <Alert tone="danger">{error}</Alert>}
-    <form id="rc-reason" className="pt-deletion-form" onSubmit={submit}>
-      <ReasonField id="rc-reason-text" value={reason} onChange={setReason} />
-    </form>
-  </Modal>;
+  return (
+    <Modal
+      open
+      title={title}
+      subtitle={subtitle}
+      onClose={() => !busy && onClose()}
+      maxWidth={480}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="submit" form="rc-reason" className="btn primary" disabled={busy || reason.trim().length < 10}>{title}</button>
+        </>
+      }
+    >
+      {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
+      <form id="rc-reason" className="pt-deletion-form" onSubmit={submit}>
+        <ReasonField id="rc-reason-text" value={reason} onChange={setReason} />
+      </form>
+    </Modal>
+  );
 }
 
 function GlobalResourceSearch({ onClose, onSelect }: {
@@ -359,21 +533,26 @@ function GlobalResourceSearch({ onClose, onSelect }: {
     }, 260);
     return () => { live = false; window.clearTimeout(timer); };
   }, [query, t]);
-  return <Modal open title={t('next10_global_search')} onClose={onClose}>
-    <div className="pu-form">
-      <label>{t('next10_global_search')}<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      {error && <Alert tone="danger">{error}</Alert>}
-      {Object.entries(hits).map(([resource, page]) => <section key={resource}>
-        <h3>{resource === 'accounts' ? t('users') : t(`rc_res_${resource}`, resource)} · {page.count}</h3>
-        <div className="pu-resolutions">
-          {page.results.map((row) => resource === 'accounts' && row.editor
-            ? <Link className="btn secondary" key={row.id} to={row.editor}>{row.title} · #{row.id}</Link>
-            : <button type="button" className="btn secondary" key={row.id}
-              onClick={() => onSelect(resource, row)}>{row.title} · #{row.id}</button>)}
-        </div>
-      </section>)}
-    </div>
-  </Modal>;
+  return (
+    <Modal open title={t('next10_global_search')} onClose={onClose}>
+      <div className="pu-form">
+        <label><span>{t('next10_global_search')}</span>
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        {error && <Alert tone="danger">{error}</Alert>}
+        {Object.entries(hits).map(([resource, page]) => (
+          <section key={resource}>
+            <h3>{resource === 'accounts' ? t('users') : t(`rc_res_${resource}`, resource)} · {page.count}</h3>
+            <div className="pu-resolutions">
+              {page.results.map((row) => resource === 'accounts' && row.editor
+                ? <Link className="btn secondary" key={row.id} to={row.editor}>{row.title} · #{row.id}</Link>
+                : <button type="button" className="btn secondary" key={row.id} onClick={() => onSelect(resource, row)}>{row.title} · #{row.id}</button>)}
+            </div>
+          </section>
+        ))}
+      </div>
+    </Modal>
+  );
 }
 
 function ResourceDetails({ resource, row, onClose }: { resource: string; row: ResourceRow; onClose: () => void }) {
@@ -386,21 +565,51 @@ function ResourceDetails({ resource, row, onClose }: { resource: string; row: Re
       .catch((err) => { if (current) setError(errorText(err, t('error'))); });
     return () => { current = false; };
   }, [resource, row.id, t]);
-  return <Modal open title={t('next10_record_details')} subtitle={row.title} onClose={onClose}
-    footer={row.editor && <Link className="btn secondary" to={row.editor}>{t('next10_open_related')}</Link>}>
-    {error && <Alert tone="danger">{error}</Alert>}
-    {!record && !error && <p role="status">{t('loading')}</p>}
-    {record && <>
-      <dl className="pt-preview">{Object.entries(record.fields).map(([key, value]) =>
-        <Fragment key={key}><dt>{t(`rc_field_${key}`, key.replaceAll('_', ' '))}</dt><dd>{formatField(value)}</dd></Fragment>)}</dl>
-      <h3>{t('next10_audit_entries')}</h3>
-      {record.audit.length ? <ol>{record.audit.map((row, i) => <li key={i}>
-        <strong>{t(`next10_${row.action}`, row.action)} · #{row.actor_id}</strong>
-        <p>{row.reason} · {new Date(row.created_at).toLocaleString()}</p>
-      </li>)}</ol> : <p>{t('next10_no_audit')}</p>}
-    </>}
-  </Modal>;
+  return (
+    <Modal
+      open
+      title={t('next10_record_details')}
+      subtitle={row.title}
+      onClose={onClose}
+      footer={row.editor && <Link className="btn secondary" to={row.editor}>{t('next10_open_related')}</Link>}
+    >
+      {error && <Alert tone="danger">{error}</Alert>}
+      {!record && !error && <p role="status">{t('loading')}</p>}
+      {record && (
+        <>
+          <dl className="pt-preview">
+            {Object.entries(record.fields).map(([key, value]) => (
+              <Fragment key={key}><dt>{t(`rc_field_${key}`, key.replaceAll('_', ' '))}</dt><dd>{formatField(value)}</dd></Fragment>
+            ))}
+          </dl>
+          <h3>{t('next10_audit_entries')}</h3>
+          {record.audit.length ? (
+            <ol>
+              {record.audit.map((entry, i) => (
+                <li key={i}>
+                  <strong>{t(`next10_${entry.action}`, entry.action)} · #{entry.actor_id}</strong>
+                  <p>{entry.reason} · {new Date(entry.created_at).toLocaleString()}</p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>{t('next10_no_audit')}</p>
+          )}
+        </>
+      )}
+    </Modal>
+  );
 }
+
+const BOOLEAN_EDIT_FIELDS = new Set([
+  'is_active',
+  'is_verified',
+  'is_enabled',
+  'is_approved',
+  'is_correct',
+  'distribution_confirmed',
+  'classroom_distribution_confirmed',
+]);
 
 function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: {
   resource: string; fields: string[]; createIntegers: string[]; row: ResourceRow | null; onClose: () => void; onDone: () => void;
@@ -413,44 +622,80 @@ function EditDialog({ resource, fields, createIntegers, row, onClose, onDone }: 
     e.preventDefault();
     run(() => row ? Resources.update(resource, row.id, values, reason.trim()) : Resources.create(resource, values, reason.trim()), onDone, t('error'));
   };
-  return <Modal open title={row ? t('rc_edit', 'Edit') : t('rc_create', 'Create')} subtitle={row?.title} onClose={() => !busy && onClose()} maxWidth={520}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-edit" className="btn" disabled={busy || reason.trim().length < 10}>{t('rc_save', 'Save')}</button>
-    </>}>
-    {error && <Alert tone="danger">{error}</Alert>}
-    <form id="rc-edit" className="pt-deletion-form" onSubmit={submit}>
-      {(row ? fields : [...fields, ...createIntegers]).map((name) => {
-        const value = values[name];
-        const id = `rc-field-${name}`;
-        if (typeof value === 'boolean') {
-          return <label key={name} className="rc-check"><input id={id} type="checkbox" checked={value}
-            onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.checked }))} /> {t(`rc_field_${name}`, name)}</label>;
-        }
-        const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students', 'student_seat_limit', 'time_limit_minutes'].includes(name);
-        const manual = resource === 'manual_results';
-        const optionalReference = manual && ['profile_id', 'test_id'].includes(name);
-        const decimal = manual && ['score', 'max_score'].includes(name);
-        const date = name === 'assessed_on' || name === 'lesson_date';
-        return <div key={name} className="rc-field">
-          <label htmlFor={id}>{t(`rc_field_${name}`, name.replace(/_/g, ' '))}</label>
-          {name === 'criteria' ? <>
-            <textarea id={id} rows={4} maxLength={5000} aria-describedby="rc-criteria-hint" value={String(value ?? '')}
-              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-            <small id="rc-criteria-hint">{t('next10_criteria_hint')}</small>
-          </> : name === 'description'
-            ? <textarea id={id} rows={3} value={String(value ?? '')} onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-            : <input id={id} type={date ? 'date' : numeric || decimal ? 'number' : 'text'}
-              min={createIntegers.includes(name) ? 1 : 0} step={decimal ? '0.01' : undefined}
-              required={date || (createIntegers.includes(name) && !optionalReference) || Boolean(manual && !optionalReference)}
-              value={String(value ?? '')} onChange={(e) => setValues((v) => ({
-                ...v, [name]: numeric && e.target.value ? Number(e.target.value) : e.target.value,
-              }))} />}
-        </div>;
-      })}
-      <ReasonField id="rc-edit-reason" value={reason} onChange={setReason} />
-    </form>
-  </Modal>;
+  return (
+    <Modal
+      open
+      title={row ? t('rc_edit') : t('rc_create')}
+      subtitle={row?.title}
+      onClose={() => !busy && onClose()}
+      maxWidth={540}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="submit" form="rc-edit" className="btn primary" disabled={busy || reason.trim().length < 10}>{t('rc_save')}</button>
+        </>
+      }
+    >
+      {resource === 'manual_results' && (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="info">{t('panel_manual_result_provenance_hint')}</Alert>
+        </div>
+      )}
+      {resource === 'student_answers' && (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="warning">{t('panel_grade_correction_reconcile_hint')}</Alert>
+        </div>
+      )}
+      {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
+      <form id="rc-edit" className="pt-deletion-form" onSubmit={submit}>
+        {(row ? fields : [...fields, ...createIntegers]).map((name) => {
+          const value = values[name];
+          const id = `rc-field-${name}`;
+          if (typeof value === 'boolean' || BOOLEAN_EDIT_FIELDS.has(name)) {
+            return (
+              <label key={name} className="rc-check">
+                <input id={id} type="checkbox" checked={Boolean(value)}
+                  onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.checked }))} />
+                {t(`rc_field_${name}`, name)}
+              </label>
+            );
+          }
+          const numeric = typeof value === 'number' || createIntegers.includes(name) || ['position', 'max_students', 'student_seat_limit', 'time_limit_minutes'].includes(name);
+          const manual = resource === 'manual_results';
+          const optionalReference = manual && ['profile_id', 'test_id'].includes(name);
+          const decimal = manual && ['score', 'max_score'].includes(name);
+          const date = name === 'assessed_on' || name === 'lesson_date';
+          return (
+            <div key={name} className="rc-field">
+              <label htmlFor={id}>{t(`rc_field_${name}`, name.replace(/_/g, ' '))}</label>
+              {name === 'criteria' ? (
+                <>
+                  <textarea id={id} rows={4} maxLength={5000} aria-describedby="rc-criteria-hint" value={String(value ?? '')}
+                    onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
+                  <small id="rc-criteria-hint">{t('next10_criteria_hint')}</small>
+                </>
+              ) : name === 'description' ? (
+                <textarea id={id} rows={3} value={String(value ?? '')} onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
+              ) : (
+                <input
+                  id={id}
+                  type={date ? 'date' : numeric || decimal ? 'number' : 'text'}
+                  min={createIntegers.includes(name) ? 1 : 0}
+                  step={decimal ? '0.01' : undefined}
+                  required={date || (createIntegers.includes(name) && !optionalReference) || Boolean(manual && !optionalReference)}
+                  value={String(value ?? '')}
+                  onChange={(e) => setValues((v) => ({
+                    ...v, [name]: numeric && e.target.value ? Number(e.target.value) : e.target.value,
+                  }))}
+                />
+              )}
+            </div>
+          );
+        })}
+        <ReasonField id="rc-edit-reason" value={reason} onChange={setReason} />
+      </form>
+    </Modal>
+  );
 }
 
 function TransferDialog({ resource, row, onClose, onDone }: { resource: string; row: ResourceRow; onClose: () => void; onDone: () => void }) {
@@ -470,295 +715,532 @@ function TransferDialog({ resource, row, onClose, onDone }: { resource: string; 
     e.preventDefault();
     if (ownerId) run(() => Resources.transfer(resource, row.id, ownerId, reason.trim()), onDone, t('error'));
   };
-  return <Modal open title={t('rc_transfer', 'Transfer ownership')} subtitle={row.title} onClose={() => !busy && onClose()} maxWidth={520}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-transfer" className="btn" disabled={busy || !ownerId || reason.trim().length < 10}>{t('rc_transfer', 'Transfer ownership')}</button>
-    </>}>
-    {error && <Alert tone="danger">{error}</Alert>}
-    <p className="muted small">{t('rc_transfer_hint', 'History, results and assignments stay with the record. Only eligible accounts from the same center are listed.')}</p>
-    <form id="rc-transfer" className="pt-deletion-form" onSubmit={submit}>
-      <label htmlFor="rc-owner-search">{t('rc_owner_search', 'Find a new owner')}</label>
-      <input id="rc-owner-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="rc-owner-list" role="radiogroup" aria-label={t('rc_col_owner', 'Owner')}>
-        {owners.map((o) => (
-          <label key={o.id} className="rc-check">
-            <input type="radio" name="rc-owner" checked={ownerId === o.id} onChange={() => setOwnerId(o.id)} />
-            <span>{o.label}</span> <span className="muted small">{o.role}</span>
-          </label>
-        ))}
-        {owners.length === 0 && <p className="muted small">{t('rc_owner_none', 'No eligible accounts.')}</p>}
-      </div>
-      <ReasonField id="rc-transfer-reason" value={reason} onChange={setReason} />
-    </form>
-  </Modal>;
+  return (
+    <Modal
+      open
+      title={t('rc_transfer')}
+      subtitle={row.title}
+      onClose={() => !busy && onClose()}
+      maxWidth={520}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="submit" form="rc-transfer" className="btn primary" disabled={busy || !ownerId || reason.trim().length < 10}>{t('rc_transfer')}</button>
+        </>
+      }
+    >
+      {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
+      <p className="muted small">{t('rc_transfer_hint')}</p>
+      <form id="rc-transfer" className="pt-deletion-form" onSubmit={submit}>
+        <label htmlFor="rc-owner-search">{t('rc_owner_search')}</label>
+        <input id="rc-owner-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="rc-owner-list" role="radiogroup" aria-label={t('rc_col_owner')}>
+          {owners.map((o) => (
+            <label key={o.id} className="rc-check">
+              <input type="radio" name="rc-owner" checked={ownerId === o.id} onChange={() => setOwnerId(o.id)} />
+              <span>{o.label}</span> <span className="muted small">{o.role}</span>
+            </label>
+          ))}
+          {owners.length === 0 && <p className="muted small">{t('rc_owner_none')}</p>}
+        </div>
+        <ReasonField id="rc-transfer-reason" value={reason} onChange={setReason} />
+      </form>
+    </Modal>
+  );
 }
 
-function DependencyList({ plan }: { plan: Pick<ResourceDeletionPlan, 'dependencies' | 'blockers' | 'effects'> }) {
+function DependencyList({ plan }: { plan: Pick<{ dependencies: ResourceRow[] | never[]; blockers: never[]; effects?: Record<string, number> }, never> & {
+  dependencies: { category: string; model: string; name: string; links?: boolean; count: number; samples: { id: number; label: string }[] }[];
+  blockers: { category: string; model: string; name: string; count: number; detail?: string }[];
+  effects?: Record<string, number>;
+} }) {
   const { t } = useLang();
-  if (!plan.dependencies.length && !plan.blockers.length && !Object.keys(plan.effects ?? {}).length) return <p className="muted small">{t('rc_no_dependencies', 'No dependent records.')}</p>;
-  return <ul className="rc-deps">
-    {plan.dependencies.map((d) => (
-      <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
-        <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
-        <span className="rc-dep__name">{d.links ? t('rc_model_links', 'Membership and link rows (the linked accounts are kept)') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}</span>
-        <b>{d.count}</b>
-        {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
-      </li>
-    ))}
-    {Object.entries(plan.effects ?? {}).map(([effect, count]) => <li className="rc-dep is-detached" key={effect}>
-      <span className="rc-dep__cat">{t('next10_effect')}</span>
-      <span className="rc-dep__name">{t(`next10_effect_${effect}`, effect.replaceAll('_', ' '))}</span><b>{count}</b>
-    </li>)}
-    {plan.blockers.filter((b) => b.category === 'guard').map((b) => (
-      <li key={b.name} className="rc-dep is-guard"><span className="rc-dep__cat">{t('rc_cat_guard', 'Rule')}</span>
-        <span className="rc-dep__name">{t(`rc_guard_${b.name}`, b.detail ?? b.name)}</span></li>
-    ))}
-  </ul>;
-}
-
-function DeletionDialog({ resource, row, onClose, onDone }: { resource: string; row: ResourceRow; onClose: () => void; onDone: () => void }) {
-  const { t } = useLang();
-  const [plan, setPlan] = useState<ResourceDeletionPlan>();
-  const [loadError, setLoadError] = useState('');
-  const [examRecords, setExamRecords] = useState(false);
-  const [assignments, setAssignments] = useState(false);
-  const [reason, setReason] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [password, setPassword] = useState('');
-  const { busy, error, run } = useSubmit();
-  useEffect(() => {
-    let active = true;
-    Resources.deletionPlan(resource, row.id, examRecords, assignments).then((next) => {
-      if (active) { setPlan(next); setLoadError(''); }
-    }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
-    return () => { active = false; };
-  }, [resource, row.id, t, examRecords, assignments]);
-  const ready = plan?.eligible && Boolean(plan.exam_records) === examRecords && Boolean(plan.remove_assignments) === assignments
-    && confirmation === plan.confirmation && password && reason.trim().length >= 10;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (ready) run(() => Resources.remove(resource, row.id, {
-      reason: reason.trim(), confirmation, password, exam_records: examRecords, remove_assignments: assignments,
-      review_token: plan?.review_token,
-    }), onDone, t('error'))
-      .finally(() => setPassword(''));
-  };
-  return <Modal open title={t('pt_delete_review', 'Review permanent deletion')} subtitle={row.title} onClose={() => !busy && onClose()} maxWidth={600}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      {plan?.eligible && <button type="submit" form="rc-delete" className="btn danger" disabled={busy || !ready}>
-        {busy ? t('pt_processing') : t('pt_delete_permanently', 'Permanently delete')}</button>}
-    </>}>
-    {!plan && !loadError && <p role="status">{t('loading')}</p>}
-    {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
-    {plan && <>
-      {plan.can_select_exam_records && <label className="rc-check">
-        <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => {
-          setExamRecords(e.target.checked); setAssignments(false); setConfirmation('');
-        }} />
-        {t('next10_exam_records')}
-      </label>}
-      {examRecords && plan.can_remove_assignments && <label className="rc-check">
-        <input type="checkbox" checked={assignments} disabled={busy} onChange={(e) => {
-          setAssignments(e.target.checked); setConfirmation('');
-        }} />
-        {t('next10_remove_assignments')}
-      </label>}
-      {examRecords && <p className="muted small">{t('next10_exam_effects')}</p>}
-      <DependencyList plan={plan} />
-      {plan.eligible
-        ? <Alert tone="warning">{t('rc_eligible', 'Records marked “removed” are deleted with this item. Detached records stay without the link. Payments and audit history are never deleted.')}</Alert>
-        : <Alert tone="info">
-          <p>{t('rc_blocked', 'This record must be kept for now.')}</p>
-          {plan.retention.map((r) => <p key={r} className="small">{t(`rc_retention_${r}`, r)}</p>)}
-          {plan.remedies.length > 0 && <p className="small"><b>{t('rc_remedies', 'Available instead:')}</b> {plan.remedies.map((r) => t(`rc_remedy_${r}`, r)).join(' · ')}</p>}
-        </Alert>}
-      {plan.eligible && <form id="rc-delete" className="pt-deletion-form" onSubmit={submit}>
-        <ReasonField id="rc-delete-reason" value={reason} onChange={setReason} />
-        <label htmlFor="rc-delete-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', plan.confirmation)}</label>
-        <input id="rc-delete-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
-        <label htmlFor="rc-delete-password">{t('pt_delete_password', 'Current password')}</label>
-        <input id="rc-delete-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </form>}
-    </>}
-  </Modal>;
+  if (!plan.dependencies.length && !plan.blockers.length && !Object.keys(plan.effects ?? {}).length) {
+    return <p className="muted small">{t('rc_no_dependencies')}</p>;
+  }
+  return (
+    <ul className="rc-deps">
+      {plan.dependencies.map((d) => (
+        <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
+          <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
+          <span className="rc-dep__name">{d.links ? t('rc_model_links') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}</span>
+          <b>{d.count}</b>
+          {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
+        </li>
+      ))}
+      {Object.entries(plan.effects ?? {}).map(([effect, count]) => (
+        <li className="rc-dep is-detached" key={effect}>
+          <span className="rc-dep__cat">{t('next10_effect')}</span>
+          <span className="rc-dep__name">{t(`next10_effect_${effect}`, effect.replaceAll('_', ' '))}</span><b>{count}</b>
+        </li>
+      ))}
+      {plan.blockers.filter((b) => b.category === 'guard').map((b) => (
+        <li key={b.name} className="rc-dep is-guard">
+          <span className="rc-dep__cat">{t('rc_cat_guard')}</span>
+          <span className="rc-dep__name">{t(`rc_guard_${b.name}`, b.detail ?? b.name)}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids: number[]; onClose: () => void; onDone: (n: number) => void }) {
   const { t } = useLang();
   const { user } = useAuth();
+  const [dependencyMode, setDependencyMode] = useState<DependencyMode>('default');
   const [examRecords, setExamRecords] = useState(false);
   const [removeAssignments, setRemoveAssignments] = useState(false);
   const canSelectRecords = user?.is_superuser && ['attempts', 'results', 'tests', 'groups'].includes(resource);
   const canSelectAssignments = canSelectRecords && ['tests', 'groups'].includes(resource);
   const [review, setReview] = useState<Awaited<ReturnType<typeof Resources.bulkReview>>>();
+  const [issuedAt, setIssuedAt] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [archivedOnly, setArchivedOnly] = useState(true);
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
   const [loadError, setLoadError] = useState('');
-  const { busy, error, run } = useSubmit();
+  const [reviewNonce, setReviewNonce] = useState(0);
+  const { busy, error, setError, run } = useSubmit();
+
+  const triggerReviewRefresh = useCallback(() => {
+    setReviewNonce((n) => n + 1);
+  }, []);
+
   useEffect(() => {
-    let active = true;
-    Resources.bulkReview(resource, ids, examRecords, removeAssignments).then((next) => {
-      if (active) { setReview(next); setLoadError(''); }
-    }).catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
-    return () => { active = false; };
-  }, [resource, ids, t, examRecords, removeAssignments]);
-  const ready = review && review.eligible.length > 0 && Boolean(review.exam_records) === examRecords
-    && Boolean(review.remove_assignments) === removeAssignments && (!examRecords || review.eligible.length === ids.length)
-    && confirmation === review.confirmation && password && reason.trim().length >= 10;
+    let live = true;
+    Resources.bulkReview(resource, ids, {
+      examRecords: examRecords || dependencyMode === 'cascade',
+      removeAssignments,
+      dependencyMode,
+    })
+      .then((next) => {
+        if (!live) return;
+        setReview(next);
+        setIssuedAt(Date.now());
+        setNowMs(Date.now());
+        setLoadError('');
+      })
+      .catch((err) => {
+        if (live) setLoadError(errorText(err, t('error')));
+      });
+    return () => {
+      live = false;
+    };
+  }, [resource, ids, examRecords, removeAssignments, dependencyMode, reviewNonce, t]);
+
+  useEffect(() => {
+    if (!review?.review_tokens || Object.keys(review.review_tokens).length === 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [review?.review_tokens]);
+
+  const hasTokens = Boolean(review?.review_tokens && Object.keys(review.review_tokens).length > 0);
+  const remainingTtl = hasTokens ? computeTokenRemainingSeconds(issuedAt, nowMs, REVIEW_TOKEN_TTL_SECONDS) : REVIEW_TOKEN_TTL_SECONDS;
+  const tokenExpired = hasTokens && remainingTtl <= 0;
+
+  const validation = validateDestructiveConfirmation({
+    reason,
+    confirmation,
+    expectedPhrase: review?.confirmation ?? '',
+    password,
+    passwordRequired: true,
+    tokenExpired,
+  });
+
+  const ready = Boolean(
+    review &&
+      review.eligible.length > 0 &&
+      Boolean(review.exam_records) === (examRecords || (dependencyMode === 'cascade' && ['attempts', 'results', 'tests', 'groups'].includes(resource))) &&
+      Boolean(review.remove_assignments) === removeAssignments &&
+      (!examRecords || review.eligible.length === ids.length) &&
+      validation.valid &&
+      !busy,
+  );
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!ready) return;
+    if (!ready || !review) return;
     let deleted = 0;
     run(async () => {
-      const outcome = await Resources.bulkDelete(resource, { ids, archived_only: archivedOnly, reason: reason.trim(), confirmation,
-        password, exam_records: examRecords, remove_assignments: removeAssignments, review_tokens: review.review_tokens });
-      deleted = outcome.deleted;
+      try {
+        const outcome = await Resources.bulkDelete(resource, {
+          ids,
+          archived_only: archivedOnly,
+          reason: reason.trim(),
+          confirmation,
+          password,
+          exam_records: examRecords || dependencyMode === 'cascade',
+          remove_assignments: removeAssignments,
+          review_tokens: review.review_tokens,
+          dependency_mode: dependencyMode,
+        });
+        deleted = outcome.deleted;
+      } catch (err) {
+        if (isReviewTokenStaleError(err)) {
+          triggerReviewRefresh();
+        }
+        throw err;
+      }
     }, () => onDone(deleted), t('error')).finally(() => setPassword(''));
   };
-  return <Modal open title={t('rc_bulk_title', 'Review bulk deletion')} subtitle={t('rc_bulk_selected', '{n} selected').replace('{n}', String(ids.length))}
-    onClose={() => !busy && onClose()} maxWidth={600}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-bulk" className="btn danger" disabled={busy || !ready}>{busy ? t('pt_processing') : t('pt_delete_permanently', 'Permanently delete')}</button>
-    </>}>
-    {!review && !loadError && <p role="status">{t('loading')}</p>}
-    {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
-    {canSelectRecords && <label className="rc-check">
-      <input type="checkbox" checked={examRecords} disabled={busy} onChange={(e) => {
-        setExamRecords(e.target.checked); setRemoveAssignments(false); setConfirmation('');
-      }} />
-      {t('next10_exam_records')}
-    </label>}
-    {examRecords && canSelectAssignments && <label className="rc-check">
-      <input type="checkbox" checked={removeAssignments} disabled={busy} onChange={(e) => {
-        setRemoveAssignments(e.target.checked); setConfirmation('');
-      }} />
-      {t('next10_remove_assignments')}
-    </label>}
-    {review && <>
-      <dl className="pt-preview">
-        <dt>{t('rc_bulk_eligible', 'Eligible for deletion')}</dt><dd className="is-safe">{review.eligible.length}</dd>
-        <dt>{t('rc_bulk_retained', 'Retained')}</dt><dd>{review.retained.length}</dd>
-      </dl>
-      {review.retained.length > 0 && <ul className="rc-deps">
-        {review.retained.slice(0, 20).map((item) => (
-          <li key={item.id} className="rc-dep is-history"><span className="rc-dep__name">{item.title}</span>
-            <span className="muted small">{item.blockers.map((b) => b.detail || `${t(`rc_cat_${b.category}`, b.category)}: ${b.name} (${b.count})`).join('; ')}</span></li>
-        ))}
-      </ul>}
-      {review.reviews?.map((item) => <details key={item.id}><summary>{item.title} · #{item.id}</summary>
-        <DependencyList plan={item} />
-      </details>)}
-      <form id="rc-bulk" className="pt-deletion-form" onSubmit={submit}>
-        {!examRecords && <label className="rc-check"><input type="checkbox" checked={archivedOnly} onChange={(e) => setArchivedOnly(e.target.checked)} />
-          {t('rc_archived_only', 'Only delete records that are already archived')}</label>}
-        <ReasonField id="rc-bulk-reason" value={reason} onChange={setReason} />
-        <label htmlFor="rc-bulk-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', review.confirmation)}</label>
-        <input id="rc-bulk-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
-        <label htmlFor="rc-bulk-password">{t('pt_delete_password', 'Current password')}</label>
-        <input id="rc-bulk-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </form>
-    </>}
-  </Modal>;
+
+  return (
+    <Modal
+      open
+      title={t('rc_bulk_title')}
+      subtitle={t('rc_bulk_selected').replace('{n}', String(ids.length))}
+      onClose={() => !busy && onClose()}
+      maxWidth={640}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="button" className="btn secondary" onClick={triggerReviewRefresh} disabled={busy}>
+            <RefreshCw size={14} aria-hidden />
+            <span>{t('panel_refresh_preview')}</span>
+          </button>
+          <button type="submit" form="rc-bulk" className="btn danger" disabled={!ready}>
+            {busy ? t('pt_processing') : t('pt_delete_permanently')}
+          </button>
+        </>
+      }
+    >
+      {!review && !loadError && <p role="status">{t('loading')}</p>}
+      {(loadError || error) && (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="danger" onClose={() => { setError(''); setLoadError(''); }}>{loadError || error}</Alert>
+        </div>
+      )}
+
+      {hasTokens && (
+        <div className={`st-ttl-bar${tokenExpired ? ' is-expired' : ''}`}>
+          <span>
+            {tokenExpired ? t('panel_token_expired') : t('panel_token_ttl')}:{' '}
+            <strong className="st-font-mono">{formatCountdown(remainingTtl)}</strong>
+          </span>
+          <button type="button" className="btn secondary sm" onClick={triggerReviewRefresh} disabled={busy}>
+            <RefreshCw size={13} aria-hidden />
+            <span>{t('panel_refresh_preview')}</span>
+          </button>
+        </div>
+      )}
+
+      {user?.is_superuser && (
+        <div className="st-mode-grid">
+          {(['default', 'detach', 'cascade'] as DependencyMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              disabled={busy}
+              className={`st-mode-card${dependencyMode === mode ? ' is-active' : ''}`}
+              onClick={() => {
+                setDependencyMode(mode);
+                setConfirmation('');
+                if (mode === 'cascade') setExamRecords(true);
+              }}
+            >
+              <strong>{t(`panel_mode_${mode}`)}</strong>
+              <span>{t(`panel_mode_${mode}_desc`)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {canSelectRecords && (
+        <label className="rc-check">
+          <input type="checkbox" checked={examRecords || dependencyMode === 'cascade'} disabled={busy || dependencyMode === 'cascade'}
+            onChange={(e) => { setExamRecords(e.target.checked); setRemoveAssignments(false); setConfirmation(''); }} />
+          {t('next10_exam_records')}
+        </label>
+      )}
+      {(examRecords || dependencyMode === 'cascade') && canSelectAssignments && (
+        <label className="rc-check">
+          <input type="checkbox" checked={removeAssignments} disabled={busy}
+            onChange={(e) => { setRemoveAssignments(e.target.checked); setConfirmation(''); }} />
+          {t('next10_remove_assignments')}
+        </label>
+      )}
+
+      {review && (
+        <>
+          <dl className="pt-preview">
+            <dt>{t('rc_bulk_eligible')}</dt><dd className="is-safe">{review.eligible.length}</dd>
+            <dt>{t('rc_bulk_retained')}</dt><dd>{review.retained.length}</dd>
+          </dl>
+          {review.retained.length > 0 && (
+            <ul className="rc-deps">
+              {review.retained.slice(0, 20).map((item) => (
+                <li key={item.id} className="rc-dep is-history">
+                  <span className="rc-dep__name">{item.title}</span>
+                  <span className="muted small">
+                    {item.blockers.map((b) => b.detail || `${t(`rc_cat_${b.category}`, b.category)}: ${b.name} (${b.count})`).join('; ')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {review.reviews?.map((item) => (
+            <details key={item.id} style={{ marginBottom: 6 }}>
+              <summary>{item.title} · #{item.id}</summary>
+              <DependencyList plan={item} />
+            </details>
+          ))}
+          {review.eligible.length > 0 && (
+            <PanelConfirmationSection
+              formId="rc-bulk"
+              targetLabel={t('rc_bulk_selected').replace('{n}', String(review.eligible.length))}
+              phrase={review.confirmation}
+              reason={reason}
+              onReasonChange={setReason}
+              confirmation={confirmation}
+              onConfirmationChange={setConfirmation}
+              password={password}
+              onPasswordChange={setPassword}
+              passwordRequired
+              busy={busy}
+              extraFields={
+                !examRecords && dependencyMode !== 'cascade' ? (
+                  <label className="rc-check">
+                    <input type="checkbox" checked={archivedOnly} onChange={(e) => setArchivedOnly(e.target.checked)} />
+                    {t('rc_archived_only')}
+                  </label>
+                ) : null
+              }
+              onSubmit={submit}
+            />
+          )}
+        </>
+      )}
+    </Modal>
+  );
 }
 
 function BulkActionDialog({ resource, ids, action, onClose, onDone }: {
-  resource: string; ids: number[]; action: 'archive' | 'restore'; onClose: () => void; onDone: (n: number) => void;
+  resource: string; ids: number[]; action: 'archive' | 'restore' | 'transfer'; onClose: () => void; onDone: (n: number) => void;
 }) {
   const { t } = useLang();
   const [reason, setReason] = useState('');
+  const [ownerId, setOwnerId] = useState<string>('');
+  const [owners, setOwners] = useState<{ id: number; label: string; role: string }[]>([]);
   const { busy, error, run } = useSubmit();
-  const title = action === 'archive' ? t('rc_archive', 'Archive') : t('rc_restore', 'Restore');
-  const ready = reason.trim().length >= 10 && !busy;
+
+  useEffect(() => {
+    if (action !== 'transfer' || ids.length === 0) return;
+    Resources.owners(resource, ids[0], '')
+      .then((r) => setOwners(r.owners || []))
+      .catch(() => setOwners([]));
+  }, [action, resource, ids]);
+
+  const title = action === 'archive' ? t('rc_archive') : action === 'restore' ? t('rc_restore') : t('rc_transfer');
+  const ready = reason.trim().length >= 10 && (action !== 'transfer' || Boolean(ownerId)) && !busy;
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     let updated = 0;
     run(async () => {
-      const res = await Resources.bulkAction(resource, { ids, action, reason: reason.trim() });
+      const res = await Resources.bulkAction(resource, {
+        ids,
+        action,
+        ...(action === 'transfer' ? { owner_id: Number(ownerId) } : {}),
+        reason: reason.trim(),
+      });
       updated = res.count;
     }, () => onDone(updated), t('error'));
   };
-  return <Modal open title={title} subtitle={t('rc_bulk_selected', '{n} selected').replace('{n}', String(ids.length))}
-    onClose={() => !busy && onClose()} maxWidth={480}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-bulk-action" className="btn primary" disabled={!ready}>{busy ? t('pt_processing') : title}</button>
-    </>}>
-    {error && <Alert tone="danger">{error}</Alert>}
-    <form id="rc-bulk-action" className="pt-deletion-form" onSubmit={submit}>
-      <ReasonField id="rc-bulk-action-reason" value={reason} onChange={setReason} />
-    </form>
-  </Modal>;
+
+  return (
+    <Modal
+      open
+      title={title}
+      subtitle={t('rc_bulk_selected').replace('{n}', String(ids.length))}
+      onClose={() => !busy && onClose()}
+      maxWidth={500}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="submit" form="rc-bulk-action" className="btn primary" disabled={!ready}>{busy ? t('pt_processing') : title}</button>
+        </>
+      }
+    >
+      {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
+      <form id="rc-bulk-action" className="pt-deletion-form" onSubmit={submit}>
+        {action === 'transfer' && (
+          <label htmlFor="rc-bulk-owner">
+            <span>{t('tm_new_owner')}</span>
+            <select id="rc-bulk-owner" required value={ownerId} onChange={(e) => setOwnerId(e.target.value)} disabled={busy}>
+              <option value="">{t('tm_choose_owner')}</option>
+              {owners.map((o) => <option key={o.id} value={o.id}>{o.label} · {o.role}</option>)}
+            </select>
+          </label>
+        )}
+        <ReasonField id="rc-bulk-action-reason" value={reason} onChange={setReason} />
+      </form>
+    </Modal>
+  );
 }
 
 function MediaCleanupDialog({ onClose, onDone }: { onClose: () => void; onDone: (n: number) => void }) {
   const { t } = useLang();
   const [scan, setScan] = useState<Awaited<ReturnType<typeof Resources.mediaCleanupScan>>>();
+  const [issuedAt, setIssuedAt] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [loadError, setLoadError] = useState('');
   const [reason, setReason] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [password, setPassword] = useState('');
-  const { busy, error, run } = useSubmit();
+  const [scanNonce, setScanNonce] = useState(0);
+  const { busy, error, setError, run } = useSubmit();
   const phrase = 'CLEANUP ORPHAN MEDIA';
 
-  useEffect(() => {
-    let active = true;
-    Resources.mediaCleanupScan()
-      .then((res) => { if (active) { setScan(res); setLoadError(''); } })
-      .catch((err) => { if (active) setLoadError(errorText(err, t('error'))); });
-    return () => { active = false; };
-  }, [t]);
+  const triggerScanRefresh = useCallback(() => {
+    setScanNonce((n) => n + 1);
+  }, []);
 
-  const ready = Boolean(scan && scan.eligible > 0 && confirmation === phrase && password && reason.trim().length >= 10 && !busy);
+  useEffect(() => {
+    let live = true;
+    Resources.mediaCleanupScan()
+      .then((res) => {
+        if (!live) return;
+        setScan(res);
+        setIssuedAt(Date.now());
+        setNowMs(Date.now());
+        setLoadError('');
+      })
+      .catch((err) => {
+        if (live) setLoadError(errorText(err, t('error')));
+      });
+    return () => {
+      live = false;
+    };
+  }, [scanNonce, t]);
+
+  useEffect(() => {
+    if (!scan?.review_token) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [scan?.review_token]);
+
+  const remainingTtl = scan?.review_token
+    ? computeTokenRemainingSeconds(issuedAt, nowMs, REVIEW_TOKEN_TTL_SECONDS)
+    : REVIEW_TOKEN_TTL_SECONDS;
+  const tokenExpired = Boolean(scan?.review_token) && remainingTtl <= 0;
+  const passwordRequired = requiresPasswordReauth(scan);
+
+  const validation = validateDestructiveConfirmation({
+    reason,
+    confirmation,
+    expectedPhrase: phrase,
+    password,
+    passwordRequired,
+    tokenExpired,
+  });
+  const ready = Boolean(scan && scan.eligible > 0 && validation.valid && !busy);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!ready) return;
+    if (!ready || !scan) return;
     let deleted = 0;
     run(async () => {
-      const res = await Resources.mediaCleanupExecute({ reason: reason.trim(), confirmation, password });
-      deleted = res.deleted;
+      try {
+        const res = await Resources.mediaCleanupExecute({
+          reason: reason.trim(),
+          confirmation,
+          password,
+          review_token: scan.review_token,
+          require_review_token: Boolean(scan.review_token),
+        });
+        deleted = res.deleted;
+      } catch (err) {
+        if (isReviewTokenStaleError(err)) triggerScanRefresh();
+        throw err;
+      }
     }, () => onDone(deleted), t('error')).finally(() => setPassword(''));
   };
 
-  return <Modal open title={t('rc_orphan_media', 'Orphan Media Cleanup')} onClose={() => !busy && onClose()} maxWidth={600}
-    footer={<>
-      <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
-      <button type="submit" form="rc-media-cleanup" className="btn danger" disabled={!ready}>
-        {busy ? t('pt_processing') : t('rc_cleanup_execute', 'Delete orphan media')}
-      </button>
-    </>}>
-    {!scan && !loadError && <p role="status">{t('loading')}</p>}
-    {(loadError || error) && <Alert tone="danger">{loadError || error}</Alert>}
-    {scan && <>
-      <dl className="pt-preview">
-        <dt>{t('rc_cleanup_scanned', 'Scanned files')}</dt><dd>{scan.scanned}</dd>
-        <dt>{t('rc_cleanup_eligible', 'Eligible orphans')}</dt><dd className="is-safe">{scan.eligible} ({Math.round(scan.eligible_bytes / 1024)} KB)</dd>
-        <dt>{t('rc_cleanup_referenced', 'Referenced in DB')}</dt><dd>{scan.referenced}</dd>
-        <dt>{t('rc_cleanup_protected', 'Protected (grace window)')}</dt><dd>{scan.protected}</dd>
-        <dt>{t('rc_cleanup_uncertain', 'Uncertain (skipped)')}</dt><dd>{scan.uncertain}</dd>
-      </dl>
-      {scan.samples.eligible.length > 0 && <ul className="rc-deps">
-        {scan.samples.eligible.slice(0, 15).map((path) => (
-          <li key={path} className="rc-dep"><span className="rc-dep__name small">{path}</span></li>
-        ))}
-      </ul>}
-      {scan.eligible > 0 ? (
-        <form id="rc-media-cleanup" className="pt-deletion-form" onSubmit={submit}>
-          <ReasonField id="rc-cleanup-reason" value={reason} onChange={setReason} />
-          <label htmlFor="rc-cleanup-confirm">{t('pt_delete_confirmation', 'Type {phrase} to confirm').replace('{phrase}', phrase)}</label>
-          <input id="rc-cleanup-confirm" type="text" autoComplete="off" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
-          <label htmlFor="rc-cleanup-password">{t('pt_delete_password', 'Current password')}</label>
-          <input id="rc-cleanup-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </form>
-      ) : (
-        <Alert tone="info">{t('rc_cleanup_none', 'No eligible orphaned media files found.')}</Alert>
+  return (
+    <Modal
+      open
+      title={t('rc_orphan_media')}
+      onClose={() => !busy && onClose()}
+      maxWidth={620}
+      footer={
+        <>
+          <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{t('pt_cancel')}</button>
+          <button type="button" className="btn secondary" onClick={triggerScanRefresh} disabled={busy}>
+            <RefreshCw size={14} aria-hidden />
+            <span>{t('panel_refresh_preview')}</span>
+          </button>
+          <button type="submit" form="rc-media-cleanup" className="btn danger" disabled={!ready}>
+            {busy ? t('pt_processing') : t('rc_cleanup_execute')}
+          </button>
+        </>
+      }
+    >
+      {!scan && !loadError && <p role="status">{t('loading')}</p>}
+      {(loadError || error) && (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="danger" onClose={() => { setError(''); setLoadError(''); }}>{loadError || error}</Alert>
+        </div>
       )}
-    </>}
-  </Modal>;
-}
+      {scan && (
+        <>
+          <div className="st-protection-row" style={{ marginBottom: 10 }}>
+            <span className="st-pill st-pill--emerald">
+              <ShieldCheck size={12} aria-hidden />
+              {t('panel_prot_shared_media')}
+            </span>
+          </div>
 
+          {scan.review_token && (
+            <div className={`st-ttl-bar${tokenExpired ? ' is-expired' : ''}`}>
+              <span>
+                {tokenExpired ? t('panel_token_expired') : t('panel_token_ttl')}:{' '}
+                <strong className="st-font-mono">{formatCountdown(remainingTtl)}</strong>
+              </span>
+              <button type="button" className="btn secondary sm" onClick={triggerScanRefresh} disabled={busy}>
+                <RefreshCw size={13} aria-hidden />
+                <span>{t('panel_refresh_preview')}</span>
+              </button>
+            </div>
+          )}
+
+          <dl className="pt-preview">
+            <dt>{t('rc_cleanup_scanned')}</dt><dd>{scan.scanned}</dd>
+            <dt>{t('rc_cleanup_eligible')}</dt><dd className="is-safe">{scan.eligible} ({Math.round(scan.eligible_bytes / 1024)} KB)</dd>
+            <dt>{t('rc_cleanup_referenced')}</dt><dd>{scan.referenced}</dd>
+            <dt>{t('rc_cleanup_protected')}</dt><dd>{scan.protected}</dd>
+            <dt>{t('rc_cleanup_uncertain')}</dt><dd>{scan.uncertain}</dd>
+          </dl>
+
+          {scan.samples.eligible.length > 0 && (
+            <ul className="rc-deps">
+              {scan.samples.eligible.slice(0, 15).map((path) => (
+                <li key={path} className="rc-dep"><span className="rc-dep__name small">{path}</span></li>
+              ))}
+            </ul>
+          )}
+
+          {scan.eligible > 0 ? (
+            <PanelConfirmationSection
+              formId="rc-media-cleanup"
+              targetLabel={`${scan.eligible} ${t('rc_cleanup_eligible')}`}
+              phrase={phrase}
+              reason={reason}
+              onReasonChange={setReason}
+              confirmation={confirmation}
+              onConfirmationChange={setConfirmation}
+              password={password}
+              onPasswordChange={setPassword}
+              passwordRequired={passwordRequired}
+              busy={busy}
+              onSubmit={submit}
+            />
+          ) : (
+            <Alert tone="info">{t('rc_cleanup_none')}</Alert>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}

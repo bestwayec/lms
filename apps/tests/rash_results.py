@@ -1,6 +1,8 @@
 """Persist one authoritative, revisioned RASH assessment beside the raw result."""
 
 from collections import Counter
+import hashlib
+import json
 import logging
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -10,7 +12,7 @@ from django.db.models import Q
 
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.essays.models import EssayReviewerAssessment, EssaySubmission
-from apps.results.models import Result
+from apps.results.models import Certificate, RashCertificateHistory, Result
 from apps.tests.models import ExamWrittenBridge, RashCalibration, RashExamPackage, RashExternalEssayScore, RashResultRevision, StudentAnswer, TestAttempt
 from apps.tests.rash_architecture import is_english_assessment
 from apps.tests.rash_calibration import objective_questions, question_rash_label
@@ -19,11 +21,13 @@ from apps.tests.rasch_core import (
     MODEL_RASCH_PCM_1PL,
     SCORING_TIER_CALIBRATED_MOCK,
     SCORING_TIER_CALIBRATED_PCM,
-    SCORING_TIER_DYNAMIC_PRACTICE,
+    SCORING_TIER_RAW,
     SCORING_TIER_UNCALIBRATED_RASCH,
     estimate_pcm_ability,
-    pcm_person_se,
+    pcm_person_fit_and_se,
     person_fit_and_se,
+    resolve_scoring_state,
+    transform_ability_to_scale,
 )
 from apps.tests.rash_policy import (
     POLICY_VERSION,
@@ -61,9 +65,15 @@ def scale_mock_result(
     theta = estimate_pcm_ability(responses, calibration.difficulties) if pcm else estimate_ability(responses, calibration.difficulties)
     if theta is None:
         raise ValueError("The approved calibration does not match this response vector.")
-    objective = Decimal("50") + Decimal("10") * (Decimal(str(theta)) - calibration.mean) / calibration.standard_deviation
-    if not 0 <= objective <= 100:
-        raise ValueError("The standardized objective result is outside the current reporting range.")
+    objective = transform_ability_to_scale(
+        theta,
+        calibration.mean,
+        calibration.standard_deviation,
+        scale_mean=resolved.get("scale_mean", Decimal("50")),
+        scale_sd=resolved.get("scale_sd", Decimal("10")),
+        scale_min=resolved.get("scale_min", Decimal("0")),
+        scale_max=resolved.get("scale_max", Decimal("100")),
+    )
     quant = Decimal("1").scaleb(-resolved["decimal_places"])
     rounding_mode = resolved.get("rounding_mode") or ALLOWED_ROUNDING_MODES.get(resolved.get("rounding", "ROUND_HALF_UP"), ROUND_HALF_UP)
 
@@ -85,7 +95,11 @@ def scale_mock_result(
         "level": level,
     }
     if include_psychometrics:
-        se_val = pcm_person_se(theta, calibration.difficulties) if pcm else person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+        se_val = (
+            pcm_person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+            if pcm
+            else person_fit_and_se(theta, responses, calibration.difficulties)["se"]
+        )
         payload["theta"] = Decimal(f"{theta:.4f}")
         payload["person_se"] = Decimal(f"{se_val:.4f}")
     return payload
@@ -146,7 +160,7 @@ def update_rash_result(attempt_id, *, calibration_override=None):
         "level": "",
         "objective_standardized": None,
         "essay_standardized": None,
-        "scoring_tier": SCORING_TIER_UNCALIBRATED_RASCH if pcm or package.mode == package.Mode.FULL else SCORING_TIER_DYNAMIC_PRACTICE,
+        "scoring_tier": SCORING_TIER_UNCALIBRATED_RASCH if (pcm or package.mode == package.Mode.FULL) else SCORING_TIER_RAW,
         "theta": None,
         "person_se": None,
         "official_national_equivalence": False,
@@ -222,6 +236,8 @@ def preview_calibration_impact(calibration_id: int) -> dict:
     """Simulate score and band changes on completed attempts without mutating any data (batched, no N+1)."""
     calibration = RashCalibration.objects.select_related("package", "package__test").get(pk=calibration_id)
     package = calibration.package
+    if is_english_assessment(package.test):
+        raise ValueError("English assessments are excluded from Rasch calibration impact.")
     policy = resolve_scoring_policy(package)
     requires_essay = requires_written_essay(package.test.subject, package.mode)
     obj_qs = list(objective_questions(package))
@@ -230,7 +246,9 @@ def preview_calibration_impact(calibration_id: int) -> dict:
             test_id=package.test_id,
             attempt__is_preview=False,
             attempt__voided_at__isnull=True,
+            attempt__trial_part_id__isnull=True,
         )
+        .exclude(attempt__access_source="revision")
         .select_related("attempt")
         .prefetch_related("rash_revisions")
         .order_by("pk")
@@ -271,6 +289,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
     invalid_scale_count = 0
     pending_essay_count = 0
     samples = []
+    digest_rows: list[tuple[int, str | None, str | None, str, str]] = []
 
     for res in results:
         revs = list(res.rash_revisions.all())
@@ -295,6 +314,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
             if not reviewer_scores:
                 pending_essay_count += 1
                 after_bands["pending_essay"] += 1
+                digest_rows.append((res.pk, before_score, "pending_essay", before_level, ""))
                 continue
         answers = answers_by_attempt.get(res.attempt_id, {})
         responses = {question_rash_label(q): answers.get(q.pk) is True for q in obj_qs}
@@ -315,6 +335,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
             after_bands[after_level or "none"] += 1
             if after_level != before_level or after_score != before_score:
                 changed_count += 1
+            digest_rows.append((res.pk, before_score, after_score, before_level, after_level))
             if len(samples) < 25:
                 samples.append({
                     "result_id": res.pk,
@@ -327,6 +348,19 @@ def preview_calibration_impact(calibration_id: int) -> dict:
         except ValueError:
             invalid_scale_count += 1
             after_bands["invalid_scale"] += 1
+            digest_rows.append((res.pk, before_score, "invalid_scale", before_level, ""))
+
+    impact_digest = hashlib.sha256(
+        json.dumps(
+            {
+                "calibration_id": calibration.pk,
+                "dataset_digest": calibration.dataset_digest,
+                "rows": digest_rows,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
 
     return {
         "calibration_id": calibration.pk,
@@ -339,6 +373,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
         "invalid_scale_count": invalid_scale_count,
         "before_band_distribution": dict(before_bands),
         "after_band_distribution": dict(after_bands),
+        "impact_digest": impact_digest,
         "samples": samples,
     }
 
@@ -351,11 +386,14 @@ def recalculate_package_results(
     *,
     calibration_id: int | None = None,
     dry_run: bool = True,
+    precomputed_impact: dict | None = None,
 ) -> dict:
     """Authorized recalculation of completed RASH attempts with explicit review & audit."""
     if not (actor.is_active and actor.is_superuser and 10 <= len(reason.strip()) <= 500):
         raise ValueError("Active superuser and an audit reason (10–500 chars) are required.")
     package = RashExamPackage.objects.select_for_update().select_related("test").get(pk=package_id)
+    if is_english_assessment(package.test):
+        raise ValueError("English assessments cannot be recalculated via Rasch.")
     if calibration_id is not None:
         calibration = (
             RashCalibration.objects.filter(
@@ -380,17 +418,34 @@ def recalculate_package_results(
         )
     if calibration is None:
         raise ValueError("An approved non-synthetic calibration is required before recalculation.")
+    if calibration.model_type != resolve_scoring_policy(package)["model_type"]:
+        raise ValueError("Calibration model must match the assessment scoring policy.")
 
-    impact = preview_calibration_impact(calibration.pk)
+    impact = precomputed_impact if precomputed_impact is not None else preview_calibration_impact(calibration.pk)
     if dry_run:
         return {"dry_run": True, "recalculated": 0, **impact}
 
-    results = Result.objects.filter(
-        test_id=package.test_id,
-        attempt__is_preview=False,
-        attempt__voided_at__isnull=True,
-    ).order_by("pk")
+    results = list(
+        Result.objects.filter(
+            test_id=package.test_id,
+            attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
+            attempt__trial_part_id__isnull=True,
+        )
+        .exclude(attempt__access_source="revision")
+        .order_by("pk")
+    )
+    certs_by_result = {
+        c.result_id: c
+        for c in Certificate.objects.filter(
+            result_id__in=[r.pk for r in results],
+            rash_revision__isnull=False,
+        )
+    }
     recalculated = 0
+    notifications_enqueued = 0
+    certificates_superseded = 0
+    changed_results: list[dict] = []
     recalc_attempt_ids: list[int] = []
     recalc_student_ids: set[int] = set()
     for res in results:
@@ -401,6 +456,28 @@ def recalculate_package_results(
         recalc_student_ids.add(res.student_id)
         if updated and (prev is None or updated.pk != prev.pk):
             recalculated += 1
+            notifications_enqueued += 1
+            changed_results.append({
+                "result_id": res.pk,
+                "attempt_id": res.attempt_id,
+                "student_id": res.student_id,
+                "previous_revision": prev.number if prev else None,
+                "new_revision": updated.number,
+                "previous_calibration_id": prev.calibration_id if prev else None,
+                "new_calibration_id": updated.calibration_id,
+                "before_score": str(prev.score) if prev and prev.score is not None else None,
+                "after_score": str(updated.score) if updated.score is not None else None,
+                "before_level": prev.level if prev else "",
+                "after_level": updated.level,
+            })
+            cert = certs_by_result.get(res.pk)
+            if cert and cert.rash_revision_id != updated.pk:
+                _, hist_created = RashCertificateHistory.objects.get_or_create(
+                    certificate_number=cert.certificate_number,
+                    defaults={"revision_id": cert.rash_revision_id},
+                )
+                if hist_created:
+                    certificates_superseded += 1
 
     from apps.tests.reconciliation import reconcile_academic_change
 
@@ -420,11 +497,25 @@ def recalculate_package_results(
         details={
             "calibration_id": calibration.pk,
             "calibration_version": calibration.version,
+            "impact_digest": impact.get("impact_digest"),
             "recalculated": recalculated,
+            "changed_results_count": len(changed_results),
+            "changed_results": changed_results[:100],
+            "certificates_superseded": certificates_superseded,
+            "notifications_enqueued": notifications_enqueued,
             "reconcile": reconcile,
         },
     )
-    return {"dry_run": False, "recalculated": recalculated, "reconcile": reconcile, **impact}
+    return {
+        "dry_run": False,
+        "recalculated": recalculated,
+        "changed_results_count": len(changed_results),
+        "changed_results": changed_results,
+        "certificates_superseded": certificates_superseded,
+        "notifications_enqueued": notifications_enqueued,
+        "reconcile": reconcile,
+        **impact,
+    }
 
 
 def assessment_payload(revision):
@@ -435,6 +526,10 @@ def assessment_payload(revision):
         "revision": revision.number,
         "policy_version": revision.policy_version,
         "scoring_tier": revision.scoring_tier,
+        "scoring_state": resolve_scoring_state(
+            scoring_tier=revision.scoring_tier,
+            official_national_equivalence=bool(revision.official_national_equivalence),
+        ),
         "official_national_equivalence": bool(revision.official_national_equivalence),
         "objective_raw": revision.objective_raw,
         "objective_steps": revision.objective_steps,

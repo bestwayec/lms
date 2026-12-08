@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -133,7 +133,8 @@ def _essays(user, subject: str) -> dict[str, Any]:
         EssaySubmission.Status.TEACHER_REVIEWED,
     )
     graded = EssaySubmission.objects.filter(student=user, topic__subject=subject, status__in=GRADED).order_by("-id")
-    last = graded.first()
+    graded_count = graded.count()
+    last = graded.first() if graded_count else None
     recent = (
         EssaySubmission.objects.filter(student=user)
         .filter(Q(topic__subject=subject) | Q(topic__isnull=True) if subject == "uzbek" else Q(topic__subject=subject))
@@ -141,7 +142,7 @@ def _essays(user, subject: str) -> dict[str, Any]:
         .order_by("-updated_at")[:2]
     )
     return {
-        "count": graded.count(),
+        "count": graded_count,
         "last_score": float(last.total_score) if last and last.total_score is not None else None,
         "last_max": last.max_score if last else None,
         "recent": [
@@ -255,13 +256,10 @@ def _today_study_minutes(user) -> int:
 
     today_attempts = TestAttempt.objects.filter(
         student=user, status__in=FINISHED, is_preview=False, completed_at__date=today
-    )
+    ).values("completed_at", "started_at")
     for att in today_attempts:
-        sec = getattr(att, "time_taken_seconds", None)
-        if sec and sec > 0:
-            minutes += max(1, int(sec) // 60)
-        elif att.completed_at and att.started_at:
-            diff = int((att.completed_at - att.started_at).total_seconds()) // 60
+        if att["completed_at"] and att["started_at"]:
+            diff = int((att["completed_at"] - att["started_at"]).total_seconds()) // 60
             minutes += diff if 1 <= diff <= 240 else 15
         else:
             minutes += 15
@@ -273,9 +271,11 @@ def _today_study_minutes(user) -> int:
     )
     minutes += essay_count * 15
 
-    speaking_subs = SpeakingSubmission.objects.filter(user=user, created_at__date=today)
-    for sp in speaking_subs:
-        dur = getattr(sp, "duration_seconds", 0) or 0
+    speaking_durations = SpeakingSubmission.objects.filter(user=user, created_at__date=today).values_list(
+        "duration_seconds", flat=True
+    )
+    for dur in speaking_durations:
+        dur = dur or 0
         minutes += max(5, int(dur) // 60) if dur > 0 else 5
 
     return minutes
@@ -458,9 +458,9 @@ class StudentDashboardView(APIView):
         rows = list(
             Result.objects.filter(student=user, test__subject=subject, attempt__is_preview=False)
             .select_related("test", "attempt")
-            .prefetch_related("section_scores")
             .order_by("-calculated_at", "-id")
         )
+        prefetch_related_objects(rows[:RECENT], "section_scores")
         real = [r for r in rows if not r.attempt.trial_part_id]
         percentages = [float(r.percentage) for r in real]
         cefr = _best_cefr(real)

@@ -275,6 +275,7 @@ class MistakeVaultView(APIView):
         }
 
         topic_counts: dict[str, int] = {}
+        subject_counts: dict[str, int] = {}
         mistakes: list[dict[str, Any]] = []
         seen_q: set[int] = set()
         resolved_count = 0
@@ -282,6 +283,7 @@ class MistakeVaultView(APIView):
         due_count = 0
 
         for att in attempts_list:
+            att_subject = assessment_subject(att.test)
             for q in questions_by_test.get(att.test_id, []):
                 if q.pk in seen_q:
                     continue
@@ -292,7 +294,7 @@ class MistakeVaultView(APIView):
                     not ans.selected_choices.all()
                     and not (ans.text_answer or "").strip()
                 )
-                topic = _topic(q, assessment_subject(att.test))
+                topic = _topic(q, att_subject)
                 if topic_filter and topic.lower() != topic_filter:
                     continue
 
@@ -313,6 +315,7 @@ class MistakeVaultView(APIView):
                     continue
 
                 seen_q.add(q.pk)
+                subject_counts[att_subject] = subject_counts.get(att_subject, 0) + 1
                 if is_resolved:
                     resolved_count += 1
                 else:
@@ -339,6 +342,7 @@ class MistakeVaultView(APIView):
                         "question_number": cfg.get("rash_label") or cfg.get("number") or q.position,
                         "rash_label": cfg.get("rash_label") or "",
                         "question_text": q.text,
+                        "subject": att_subject,
                         "topic": topic,
                         "test_id": att.test_id,
                         "test_title": att.test.title,
@@ -400,6 +404,7 @@ class MistakeVaultView(APIView):
                 "bookmarked_count": bookmarked_count,
                 "due_count": due_count,
                 "mastered_count": correct_count,
+                "subject_counts": subject_counts,
                 "spaced_review_intervals_days": SPACED_REVIEW_INTERVAL_DAYS,
                 "weak_topics": weak_topics_list,
                 "available_exams": exams_seen,
