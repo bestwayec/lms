@@ -9,6 +9,20 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.4. Phase 4C-2 — Panel Modal Fixes, Safe Exam Deletion, Superadmin 6.0 & Calibration Governance 2.0 UI (2026-12-08)
+- **Maqsad:** Jonli `/panel` modallaridagi siqilgan input va 768p qirqilish xatolarini tuzatish, Superadmin 6.0 xavfsiz o‘chirish va bog‘liqlik rejimlarini (`default`/`detach`/`reassign`/`cascade`) ulash hamda `PanelRashAdmin` sahifasini Kalibratsiya Boshqaruvi 2.0 UI darajasiga olib chiqish.
+- **Bajarildi:**
+  - `ui.css`, `panel-list.css`, `index.css`, `PanelConfirmationSection.tsx`, `lib/panelGovernance.ts`, `AccountRetentionDialog.tsx`, `KeyCorrection.tsx`, `PermanentDeletionReview.tsx`, `TestManagementReview.tsx`, `PanelTestAttempts.tsx`: Barcha tasdiqlash inputlari `44px` balandlik va Stitch UI 2.0 fokus halqasiga o‘tkazildi; modallar qatʼiy 3 qismga (sarlavha + `68vh` skroll tana + yopishqoq footer) ajratildi; nusxalanadigan tasdiqlash iborasi pilli, faol recent-auth holatida parolni yashirish va shartlar bajarilmaguncha qatʼiy `disabled` tugmalar taʼminlandi.
+  - `ImpactPreviewDeleteModal.tsx`, `PanelDashboard.tsx`, `PanelResources.tsx`, `PanelUsers.tsx`, `PanelTests.tsx`, `lib/api.ts`: Phase 3A resurs kategoriyalari uchun `ImpactPreviewDeleteModal` (aniq taʼsir sanog‘i, `review_token` jonli taymeri + `Refresh Preview`, `default`/`detach`/`reassign`/`cascade` rejimlari, atomik ommaviy o‘chirish/amallar), `IN_PROGRESS` faol imtihonlarni superuser to‘xtatishi (`terminate_attempt`), himoyalangan yozuv nishonlari (`last_superadmin`, `financial`, `audit`, `system_account`, `approved_calibration`, `shared_active_media`) hamda Manual Results / Grade Correction / Certificate Revocation / Service-Account Replacement boshqaruvlari ulandi.
+  - `PanelRashAdmin.tsx`, `lib/rash.ts`, `translations.json`: Fan (`uzbek`, `chemistry`, `biology`, `law` — ingliz tili qatʼiy chiqarib tashlangan) va paket kesimidagi Kalibratsiya Boshqaruvi 2.0, kohort tayyorgarligi, 1PL JMLE hisoblash va JSON import, savol qiyinligi + `Infit`/`Outfit`/`SE` diagnostika jadvali, snapshot `Approve`/`Reject`/`Supersede` + tarix (`GET /api/v1/panel/rash/calibrations/<id>/`), majburiy **Calibration Impact Preview** modali (`409 impact_preview_required`/`stale_impact_preview` qayta yangilash bilan) va `official_national_equivalence=False` ochiq belgilari, shuningdek 156 ta simmetrik `UZ`/`RU`/`EN` kalit (`5,328` tadan) qo‘shildi.
+  - Tekshiruvlar: `npm test` (`73/73 PASS`, 16 suite jumladan `phase4c-panel.test.ts`), `oxlint src` (`0` xato, `/panel` fayllarida `0` ogohlantirish), `tsc -b && vite build` (`0` xato, `2.67s`), `_stitch_ref/` o‘zgarishsiz (`git diff` bo‘sh). Kod commit SHA: `b1adc2a`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4C-2 to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili testlari (`is_english=true`) Rasch kalibratsiya va nishonlaridan qatʼiy ajratildi; hech bir mock shkala rasmiy UZBMB ekvivalenti sifatida belgilanmadi; `_stitch_ref/` Phase 5 tozalashigacha o‘zgarishsiz saqlandi.
+
 ### 4.3. Phase 4B — Teacher Workspace, Split-Screen Fast Paster UI, Smart Builder 3.0 & Analytics 3.0 UI (2026-12-07)
 - **Maqsad:** `feat/rash-2-0-production-excellence` tarmog'ida Ustoz kabineti (`TeacherDashboard`, `Groups`), Split-Screen Tezkor Kiritish (`FastPasterWorkbench`, `SmartTestCreate`, `TeacherAiConverter`), Smart Builder 3.0 (`TeacherStudioEditor`, `BlockCard`, `QuestionBank`, `LivePreviewModal`, `RashBuilderPage`, `TeacherStudio`), 2 bosishda Yonma-yon Esse Tekshiruvi (`EssayReviewDrawer`, `EssayTeacherQueue`) hamda Analitika 3.0 O'quvchi × Savol Matritsasi va xavfsiz eksportlarni (`ExamReport`, `TeacherGradebook`, `TeacherStudioResults`, `Analytics`) Stitch UI 2.0 tizimiga o'tkazib to'liq backend API'larga ulash.
 - **Bajarildi:**

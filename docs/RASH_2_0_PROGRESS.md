@@ -574,6 +574,7 @@
 
 ### Verified Phase 4C-1 Exit Gate Commands & Results
 
+- **Verified Phase 4C-1 Code Commit SHA:** `32f4207754fb3f822781ba30b4fce665dd7fa29c` (`32f4207`)
 - **Frontend Unit Tests (`cd frontend && npm test`):**
   - `node --test tests/*.test.ts` -> **`64 passed, 0 failed`** across 12 suites (includes new [phase4c-cbt.test.ts](frontend/tests/phase4c-cbt.test.ts)).
 - **Frontend Lint (`cd frontend && npm run lint`):**
@@ -582,6 +583,47 @@
   - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `3.16s`**.
 - **`_stitch_ref/` & `/panel` Preservation Check:**
   - Verified `_stitch_ref/` and `Panel*` files completely untouched.
+
+---
+
+## Phase 4C-2: Panel Modal Fixes, Safe Exam Deletion, Superadmin 6.0 & Calibration Governance 2.0 UI (`2026-12-08`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 4C-2 Code Commit SHA:** `b1adc2a3dcb2441d861d1c78de1812992afc2e0f` (`b1adc2a`)
+- **Previous Verified Phase 4C-1 HEAD:** `32f4207754fb3f822781ba30b4fce665dd7fa29c` (`32f4207`)
+- **Status:** **COMPLETE** (zero migrations; Python backend untouched; `_stitch_ref/` completely untouched)
+
+### Upgraded Views, Modals & Governance Components
+
+1. **Live `/panel` Modal Fixes & Confirmation UX** — [ui.css](frontend/src/styles/ui.css), [panel-list.css](frontend/src/styles/panel-list.css), [index.css](frontend/src/index.css), [PanelConfirmationSection.tsx](frontend/src/components/panel/PanelConfirmationSection.tsx), [panelGovernance.ts](frontend/src/lib/panelGovernance.ts), [AccountRetentionDialog.tsx](frontend/src/pages/AccountRetentionDialog.tsx), [KeyCorrection.tsx](frontend/src/pages/KeyCorrection.tsx), [PermanentDeletionReview.tsx](frontend/src/pages/PermanentDeletionReview.tsx), [TestManagementReview.tsx](frontend/src/pages/TestManagementReview.tsx), [PanelTestAttempts.tsx](frontend/src/pages/PanelTestAttempts.tsx)
+   - Fixed collapsed/squished text inputs inside destructive/review modals (`min-height: 44px`, consistent Stitch UI 2.0 padding, border, and focus ring).
+   - Refactored destructive/review modals into a 3-part fixed header / independently scrollable body (`max-height: 68vh; overflow-y: auto`) / sticky footer layout so `Joriy parol` and action buttons never clip on `1366×768` laptops or `390px` mobile.
+   - Enforced explicit disabled button styling (`opacity: 0.45`, `cursor: not-allowed`) until reason (`10..500` chars), exact typed confirmation phrase, dependency target (when `reassign`), valid non-expired `review_token`, and conditional password (only shown when recent-auth is not already verified) are satisfied, alongside a copyable confirmation phrase pill.
+
+2. **Superadmin Full Control 6.0 & Safe Deletion Flows** — [ImpactPreviewDeleteModal.tsx](frontend/src/components/panel/ImpactPreviewDeleteModal.tsx), [PanelDashboard.tsx](frontend/src/pages/PanelDashboard.tsx), [PanelResources.tsx](frontend/src/pages/PanelResources.tsx), [PanelUsers.tsx](frontend/src/pages/PanelUsers.tsx), [PanelTests.tsx](frontend/src/pages/PanelTests.tsx), [api.ts](frontend/src/lib/api.ts)
+   - Aligned `PanelDashboard`, `PanelUsers`, `PanelResources`, `PanelTests`, and `PanelTestAttempts` to Stitch UI 2.0 tokens (`stitch-ui-2.css`: `.st-card`, `.st-btn-3d`, `.st-pill`, `.st-chip-row`) across desktop (`1440px`) and mobile (`390px`), Dark/Light, and `UZ`/`RU`/`EN`.
+   - Wired reusable `ImpactPreviewDeleteModal` across Phase 3A resource categories with affected-record breakdown (`O'chiriladi` / `Ajratiladi` / `Boshqaga o'tkaziladi` / `Bloklangan`), live `review_token` TTL countdown + 1-click **Refresh Preview**, explicit dependency modes (`default`, `detach`, `reassign`, superuser-only `cascade`), atomic bulk review/delete/action, and superuser **"Faol urinishlarni to‘xtatish"** (`terminate_attempt`) recovery when blocked by `IN_PROGRESS` attempts.
+   - Added read-only protected-record badges (`last_superadmin`, `self_protected`, `system_account`, `financial`, `audit`, `active_attempts`, `approved_calibration`, `shared_active_media`) and direct controls/navigation for Manual Results (with provenance), Grade Correction (`student_answers`), Certificate Revocation (`certificates`), and Service-Account Retirement/Replacement (`retire_service_account`).
+
+3. **Calibration Governance 2.0 UI & Localization** — [PanelRashAdmin.tsx](frontend/src/pages/PanelRashAdmin.tsx), [rash.ts](frontend/src/lib/rash.ts), [translations.json](frontend/src/i18n/translations.json)
+   - Upgraded `PanelRashAdmin` into a per-subject (`uzbek`, `chemistry`, `biology`, `law` — strictly excluding English) and per-package calibration workspace showing eligible cohort count, exclusion stats, readiness tier, 1PL JMLE estimation / external calibration import, item difficulty & `Infit` / `Outfit` / `SE` diagnostics tables, and immutable snapshot approve/reject/supersede + historical inspection (`GET /api/v1/panel/rash/calibrations/<id>/`).
+   - Enforced the mandatory **Calibration Impact Preview Modal** before recalculation (`panel_rash_recalculate_view`) with `409 impact_preview_required` / `stale_impact_preview` auto-refresh handling and transparent `official_national_equivalence=False` labeling.
+   - Added 156 symmetric plain-string `UZ`/`RU`/`EN` keys (`5,328` keys per language).
+
+### Verified Phase 4C-2 Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`73 passed, 0 failed`** across 16 suites (includes new [phase4c-panel.test.ts](frontend/tests/phase4c-panel.test.ts)).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **`0 errors`** (1 pre-existing hook-deps warning in `TakeTest.tsx`; 0 warnings in all `/panel` files).
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `2.67s`**.
+- **`_stitch_ref/` & Backend Preservation Check:**
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` untouched); zero Python files touched; zero temporary `db.sqlite3`.
+
+### Readiness Handoff for Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)
+- Superadmin `/panel` modals, Safe Exam/Resource Deletion, Protection Badges, and Calibration Governance 2.0 UI are verified and pushed on `feat/rash-2-0-production-excellence`.
+- Next fresh chat can proceed directly with **Phase 4R (Simplified 3-Step RASH Builder & Teacher Studio Fixes)** while keeping `_stitch_ref/` untouched until Phase 5 final cleanup.
 
 
 
