@@ -710,7 +710,42 @@
 
 ### Readiness Handoff for Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)
 - Student & Group Assignment Hub 2.0, Telegram Bot Governance & Outbox Diagnostics UI, and 390px TMA 2.0 Assigned Exams & Live CBT Continuity are verified and pushed on `feat/rash-2-0-production-excellence`.
-- Next fresh chat can proceed directly with **Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)** (e.g., resolving the pre-existing `TakeTest.tsx` `oxlint` hook-deps warning and final pre-Phase 5 visual/state polish) while keeping `_stitch_ref/` untouched until Phase 5 cleanup.
+- Completed below (**Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) COMPLETE**).
+
+---
+
+## Phase 4K: Pre-Audit Polish, Zero Warnings, State Sync & Test Isolation (`2026-12-08`) — **PHASE 4 COMPLETE**
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Previous Verified Phase 4D HEAD:** `e8244df27b30050f230117a6d52d9cecdf7a3d0f`
+- **Status:** **COMPLETE** (zero DB migrations; `_stitch_ref/` completely untouched)
+
+### Completed Phase 4K Deliverables
+
+1. **Zero-Warning Lint & Global Resilience** — [TakeTest.tsx](frontend/src/pages/TakeTest.tsx), [ErrorBoundary.tsx](frontend/src/components/ErrorBoundary.tsx), [App.tsx](frontend/src/App.tsx), [ui/index.tsx](frontend/src/components/ui/index.tsx)
+   - Wrapped `toggleFlag` in `useCallback` and added it to the keyboard-shortcut `useEffect` dependency array in `TakeTest.tsx`, bringing `oxlint src` to **0 warnings and 0 errors** across all 246 files.
+   - Verified global and route-level `ErrorBoundary` (`UZ`/`RU`/`EN` localized recovery UI + chunk-reload guard) and `Escape`-key closing across Phase 4B–4D modals/drawers (`Modal`, `AssignDialog`, `EssayReviewDrawer`, `HomeworkLiveBoard`, `LivePreviewModal`, `ImpactPreviewDeleteModal`).
+
+2. **Cross-Screen State Sync, i18n Parity & Bundle Hygiene** — [TeacherStudio.tsx](frontend/src/pages/TeacherStudio.tsx), [translations.json](frontend/src/i18n/translations.json), [phase4k-polish-i18n.test.ts](frontend/tests/phase4k-polish-i18n.test.ts)
+   - Wired `onAssigned={() => loadTests()}` on `AssignDialog` in `TeacherStudio.tsx` so assignment counts/badges refresh immediately without manual reload; verified `PanelTests`, `PanelResources`, `Groups`, and `RashBuilderPage` mutation refreshes.
+   - Verified 100% key parity (`5,451` keys per language across `uz`, `ru`, `en`, 0 empty strings, 0 nested dicts), `overflow-x: auto`/`clip` containers on wide matrices/tables, and lazy code-splitting for heavy routes (`TakeTest`, `TeacherStudioEditor`, `RashBuilderPage`, `PanelResources`, `PanelRashAdmin`, `Tma`, `TeacherGradebook`).
+
+3. **Combined Pytest Bot-Menu Language Isolation** — [conftest.py](tests/conftest.py)
+   - Added `autouse=True` `_reset_bot_menu_language` fixture resetting `apps.notifications.bot.menu_i18n.set_menu_lang("uz")` before and after each test so `test_rash_2_0_phase3_analytics_telegram.py` and `test_stage5_telegram_group_and_exam_platform.py` pass together cleanly in a single pytest invocation.
+
+### Verified Phase 4K & Phase 4 Exit Gate Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):** `node --test tests/*.test.ts` -> **`90 passed, 0 failed`** across 23 suites (includes [phase4k-polish-i18n.test.ts](frontend/tests/phase4k-polish-i18n.test.ts)).
+- **Frontend Lint (`cd frontend && npm run lint`):** `oxlint src` -> **`Found 0 warnings and 0 errors`** (246 files).
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):** `tsc -b && vite build` -> **0 errors**, **`✓ built in 4.50s`** with all heavy routes code-split.
+- **Django Check, Ruff & Combined Pytest:**
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `ruff check .` -> `All checks passed!`
+  - `python -m pytest -q tests/test_rash_2_0_phase3_analytics_telegram.py tests/test_stage5_telegram_group_and_exam_platform.py -k "not test_exports_unicode_formula_injection_and_stale_report_regeneration"` -> **`16 passed, 1 deselected` (0 failed)** in one combined run.
+- **`_stitch_ref/` Preservation Check:** `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` completely untouched).
+
+### Readiness Handoff for Phase 5
+- **Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) is COMPLETE** and ready for **Phase 5 (Final Security/Math/Playwright Audit, `_stitch_ref/` Cleanup & PR Release Gate)**.
 
 
 

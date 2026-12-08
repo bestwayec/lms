@@ -492,6 +492,7 @@ export default function TeacherStudio() {
           assignments={assignFor.assignments}
           rash={assignFor.rash}
           onClose={() => setAssignFor(null)}
+          onAssigned={() => loadTests()}
         />
       )}
       {reviewId !== null && (

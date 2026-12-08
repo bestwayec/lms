@@ -9,6 +9,21 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.7. Phase 4K — Pre-Audit Polish, Zero Warnings, State Sync & Test Isolation (2026-12-08) — PHASE 4 COMPLETE
+- **Maqsad:** `Phase 5` yakuniy auditidan oldin `oxlint` ni `0 warnings, 0 errors` darajasiga tushirish, `ErrorBoundary`/`Escape`/cross-screen state yangilanishini tekshirish, `UZ`/`RU`/`EN` i18n paritetini tasdiqlash va `pytest` bot-menyu til oqishini bartaraf etish.
+- **Bajarildi:**
+  - `TakeTest.tsx`: `toggleFlag` `useCallback` ga o‘ralib keyboard shortcut `useEffect` dependency ro‘yxatiga qo‘shildi (`oxlint src` -> `0 warnings, 0 errors`).
+  - `TeacherStudio.tsx`: `AssignDialog` ga `onAssigned={() => loadTests()}` qo‘shilib tayinlashdan keyin ro‘yxat va nishonlar darhol yangilanishi ta’minlandi; `ErrorBoundary.tsx` (`UZ`/`RU`/`EN` tiklash UI), barcha Phase 4B–4D modal/drawerlarning `Escape` yopilishi, `390px` `overflow-x: auto`/`clip` va og‘ir marshrutlarning `vite build` code-splitting holati tasdiqlandi.
+  - `tests/conftest.py`: `autouse=True` `_reset_bot_menu_language` fixture qo‘shilib `test_rash_2_0_phase3_analytics_telegram.py` va `test_stage5_telegram_group_and_exam_platform.py` bitta `pytest` chaqiruvida birga o‘tishi ta’minlandi.
+  - `frontend/tests/phase4k-polish-i18n.test.ts`: `5,451` ta simmetrik `UZ`/`RU`/`EN` kalit pariteti (bo‘sh satr va ichki obyektlarsiz) hamda Ingliz tili natija/analitika/CBT/TMA helperlarida Rasch yorliqlari yo‘qligi uchun regressiya testlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`90/90 PASS`, 23 suite), `npm run lint` (`0 warnings, 0 errors`, 246 fayl), `npm run build` (`0` xato, `4.50s`), `python manage.py check` (`0` muammo), `ruff check .` (`All checks passed!`), birlashgan `pytest` (`16 passed, 1 deselected, 0 failed`), `_stitch_ref/` o‘zgarishsiz.
+- **Jarayonda:**
+  - Yo‘q (**Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) TO‘LIQ YAKUNLANDI**).
+- **Keyingi qadamlar:**
+  - **Phase 5 (Final Security/Math/Playwright Audit, `_stitch_ref/` Cleanup & PR Release Gate)** ni boshlash.
+- **Muhim qarorlar:**
+  - `_stitch_ref/` Phase 5 Playwright Visual QA tugagunicha o‘zgarishsiz saqlandi; `db.sqlite3` va vaqtinchalik skriptlar qoldirilmadi.
+
 ### 4.6. Phase 4D — Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0 Integration (2026-12-08)
 - **Maqsad:** Barcha 5 fan (`uzbek`, `chemistry`, `biology`, `law`, `english`) uchun yagona **"O‘quvchilarga tayinlash"** markazi, jonli kuzatuv va Telegram eslatmalari, Telegram guruh boshqaruvi + Outbox diagnostikasi hamda 390px Telegram Mini App (`Tayinlanganlar` + Web↔TMA jonli CBT davomiyligi) ni ishlab chiqish va tekshirish.
 - **Bajarildi:**

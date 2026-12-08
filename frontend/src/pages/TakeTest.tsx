@@ -568,13 +568,16 @@ export default function TakeTest() {
     [attemptId, flagged],
   );
 
-  const toggleFlag = (qId: number) => {
-    setFlagged((prev) => {
-      const next = { ...prev, [qId]: !prev[qId] };
-      persist(answers, next);
-      return next;
-    });
-  };
+  const toggleFlag = useCallback(
+    (qId: number) => {
+      setFlagged((prev) => {
+        const next = { ...prev, [qId]: !prev[qId] };
+        persist(answers, next);
+        return next;
+      });
+    },
+    [answers, persist],
+  );
 
   // Countdown — backend auto-timeouts on expiry (AttemptDetailView +
   // SaveAnswerService), so at zero we auto-submit once.
@@ -866,7 +869,7 @@ export default function TakeTest() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [singleMode, attempt, currentQIndex, submitting, confirmOpen, result, pick]);
+  }, [singleMode, attempt, currentQIndex, submitting, confirmOpen, result, pick, toggleFlag]);
 
   const editText = (q: Question, text: string) => {
     const cur = answers[q.id] ?? emptyEntry();
