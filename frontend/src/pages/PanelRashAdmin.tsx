@@ -75,9 +75,11 @@ export default function PanelRashAdmin() {
   // Telegram outbox diagnostics state
   const [outboxRows, setOutboxRows] = useState<TelegramOutboxRow[]>([]);
   const [outboxCounts, setOutboxCounts] = useState<Record<string, number>>({});
+  const [outboxEventCounts, setOutboxEventCounts] = useState<Record<string, number>>({});
   const [outboxEnabled, setOutboxEnabled] = useState(true);
-  const [outboxScope, setOutboxScope] = useState<'rash' | 'all'>('rash');
+  const [outboxScope, setOutboxScope] = useState<'rash' | 'all'>('all');
   const [outboxStatusFilter, setOutboxStatusFilter] = useState('');
+  const [outboxEventFilter, setOutboxEventFilter] = useState('');
   const [outboxNonce, setOutboxNonce] = useState(0);
 
   const [busy, setBusy] = useState(false);
@@ -161,10 +163,15 @@ export default function PanelRashAdmin() {
   useEffect(() => {
     if (tab !== 'outbox') return;
     let active = true;
-    RashApi.telegramOutbox({ status: outboxStatusFilter || undefined, scope: outboxScope })
+    RashApi.telegramOutbox({
+      status: outboxStatusFilter || undefined,
+      event: outboxEventFilter || undefined,
+      scope: outboxScope,
+    })
       .then((res) => {
         if (!active) return;
         setOutboxCounts(res.counts_by_status || {});
+        setOutboxEventCounts(res.counts_by_event || {});
         setOutboxRows(res.results || []);
         setOutboxEnabled(res.outbox_enabled !== false);
       })
@@ -174,7 +181,7 @@ export default function PanelRashAdmin() {
     return () => {
       active = false;
     };
-  }, [tab, outboxStatusFilter, outboxScope, outboxNonce, t]);
+  }, [tab, outboxStatusFilter, outboxEventFilter, outboxScope, outboxNonce, t]);
 
   const visiblePackages = useMemo(() => {
     const pkgs = readiness?.content_readiness.packages ?? [];
@@ -552,8 +559,24 @@ export default function PanelRashAdmin() {
     setErr(null);
     setNotice(null);
     try {
-      await RashApi.retryTelegramOutbox(msgId, 'Manual admin panel retry');
+      await RashApi.retryTelegramOutbox(msgId, 'Manual admin panel retry', outboxScope);
       setNotice(t('rash_outbox_requeued'));
+      setOutboxNonce((n) => n + 1);
+      await refreshReadiness();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetryFailedOutbox = async () => {
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      const res = await RashApi.retryFailedTelegramOutbox(outboxScope);
+      setNotice(t('rash_outbox_bulk_requeued').replace('{n}', String(res.requeued_count)));
       setOutboxNonce((n) => n + 1);
       await refreshReadiness();
     } catch (e) {
@@ -1303,83 +1326,124 @@ export default function PanelRashAdmin() {
         </section>
       )}
 
-      {readiness && tab === 'outbox' && (
-        <section className="st-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-            <div>
-              <h2 style={{ margin: 0 }}>{t('rash_outbox_title')}</h2>
-              <p className="muted small" style={{ margin: '4px 0 0' }}>
-                <span className={`st-pill ${outboxEnabled ? 'st-pill--emerald' : 'st-pill--amber'}`} style={{ marginRight: 8 }}>
-                  Outbox: {outboxEnabled ? 'ON' : 'OFF'}
-                </span>
-                {Object.keys(outboxCounts).length === 0
-                  ? t('rash_tg_no_messages')
-                  : Object.entries(outboxCounts)
-                      .map(([k, v]) => `${k}: ${v}`)
-                      .join(' · ')}
-              </p>
+      {readiness && tab === 'outbox' && (() => {
+        const sentCount = outboxCounts.sent ?? 0;
+        const pendingCount = outboxCounts.pending ?? 0;
+        const deadCount = outboxCounts.dead ?? 0;
+        const suppressedCount = outboxCounts.suppressed ?? 0;
+        const retryableFailed = deadCount + suppressedCount;
+        return (
+          <section className="st-card" style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{t('rash_outbox_title')}</h2>
+                <p className="muted small" style={{ margin: '4px 0 0' }}>
+                  <span className={`st-pill ${outboxEnabled ? 'st-pill--emerald' : 'st-pill--amber'}`} style={{ marginRight: 8 }}>
+                    Outbox: {outboxEnabled ? 'ON' : 'OFF'}
+                  </span>
+                  <span>{t('rash_outbox_diag_subtitle')}</span>
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <select value={outboxScope} onChange={(e) => setOutboxScope(e.target.value as 'rash' | 'all')}>
+                  <option value="all">{t('all')}</option>
+                  <option value="rash">RASH</option>
+                </select>
+                <select value={outboxStatusFilter} onChange={(e) => setOutboxStatusFilter(e.target.value)}>
+                  <option value="">{t('all')}</option>
+                  <option value="pending">pending</option>
+                  <option value="sent">sent</option>
+                  <option value="suppressed">suppressed</option>
+                  <option value="dead">dead</option>
+                </select>
+                <select value={outboxEventFilter} onChange={(e) => setOutboxEventFilter(e.target.value)}>
+                  <option value="">{t('rash_outbox_all_events')}</option>
+                  {Object.keys(outboxEventCounts).map((ev) => (
+                    <option key={ev} value={ev}>{ev} ({outboxEventCounts[ev]})</option>
+                  ))}
+                </select>
+                <button type="button" className="btn sm secondary" onClick={() => setOutboxNonce((n) => n + 1)}>
+                  <RefreshCw size={13} aria-hidden />
+                  <span>{t('refresh')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--amber st-btn-3d--sm"
+                  disabled={busy || retryableFailed === 0}
+                  onClick={() => void handleRetryFailedOutbox()}
+                >
+                  {t('rash_outbox_retry_failed')} ({retryableFailed})
+                </button>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select value={outboxScope} onChange={(e) => setOutboxScope(e.target.value as 'rash' | 'all')}>
-                <option value="rash">RASH</option>
-                <option value="all">{t('all')}</option>
-              </select>
-              <select value={outboxStatusFilter} onChange={(e) => setOutboxStatusFilter(e.target.value)}>
-                <option value="">{t('all')}</option>
-                <option value="pending">pending</option>
-                <option value="sent">sent</option>
-                <option value="suppressed">suppressed</option>
-                <option value="dead">dead</option>
-              </select>
-              <button type="button" className="btn sm secondary" onClick={() => setOutboxNonce((n) => n + 1)}>
-                <RefreshCw size={13} aria-hidden />
-                <span>{t('refresh')}</span>
-              </button>
-            </div>
-          </div>
 
-          <div className="table-wrap">
-            <table className="pt-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>{t('rash_outbox_event')}</th>
-                  <th>{t('rash_outbox_recipient')}</th>
-                  <th>{t('status')}</th>
-                  <th>{t('attempts')}</th>
-                  <th>{t('rash_outbox_error')}</th>
-                  <th className="pt-c-actions">{t('actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outboxRows.length === 0 ? (
+            {/* Outbox Diagnostic Metric Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
+              <div className="st-impact-tile">
+                <span className="st-impact-tile__label">{t('rash_outbox_sent')}</span>
+                <span className="st-impact-tile__value" style={{ color: 'var(--st-emerald)' }}>{sentCount}</span>
+              </div>
+              <div className="st-impact-tile">
+                <span className="st-impact-tile__label">{t('rash_outbox_pending')}</span>
+                <span className="st-impact-tile__value" style={{ color: 'var(--st-indigo)' }}>{pendingCount}</span>
+              </div>
+              <div className="st-impact-tile">
+                <span className="st-impact-tile__label">{t('rash_outbox_failed')}</span>
+                <span className="st-impact-tile__value" style={{ color: 'var(--st-danger)' }}>{deadCount}</span>
+              </div>
+              <div className="st-impact-tile">
+                <span className="st-impact-tile__label">{t('rash_outbox_suppressed')}</span>
+                <span className="st-impact-tile__value" style={{ color: 'var(--st-streak)' }}>{suppressedCount}</span>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table className="pt-table">
+                <thead>
                   <tr>
-                    <td colSpan={7} className="muted">{t('rash_tg_no_messages')}</td>
+                    <th>ID</th>
+                    <th>{t('rash_outbox_event')}</th>
+                    <th>{t('rash_outbox_recipient')}</th>
+                    <th>{t('status')}</th>
+                    <th>{t('attempts')}</th>
+                    <th>{t('rash_outbox_error')}</th>
+                    <th className="pt-c-actions">{t('actions')}</th>
                   </tr>
-                ) : (
-                  outboxRows.map((m) => (
-                    <tr key={m.id}>
-                      <td>#{m.id}</td>
-                      <td><code>{m.event}</code></td>
-                      <td>{m.recipient_email || `#${m.recipient_id}`}</td>
-                      <td><span className="st-pill">{m.status}</span></td>
-                      <td>{m.attempts}/{m.max_attempts}</td>
-                      <td className="small muted">{m.last_error || '—'}</td>
-                      <td className="pt-c-actions">
-                        {m.can_retry && (
-                          <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRetryOutbox(m.id)}>
-                            {t('rash_retry_send')}
-                          </button>
-                        )}
-                      </td>
+                </thead>
+                <tbody>
+                  {outboxRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="muted">{t('rash_tg_no_messages')}</td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+                  ) : (
+                    outboxRows.map((m) => (
+                      <tr key={m.id}>
+                        <td>#{m.id}</td>
+                        <td><code>{m.event}</code></td>
+                        <td>{m.recipient_email || `#${m.recipient_id}`}</td>
+                        <td>
+                          <span className={`st-pill ${m.status === 'sent' ? 'st-pill--emerald' : m.status === 'dead' ? 'st-pill--danger' : m.status === 'suppressed' ? 'st-pill--amber' : 'st-pill--indigo'}`}>
+                            {m.status}
+                          </span>
+                        </td>
+                        <td className="st-font-mono">{m.attempts}/{m.max_attempts}</td>
+                        <td className="small muted">{m.last_error || '—'}</td>
+                        <td className="pt-c-actions">
+                          {m.can_retry && (
+                            <button type="button" className="btn sm secondary" disabled={busy} onClick={() => void handleRetryOutbox(m.id)}>
+                              {t('rash_retry_send')}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        );
+      })()}
 
       {readiness && tab === 'imports' && (
         <section className="st-card">

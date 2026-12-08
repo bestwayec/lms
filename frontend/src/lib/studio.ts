@@ -128,10 +128,19 @@ export interface StudioTestSummary {
 
 export interface StudioAssignment {
   id: number;
-  group_id: number;
+  test_id?: number | null;
+  group_id: number | null;
   group_name: string;
+  student_id?: number | null;
+  student_name?: string;
   student_count: number;
+  start_date?: string | null;
   due_at: string;
+  time_limit?: number;
+  max_attempts?: number;
+  telegram_linked?: boolean;
+  telegram_chat_title?: string;
+  show_results_immediately?: boolean;
 }
 
 export interface StudioLinks {
@@ -523,10 +532,15 @@ export const StudioApi = {
       | number
       | {
           group_id?: number | null;
+          group_ids?: number[];
           student_id?: number | null;
+          student_ids?: number[];
           due_at: string;
+          available_from?: string | null;
           time_limit_minutes?: number;
           max_attempts?: number;
+          show_results_immediately?: boolean;
+          unlock_retake?: boolean;
           idempotency_key?: string;
         },
     dueAt?: string,
@@ -535,7 +549,10 @@ export const StudioApi = {
       typeof dataOrGroupId === 'number'
         ? { group_id: dataOrGroupId, due_at: dueAt ?? '' }
         : dataOrGroupId;
-    return api.post<StudioLinks & { assignment: StudioAssignment }>(`${BASE}/tests/${id}/assign/`, payload);
+    return api.post<StudioLinks & { assignment: StudioAssignment; assignments?: StudioAssignment[] }>(
+      `${BASE}/tests/${id}/assign/`,
+      payload,
+    );
   },
   analysis: (id: number | string, groupId?: number | null) =>
     api.get<ItemAnalysis>(`${BASE}/tests/${id}/analysis/${groupId ? `?group=${groupId}` : ''}`),

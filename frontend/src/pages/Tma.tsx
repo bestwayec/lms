@@ -46,9 +46,13 @@ export default function Tma() {
   const destination = params.get('tab') || legacyRoute?.[1];
   const [tab, setTab] = useState<Tab>(() => {
     if (destination === 'classroom' || destination === 'homework') return 'classroom';
-    if (destination === 'tests' || destination === 'results' || destination === 'profile') return destination;
+    if (destination === 'tests' || destination === 'results' || destination === 'profile' || params.has('essay')) return 'tests';
+    if (destination === 'results' || destination === 'profile') return destination;
     return 'home';
   });
+  const [testsInitialMode, setTestsInitialMode] = useState<'all' | 'essays'>(() =>
+    params.has('essay') ? 'essays' : 'all',
+  );
   const [joinCode, setJoinCode] = useState('');
   const [subjectCenter, setSubjectCenter] = useState<Exclude<Subject, 'english'> | null>(() => (
     isValidSubject(destination) && destination !== 'english' ? destination : null
@@ -66,10 +70,18 @@ export default function Tma() {
       setJoinCode(group[1]);
       setTab('classroom');
     }
-    const test = value.match(/^test_(\d+)$/);
+    const test = value.match(/^(?:test|exam)_(\d+)$/);
     if (test && !params.has('test') && !legacyRoute?.[2]) {
       const id = Number(test[1]);
       if (Number.isSafeInteger(id) && id > 0) setActiveTestId(id);
+    }
+    if (/^(?:hw|homework)_\d+$/.test(value) && !destination) {
+      setTab('tests');
+      setTestsInitialMode('all');
+    }
+    if (/^essay_\d+$/.test(value) && !destination) {
+      setTab('tests');
+      setTestsInitialMode('essays');
     }
   // The SDK may populate the initial launch destination after the first render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -280,10 +292,14 @@ export default function Tma() {
                 onNavigateClassroom={() => switchTab('classroom')}
                 onNavigateSubjects={roleKind === 'student' ? () => setSubjectCenter('uzbek') : undefined}
                 onOpenResultsTab={() => switchTab('results')}
+                onOpenEssay={() => {
+                  setTestsInitialMode('essays');
+                  switchTab('tests');
+                }}
               />
               </>
             ) : tab === 'tests' ? (
-              <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} />
+              <TestsTab onOpenTest={openTest} setBackHandler={setBackHandler} initialMode={testsInitialMode} />
             ) : tab === 'classroom' ? (
               <ClassroomTab onOpenTest={openTest} initialCode={joinCode} />
             ) : tab === 'results' ? (

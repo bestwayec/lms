@@ -1441,3 +1441,38 @@ def panel_rash_telegram_outbox_retry_view(request, msg_id: int):
         "next_attempt_at": msg.next_attempt_at.isoformat(),
     })
 
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_rash_telegram_outbox_retry_failed_view(request):
+    """Safely re-queue all dead/suppressed outbox messages within scope for delivery."""
+    if not _require_superuser(request.user):
+        return Response(status=403)
+    scope = str(request.query_params.get("scope") or request.data.get("scope") or "rash").strip().lower()
+    qs = OutboxMessage.objects.filter(
+        status__in=[OutboxMessage.Status.DEAD, OutboxMessage.Status.SUPPRESSED],
+    )
+    if scope != "all":
+        qs = qs.filter(event__in=RASH_OUTBOX_EVENTS)
+    now = timezone.now()
+    with transaction.atomic():
+        ids = list(qs.values_list("pk", flat=True))
+        if ids:
+            OutboxMessage.objects.filter(pk__in=ids).update(
+                status=OutboxMessage.Status.PENDING,
+                attempts=0,
+                next_attempt_at=now,
+                lease_owner="",
+                lease_expires_at=None,
+                last_error="",
+            )
+            AdministrativeAuditEvent.objects.create(
+                actor_id=request.user.pk,
+                subject_id=ids[0],
+                action="rash.telegram_outbox_retry_failed",
+                reason=str(request.data.get("reason") or "Bulk admin retry failed outbox messages")[:500],
+                details={"requeued_count": len(ids), "scope": scope, "message_ids": ids[:50]},
+            )
+    return Response({"requeued_count": len(ids), "scope": scope})
+
+

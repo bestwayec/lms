@@ -1239,6 +1239,19 @@ def _parse_due(value: Any) -> datetime:
     return due
 
 
+def _parse_optional_dt(value: Any, *, error_code: str = "bad_schedule") -> datetime | None:
+    raw = _s(value, 40)
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise StudioError(error_code) from None
+    if timezone.is_naive(dt):
+        dt = timezone.make_aware(dt, timezone.get_current_timezone())
+    return dt
+
+
 @transaction.atomic
 def assign_test(
     user,
@@ -1249,6 +1262,9 @@ def assign_test(
     time_limit_minutes: Any = None,
     max_attempts: Any = None,
     idempotency_key: Any = None,
+    available_from: Any = None,
+    show_results_immediately: Any = None,
+    unlock_retake: bool = False,
 ) -> dict[str, Any]:
     from apps.courses.homework_service import create_unified_homework
     from apps.tests.rash_policy import package_for
@@ -1261,6 +1277,10 @@ def assign_test(
         raise StudioError("unauthorized")
 
     due = _parse_due(due_at)
+    start_dt = _parse_optional_dt(available_from, error_code="bad_schedule")
+    if start_dt is not None and start_dt >= due:
+        raise StudioError("bad_schedule")
+
     g_id = int(group_id) if group_id else None
     s_id = int(student_id) if student_id else None
     if not g_id and not s_id:
@@ -1283,26 +1303,47 @@ def assign_test(
         test=test,
     ).exclude(status=Homework.Status.CANCELLED).first()
 
+    requested_attempts = int(max_attempts) if max_attempts else None
     if existing_hw:
         existing_hw.due_date = due
-        if time_limit_minutes:
-            existing_hw.time_limit = int(time_limit_minutes)
-        if max_attempts:
-            existing_hw.max_attempts = int(max_attempts)
-        existing_hw.save(update_fields=["due_date", "time_limit", "max_attempts", "updated_at"])
+        hw_fields = ["due_date", "updated_at"]
+        if available_from is not None:
+            existing_hw.start_date = start_dt
+            hw_fields.append("start_date")
+        if time_limit_minutes is not None and str(time_limit_minutes) != "":
+            existing_hw.time_limit = max(0, int(time_limit_minutes))
+            hw_fields.append("time_limit")
+        if unlock_retake:
+            bumped = max(existing_hw.max_attempts + 1, requested_attempts or 2)
+            existing_hw.max_attempts = min(20, bumped)
+            hw_fields.append("max_attempts")
+        elif requested_attempts:
+            existing_hw.max_attempts = min(20, max(1, requested_attempts))
+            hw_fields.append("max_attempts")
+        existing_hw.save(update_fields=hw_fields)
         hw = existing_hw
     else:
+        resolved_attempts = requested_attempts or (test.max_attempts or 1)
+        if unlock_retake:
+            resolved_attempts = max(2, resolved_attempts)
+        resolved_attempts = min(20, max(1, resolved_attempts))
+        resolved_limit = (
+            max(0, int(time_limit_minutes))
+            if time_limit_minutes is not None and str(time_limit_minutes) != ""
+            else (test.time_limit_minutes or 0)
+        )
         try:
             hw, _created = create_unified_homework(
                 user,
                 title=test.title[:200],
                 group_id=g_id,
                 student_id=s_id,
+                start_date=start_dt,
                 due_date=due,
                 test_id=test.id,
                 content_type=None,
-                time_limit=int(time_limit_minutes) if time_limit_minutes else (test.time_limit_minutes or 0),
-                max_attempts=int(max_attempts) if max_attempts else (test.max_attempts or 1),
+                time_limit=resolved_limit,
+                max_attempts=resolved_attempts,
                 idempotency_key=str(idempotency_key) if idempotency_key else None,
             )
         except PermissionError as e:
@@ -1319,21 +1360,98 @@ def assign_test(
 
         test.mock_code = generate_unique_mock_code()
         update_fields.append("mock_code")
+    if owns_test(user, test) and package is None:
+        if show_results_immediately is not None:
+            want_show = bool(show_results_immediately)
+            if test.show_results_immediately != want_show:
+                test.show_results_immediately = want_show
+                update_fields.append("show_results_immediately")
+        if (unlock_retake or requested_attempts) and test.max_attempts > 0 and hw.max_attempts > test.max_attempts:
+            test.max_attempts = hw.max_attempts
+            update_fields.append("max_attempts")
     if update_fields:
         test.save(update_fields=update_fields)
 
     return {"assignment": assignment_payload(hw), **share_links(test)}
 
 
+@transaction.atomic
+def assign_test_targets(
+    user,
+    test: Test,
+    *,
+    group_id: Any = None,
+    group_ids: list[Any] | None = None,
+    student_id: Any = None,
+    student_ids: list[Any] | None = None,
+    due_at: Any = None,
+    time_limit_minutes: Any = None,
+    max_attempts: Any = None,
+    idempotency_key: Any = None,
+    available_from: Any = None,
+    show_results_immediately: Any = None,
+    unlock_retake: bool = False,
+) -> dict[str, Any]:
+    g_targets = [int(x) for x in (group_ids or []) if x]
+    s_targets = [int(x) for x in (student_ids or []) if x]
+    if group_id and int(group_id) not in g_targets:
+        g_targets.insert(0, int(group_id))
+    if student_id and int(student_id) not in s_targets:
+        s_targets.insert(0, int(student_id))
+
+    if not g_targets and not s_targets:
+        raise StudioError("recipient_required")
+
+    results: list[dict[str, Any]] = []
+    base_idem = str(idempotency_key).strip() if idempotency_key else None
+    for idx, gid in enumerate(g_targets):
+        res = assign_test(
+            user=user,
+            test=test,
+            group_id=gid,
+            due_at=due_at,
+            time_limit_minutes=time_limit_minutes,
+            max_attempts=max_attempts,
+            idempotency_key=f"{base_idem}:g:{gid}" if base_idem and (len(g_targets) + len(s_targets) > 1 or idx > 0) else base_idem,
+            available_from=available_from,
+            show_results_immediately=show_results_immediately,
+            unlock_retake=unlock_retake,
+        )
+        results.append(res["assignment"])
+    for sid in s_targets:
+        res = assign_test(
+            user=user,
+            test=test,
+            student_id=sid,
+            due_at=due_at,
+            time_limit_minutes=time_limit_minutes,
+            max_attempts=max_attempts,
+            idempotency_key=f"{base_idem}:s:{sid}" if base_idem and (len(g_targets) + len(s_targets) > 1) else base_idem,
+            available_from=available_from,
+            show_results_immediately=show_results_immediately,
+            unlock_retake=unlock_retake,
+        )
+        results.append(res["assignment"])
+
+    return {"assignment": results[0], "assignments": results, **share_links(test)}
+
+
 def assignment_payload(hw) -> dict[str, Any]:
     return {
         "id": hw.id,
+        "test_id": hw.test_id,
         "group_id": hw.group_id,
         "group_name": hw.group.name if hw.group else "",
         "student_id": hw.student_id,
         "student_name": hw.student.get_full_name() if hw.student else "",
         "student_count": hw.group.students.count() if hw.group else (1 if hw.student else 0),
+        "start_date": hw.start_date.isoformat() if hw.start_date else None,
         "due_at": hw.due_date.isoformat(),
+        "time_limit": hw.time_limit,
+        "max_attempts": hw.max_attempts,
+        "telegram_linked": bool(hw.group_id and getattr(hw.group, "telegram_chat_id", None)),
+        "telegram_chat_title": (hw.group.telegram_chat_title or "") if hw.group_id else "",
+        "show_results_immediately": bool(hw.test.show_results_immediately) if hw.test_id else True,
     }
 
 
@@ -1341,7 +1459,12 @@ def assignments_for(test: Test, *, teacher=None) -> list[dict[str, Any]]:
     from apps.courses.models import Homework
     from django.db.models import Q
 
-    assignments = Homework.objects.filter(test=test).select_related("group").order_by("due_date")
+    assignments = (
+        Homework.objects.filter(test=test)
+        .exclude(status=Homework.Status.CANCELLED)
+        .select_related("group", "student", "test")
+        .order_by("due_date")
+    )
     if teacher is not None:
         assignments = assignments.filter(Q(group__teacher=teacher) | Q(group__isnull=True, created_by=teacher))
     return [

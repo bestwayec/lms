@@ -21,9 +21,11 @@ import {
   STUDIO_SUBJECTS,
   StudioApi,
   type FastPastePreviewResult,
+  type RashLibraryEntry,
   type SectionCode,
   type StudioBlock,
 } from '../lib/studio';
+import AssignDialog from '../components/studio/AssignDialog';
 
 const DRAFT_STORAGE_KEY = 'grandec_smart_test_draft_v2';
 
@@ -114,6 +116,8 @@ export default function SmartTestCreate() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [assignFor, setAssignFor] = useState<RashLibraryEntry | null>(null);
+  const [assignLoading, setAssignLoading] = useState(false);
 
   useEffect(() => {
     api
@@ -403,6 +407,20 @@ export default function SmartTestCreate() {
               <button type="button" className="st-btn-3d st-btn-3d--emerald" onClick={() => navigate(`/tests/${createdResult.test_id}/gradebook`)}>
                 {t('x_view_gradebook')}
               </button>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--emerald"
+                disabled={assignLoading}
+                onClick={() => {
+                  setAssignLoading(true);
+                  void StudioApi.detail(createdResult.test_id)
+                    .then((d) => setAssignFor({ id: d.test.id, title: d.test.title, links: d.links, assignments: d.assignments }))
+                    .catch((e) => setErrorMsg(e instanceof Error ? e.message : t('err_retry_js')))
+                    .finally(() => setAssignLoading(false));
+                }}
+              >
+                <Send size={15} /> {assignLoading ? t('loading') : t('studio_assign')}
+              </button>
               <button type="button" className="st-btn-3d st-btn-3d--neutral" onClick={() => setQrOpen(true)}>
                 <QrCode size={15} /> {t('x_class_qr')}
               </button>
@@ -422,6 +440,16 @@ export default function SmartTestCreate() {
             webUrl={createdResult.share_url}
             tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=test_${createdResult.test_id}`}
             subtitle={t('x_class_qr_hint')}
+          />
+        )}
+
+        {assignFor && (
+          <AssignDialog
+            testId={assignFor.id}
+            testTitle={assignFor.title}
+            links={assignFor.links}
+            assignments={assignFor.assignments}
+            onClose={() => setAssignFor(null)}
           />
         )}
 

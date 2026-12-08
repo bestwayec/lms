@@ -293,16 +293,38 @@ def studio_assign_view(request, test_id: int):
             rash_package__superseded_at__isnull=True, status=Test.Status.PUBLISHED,
         ), pk=test_id)
     try:
-        payload = svc.assign_test(
-            user=request.user,
-            test=test,
-            group_id=request.data.get("group_id"),
-            due_at=request.data.get("due_at"),
-            student_id=request.data.get("student_id"),
-            time_limit_minutes=request.data.get("time_limit_minutes"),
-            max_attempts=request.data.get("max_attempts"),
-            idempotency_key=request.data.get("idempotency_key"),
-        )
+        group_ids = request.data.get("group_ids")
+        student_ids = request.data.get("student_ids")
+        if isinstance(group_ids, list) or isinstance(student_ids, list):
+            payload = svc.assign_test_targets(
+                user=request.user,
+                test=test,
+                group_id=request.data.get("group_id"),
+                group_ids=group_ids if isinstance(group_ids, list) else None,
+                student_id=request.data.get("student_id"),
+                student_ids=student_ids if isinstance(student_ids, list) else None,
+                due_at=request.data.get("due_at"),
+                time_limit_minutes=request.data.get("time_limit_minutes"),
+                max_attempts=request.data.get("max_attempts"),
+                idempotency_key=request.data.get("idempotency_key"),
+                available_from=request.data.get("available_from"),
+                show_results_immediately=request.data.get("show_results_immediately"),
+                unlock_retake=bool(request.data.get("unlock_retake", False)),
+            )
+        else:
+            payload = svc.assign_test(
+                user=request.user,
+                test=test,
+                group_id=request.data.get("group_id"),
+                due_at=request.data.get("due_at"),
+                student_id=request.data.get("student_id"),
+                time_limit_minutes=request.data.get("time_limit_minutes"),
+                max_attempts=request.data.get("max_attempts"),
+                idempotency_key=request.data.get("idempotency_key"),
+                available_from=request.data.get("available_from"),
+                show_results_immediately=request.data.get("show_results_immediately"),
+                unlock_retake=bool(request.data.get("unlock_retake", False)),
+            )
     except svc.StudioError as e:
         return _err(e)
     return Response(payload, status=201)

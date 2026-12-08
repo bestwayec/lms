@@ -7,6 +7,21 @@ export interface TelegramBackButton {
   offClick: (cb: () => void) => void;
 }
 
+export interface TelegramMainButton {
+  text: string;
+  isVisible: boolean;
+  isActive: boolean;
+  setText: (text: string) => void;
+  show: () => void;
+  hide: () => void;
+  enable: () => void;
+  disable: () => void;
+  showProgress: (leaveActive?: boolean) => void;
+  hideProgress: () => void;
+  onClick: (cb: () => void) => void;
+  offClick: (cb: () => void) => void;
+}
+
 export interface TelegramHaptics {
   impactOccurred: (style: 'light' | 'medium' | 'heavy') => void;
   notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
@@ -44,6 +59,7 @@ export interface TelegramWebApp {
   viewportStableHeight: number;
   isExpanded: boolean;
   BackButton?: TelegramBackButton;
+  MainButton?: TelegramMainButton;
   HapticFeedback?: TelegramHaptics;
   onEvent?: (event: 'themeChanged', callback: () => void) => void;
   offEvent?: (event: 'themeChanged', callback: () => void) => void;

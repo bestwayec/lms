@@ -672,10 +672,12 @@ def _serialize_item(
     )
     max_score = percentage = None
     score_display = ""
+    result_id = sub.result_id if (sub and getattr(sub, "result_id", None)) else None
     if graded and sub is not None:
         if hw.content_type == Homework.ContentType.TEST:
             _, result = _official_test_outcome(_effective_attempt(hw, sub))
             if result is not None:
+                result_id = result.id
                 max_score = float(result.max_score)
                 percentage = float(result.percentage)
                 score_display = f"{result.score}/{result.max_score}"
@@ -683,11 +685,33 @@ def _serialize_item(
             max_score = float(sub.max_score) if sub.max_score is not None else None
             percentage = float(sub.percentage) if sub.percentage is not None else None
             score_display = sub.score_display or status_label
+
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+
+    if hw.test is not None:
+        subj = assessment_subject(hw.test)
+        is_en = is_english_assessment(hw.test)
+    elif hw.essay_topic is not None:
+        raw_subj = (getattr(hw.essay_topic, "subject", "") or "uzbek").strip().lower()
+        subj = "english" if raw_subj == "english" else raw_subj
+        is_en = subj == "english"
+    elif hw.group is not None:
+        raw_subj = (getattr(hw.group, "subject", "") or "").strip().lower()
+        subj = raw_subj or "uzbek"
+        is_en = subj == "english"
+    else:
+        subj = "uzbek"
+        is_en = False
+
     return {
         "id": hw.id,
         "title": hw.title,
         "description": hw.description,
         "content_type": hw.content_type,
+        "subject": subj,
+        "is_english": bool(is_en),
+        "test_id": hw.test_id,
+        "essay_topic_id": hw.essay_topic_id,
         "group_id": hw.group_id,
         "group_name": hw.group.name if hw.group else "",
         "is_individual": hw.group_id is None,
@@ -711,6 +735,7 @@ def _serialize_item(
         "action_url": action_url,
         "action_id": action_id,
         "attempt_id": sub.test_attempt_id if sub else None,
+        "result_id": result_id,
         "submission_id": sub.id if sub else None,
         "created_at": hw.created_at.isoformat(),
     }
@@ -1367,11 +1392,17 @@ def get_homework_live_board(user, homework_id: int) -> dict[str, Any]:
         for e in RashExternalEssayScore.objects.filter(attempt_id__in=attempt_ids)
     } if attempt_ids else {}
     latest_rev_by_aid: dict[int, str] = {}
-    if attempt_ids and rash_pkg is not None:
-        for res in Result.objects.filter(attempt_id__in=attempt_ids).prefetch_related("rash_revisions"):
-            rev = res.rash_revisions.first()
-            if rev:
-                latest_rev_by_aid[res.attempt_id] = rev.state
+    result_id_by_aid: dict[int, int] = {}
+    if attempt_ids:
+        res_qs = Result.objects.filter(attempt_id__in=attempt_ids)
+        if rash_pkg is not None:
+            res_qs = res_qs.prefetch_related("rash_revisions")
+        for res in res_qs:
+            result_id_by_aid[res.attempt_id] = res.pk
+            if rash_pkg is not None:
+                rev = res.rash_revisions.first()
+                if rev:
+                    latest_rev_by_aid[res.attempt_id] = rev.state
 
     live_counts = {
         "not_started": 0,
@@ -1386,6 +1417,12 @@ def get_homework_live_board(user, homework_id: int) -> dict[str, Any]:
         sub = subs.get(r["student_id"])
         att = (sub.test_attempt if sub and sub.test_attempt_id else None) or direct_attempts.get(r["student_id"])
         aid = att.pk if att else None
+        r["attempt_id"] = aid
+        r["result_id"] = (
+            result_id_by_aid.get(aid)
+            if aid and aid in result_id_by_aid
+            else (sub.result_id if sub and getattr(sub, "result_id", None) else None)
+        )
         ans_n = answered.get(aid, 0) if aid else 0
         r["answered"] = ans_n
         r["progress_percent"] = round(100.0 * ans_n / total_questions, 1) if (total_questions and aid) else 0.0
@@ -1427,17 +1464,79 @@ def get_homework_live_board(user, homework_id: int) -> dict[str, Any]:
         r["rash_live_state"] = live_state
         live_counts[live_state] += 1
 
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+
+    is_en = is_english_assessment(hw.test) if hw.test_id else (bool(hw.group_id and hw.group.subject == "english"))
+    subj = assessment_subject(hw.test) if hw.test_id else (hw.group.subject if hw.group_id else "uzbek")
+
     state = [(r["student_id"], r["status"], r["rash_live_state"], r["answered"], r["score"]) for r in rows]
     revision = hashlib.sha256(json.dumps(state, default=str).encode()).hexdigest()[:16]
     return {
         "homework_id": hw.id,
         "title": hw.title,
-        "is_rash": rash_pkg is not None,
-        "rash_mode": rash_pkg.mode if rash_pkg else None,
+        "content_type": hw.content_type,
+        "test_id": hw.test_id,
+        "essay_topic_id": hw.essay_topic_id,
+        "group_id": hw.group_id,
+        "group_name": hw.group.name if hw.group_id else "",
+        "due_date": hw.due_date.isoformat(),
+        "subject": subj,
+        "is_english": bool(is_en),
+        "telegram_linked": bool(hw.group_id and getattr(hw.group, "telegram_chat_id", None)),
+        "is_rash": (rash_pkg is not None) and (not is_en),
+        "rash_mode": rash_pkg.mode if (rash_pkg and not is_en) else None,
         "total_questions": total_questions,
         "revision": revision,
         "server_now": now.isoformat(),
         "summary": summarize_homework_progress(hw, now),
         "rash_live_counts": live_counts,
         "students": rows,
+    }
+
+
+def send_homework_pending_reminders(user, homework_id: int) -> dict[str, Any]:
+    """Queue private 1:1 Telegram reminders for pending students via idempotent outbox.
+
+    Strictly preserves default group privacy: messages are sent privately to pending
+    recipients only, never posting student names or scores to public Telegram groups.
+    """
+    from apps.notifications.outbox import Event, enqueue
+
+    hw = Homework.objects.select_related("group", "student").filter(id=homework_id).first()
+    if hw is None or not _teacher_can_manage(user, hw):
+        raise HomeworkNotFound("Vazifa topilmadi.")
+    if hw.status != Homework.Status.ACTIVE:
+        raise HomeworkConflict("Faol bo'lmagan vazifa uchun eslatma yuborib bo'lmaydi.", "inactive_homework")
+
+    now = timezone.now()
+    today_bucket = now.strftime("%Y-%m-%d")
+    rows = [r for r in homework_roster(hw, now) if r["is_current_member"] and r["status"] not in _DONE]
+    pending_ids = [r["student_id"] for r in rows]
+
+    from apps.accounts.models import User
+
+    students_by_id = {u.id: u for u in User.objects.filter(id__in=pending_ids, is_active=True)}
+    queued_count = 0
+    already_queued_count = 0
+    for sid in pending_ids:
+        st = students_by_id.get(sid)
+        if st is None:
+            continue
+        created = enqueue(
+            st,
+            Event.HOMEWORK_REMINDER,
+            f"hw_reminder_manual:{hw.id}:{st.id}:{today_bucket}",
+            {"homework_id": hw.id},
+        )
+        if created is not None:
+            queued_count += 1
+        else:
+            already_queued_count += 1
+
+    return {
+        "homework_id": hw.id,
+        "pending_count": len(pending_ids),
+        "queued_count": queued_count,
+        "already_queued_count": already_queued_count,
+        "group_privacy_preserved": True,
     }

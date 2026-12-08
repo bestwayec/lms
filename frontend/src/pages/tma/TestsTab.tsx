@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLang } from '../../i18n/LangContext';
+import TmaAssignedSection from '../../components/tma/TmaAssignedSection';
+import type { TmaAssignedItem } from '../../lib/assignmentHub';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaTestSummary } from './api';
 import Essays from './Essays';
@@ -18,14 +20,17 @@ const SUBJECT_PILLS: SubjectFilter[] = ['all', 'uzbek', 'chemistry', 'biology', 
 export default function TestsTab({
   onOpenTest,
   setBackHandler,
+  initialMode = 'all',
 }: {
   onOpenTest: (testId: number) => void;
   setBackHandler: (fn: (() => void) | null) => void;
+  initialMode?: Mode;
 }) {
   const { t } = useLang();
   const [subject, setSubject] = useState<SubjectFilter>('all');
-  const [mode, setMode] = useState<Mode>('all');
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
+  const [assignedItems, setAssignedItems] = useState<TmaAssignedItem[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const loading = tests === null && error === null;
@@ -38,10 +43,14 @@ export default function TestsTab({
 
   useEffect(() => {
     let alive = true;
-    TmaApi.tests(subject)
-      .then((ts) => {
+    Promise.all([
+      TmaApi.tests(subject),
+      TmaApi.assignedItems('all').catch(() => ({ results: [] })),
+    ])
+      .then(([ts, hwRes]) => {
         if (!alive) return;
         setTests(ts.tests ?? []);
+        setAssignedItems(hwRes.results ?? []);
         setError(null);
       })
       .catch((e) => {
@@ -138,7 +147,17 @@ export default function TestsTab({
           )}
 
           {!loading && (
-            <div className="tma-list">
+            <div style={{ display: 'grid', gap: 14 }}>
+              {mode === 'all' && !search.trim() && (
+                <TmaAssignedSection
+                  items={assignedItems}
+                  subject={subject}
+                  onOpenTest={onOpenTest}
+                  onOpenEssay={() => setMode('essays')}
+                />
+              )}
+
+              <div className="tma-list">
               {filtered.length === 0 && (
                 <div className="tma-empty">{search ? t('tma_search_empty') : t('tma_no_tests')}</div>
               )}
@@ -171,6 +190,7 @@ export default function TestsTab({
                   </button>
                 );
               })}
+              </div>
             </div>
           )}
         </>

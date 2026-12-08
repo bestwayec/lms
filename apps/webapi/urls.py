@@ -63,6 +63,7 @@ urlpatterns = [
     path("panel/rash/readiness/", views_rash_admin.panel_rash_readiness_view, name="panel-rash-readiness"),
     path("panel/rash/packages/register/", views_rash_admin.panel_rash_register_package_view, name="panel-rash-register-package"),
     path("panel/rash/telegram-outbox/", views_rash_admin.panel_rash_telegram_outbox_view, name="panel-rash-telegram-outbox"),
+    path("panel/rash/telegram-outbox/retry-failed/", views_rash_admin.panel_rash_telegram_outbox_retry_failed_view, name="panel-rash-telegram-outbox-retry-failed"),
     path("panel/rash/telegram-outbox/<int:msg_id>/retry/", views_rash_admin.panel_rash_telegram_outbox_retry_view, name="panel-rash-telegram-outbox-retry"),
     path("panel/rash/packages/<int:package_id>/calibrations/", views_rash_admin.panel_rash_package_calibrations_view, name="panel-rash-calibrations"),
     path("panel/rash/packages/<int:package_id>/calibrations/export-cohort/", views_rash_admin.panel_rash_export_cohort_view, name="panel-rash-export-cohort"),
@@ -698,6 +699,11 @@ urlpatterns = [
         "school/teacher/homeworks/<int:homework_id>/roster/",
         views_homework.teacher_homework_roster_view,
         name="school-teacher-homework-roster",
+    ),
+    path(
+        "school/teacher/homeworks/<int:homework_id>/remind/",
+        views_homework.teacher_homework_remind_view,
+        name="school-teacher-homework-remind",
     ),
     path(
         "school/teacher/homework-submissions/<int:submission_id>/grade/",

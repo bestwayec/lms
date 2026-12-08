@@ -75,11 +75,13 @@ export default function TeacherStudioResults() {
               onChange={(e) => setGroupId(e.target.value ? Number(e.target.value) : null)}
             >
               <option value="">{t('studio_all_groups')}</option>
-              {data.assignments.map((a) => (
-                <option key={a.group_id} value={a.group_id}>
-                  {a.group_name}
-                </option>
-              ))}
+              {data.assignments
+                .filter((a): a is typeof a & { group_id: number } => a.group_id !== null)
+                .map((a) => (
+                  <option key={a.id} value={a.group_id}>
+                    {a.group_name}
+                  </option>
+                ))}
             </select>
           )}
           {detail?.test.status === 'published' && (

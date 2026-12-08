@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import ScoringSummaryCard from '../../components/ScoringSummaryCard';
 import MistakeNotebookSection from '../../components/MistakeNotebookSection';
+import TmaAssignedSection from '../../components/tma/TmaAssignedSection';
 import TmaSiteLink from './TmaSiteLink';
 import { useLang } from '../../i18n/LangContext';
 import { RashApi, type MistakeVaultData } from '../../lib/rash';
+import type { TmaAssignedItem } from '../../lib/assignmentHub';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaProfile, TmaResultItem, TmaTestSummary } from './api';
 
@@ -24,6 +26,7 @@ export default function Home({
   onNavigateClassroom,
   onNavigateSubjects,
   onOpenResultsTab,
+  onOpenEssay,
 }: {
   profile: TmaProfile | null;
   role?: 'admin' | 'teacher' | 'student';
@@ -32,11 +35,13 @@ export default function Home({
   onNavigateClassroom?: () => void;
   onNavigateSubjects?: () => void;
   onOpenResultsTab?: () => void;
+  onOpenEssay?: (topicId?: number) => void;
 }) {
   const { t } = useLang();
   const [subject, setSubject] = useState<SubjectFilter>('all');
   const [tests, setTests] = useState<TmaTestSummary[] | null>(null);
   const [results, setResults] = useState<TmaResultItem[] | null>(null);
+  const [assignedItems, setAssignedItems] = useState<TmaAssignedItem[]>([]);
   const [vaultSummary, setVaultSummary] = useState<MistakeVaultData | null>(null);
   const [showRevision, setShowRevision] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +52,14 @@ export default function Home({
       profile ? Promise.resolve(profile) : TmaApi.profile(),
       TmaApi.tests(subject),
       TmaApi.results(subject),
+      role === 'student' ? TmaApi.assignedItems('all').catch(() => ({ results: [] })) : Promise.resolve({ results: [] }),
     ])
-      .then(([p, ts, rs]) => {
+      .then(([p, ts, rs, hwRes]) => {
         if (!alive) return;
         if (!profile) onProfileLoaded(p);
         setTests(ts.tests ?? []);
         setResults(rs.results ?? []);
+        setAssignedItems(hwRes.results ?? []);
       })
       .catch((e) => {
         if (alive && !tests) setError(tmaErrorMessage(e, t('tma_loading_error')));
@@ -210,6 +217,17 @@ export default function Home({
           ))}
         </div>
       </div>
+
+      {/* Dedicated "Tayinlanganlar" (Assigned to Me) Section */}
+      {role === 'student' && (
+        <TmaAssignedSection
+          items={assignedItems}
+          subject={subject}
+          onOpenTest={onOpenTest}
+          onOpenEssay={onOpenEssay}
+          limit={4}
+        />
+      )}
 
       {/* Quick Test Cards */}
       <div className="tma-list" style={{ marginBottom: 4 }}>

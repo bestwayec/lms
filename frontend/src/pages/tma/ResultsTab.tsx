@@ -91,6 +91,21 @@ export default function ResultsTab() {
               }}
             />
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <TmaSiteLink
+                to={`/learning?subject=${encodeURIComponent(attemptDetail.subject || 'all')}#mistakes`}
+                className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+              >
+                {t('tma_open_web_mistakes')}
+              </TmaSiteLink>
+              <TmaSiteLink
+                to={`/learning?subject=${encodeURIComponent(attemptDetail.subject || 'all')}`}
+                className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+              >
+                {t('tma_open_web_revision')}
+              </TmaSiteLink>
+            </div>
+
             <div className="tma-card" style={{ display: 'grid', gap: 10 }}>
               <h4 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>{t('tma_question_breakdown')}</h4>
               {!attemptDetail.question_details || attemptDetail.question_details.length === 0 ? (

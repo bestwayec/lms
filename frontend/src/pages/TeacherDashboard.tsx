@@ -29,11 +29,15 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Bell,
 } from 'lucide-react';
 import ClassroomQrModal from '../components/ClassroomQrModal';
 import TeacherHomeworkWizard from '../components/TeacherHomeworkWizard';
 import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
 import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
+import AssignDialog from '../components/studio/AssignDialog';
+import { StudioApi, type RashLibraryEntry, type StudioListItem } from '../lib/studio';
+import { formatTelegramDeepLinks } from '../lib/assignmentHub';
 import type {
   AnalyticsData,
   EssayBoard,
@@ -42,7 +46,7 @@ import type {
   SchoolGroup,
   TeacherOverview,
 } from '../lib/school';
-import { errMessage } from '../lib/school';
+import { HomeworkAPI, errMessage } from '../lib/school';
 
 const EMPTY_GROUPS: SchoolGroup[] = [];
 const EMPTY_RECENT_RESULTS: RecentResult[] = [];
@@ -59,6 +63,13 @@ export default function TeacherDashboard() {
   const [rebuildingReportId, setRebuildingReportId] = useState<number | null>(null);
   const [copiedGroupId, setCopiedGroupId] = useState<number | null>(null);
   const [drawerEssayId, setDrawerEssayId] = useState<number | null>(null);
+  const [copiedHwDeepId, setCopiedHwDeepId] = useState<number | null>(null);
+  const [remindedHwIds, setRemindedHwIds] = useState<number[]>([]);
+  const [remindingHwId, setRemindingHwId] = useState<number | null>(null);
+  const [hwRemindToast, setHwRemindToast] = useState<string | null>(null);
+  const [quickAssignTests, setQuickAssignTests] = useState<StudioListItem[] | null>(null);
+  const [quickAssignPickerOpen, setQuickAssignPickerOpen] = useState(false);
+  const [assignFor, setAssignFor] = useState<RashLibraryEntry | null>(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
@@ -560,19 +571,73 @@ export default function TeacherDashboard() {
             <Clock size={20} className="ico" />
             <span>{t('td_assignments_title')} ({data?.assignments?.length ?? 0})</span>
           </h2>
-          <button
-            type="button"
-            onClick={() => {
-              if (groups.length > 0 && !hwGroupId) setHwGroupId(groups[0].id);
-              setHwModalOpen(true);
-            }}
-            className="btn primary sm"
-            style={{ fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            <PlusCircle size={15} />
-            <span>+ {t('td_action_homework')}</span>
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickAssignPickerOpen((v) => !v);
+                if (quickAssignTests === null) {
+                  void StudioApi.list({ status: 'published' }).then(setQuickAssignTests).catch(() => setQuickAssignTests([]));
+                }
+              }}
+              className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+            >
+              <Send size={14} aria-hidden="true" />
+              <span>{t('studio_assign')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (groups.length > 0 && !hwGroupId) setHwGroupId(groups[0].id);
+                setHwModalOpen(true);
+              }}
+              className="btn primary sm"
+              style={{ fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <PlusCircle size={15} />
+              <span>+ {t('td_action_homework')}</span>
+            </button>
+          </div>
         </div>
+
+        {quickAssignPickerOpen && (
+          <div className="st-card" style={{ padding: 14, marginBottom: 14, display: 'grid', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 13.5 }}>{t('assign_pick_published_test')}</strong>
+              <button type="button" className="btn sm" onClick={() => setQuickAssignPickerOpen(false)}>✕</button>
+            </div>
+            {quickAssignTests === null ? (
+              <p className="muted small" style={{ margin: 0 }}>{t('loading')}</p>
+            ) : quickAssignTests.length === 0 ? (
+              <p className="muted small" style={{ margin: 0 }}>{t('studio_no_tests')}</p>
+            ) : (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {quickAssignTests.slice(0, 12).map((tst) => (
+                  <button
+                    key={tst.id}
+                    type="button"
+                    className="st-chip"
+                    onClick={() => {
+                      void StudioApi.detail(tst.id).then((d) => {
+                        setAssignFor({ id: d.test.id, title: d.test.title, links: d.links, assignments: d.assignments });
+                        setQuickAssignPickerOpen(false);
+                      });
+                    }}
+                  >
+                    <span>{tst.title}</span>
+                    <span className="st-pill">{t(`subject_${tst.subject}`, tst.subject)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {hwRemindToast && (
+          <div className="st-card" role="status" style={{ padding: '10px 14px', marginBottom: 12, borderColor: 'var(--st-emerald-border)' }}>
+            <span className="small" style={{ color: 'var(--st-emerald)', fontWeight: 700 }}>✓ {hwRemindToast}</span>
+          </div>
+        )}
 
         {(!data?.assignments || data.assignments.length === 0) ? (
           <div className="card" style={{ padding: 20, textAlign: 'center' }}>
@@ -599,16 +664,22 @@ export default function TeacherDashboard() {
                 hour: '2-digit',
                 minute: '2-digit',
               });
+              const deepCmd = hw.test_id
+                ? formatTelegramDeepLinks('test', hw.test_id)
+                : hw.essay_topic_id
+                  ? formatTelegramDeepLinks('essay', hw.essay_topic_id)
+                  : formatTelegramDeepLinks('hw', hw.id);
+              const hasPending = hw.submissions_count < hw.total_students;
+              const isReminded = remindedHwIds.includes(hw.id);
 
               return (
                 <div
                   key={hw.id}
-                  className="card"
+                  className="st-card st-card--interactive"
                   style={{
                     margin: 0,
                     padding: 16,
-                    borderRadius: 14,
-                    border: isOverdue ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid var(--border)',
+                    borderColor: isOverdue ? 'var(--st-danger-border)' : undefined,
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
@@ -618,16 +689,7 @@ export default function TeacherDashboard() {
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 4 }}>
                       <strong style={{ fontSize: 15 }}>{hw.title}</strong>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: '2px 7px',
-                          borderRadius: 6,
-                          background: isOverdue ? 'rgba(239, 68, 68, 0.15)' : 'rgba(59, 130, 246, 0.15)',
-                          color: isOverdue ? '#EF4444' : '#3B82F6',
-                        }}
-                      >
+                      <span className={`st-pill ${isOverdue ? 'st-pill--danger' : 'st-pill--indigo'}`}>
                         {isOverdue ? t('td_overdue_badge') : hw.type.toUpperCase()}
                       </span>
                     </div>
@@ -651,7 +713,7 @@ export default function TeacherDashboard() {
                     <div
                       style={{
                         height: 6,
-                        background: 'rgba(255,255,255,0.08)',
+                        background: 'var(--st-border-subtle)',
                         borderRadius: 3,
                         overflow: 'hidden',
                         marginBottom: 10,
@@ -661,12 +723,50 @@ export default function TeacherDashboard() {
                         style={{
                           height: '100%',
                           width: `${hw.total_students > 0 ? Math.min(100, Math.round((hw.submissions_count / hw.total_students) * 100)) : 0}%`,
-                          background: isOverdue ? '#EF4444' : 'linear-gradient(90deg, #10B981, #059669)',
+                          background: isOverdue ? 'var(--st-danger)' : 'var(--st-emerald)',
                           borderRadius: 3,
                         }}
                       />
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(deepCmd.startCommand);
+                          setCopiedHwDeepId(hw.id);
+                          window.setTimeout(() => setCopiedHwDeepId((p) => (p === hw.id ? null : p)), 2000);
+                        }}
+                        className="btn sm"
+                        style={{ padding: '4px 8px', fontSize: 11, minHeight: 32 }}
+                        title={deepCmd.startCommand}
+                      >
+                        {copiedHwDeepId === hw.id ? <Check size={12} /> : <Copy size={12} />}
+                        <span className="st-font-mono">{copiedHwDeepId === hw.id ? t('studio_copied') : deepCmd.startCommand}</span>
+                      </button>
+                      {hasPending && !isOverdue && (
+                        <button
+                          type="button"
+                          disabled={remindingHwId === hw.id || isReminded}
+                          onClick={() => {
+                            setRemindingHwId(hw.id);
+                            void HomeworkAPI.remindPending(hw.id)
+                              .then((r) => {
+                                setRemindedHwIds((p) => [...p, hw.id]);
+                                setHwRemindToast(
+                                  t('assign_remind_sent_summary')
+                                    .replace('{queued}', String(r.queued_count))
+                                    .replace('{pending}', String(r.pending_count)),
+                                );
+                              })
+                              .finally(() => setRemindingHwId(null));
+                          }}
+                          className="btn sm"
+                          style={{ padding: '4px 8px', fontSize: 11, minHeight: 32 }}
+                        >
+                          <Bell size={12} />
+                          <span>{isReminded ? t('assign_reminded') : t('assign_send_tg_reminder')}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setLiveHomeworkId(hw.id)}
@@ -702,6 +802,17 @@ export default function TeacherDashboard() {
 
       {liveHomeworkId !== null && (
         <HomeworkLiveBoard homeworkId={liveHomeworkId} onClose={() => setLiveHomeworkId(null)} />
+      )}
+
+      {assignFor && (
+        <AssignDialog
+          testId={assignFor.id}
+          testTitle={assignFor.title}
+          links={assignFor.links}
+          assignments={assignFor.assignments}
+          onClose={() => setAssignFor(null)}
+          onAssigned={() => refreshOverview()}
+        />
       )}
 
       {/* 📬 TEKSHIRISH NAVBATI (Review Queue: Essays & Submissions) */}

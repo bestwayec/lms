@@ -196,6 +196,8 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
             }
         )
 
+    from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+
     deadline = attempt.deadline
     return JsonResponse(
         {
@@ -206,6 +208,9 @@ def tma_test_start_view(request, test_id: int) -> JsonResponse:
             "confirmed_question_ids": sorted(saved_answers_by_qid.keys()),
             "test_title": test.title,
             "test_description": test.description,
+            "subject": assessment_subject(test),
+            "is_english": bool(is_english_assessment(test)),
+            "exam_type": test.exam_type,
             "time_limit_minutes": test.time_limit_minutes,
             "is_timed": bool(test.has_time_limit and attempt.remaining_seconds is not None),
             "total_questions": len(questions_data),

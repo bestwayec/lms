@@ -5,6 +5,7 @@
  */
 import { api, apiErrorBody } from '../../lib/api';
 import type { StudentInsightsResponse } from '../../lib/api';
+import type { TmaAssignedItem } from '../../lib/assignmentHub';
 
 export interface TmaTestSummary {
   id: number;
@@ -46,13 +47,20 @@ export interface TmaTestStart {
   structured_exam?: boolean;
   result_id?: number | null;
   session_token?: string;
+  attempt_last_revision?: number;
+  confirmed_question_ids?: number[];
   test_title: string;
   test_description?: string;
+  subject?: string;
+  is_english?: boolean;
+  exam_type?: string;
   time_limit_minutes: number;
   is_timed?: boolean;
   total_questions: number;
   started_at?: string | null;
   remaining_seconds: number | null;
+  deadline?: string | null;
+  server_time?: string | null;
   questions: TmaQuestion[];
 }
 
@@ -246,10 +254,23 @@ export const TmaApi = {
     api<{ results: TmaResultItem[] }>(
       `/tma/api/results/${subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : ''}`,
     ),
-  startTest: (testId: number) =>
-    api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, { method: 'POST', body: '{}' }),
+  startTest: (testId: number, opts?: { takeover?: boolean }) =>
+    api<TmaTestStart>(`/tma/api/tests/${testId}/start/?runner=structured`, {
+      method: 'POST',
+      body: JSON.stringify(opts?.takeover ? { takeover: true } : {}),
+    }),
   saveAnswer: (testId: number, attempt: TmaTestStart, questionId: number, answer: TmaAnswerValue, revision: number) =>
-    api<{ saved: boolean; revision: number }>(`/tma/api/tests/${testId}/answer/`, {
+    api<{
+      saved: boolean;
+      confirmed?: boolean;
+      revision: number;
+      attempt_last_revision?: number;
+      confirmed_question_ids?: number[];
+      acknowledged_at?: string;
+      server_time?: string;
+      remaining_seconds?: number | null;
+      deadline?: string | null;
+    }>(`/tma/api/tests/${testId}/answer/`, {
       method: 'POST',
       body: JSON.stringify({
         attempt_id: attempt.attempt_id,
@@ -259,11 +280,26 @@ export const TmaApi = {
         ...(Array.isArray(answer) ? { choice_ids: answer } : answer),
       }),
     }),
-  submitTest: (testId: number, attemptId: number, answers: Record<number, TmaAnswerValue>) =>
+  submitTest: (
+    testId: number,
+    attemptId: number,
+    answers: Record<number, TmaAnswerValue>,
+    opts?: { session_token?: string; idempotency_key?: string },
+  ) =>
     api<TmaSubmitResult>(`/tma/api/tests/${testId}/submit/`, {
       method: 'POST',
-      body: JSON.stringify({ attempt_id: attemptId, answers }),
+      headers: opts?.idempotency_key ? { 'Idempotency-Key': opts.idempotency_key } : undefined,
+      body: JSON.stringify({
+        attempt_id: attemptId,
+        answers,
+        ...(opts?.session_token ? { session_token: opts.session_token } : {}),
+        ...(opts?.idempotency_key ? { idempotency_key: opts.idempotency_key } : {}),
+      }),
     }),
+  assignedItems: (status = 'all') =>
+    api<{ results: TmaAssignedItem[]; count: number }>(
+      `/api/v1/school/student/homeworks/${status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
   attemptResult: (attemptId: number) =>
     api<TmaAttemptResult>(`/tma/api/attempts/${attemptId}/result/`),
   essayTopics: () => api<{ topics: TmaEssayTopic[] }>('/tma/api/essays/topics/'),

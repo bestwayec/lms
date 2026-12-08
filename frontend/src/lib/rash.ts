@@ -602,10 +602,23 @@ export const RashApi = {
   liveClassroom: (homeworkId: number) =>
     api<LiveClassroomBoard>(`/api/v1/school/teacher/homeworks/${homeworkId}/live/`),
 
-  queueGroupSummary: (assignmentId: number, includeTopics = true, includePending = true) =>
+  queueGroupSummary: (
+    assignmentId: number,
+    includeTopics = true,
+    includePending = true,
+    opts?: { language?: 'uz' | 'ru' | 'en'; allowAllSubjects?: boolean },
+  ) =>
     api<{ queued: boolean }>(`/api/tests/rash/assignments/${assignmentId}/telegram-summary/`, {
       method: 'POST',
-      body: JSON.stringify({ include_topics: includeTopics, include_pending: includePending }),
+      body: JSON.stringify({
+        include_topics: includeTopics,
+        include_pending: includePending,
+        share_mode: 'aggregate',
+        include_individual_grades: false,
+        include_mistakes: false,
+        allow_all_subjects: opts?.allowAllSubjects ?? true,
+        ...(opts?.language ? { language: opts.language } : {}),
+      }),
     }),
 
   certificates: () =>
@@ -687,10 +700,16 @@ export const RashApi = {
     );
   },
 
-  retryTelegramOutbox: (msgId: number, reason = 'Admin retry') =>
+  retryTelegramOutbox: (msgId: number, reason = 'Admin retry', scope: 'rash' | 'all' = 'all') =>
     api<{ id: number; status: string; attempts: number; next_attempt_at: string }>(
-      `/api/v1/panel/rash/telegram-outbox/${msgId}/retry/`,
-      { method: 'POST', body: JSON.stringify({ reason }) },
+      `/api/v1/panel/rash/telegram-outbox/${msgId}/retry/?scope=${encodeURIComponent(scope)}`,
+      { method: 'POST', body: JSON.stringify({ reason, scope }) },
+    ),
+
+  retryFailedTelegramOutbox: (scope: 'rash' | 'all' = 'all', reason = 'Bulk admin retry failed') =>
+    api<{ requeued_count: number; scope: string }>(
+      `/api/v1/panel/rash/telegram-outbox/retry-failed/?scope=${encodeURIComponent(scope)}`,
+      { method: 'POST', body: JSON.stringify({ scope, reason }) },
     ),
 
   packageCalibrations: (packageId: number) =>

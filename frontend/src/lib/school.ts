@@ -471,4 +471,12 @@ export const HomeworkAPI = {
     const qs = contentType ? `?content_type=${encodeURIComponent(contentType)}` : '';
     return api<HomeworkCatalogResponse>(`/api/v1/school/teacher/homework-catalog/${qs}`);
   },
+  remindPending: (homeworkId: number) =>
+    api<{
+      homework_id: number;
+      pending_count: number;
+      queued_count: number;
+      already_queued_count: number;
+      group_privacy_preserved: boolean;
+    }>(`/api/v1/school/teacher/homeworks/${homeworkId}/remind/`, { method: 'POST', body: '{}' }),
 };

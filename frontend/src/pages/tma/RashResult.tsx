@@ -5,6 +5,7 @@ import { useLang } from '../../i18n/LangContext';
 import ScoringSummaryCard from '../../components/ScoringSummaryCard';
 import RashEssayReview from '../../components/RashEssayReview';
 import ResultBreakdown from '../../components/ResultBreakdown';
+import TmaSiteLink from './TmaSiteLink';
 import type { ReviewQuestion } from '../../lib/review';
 import type { ResultPresentationInput } from '../../lib/resultPresentation';
 import './Tma.css';
@@ -81,6 +82,21 @@ export default function RashResult() {
             </h1>
 
             <ScoringSummaryCard data={result} />
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <TmaSiteLink
+                to={`/learning?subject=${encodeURIComponent(result.test_subject || result.subject || 'all')}#mistakes`}
+                className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+              >
+                {t('tma_open_web_mistakes')}
+              </TmaSiteLink>
+              <TmaSiteLink
+                to={`/learning?subject=${encodeURIComponent(result.test_subject || result.subject || 'all')}`}
+                className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+              >
+                {t('tma_open_web_revision')}
+              </TmaSiteLink>
+            </div>
 
             {!result.is_english && result.rash_assessment?.objective_steps?.length === 2 && (
               <div className="tma-card">
