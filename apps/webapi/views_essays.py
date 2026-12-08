@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import logging
 
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.db.models import Q
+from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist, PermissionDenied
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
@@ -41,9 +41,13 @@ def _require_teacher(user) -> None:
 
 
 def _pending_for(user):
-    base = EssaySubmission.objects.filter(
-        status=EssaySubmission.Status.PENDING_TEACHER,
-    ).select_related("student", "topic", "assigned_reviewer")
+    base = (
+        EssaySubmission.objects.filter(
+            status=EssaySubmission.Status.PENDING_TEACHER,
+        )
+        .select_related("student", "topic", "assigned_reviewer", "exam_bridge__attempt__test")
+        .annotate(has_ai_criteria=Exists(EssayCriterionScore.objects.filter(submission_id=OuterRef("pk"))))
+    )
     if not is_platform_admin(user):
         base = base.filter(
             Q(assigned_reviewer=user)
@@ -52,15 +56,51 @@ def _pending_for(user):
     return base
 
 
+def _essay_display_topic(s: EssaySubmission) -> tuple[str | None, str | None]:
+    test_title: str | None = None
+    try:
+        bridge = s.exam_bridge
+        if bridge and bridge.attempt_id and bridge.attempt.test_id:
+            test_title = bridge.attempt.test.title
+    except ObjectDoesNotExist:
+        test_title = None
+    topic_title = s.topic.title.strip() if s.topic and s.topic.title else None
+    custom_title = s.custom_title.strip() if getattr(s, "custom_title", "") else None
+    return (topic_title or custom_title or test_title or None), test_title
+
+
 def _submission_card(s: EssaySubmission) -> dict:
     student = s.student
+    display_topic, test_title = _essay_display_topic(s)
+    raw_res = s.raw_result if isinstance(getattr(s, "raw_result", None), dict) else {}
+    has_ai_criteria = getattr(s, "has_ai_criteria", None)
+    if has_ai_criteria is None:
+        has_ai_criteria = s.criteria.exists()
+    has_ai_grade = bool(
+        s.graded_at is not None
+        or has_ai_criteria
+        or "criteria" in raw_res
+        or "overall_band" in raw_res
+        or (
+            s.status
+            in (
+                EssaySubmission.Status.GRADED,
+                EssaySubmission.Status.AI_EVALUATED,
+                EssaySubmission.Status.TEACHER_REVIEWED,
+            )
+            and (s.total_score or 0) > 0
+        )
+    )
     return {
         "id": s.id,
         "student": student.get_full_name() or student.email,
         "student_email": student.email,
-        "topic": s.topic.title if s.topic else None,
+        "topic": display_topic,
+        "test_title": test_title,
         "topic_id": s.topic_id,
-        "total_score": float(s.total_score),
+        "total_score": float(s.total_score) if has_ai_grade else None,
+        "ai_graded": has_ai_grade,
+        "ai_status": "graded" if has_ai_grade else "not_graded",
         "max_score": s.max_score,
         "word_count": s.word_count,
         "status": s.status,
@@ -82,21 +122,21 @@ def teacher_queue_view(request):
     )
     pending = base.filter(teacher_review_requested=False).order_by("-submitted_at")
     reviewed = request.user.essay_reviews.select_related(
-        "submission", "submission__student", "submission__topic"
+        "submission",
+        "submission__student",
+        "submission__topic",
+        "submission__exam_bridge__attempt__test",
     ).order_by("-reviewed_at")[:20]
     return Response(
         {
-            "student_requested": [
-                _submission_card(s)
-                for s in student_requested.select_related("student", "topic")
-            ],
+            "student_requested": [_submission_card(s) for s in student_requested],
             "pending": [_submission_card(s) for s in pending],
             "reviewed": [
                 {
                     "submission_id": r.submission_id,
                     "student": r.submission.student.get_full_name()
                     or r.submission.student.email,
-                    "topic": r.submission.topic.title if r.submission.topic else None,
+                    "topic": _essay_display_topic(r.submission)[0],
                     "final_score": float(r.final_score),
                     "reviewed_at": r.reviewed_at.isoformat(),
                 }

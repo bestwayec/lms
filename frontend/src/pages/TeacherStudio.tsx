@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Copy, Download, PenLine, Plus, Search, Share2, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, Copy, Download, PenLine, Plus, RotateCcw, Search, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { TeacherEssays, canReviewEssays, type ApiError, type TeacherEssayCard } from '../lib/api';
+import { Panel, TeacherEssays, canReviewEssays, isPlatformAdmin, type ApiError, type TeacherEssayCard } from '../lib/api';
 import {
   ASSESSMENT_CATEGORIES,
   STUDIO_SUBJECTS,
@@ -13,8 +13,16 @@ import {
 } from '../lib/studio';
 import AssignDialog from '../components/studio/AssignDialog';
 import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
+import {
+  computeStudioStatusCounts,
+  filterStudioTestsByStatus,
+  getEssayQueueCardPresentation,
+  getStudioCardCapabilities,
+  type StudioStatusTab,
+} from '../lib/phase4rHelpers';
 
-/** Teacher Studio hub & Test Bank: my tests (search, filter, duplicate, export, edit, assign, results) and essays waiting for review. */
+/** Teacher Studio hub & Test Bank: my tests (search, filter, archive/restore, impact delete, duplicate, export, edit, assign, results) and essays waiting for review. */
 export default function TeacherStudio() {
   const { t } = useLang();
   const navigate = useNavigate();
@@ -26,23 +34,25 @@ export default function TeacherStudio() {
   const [assignFor, setAssignFor] = useState<(RashLibraryEntry & { rash?: boolean }) | null>(null);
   const [rashLibrary, setRashLibrary] = useState<RashLibraryEntry[]>([]);
   const [reviewId, setReviewId] = useState<number | null>(null);
+  const [impactDeleteTarget, setImpactDeleteTarget] = useState<{ id: number; title: string } | null>(null);
   const [search, setSearch] = useState('');
-  const [statusTab, setStatusTab] = useState<'all' | 'published' | 'draft'>('all');
+  const [statusTab, setStatusTab] = useState<StudioStatusTab>('all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [busyId, setBusyId] = useState<number | null>(null);
   const reviewer = canReviewEssays(user);
+  const adminUser = isPlatformAdmin(user);
 
   const loadTests = useCallback(() => {
     StudioApi.list({
       q: search.trim() || undefined,
-      status: statusTab,
+      status: 'all',
       subject: subjectFilter,
       category: categoryFilter,
     })
       .then(setTests)
       .catch((e) => setErr(e instanceof Error ? e.message : t('err_retry_js')));
-  }, [search, statusTab, subjectFilter, categoryFilter, t]);
+  }, [search, subjectFilter, categoryFilter, t]);
 
   const loadEssays = useCallback(() => {
     if (!reviewer) return;
@@ -55,6 +65,7 @@ export default function TeacherStudio() {
     loadTests();
     loadEssays();
   }, [loadTests, loadEssays]);
+
   useEffect(() => {
     let active = true;
     StudioApi.rashLibrary().then((entries) => {
@@ -91,6 +102,34 @@ export default function TeacherStudio() {
     }
   };
 
+  const handleArchive = async (id: number) => {
+    setBusyId(id);
+    setErr(null);
+    try {
+      await Panel.archiveTest(id);
+      setNotice(t('studio_archived_ok', 'Test arxivlandi'));
+      loadTests();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRestore = async (id: number) => {
+    setBusyId(id);
+    setErr(null);
+    try {
+      await Panel.restoreTest(id);
+      setNotice(t('studio_restored_ok', 'Test arxivdan qoralamaga qaytarildi'));
+      loadTests();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (id: number, title: string) => {
     if (!window.confirm(t('studio_delete_confirm', `"${title}" testini o'chirmoqchimisiz?`))) {
       return;
@@ -113,9 +152,11 @@ export default function TeacherStudio() {
     }
   };
 
-  const totalCount = tests?.length ?? 0;
-  const publishedCount = tests?.filter((t) => t.status === 'published').length ?? 0;
-  const draftCount = tests?.filter((t) => t.status === 'draft').length ?? 0;
+  const statusCounts = useMemo(() => computeStudioStatusCounts(tests ?? []), [tests]);
+  const visibleTests = useMemo(
+    () => (tests === null ? null : filterStudioTestsByStatus(tests, statusTab)),
+    [tests, statusTab],
+  );
 
   return (
     <div className="studio-page st-studio-page">
@@ -125,21 +166,9 @@ export default function TeacherStudio() {
             {t('sb_hub_badge', 'Smart Builder 3.0 & Test Bank')}
           </span>
           <h1 className="studio-h1">{t('studio_title', 'Ustoz Test Banki & Studiyasi')}</h1>
-          <p className="muted">{t('studio_subtitle', 'Savollar tuzing, import qiling, guruhga biriktiring va natijalarni tahlil qiling')}</p>
+          <p className="muted">{t('studio_subtitle', 'Savollar tuzing, guruhga biriktiring va natijalarni tahlil qiling')}</p>
         </div>
         <div className="st-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link to="/tests/create" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
-            ⚡ {t('fp_quick_nav_btn', 'Tezkor kiritish')}
-          </Link>
-          <Link to="/teacher/rash" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
-            {t('rash_workspace_open', 'RASH Kabineti')}
-          </Link>
-          <Link to="/teacher/rash-builder" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm">
-            {t('rash_builder_open', 'RASH 44/49')}
-          </Link>
-          <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
-            ✨ {t('studio_ai_btn', 'AI Konvertor')}
-          </Link>
           <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
             <Plus size={16} aria-hidden="true" /> {t('studio_new_test')}
           </Link>
@@ -152,42 +181,50 @@ export default function TeacherStudio() {
         </div>
       )}
       {notice && (
-        <div className="studio-alert" style={{ background: 'var(--green-bg, #ecfdf5)', color: 'var(--green-text, #065f46)', border: '1px solid var(--green-border, #a7f3d0)' }} role="status">
+        <div className="studio-alert is-ok" role="status">
           {notice}
         </div>
       )}
 
-      {rashLibrary.length > 0 && <section className="st-card" style={{ marginBottom: 16 }}>
-        <h2>{t('rash_premium_library')}</h2>
-        <ul className="studio-assigned">
-          {rashLibrary.map((entry) => <li key={entry.id}>
-            <strong>{entry.title}</strong>
-            <div className="error-boundary-actions">
-              <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setAssignFor({ ...entry, rash: true })}>
-                {t('studio_assign')}
-              </button>
-              {!!entry.assignments.length && <Link className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" to={`/tests/${entry.id}/gradebook`}>{t('studio_results')}</Link>}
-            </div>
-          </li>)}
-        </ul>
-      </section>}
+      {rashLibrary.length > 0 && (
+        <section className="st-card" style={{ marginBottom: 16 }}>
+          <h2>{t('rash_premium_library')}</h2>
+          <ul className="studio-assigned">
+            {rashLibrary.map((entry) => (
+              <li key={entry.id}>
+                <strong>{entry.title}</strong>
+                <div className="error-boundary-actions">
+                  <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setAssignFor({ ...entry, rash: true })}>
+                    {t('studio_assign')}
+                  </button>
+                  {!!entry.assignments.length && (
+                    <Link className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" to={`/tests/${entry.id}/gradebook`}>
+                      {t('studio_results')}
+                    </Link>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Test Bank Filter & Search Controls */}
       <section className="st-card studio-bank-bar" style={{ padding: '12px 16px', marginBottom: 16 }}>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1, minWidth: 220, flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: 360 }}>
-              <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--st-text-muted)' }} aria-hidden="true" />
+        <div className="st-studio-toolbar">
+          <div className="st-studio-toolbar__filters">
+            <div className="st-studio-search-wrap">
+              <Search size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--st-text-muted)', pointerEvents: 'none' }} aria-hidden="true" />
               <input
                 type="search"
-                style={{ width: '100%', paddingLeft: 32, paddingRight: 10, height: 36, borderRadius: 10, border: '1px solid var(--st-border)' }}
+                className="st-studio-search-input"
                 placeholder={t('studio_search_ph', 'Test nomi yoki kod bo‘yicha qidirish...')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <select
-              style={{ height: 36, borderRadius: 10, border: '1px solid var(--st-border)', padding: '0 8px', fontSize: '0.9rem' }}
+              style={{ height: 38, borderRadius: 10, border: '1px solid var(--st-border-strong)', padding: '0 10px', fontSize: '0.9rem' }}
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
               aria-label={t('filter_by_subject', 'Fan bo‘yicha filter')}
@@ -200,7 +237,7 @@ export default function TeacherStudio() {
               ))}
             </select>
             <select
-              style={{ height: 36, borderRadius: 10, border: '1px solid var(--st-border)', padding: '0 8px', fontSize: '0.9rem' }}
+              style={{ height: 38, borderRadius: 10, border: '1px solid var(--st-border-strong)', padding: '0 10px', fontSize: '0.9rem' }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               aria-label={t('filter_by_category', 'Kategoriya bo‘yicha filter')}
@@ -214,27 +251,42 @@ export default function TeacherStudio() {
             </select>
           </div>
 
-          <div className="st-chip-row" style={{ alignItems: 'center' }}>
+          <div className="st-chip-row" role="tablist" aria-label={t('status', 'Holat')} style={{ alignItems: 'center' }}>
             <button
               type="button"
+              role="tab"
+              aria-selected={statusTab === 'all'}
               className={`st-chip ${statusTab === 'all' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('all')}
             >
-              {t('all', 'Barchasi')} ({totalCount})
+              {t('all', 'Barchasi')} ({statusCounts.all})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={statusTab === 'published'}
               className={`st-chip ${statusTab === 'published' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('published')}
             >
-              ● {t('studio_status_published', 'Nashr qilingan')} ({publishedCount})
+              ● {t('studio_status_published', 'E’lon qilingan')} ({statusCounts.published})
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={statusTab === 'draft'}
               className={`st-chip ${statusTab === 'draft' ? 'is-active' : ''}`}
               onClick={() => setStatusTab('draft')}
             >
-              ✎ {t('studio_status_draft', 'Qoralama')} ({draftCount})
+              ✎ {t('studio_status_draft', 'Qoralama')} ({statusCounts.draft})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={statusTab === 'archived'}
+              className={`st-chip ${statusTab === 'archived' ? 'is-active' : ''}`}
+              onClick={() => setStatusTab('archived')}
+            >
+              📦 {t('studio_status_archived', 'Arxivlangan')} ({statusCounts.archived})
             </button>
           </div>
         </div>
@@ -243,15 +295,12 @@ export default function TeacherStudio() {
       <div className="studio-hub">
         <section className="st-card studio-hub__tests" aria-labelledby="studio-my-tests">
           <h2 id="studio-my-tests">{t('studio_my_tests', 'Mening testlarim')}</h2>
-          {tests === null ? (
+          {visibleTests === null ? (
             <div className="studio-skeleton" role="status" aria-label={t('loading')} />
-          ) : tests.length === 0 ? (
+          ) : visibleTests.length === 0 ? (
             <div className="studio-empty">
               <p>{t('studio_no_tests', 'Hozircha testlar mavjud emas')}</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
-                  ✨ {t('studio_ai_btn')}
-                </Link>
                 <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
                   {t('studio_new_test')}
                 </Link>
@@ -259,95 +308,131 @@ export default function TeacherStudio() {
             </div>
           ) : (
             <ul className="studio-list">
-              {tests.map((test) => (
-                <li key={test.id} className="studio-list__item st-card--interactive" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, padding: '12px 14px', borderRadius: 12 }}>
-                  <div className="studio-list__main" style={{ flex: '1 1 280px' }}>
-                    <strong>{test.title}</strong>
-                    <div className="muted small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
-                      <span className={`studio-status is-${test.status}`}>{t(`studio_status_${test.status}`, test.status)}</span>
-                      <span>·</span>
-                      <span>{t(`studio_subject_${test.subject}`, test.subject)}</span>
-                      {test.assessment_category && (
-                        <>
-                          <span>·</span>
-                          <span style={{ background: 'var(--code-bg, #f3f4f6)', padding: '1px 6px', borderRadius: 4, fontSize: '0.8rem' }}>
-                            {t(`studio_category_${test.assessment_category}`, test.assessment_category)}
-                          </span>
-                        </>
+              {visibleTests.map((test) => {
+                const caps = getStudioCardCapabilities(test, { isAdmin: adminUser });
+                return (
+                  <li key={test.id} className="studio-list__item st-card--interactive" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, padding: '12px 14px', borderRadius: 12 }}>
+                    <div className="studio-list__main" style={{ flex: '1 1 280px' }}>
+                      <strong>{test.title}</strong>
+                      <div className="muted small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
+                        <span className={`studio-status is-${test.status}`}>{t(`studio_status_${test.status}`, test.status)}</span>
+                        <span>·</span>
+                        <span>{t(`studio_subject_${test.subject}`, test.subject)}</span>
+                        {test.assessment_category && (
+                          <>
+                            <span>·</span>
+                            <span style={{ background: 'var(--st-bg-elevated)', padding: '1px 6px', borderRadius: 4, fontSize: '0.8rem' }}>
+                              {t(`studio_category_${test.assessment_category}`, test.assessment_category)}
+                            </span>
+                          </>
+                        )}
+                        {test.is_timed === false && (
+                          <>
+                            <span>·</span>
+                            <span style={{ color: 'var(--st-text-muted)', fontSize: '0.8rem' }}>{t('studio_time_untimed', 'Vaqt cheklovisiz')}</span>
+                          </>
+                        )}
+                        <span>·</span>
+                        <span>{t('studio_n_questions', '{n} ta savol').replace('{n}', String(test.questions))}</span>
+                        <span>·</span>
+                        <span>{t('studio_n_attempts', '{n} ta topshirish').replace('{n}', String(test.attempts))}</span>
+                        {test.mock_code && (
+                          <>
+                            <span>·</span>
+                            <code style={{ background: 'var(--st-bg-elevated)', padding: '2px 6px', borderRadius: 4 }}>{test.mock_code}</code>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="studio-list__actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {caps.canEdit && (
+                        <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
+                          <PenLine size={14} aria-hidden="true" /> {t('studio_edit', 'Tahrirlash')}
+                        </Link>
                       )}
-                      {test.is_timed === false && (
-                        <>
-                          <span>·</span>
-                          <span style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>{t('studio_time_untimed', 'Vaqt cheklovisiz')}</span>
-                        </>
+                      {caps.canView && (
+                        <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
+                          {t('studio_view', 'Ko‘rish')}
+                        </Link>
                       )}
-                      <span>·</span>
-                      <span>{t('studio_n_questions', '{n} ta savol').replace('{n}', String(test.questions))}</span>
-                      <span>·</span>
-                      <span>{t('studio_n_attempts', '{n} ta topshirish').replace('{n}', String(test.attempts))}</span>
-                      {test.mock_code && (
-                        <>
-                          <span>·</span>
-                          <code style={{ background: 'var(--code-bg, #f3f4f6)', padding: '2px 6px', borderRadius: 4 }}>{test.mock_code}</code>
-                        </>
+                      {!caps.canRestore && (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          title={t('studio_duplicate', 'Nusxasini yaratish')}
+                          disabled={busyId === test.id}
+                          onClick={() => void handleDuplicate(test.id)}
+                        >
+                          <Copy size={14} aria-hidden="true" /> {t('studio_copy_btn', 'Nusxa')}
+                        </button>
+                      )}
+                      {test.is_studio && !caps.canRestore && (
+                        <button type="button" className="btn sm secondary" disabled={busyId === test.id} onClick={() => void handleDuplicate(test.id, true)}>
+                          {t('studio_create_variant')}
+                        </button>
+                      )}
+                      {caps.canAssign && (
+                        <button type="button" className="btn sm primary" onClick={() => void openAssign(test.id)}>
+                          <Share2 size={14} aria-hidden="true" /> {t('studio_assign', 'Biriktirish')}
+                        </button>
+                      )}
+                      <a
+                        href={StudioApi.exportUrl(test.id)}
+                        download={`test_${test.id}.csv`}
+                        className="btn sm ghost"
+                        title={t('studio_export_csv', 'CSV yuklab olish')}
+                      >
+                        <Download size={14} aria-hidden="true" /> CSV
+                      </a>
+                      <Link className="btn sm" to={`/teacher/studio/${test.id}/results`}>
+                        <BarChart3 size={14} aria-hidden="true" /> {t('studio_results', 'Natijalar')}
+                      </Link>
+                      {caps.canArchive && (
+                        <button
+                          type="button"
+                          className="btn sm secondary"
+                          disabled={busyId === test.id}
+                          onClick={() => void handleArchive(test.id)}
+                        >
+                          <Archive size={14} aria-hidden="true" /> {t('studio_archive_btn', 'Arxivlash')}
+                        </button>
+                      )}
+                      {caps.canRestore && (
+                        <button
+                          type="button"
+                          className="btn sm primary"
+                          disabled={busyId === test.id}
+                          onClick={() => void handleRestore(test.id)}
+                        >
+                          <RotateCcw size={14} aria-hidden="true" /> {t('studio_restore_btn', 'Tiklash')}
+                        </button>
+                      )}
+                      {caps.canImpactDelete && (
+                        <button
+                          type="button"
+                          className="btn sm is-danger"
+                          disabled={busyId === test.id}
+                          onClick={() => setImpactDeleteTarget({ id: test.id, title: test.title })}
+                        >
+                          <Trash2 size={14} aria-hidden="true" /> {t('studio_permanent_delete_btn', 'Butunlay o‘chirish')}
+                        </button>
+                      )}
+                      {caps.canDirectDelete && (
+                        <button
+                          type="button"
+                          className="btn sm is-danger"
+                          disabled={busyId === test.id}
+                          title={t('delete', 'O‘chirish')}
+                          onClick={() => void handleDelete(test.id, test.title)}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
                       )}
                     </div>
-                  </div>
-
-                  <div className="studio-list__actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {test.is_studio && test.attempts === 0 && (
-                      <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
-                        <PenLine size={14} aria-hidden="true" /> {t('studio_edit', 'Tahrirlash')}
-                      </Link>
-                    )}
-                    {test.is_studio && test.attempts > 0 && (
-                      <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
-                        {t('studio_view', 'Ko‘rish')}
-                      </Link>
-                    )}
-                    <button
-                      type="button"
-                      className="btn sm"
-                      title={t('studio_duplicate', 'Nusxasini yaratish')}
-                      disabled={busyId === test.id}
-                      onClick={() => void handleDuplicate(test.id)}
-                    >
-                      <Copy size={14} aria-hidden="true" /> {t('studio_copy_btn', 'Nusxa')}
-                    </button>
-                    {test.is_studio && <button type="button" className="btn sm secondary" disabled={busyId === test.id}
-                      onClick={() => void handleDuplicate(test.id, true)}>
-                      {t('studio_create_variant')}
-                    </button>}
-                    {test.status === 'published' && (
-                      <button type="button" className="btn sm primary" onClick={() => void openAssign(test.id)}>
-                        <Share2 size={14} aria-hidden="true" /> {t('studio_assign', 'Biriktirish')}
-                      </button>
-                    )}
-                    <a
-                      href={StudioApi.exportUrl(test.id)}
-                      download={`test_${test.id}.csv`}
-                      className="btn sm ghost"
-                      title={t('studio_export_csv', 'CSV yuklab olish')}
-                    >
-                      <Download size={14} aria-hidden="true" /> CSV
-                    </a>
-                    <Link className="btn sm" to={`/teacher/studio/${test.id}/results`}>
-                      <BarChart3 size={14} aria-hidden="true" /> {t('studio_results', 'Natijalar')}
-                    </Link>
-                    {test.attempts === 0 && (
-                      <button
-                        type="button"
-                        className="btn sm is-danger"
-                        disabled={busyId === test.id}
-                        title={t('delete', 'O‘chirish')}
-                        onClick={() => void handleDelete(test.id, test.title)}
-                      >
-                        <Trash2 size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -361,20 +446,35 @@ export default function TeacherStudio() {
               <p className="muted">{t('tr_no_items', 'Esselar mavjud emas')}</p>
             ) : (
               <ul className="studio-list">
-                {essays.slice(0, 12).map((e) => (
-                  <li key={e.id} className="studio-list__item">
-                    <div className="studio-list__main">
-                      <strong>{e.student}</strong>
-                      <span className="muted small">
-                        {e.topic ?? '—'} · {t('tr_ai_score', 'AI ball')}: {e.total_score}/{e.max_score}
-                        {e.teacher_review_requested && ` · ${t('tr_requested', 'O‘quvchi so‘ragan')}`}
-                      </span>
-                    </div>
-                    <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setReviewId(e.id)}>
-                      {t('studio_quick_review', 'Tekshirish')}
-                    </button>
-                  </li>
-                ))}
+                {essays.slice(0, 12).map((e) => {
+                  const pres = getEssayQueueCardPresentation(e);
+                  const displayTitle = pres.title ?? t('studio_essay_fallback_title', 'Esse topshirig‘i');
+                  return (
+                    <li key={e.id} className="studio-list__item">
+                      <div className="studio-list__main">
+                        <strong>{e.student}</strong>
+                        <span className="muted small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
+                          <span>{displayTitle}</span>
+                          <span>·</span>
+                          {pres.hasAiScore ? (
+                            <span>{t('tr_ai_score', 'AI ball')}: {pres.scoreText}</span>
+                          ) : (
+                            <span className="st-pill st-pill--amber">{t(pres.pendingPillKey, 'AI baholanmagan')}</span>
+                          )}
+                          {e.teacher_review_requested && (
+                            <>
+                              <span>·</span>
+                              <span>{t('tr_requested', 'O‘quvchi so‘ragan')}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={() => setReviewId(e.id)}>
+                        {t('studio_quick_review', 'Tekshirish')}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <Link to="/teacher/essays" className="small">
@@ -396,6 +496,18 @@ export default function TeacherStudio() {
       )}
       {reviewId !== null && (
         <EssayReviewDrawer submissionId={reviewId} onClose={() => setReviewId(null)} onSaved={() => loadEssays()} />
+      )}
+      {impactDeleteTarget && (
+        <ImpactPreviewDeleteModal
+          resource="tests"
+          row={impactDeleteTarget}
+          onClose={() => setImpactDeleteTarget(null)}
+          onDeleted={() => {
+            setImpactDeleteTarget(null);
+            setNotice(t('studio_deleted', 'Test muvaffaqiyatli o‘chirildi'));
+            loadTests();
+          }}
+        />
       )}
     </div>
   );

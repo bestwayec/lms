@@ -1579,7 +1579,7 @@ def delete_draft_test(user, test: Test) -> None:
     test = Test.objects.select_for_update().get(pk=test.pk)
     if not owns_test(user, test):
         raise StudioError("unauthorized")
-    permitted, message, impact = delete_test_content(test, user)
+    permitted, message, impact = delete_test_content(test, user, allow_archived=True)
     if not permitted:
         if impact["attempts_count"]:
             raise StudioConflict("has_attempts")

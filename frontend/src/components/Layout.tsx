@@ -38,7 +38,6 @@ import {
   SparklesIcon,
   SwordsIcon,
   TrophyIcon,
-  UploadIcon,
   UserPlusIcon,
   UsersIcon,
 } from './icons';
@@ -307,41 +306,29 @@ export default function Layout() {
                 <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('my_groups', 'Mening Guruhlarim')}</span>
               </NavLink>
             </Section>
-            <Section title={t('tests')}>
-              <NavLink to="/teacher/rash" className={linkClass} onClick={close} title={t('rash_workspace_open', 'Ustoz RASH Kabineti')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+            <Section title={t('nav_teacher_studio_rash', 'Ustoz Studiyasi & RASH')}>
+              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Ustoz Studiyasi')}>
+                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Ustoz Studiyasi')}</span>
               </NavLink>
-              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title={t('rash_builder_open', 'Smart RASH Builder 2.0')}>
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('rash_builder_nav', 'RASH Builder 2.0')}</span>
+              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title={t('nav_rash_quick_builder', 'RASH / Tezkor Test')}>
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_rash_quick_builder', 'RASH / Tezkor Test')}</span>
               </NavLink>
-              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Test Studio')}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Test Studio')}</span>
-              </NavLink>
-              <NavLink to="/tests/create" className={linkClass} onClick={close} title={t('create_smart_test', 'Yangi Test Yaratish')}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('create_smart_test', 'Yangi Test Yaratish')}</span>
-              </NavLink>
-              <NavLink to="/tests" className={testsLinkClass(pathname)} onClick={close} title={t('my_tests', 'Mening Testlarim')}>
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('my_tests', 'Mening Testlarim')}</span>
-              </NavLink>
-            </Section>
-            <Section title={t('analytics')}>
-              <NavLink to="/teacher/finance" className={linkClass} onClick={close} title={t('tuition_title', "To'lov va Davomat")}>
-                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lov va Davomat")}</span>
-              </NavLink>
-              <NavLink to="/teacher/ai-converter" className={linkClass} onClick={close}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">AI Test Konvertor</span>
+              <NavLink to="/teacher/rash" className={linkClass} onClick={close} title={t('rash_workspace_open', 'RASH Kabineti')}>
+                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('rash_workspace_nav', 'RASH Kabineti')}</span>
               </NavLink>
               <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('teacher_queue', 'Esse Tekshiruvi')}>
                 <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('teacher_queue', 'Esse Tekshiruvi')}</span>
               </NavLink>
+            </Section>
+            <Section title={t('nav_analytics_results', 'Analitika & Natijalar')}>
+              <NavLink to="/analytics" className={linkClass} onClick={close} title={t('nav_analytics_results', 'Analitika & Natijalar')}>
+                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
+              </NavLink>
               <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
                 <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
               </NavLink>
-              <NavLink to="/analytics" className={linkClass} onClick={close} title={t('analytics', 'Tahlillar')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('analytics', 'Tahlillar')}</span>
-              </NavLink>
-              <NavLink to="/import" className={linkClass} onClick={close}>
-                <UploadIcon size={16} className="ico" /> <span className="side-label">CSV Import</span>
+              <NavLink to="/teacher/finance" className={linkClass} onClick={close} title={t('tuition_title', "To'lov va Davomat")}>
+                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lov va Davomat")}</span>
               </NavLink>
             </Section>
             </>

@@ -3497,8 +3497,11 @@ export interface TeacherEssayCard {
   student: string;
   student_email: string;
   topic: string | null;
+  test_title?: string | null;
   topic_id: number | null;
-  total_score: number;
+  total_score: number | null;
+  ai_graded?: boolean;
+  ai_status?: 'graded' | 'not_graded' | string;
   max_score: number;
   word_count: number;
   status: string;
