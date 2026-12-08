@@ -118,10 +118,19 @@ export const CANONICAL_SCORING_STATES: ScoringState[] = [
 ];
 
 const ENGLISH_EXAM_TYPES = new Set([
+  'english',
   'ielts',
+  'ielts_academic',
+  'ielts_general',
   'ielts_mock',
+  'cefr',
+  'multilevel',
   'cefr_multilevel',
   'english_diagnostic',
+  'english_reading',
+  'english_listening',
+  'english_writing',
+  'english_speaking',
 ]);
 
 const SECTION_LABELS: Record<string, string> = {
@@ -142,10 +151,17 @@ export function detectEnglishResult(input: ResultPresentationInput): boolean {
   if (input.is_english === true) return true;
   if (input.result_card_type === 'english_skills') return true;
   const subj = String(input.test_subject || input.subject || '').trim().toLowerCase();
-  if (subj === 'english') return true;
+  if (subj === 'english' || subj.startsWith('english_') || ENGLISH_EXAM_TYPES.has(subj)) return true;
   const examType = String(input.exam_type || '').trim().toLowerCase();
-  if (ENGLISH_EXAM_TYPES.has(examType)) return true;
+  if (ENGLISH_EXAM_TYPES.has(examType) || examType.startsWith('english_')) return true;
   return false;
+}
+
+function hasExplicitOfficialEquivalence(input: ResultPresentationInput): boolean {
+  return (
+    input.official_national_equivalence === true ||
+    input.rash_assessment?.official_national_equivalence === true
+  );
 }
 
 export function normalizeScoringState(input: ResultPresentationInput): ScoringState {
@@ -156,7 +172,7 @@ export function normalizeScoringState(input: ResultPresentationInput): ScoringSt
     .toUpperCase();
 
   if (rawState === 'OFFICIAL_EQUIVALENT') {
-    return 'OFFICIAL_EQUIVALENT';
+    return hasExplicitOfficialEquivalence(input) ? 'OFFICIAL_EQUIVALENT' : 'CALIBRATED_GRANDEC_MOCK';
   }
   if (rawState === 'CALIBRATED_GRANDEC_MOCK') {
     return 'CALIBRATED_GRANDEC_MOCK';
@@ -172,12 +188,16 @@ export function normalizeScoringState(input: ResultPresentationInput): ScoringSt
   }
 
   const tier = String(input.rash_assessment?.scoring_tier || '').trim().toUpperCase();
-  if (tier === 'OFFICIAL_EQUIVALENT' && input.official_national_equivalence) {
+  if (tier === 'OFFICIAL_EQUIVALENT' && hasExplicitOfficialEquivalence(input)) {
     return 'OFFICIAL_EQUIVALENT';
   }
-  if (tier === 'CALIBRATED_GRANDEC_MOCK') return 'CALIBRATED_GRANDEC_MOCK';
+  if (tier === 'CALIBRATED_GRANDEC_MOCK' || tier === 'CALIBRATED_GRANDEC_PCM_MOCK') {
+    return 'CALIBRATED_GRANDEC_MOCK';
+  }
   if (tier === 'UNCALIBRATED_RASCH') return 'UNCALIBRATED_RASCH';
-  if (tier === 'EXPERIMENTAL_DYNAMIC_WEIGHTED') return 'EXPERIMENTAL_DYNAMIC_WEIGHTED';
+  if (tier === 'EXPERIMENTAL_DYNAMIC_WEIGHTED' || tier === 'EXPERIMENTAL_DYNAMIC_WEIGHTED_PRACTICE') {
+    return 'EXPERIMENTAL_DYNAMIC_WEIGHTED';
+  }
 
   const scaled = finiteNum(input.rash_assessment?.score ?? input.rasch_score);
   if (scaled !== null && finiteNum(input.max_rasch_score) && Number(input.max_rasch_score) > 0) {
@@ -357,12 +377,7 @@ export function resolveScoringPresentation(input: ResultPresentationInput): Resu
   const scoringState = normalizeScoringState(input);
   const meta = SCORING_STATE_META[scoringState];
   const isOfficialEquivalent =
-    scoringState === 'OFFICIAL_EQUIVALENT' &&
-    Boolean(
-      input.official_national_equivalence ??
-        input.rash_assessment?.official_national_equivalence ??
-        true,
-    );
+    scoringState === 'OFFICIAL_EQUIVALENT' && hasExplicitOfficialEquivalence(input);
 
   const scaledScore = finiteNum(input.rash_assessment?.score ?? input.rasch_score);
   const maxScaledRaw = finiteNum(input.max_rasch_score);

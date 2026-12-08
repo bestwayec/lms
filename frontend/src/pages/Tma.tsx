@@ -46,7 +46,7 @@ export default function Tma() {
   const destination = params.get('tab') || legacyRoute?.[1];
   const [tab, setTab] = useState<Tab>(() => {
     if (destination === 'classroom' || destination === 'homework') return 'classroom';
-    if (destination === 'tests' || destination === 'results' || destination === 'profile' || params.has('essay')) return 'tests';
+    if (destination === 'tests' || params.has('essay')) return 'tests';
     if (destination === 'results' || destination === 'profile') return destination;
     return 'home';
   });

@@ -9,6 +9,23 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.8. Phase 5 — Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (2026-12-08) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
+- **Maqsad:** `feat/rash-2-0-production-excellence` tarmog‘ini kod, xavfsizlik, RBAC, Rasch matematika, Ingliz tili izolyatsiyasi, Telegram maxfiyligi, barcha 202 ta pytest fayli va jonli Playwright (`1440x900`, `1366x768`, `390x844`) bo‘yicha to‘liq auditdan o‘tkazish, topilgan haqiqiy nuqsonlarni tuzatish, `_stitch_ref/` papkasini tozalash va PR reliz hisobotini tayyorlash.
+- **Bajarildi (6 ta haqiqiy nuqson aniqlandi va tuzatildi, 0 DB migratsiyasi):**
+  - `apps/webapi/views_classroom.py`, `tests/test_spreadsheet_injection.py`: `_csv_safe()` kanonik `apps.core.spreadsheet.safe_cell()` ga o‘tkazilib boshlang‘ich bo‘shliq (`"  =HYPERLINK"`, `"\u00a0+1+1"`) va `\n` formula-in’yeksiya yuklamalari zararsizlantirildi.
+  - `frontend/src/lib/resultPresentation.ts`, `frontend/tests/phase4a-result-presentation.test.ts`: `ENGLISH_EXAM_TYPES`/`detectEnglishResult()` ga `ielts_academic`, `ielts_general`, `cefr`, `multilevel`, `english_*` qo‘shildi va `OFFICIAL_EQUIVALENT` uchun aniq `official_national_equivalence === true` talabi qatʼiy belgilandi (`?? true` xavfli fallback olib tashlandi).
+  - `frontend/src/pages/Tma.tsx`: `?tab=results` va `?tab=profile` deep-link marshrutlari `'tests'` shoxida yutilib ketish xatosi tuzatildi.
+  - `apps/notifications/services/telegram_service.py`: `_claim_log_entry()` yagona atomik `INSERT ... ON CONFLICT DO NOTHING RETURNING id` so‘roviga o‘tkazilib `SubmitAttemptService.execute()` dagi ortiqcha +3 SQL (`SAVEPOINT` + `SELECT` + `RELEASE SAVEPOINT`) bartaraf etildi va `test_hardening_pass.py` `<= 56` SQL chegarasiga qaytarildi.
+  - `frontend/src/lib/haptics.ts`: `navigator.vibrate()` oldidan `navigator.userActivation?.hasBeenActive !== false` tekshiruvi qo‘shilib Chromium Playwright’da aniqlangan konsol xatolari `0` ga tushirildi.
+  - `_stitch_ref/` Playwright Visual QA to‘liq o‘tgandan so‘ng `git rm -rf _stitch_ref/` bilan tozalandi (`0` ta havola qoldi) va [docs/RASH_2_0_RELEASE_REPORT.md](docs/RASH_2_0_RELEASE_REPORT.md) yozildi.
+  - Yakuniy tekshiruvlar: Barcha 202 ta pytest fayli (**`2,473 passed, 15 PostgreSQL-only skipped, 283 subtests passed, 0 failed, 0 deselected`** — jumladan Linux `DejaVuSans.ttf` Unicode PDF, haqiqiy Tesseract OCR va birlashgan Phase 3B + Stage 5 Telegram), `npm test` (**`91/91 PASS`**, 23 suite), `oxlint src` (**`0 warnings, 0 errors`**, 246 fayl), `tsc -b && vite build` (**`0` xato**, `4.35s`), Playwright full-stack QA (**`52/52 PASS`**, `0` console/page error, `0` HTTP 500, `0px` overflow), `manage.py check` (`0`), `makemigrations --check --dry-run` (`No changes detected`), `ruff check .` (`All checks passed!`).
+- **Jarayonda:**
+  - Yo‘q (**PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**).
+- **Keyingi qadamlar:**
+  - GitHub PR (`feat/rash-2-0-production-excellence` -> `main`) orqali owner ko‘rigi va `docs/RASH_2_0_RELEASE_REPORT.md` dagi Contabo VPS (`grandec.uz`) deploy cheklisti asosida reliz.
+- **Muhim qarorlar:**
+  - `main` ga avtomatik merge qilinmadi va production serverlarga tegilmadi; `official_national_equivalence=False` hamda `RASH_MOCK_CERTIFICATES_ENABLED=False` default xavfsiz holatda saqlandi.
+
 ### 4.7. Phase 4K — Pre-Audit Polish, Zero Warnings, State Sync & Test Isolation (2026-12-08) — PHASE 4 COMPLETE
 - **Maqsad:** `Phase 5` yakuniy auditidan oldin `oxlint` ni `0 warnings, 0 errors` darajasiga tushirish, `ErrorBoundary`/`Escape`/cross-screen state yangilanishini tekshirish, `UZ`/`RU`/`EN` i18n paritetini tasdiqlash va `pytest` bot-menyu til oqishini bartaraf etish.
 - **Bajarildi:**

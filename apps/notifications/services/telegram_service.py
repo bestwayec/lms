@@ -603,20 +603,22 @@ class TelegramService:
         SENT or PENDING log entry, returns (existing, False) so retries never
         duplicate notifications.
         """
-        from django.db import IntegrityError, transaction
+        from django.db import connection, transaction
+        from django.utils import timezone
         from apps.notifications.models import NotificationLog
 
         if recipient is None:
             return None, True
 
         clean_key = (dedup_key or "").strip()[:120]
+        safe_title = (title or "")[:255]
         if not clean_key:
             try:
                 entry = NotificationLog.objects.create(
                     recipient=recipient,
                     channel=channel,
                     notification_type=notification_type,
-                    title=title,
+                    title=safe_title,
                     message=message,
                     status=NotificationLog.Status.PENDING,
                     related_test_attempt=attempt,
@@ -627,7 +629,59 @@ class TelegramService:
                 logger.warning("Could not create NotificationLog: %s", e)
                 return None, True
 
+        # Single-query atomic claim: INSERT ... ON CONFLICT DO NOTHING RETURNING id
+        # never raises IntegrityError (no nested SAVEPOINT needed) and avoids a
+        # pre-SELECT on the common first-send path while preserving full idempotency.
         try:
+            now = timezone.now()
+            db_now = NotificationLog._meta.get_field("created_at").get_db_prep_save(
+                now, connection=connection
+            )
+            table = connection.ops.quote_name(NotificationLog._meta.db_table)
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"INSERT INTO {table} "
+                    "(recipient_id, channel, notification_type, title, message, status, "
+                    "external_id, error_message, related_test_attempt_id, related_certificate_id, "
+                    "related_essay_submission_id, dedup_key, created_at, sent_at) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
+                    [
+                        recipient.pk,
+                        channel,
+                        notification_type,
+                        safe_title,
+                        message,
+                        NotificationLog.Status.PENDING,
+                        "",
+                        "",
+                        getattr(attempt, "pk", None),
+                        getattr(certificate, "pk", None),
+                        None,
+                        clean_key,
+                        db_now,
+                        None,
+                    ],
+                )
+                row = cursor.fetchone()
+            if row:
+                entry = NotificationLog(
+                    id=row[0],
+                    recipient=recipient,
+                    channel=channel,
+                    notification_type=notification_type,
+                    title=safe_title,
+                    message=message,
+                    status=NotificationLog.Status.PENDING,
+                    related_test_attempt=attempt,
+                    related_certificate=certificate,
+                    dedup_key=clean_key,
+                    created_at=now,
+                )
+                entry._state.adding = False
+                entry._state.db = connection.alias
+                return entry, True
+
             with transaction.atomic():
                 existing = (
                     NotificationLog.objects.select_for_update()
@@ -642,25 +696,11 @@ class TelegramService:
                         return existing, False
                     existing.status = NotificationLog.Status.PENDING
                     existing.error_message = ""
-                    existing.title = title
+                    existing.title = safe_title
                     existing.message = message
                     existing.save(update_fields=["status", "error_message", "title", "message"])
                     return existing, True
-                entry = NotificationLog.objects.create(
-                    recipient=recipient,
-                    channel=channel,
-                    notification_type=notification_type,
-                    title=title,
-                    message=message,
-                    status=NotificationLog.Status.PENDING,
-                    related_test_attempt=attempt,
-                    related_certificate=certificate,
-                    dedup_key=clean_key,
-                )
-                return entry, True
-        except IntegrityError:
-            existing = NotificationLog.objects.filter(dedup_key=clean_key).first()
-            return existing, False
+            return None, False
         except Exception as e:
             logger.warning("Could not claim NotificationLog (%s): %s", clean_key, e)
             return None, True

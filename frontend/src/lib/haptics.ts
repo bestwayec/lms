@@ -5,6 +5,17 @@
 export type HapticImpactStyle = 'light' | 'medium' | 'heavy' | 'rigid' | 'soft';
 export type HapticNotificationType = 'error' | 'success' | 'warning';
 
+function canVibrate(): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
+    return false;
+  }
+  const activation = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+  if (activation && activation.hasBeenActive === false) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Triggers Telegram selection change haptic feedback (very light click).
  */
@@ -13,7 +24,7 @@ export function hapticSelect(): void {
     const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
     if (wa?.HapticFeedback && typeof wa.HapticFeedback.selectionChanged === 'function') {
       wa.HapticFeedback.selectionChanged();
-    } else if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    } else if (canVibrate()) {
       navigator.vibrate(10);
     }
   } catch {
@@ -29,7 +40,7 @@ export function hapticImpact(style: HapticImpactStyle = 'light'): void {
     const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
     if (wa?.HapticFeedback && typeof wa.HapticFeedback.impactOccurred === 'function') {
       wa.HapticFeedback.impactOccurred(style as 'light' | 'medium' | 'heavy');
-    } else if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    } else if (canVibrate()) {
       navigator.vibrate(style === 'heavy' ? 35 : style === 'medium' ? 22 : 12);
     }
   } catch {
@@ -45,7 +56,7 @@ export function hapticNotify(type: HapticNotificationType = 'success'): void {
     const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
     if (wa?.HapticFeedback && typeof wa.HapticFeedback.notificationOccurred === 'function') {
       wa.HapticFeedback.notificationOccurred(type);
-    } else if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    } else if (canVibrate()) {
       navigator.vibrate(type === 'error' ? [40, 40, 40] : type === 'warning' ? [30, 30] : [15, 30]);
     }
   } catch {

@@ -745,7 +745,36 @@
 - **`_stitch_ref/` Preservation Check:** `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` completely untouched).
 
 ### Readiness Handoff for Phase 5
-- **Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) is COMPLETE** and ready for **Phase 5 (Final Security/Math/Playwright Audit, `_stitch_ref/` Cleanup & PR Release Gate)**.
+- **Phase 4 (4A + 4B + 4C-1 + 4C-2 + 4R + 4D + 4K) is COMPLETE** and handed off cleanly to Phase 5 below.
+
+---
+
+## Phase 5: Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (`2026-12-08`) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
+
+- **Branch:** `feat/rash-2-0-production-excellence` (PR-ready for `main`; no auto-merge)
+- **Audited Base HEAD:** `e3485c07de0c6dcf9f2bb9c13f6ecddf28e0302a`
+- **DB Migrations Added:** **None** (`makemigrations --check --dry-run` -> `No changes detected`)
+- **`_stitch_ref/` Cleanup:** Removed cleanly via `git rm -rf _stitch_ref/` AFTER Playwright QA confirmed 52/52 visual & runtime checks; `0` runtime/source references remain.
+- **Full Release Report:** [RASH_2_0_RELEASE_REPORT.md](docs/RASH_2_0_RELEASE_REPORT.md)
+
+### Verified Defects Found & Fixed During Phase 5 Audit
+1. **Classroom CSV Leading-Whitespace Formula Injection** — [views_classroom.py](apps/webapi/views_classroom.py), [test_spreadsheet_injection.py](tests/test_spreadsheet_injection.py): Delegated `_csv_safe()` to canonical `apps.core.spreadsheet.safe_cell()` so leading whitespace + `=`, `+`, `-`, `@`, `\t`, `\r`, `\n` payloads are neutralized; added regression test.
+2. **Frontend Historical English Exam Isolation** — [resultPresentation.ts](frontend/src/lib/resultPresentation.ts), [phase4a-result-presentation.test.ts](frontend/tests/phase4a-result-presentation.test.ts): Expanded `ENGLISH_EXAM_TYPES` and `detectEnglishResult()` with `ielts_academic`, `ielts_general`, `cefr`, `multilevel`, `english_*` to match backend `is_english_assessment()` even on legacy payloads.
+3. **Frontend Strict `OFFICIAL_EQUIVALENT` Guard** — [resultPresentation.ts](frontend/src/lib/resultPresentation.ts), [phase4a-result-presentation.test.ts](frontend/tests/phase4a-result-presentation.test.ts): Removed unsafe `?? true` fallback on `isOfficialEquivalent` and enforced explicit `official_national_equivalence === true` before granting `OFFICIAL_EQUIVALENT`.
+4. **TMA Deep-Link Tab Routing Bug** — [Tma.tsx](frontend/src/pages/Tma.tsx): Removed shadowed `destination === 'results' || destination === 'profile'` checks from the `'tests'` branch so `/tma?tab=results` and `/tma?tab=profile` route to their intended tabs.
+5. **Grading SQL Query Ceiling Optimization (`59 -> <=56`)** — [telegram_service.py](apps/notifications/services/telegram_service.py): Replaced pre-`SELECT` + nested `SAVEPOINT` in `_claim_log_entry()` with a single atomic `INSERT ... ON CONFLICT DO NOTHING RETURNING id` (SQLite & PostgreSQL compatible), restoring `tests/test_hardening_pass.py::GradingTests::test_single_multiple_text_correct` to `<= 56` queries while preserving idempotency.
+6. **Chromium `navigator.vibrate` Console Error on Result Pages** — [haptics.ts](frontend/src/lib/haptics.ts): Guarded `navigator.vibrate()` behind `navigator.userActivation?.hasBeenActive !== false` after Playwright QA caught blocked-vibrate console errors on passing Result Detail screens.
+
+### Verified Phase 5 Exit Gate Results (Post-`_stitch_ref/` Cleanup)
+- **Full Repository Pytest (ALL 202 `tests/test_*.py` files, 0 deselected):**
+  - **2,473 passed, 15 skipped (PostgreSQL-only row-lock/advisory-lock tests), 283 subtests passed, 0 failed, 0 deselected** across 6 batches (including full Linux `DejaVuSans.ttf` Unicode PDF export, real Tesseract OCR, and combined `test_rash_2_0_phase3_analytics_telegram.py` + `test_stage5_telegram_group_and_exam_platform.py`).
+- **Frontend Verification:**
+  - `npm test` -> **`91 passed, 0 failed`** across 23 suites
+  - `npm run lint` (`oxlint src`) -> **`Found 0 warnings and 0 errors`** (246 files)
+  - `npm run build` (`tsc -b && vite build`) -> **0 errors**, `3,182` modules transformed, built in `4.35s`
+- **Playwright Full-Stack E2E & Visual QA (`1440x900`, `1366x768`, `390x844`):**
+  - **`52 passed, 0 failed`** — `0` `pageerror`, `0` `console.error`, `0` HTTP `500`s, `0px` horizontal overflow across Landing, Student Workspace, CBT 5.0 Exam Player (verified `save-answer` HTTP 200 ACK + submit modal), Teacher Studio / Essay Queue / 3-Step RASH Builder / Groups / Gradebook, Superadmin `/panel` (including both destructive modals `Seanslarni bekor qilish` & `Doimiy o‘chirishni tekshirish` at `1366x768` and `390x844` with `44px` inputs and unclipped sticky footers), and `/tma` (`390x844` with real HMAC-SHA256 `initData`).
+- **Django, Migrations & Lint:** `manage.py check` (`0 issues`), `makemigrations --check --dry-run` (`No changes detected`), `ruff check .` (`All checks passed!`), `_stitch_ref/` removed with `0` references remaining.
 
 
 

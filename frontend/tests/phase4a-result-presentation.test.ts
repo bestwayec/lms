@@ -153,4 +153,40 @@ describe('Phase 4A result presentation & 5-state vs English isolation', () => {
     assert.ok(pres.rasch);
     assert.equal(pres.rasch.scoringState, 'UNCALIBRATED_RASCH');
   });
+
+  it('isolates historical ielts_academic/ielts_general tests and blocks unverified OFFICIAL_EQUIVALENT', () => {
+    for (const examType of ['ielts_academic', 'ielts_general', 'multilevel', 'cefr'] as const) {
+      const pres = resolveScoringPresentation({
+        test_subject: 'uzbek',
+        exam_type: examType,
+        scoring_state: 'CALIBRATED_GRANDEC_MOCK',
+        rash_assessment: { score: '65.0', theta: 1.2 },
+        english_skills: { band_score: '7.0', cefr_level: 'C1' },
+      });
+      assert.equal(pres.cardKind, 'english_skills', `Expected English card for ${examType}`);
+      assert.equal(pres.isEnglish, true);
+      assert.equal(pres.rasch, null);
+    }
+
+    const unverified = resolveScoringPresentation({
+      test_subject: 'uzbek',
+      scoring_state: 'OFFICIAL_EQUIVALENT',
+      official_national_equivalence: false,
+      score: 40,
+      max_score: 45,
+    });
+    assert.ok(unverified.rasch);
+    assert.equal(unverified.rasch.scoringState, 'CALIBRATED_GRANDEC_MOCK');
+    assert.equal(unverified.rasch.isOfficialEquivalent, false);
+
+    const omittedFlag = resolveScoringPresentation({
+      test_subject: 'law',
+      scoring_state: 'OFFICIAL_EQUIVALENT',
+      score: 40,
+      max_score: 45,
+    });
+    assert.ok(omittedFlag.rasch);
+    assert.equal(omittedFlag.rasch.scoringState, 'CALIBRATED_GRANDEC_MOCK');
+    assert.equal(omittedFlag.rasch.isOfficialEquivalent, false);
+  });
 });
