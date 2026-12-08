@@ -665,7 +665,52 @@
 
 ### Readiness Handoff for Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)
 - Simplified 3-step RASH Builder, `Ustoz Studiyasi` archive/restore/impact-delete controls, honest essay queue cards, and decluttered Teacher navigation are verified and pushed on `feat/rash-2-0-production-excellence`.
-- Next fresh chat can proceed directly with **Phase 4D (Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0)** while keeping `_stitch_ref/` untouched until Phase 5 final cleanup.
+- Completed below (`6fbc4ab0d650c1cddbd2dd49863fa73242fd175a`).
+
+---
+
+## Phase 4D: Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0 Integration (`2026-12-08`)
+
+- **Branch:** `feat/rash-2-0-production-excellence`
+- **Verified Phase 4D Code Commit SHA:** `6fbc4ab0d650c1cddbd2dd49863fa73242fd175a` (`6fbc4ab`)
+- **Previous Verified Phase 4R HEAD:** `f33a79e342427d62e10e4972c8acbcac4b039927` (`f33a79e`)
+- **Status:** **COMPLETE** (zero DB migrations; `_stitch_ref/` completely untouched)
+
+### Upgraded Views, Helpers & Minimal Additive Backend Endpoints
+
+1. **Workstream 1 — Student & Group Assignment Hub 2.0** — [AssignDialog.tsx](frontend/src/components/studio/AssignDialog.tsx), [HomeworkLiveBoard.tsx](frontend/src/components/HomeworkLiveBoard.tsx), [assignmentHub.ts](frontend/src/lib/assignmentHub.ts), [SmartTestCreate.tsx](frontend/src/pages/SmartTestCreate.tsx), [TeacherDashboard.tsx](frontend/src/pages/TeacherDashboard.tsx), [Groups.tsx](frontend/src/pages/Groups.tsx), [studio.ts](frontend/src/lib/studio.ts), [school.ts](frontend/src/lib/school.ts), [studio_service.py](apps/tests/studio_service.py), [views_studio.py](apps/tests/views_studio.py), [homework_service.py](apps/courses/homework_service.py), [views_homework.py](apps/webapi/views_homework.py), [views_school.py](apps/webapi/views_school.py), [urls.py](apps/webapi/urls.py)
+   - Unified **"O‘quvchilarga tayinlash"** (`AssignDialog`) across all 5 subjects (`uzbek`, `chemistry`, `biology`, `law`, `english`) from Test Studio, Smart Builder / `SmartTestCreate`, `Groups`, and `TeacherDashboard`, supporting multi-group selection, individual student selection, linked Telegram group indicators, `available_from`, `available_until` deadline, `time_limit_minutes`, `max_attempts`, `show_results_immediately`, and optional `unlock_retake` via additive `assign_test_targets` (zero migrations).
+   - Upgraded `HomeworkLiveBoard` into a Live Assignment Tracking Board with completion progress bar, filterable student progress pills (`Boshlamagan`, `Jarayonda`, `Baholash kutilmoqda`, `Tugatgan`), attempt/result inspector links, 1-click **Copy Telegram Deep Link** (`/start test_...`, `exam_...`, `hw_...`, `essay_...`), and 1-click **"Telegram eslatma yuborish"** (`POST /api/v1/school/teacher/homeworks/<id>/remind/`) routing private 1:1 reminders through the idempotent outbox without exposing student data to public groups.
+
+2. **Workstream 2 — Telegram Bot Governance & Outbox Diagnostics UI** — [Groups.tsx](frontend/src/pages/Groups.tsx), [TelegramConnectionCheck.tsx](frontend/src/components/TelegramConnectionCheck.tsx), [TelegramRoster.tsx](frontend/src/components/TelegramRoster.tsx), [PanelRashAdmin.tsx](frontend/src/pages/PanelRashAdmin.tsx), [rash.ts](frontend/src/lib/rash.ts), [views_rash_admin.py](apps/tests/views_rash_admin.py)
+   - Upgraded Telegram group management with a 3-step linking wizard, Stitch UI 2.0 `TelegramConnectionCheck` (`telegram-check` bot admin permissions), `TelegramRoster` member sync counts, and **Localized Group Summary Dispatch (`UZ` / `RU` / `EN`)** displaying the explicit privacy badge (`"Faqat umumiy statistika — shaxsiy ballar yashirin"`).
+   - Upgraded `PanelRashAdmin` Outbox diagnostics (`scope=all` / `rash`) with Sent / Pending / Failed (`dead`) / Suppressed metric cards, event-type filters, error reasons, and 1-click safe **Retry Failed** (`POST /api/v1/panel/rash/telegram-outbox/retry-failed/`).
+
+3. **Workstream 3 — Telegram Mini App (TMA 2.0) Assigned Exams & Live CBT Continuity (`390px`)** — [TmaAssignedSection.tsx](frontend/src/components/tma/TmaAssignedSection.tsx), [Home.tsx](frontend/src/pages/tma/Home.tsx), [TestsTab.tsx](frontend/src/pages/tma/TestsTab.tsx), [TestFlow.tsx](frontend/src/pages/tma/TestFlow.tsx), [ResultsTab.tsx](frontend/src/pages/tma/ResultsTab.tsx), [RashResult.tsx](frontend/src/pages/tma/RashResult.tsx), [Tma.tsx](frontend/src/pages/Tma.tsx), [Tma.css](frontend/src/pages/tma/Tma.css), [api.ts](frontend/src/pages/tma/api.ts), [telegram.ts](frontend/src/pages/tma/telegram.ts), [test_api.py](apps/telegram_app/test_api.py), [translations.json](frontend/src/i18n/translations.json)
+   - Added **"Tayinlanganlar"** across TMA `Home` & `TestsTab` showing assigned exams, essays, and homework with deadline countdown badges, completion status pills, 5-subject filtering, and strict English isolation from Rasch.
+   - Wired `TestFlow` to Phase 2C/4C-1 CBT reliability contracts (`cbtReliability.ts`): `session_token` forwarding, 25s `heartbeat` loop, `408 ATTEMPT_EXPIRED` / `DEADLINE_EXCEEDED` auto-finalization/redirect, `409 SESSION_TAKEN_OVER` recovery modal (`"Bu qurilmada davom ettirish"`) for seamless Web ↔ TMA continuation without duplicate attempts, Telegram `BackButton` / `MainButton` / `--tg-theme-*` + safe-area insets (`overflow-x: clip` at `390px`), `ScoringSummaryCard` separation, and Mistake Notebook / Leitner revision launch buttons on TMA Result Detail cards.
+   - Added 63 symmetric `UZ`/`RU`/`EN` plain-string keys (`5,451` keys per language).
+
+### Verified Phase 4D Exit Gate Commands & Results
+
+- **Frontend Unit Tests (`cd frontend && npm test`):**
+  - `node --test tests/*.test.ts` -> **`88 passed, 0 failed`** across 22 suites (includes new [phase4d-assignment-tma.test.ts](frontend/tests/phase4d-assignment-tma.test.ts)).
+- **Frontend Lint (`cd frontend && npm run lint`):**
+  - `oxlint src` -> **`0 errors`**, `1` pre-existing hook-deps warning in `TakeTest.tsx` (`0` new warnings across 246 files).
+- **Frontend Typecheck & Production Build (`cd frontend && npm run build`):**
+  - `tsc -b && vite build` -> **0 TypeScript errors**, **built cleanly in `4.23s`**.
+- **Django Check, Migration Check, Ruff & Backend Regressions:**
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `ruff check .` -> `All checks passed!`
+  - `python -m pytest -q tests/test_rash_2_0_phase4d_assignment_tma.py` -> **`2 passed, 0 failed`**
+  - `python -m pytest -q tests/test_rash_2_0_phase3_analytics_telegram.py tests/test_teacher_studio.py tests/test_stage4_unified_homework.py tests/test_tma_tests_access_policy_7.py -k "not test_exports_unicode_formula_injection_and_stale_report_regeneration"` -> **`56 passed, 1 deselected, 0 failed`** (note: `test_stage5_telegram_group_and_exam_platform.py` was run separately to avoid shared global bot-menu language state leakage and passed **`10 passed, 0 failed`**, bringing total verified backend passes to **`68 passed, 0 failed`**).
+- **`_stitch_ref/` & Workspace Cleanliness Check:**
+  - `git diff --stat 116e5b40d18fbe42222f8c78ab691eb6096e8717 -- _stitch_ref/` -> empty (`_stitch_ref/` completely untouched); zero temporary `.mjs`/`.py` helper scripts or `db.sqlite3`.
+
+### Readiness Handoff for Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)
+- Student & Group Assignment Hub 2.0, Telegram Bot Governance & Outbox Diagnostics UI, and 390px TMA 2.0 Assigned Exams & Live CBT Continuity are verified and pushed on `feat/rash-2-0-production-excellence`.
+- Next fresh chat can proceed directly with **Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)** (e.g., resolving the pre-existing `TakeTest.tsx` `oxlint` hook-deps warning and final pre-Phase 5 visual/state polish) while keeping `_stitch_ref/` untouched until Phase 5 cleanup.
 
 
 

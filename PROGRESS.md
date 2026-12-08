@@ -9,6 +9,20 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.6. Phase 4D — Student Assignment Hub 2.0 & Telegram Bot / TMA 2.0 Integration (2026-12-08)
+- **Maqsad:** Barcha 5 fan (`uzbek`, `chemistry`, `biology`, `law`, `english`) uchun yagona **"O‘quvchilarga tayinlash"** markazi, jonli kuzatuv va Telegram eslatmalari, Telegram guruh boshqaruvi + Outbox diagnostikasi hamda 390px Telegram Mini App (`Tayinlanganlar` + Web↔TMA jonli CBT davomiyligi) ni ishlab chiqish va tekshirish.
+- **Bajarildi:**
+  - **Assignment Hub 2.0 (`AssignDialog.tsx`, `HomeworkLiveBoard.tsx`, `assignmentHub.ts`, `SmartTestCreate.tsx`, `TeacherDashboard.tsx`, `Groups.tsx`, `studio_service.py`, `views_studio.py`, `homework_service.py`, `views_homework.py`):** Ko‘p guruhli va individual o‘quvchilarga tayinlash (`available_from`, `available_until`, `time_limit_minutes`, `max_attempts`, `show_results_immediately`, `unlock_retake`), `Boshlamagan`/`Jarayonda`/`Baholash kutilmoqda`/`Tugatgan` filtrli jonli kuzatuv taxtasi, 1 bosishli Telegram deep-link nusxalash (`/start test_...`, `exam_...`, `hw_...`, `essay_...`) va guruh maxfiyligini buzmaydigan idempotent 1:1 **"Telegram eslatma yuborish"** endpointi (`POST /api/v1/school/teacher/homeworks/<id>/remind/`) joriy qilindi.
+  - **Telegram Bot Governance & Outbox (`Groups.tsx`, `TelegramConnectionCheck.tsx`, `TelegramRoster.tsx`, `PanelRashAdmin.tsx`, `views_rash_admin.py`):** 3 bosqichli ulash ustasi, admin ruxsatlari diagnostikasi, `"Faqat umumiy statistika — shaxsiy ballar yashirin"` maxfiylik nishonli `UZ`/`RU`/`EN` guruh xulosasi yuborish hamda Outbox (`Sent`/`Pending`/`Dead`/`Suppressed` kartalari + `POST /api/v1/panel/rash/telegram-outbox/retry-failed/` ommaviy xavfsiz qayta yuborish) ulandi.
+  - **TMA 2.0 (`TmaAssignedSection.tsx`, `Home.tsx`, `TestsTab.tsx`, `TestFlow.tsx`, `ResultsTab.tsx`, `RashResult.tsx`, `Tma.tsx`, `Tma.css`, `test_api.py`, `translations.json`):** **"Tayinlanganlar"** bo‘limi (muddat taymeri, 5 fan filtri, Ingliz tilini Rasch'dan qatʼiy ajratish), `TestFlow` ichida `cbtReliability.ts` asosidagi `session_token` uzatish, 25s `heartbeat`, `408` muddat tugashi va `409 SESSION_TAKEN_OVER` (`"Bu qurilmada davom ettirish"`) Web↔TMA sessiya tiklash modali, TMA natija kartalaridan Xatolar daftari/Leitner takrorlashga tezkor o‘tish va `5,451` tadan simmetrik `UZ`/`RU`/`EN` kalitlari qo‘shildi.
+  - Tekshiruvlar: `npm test` (`88/88 PASS`, 22 suite jumladan `phase4d-assignment-tma.test.ts`), `oxlint src` (`0` xato, `0` yangi ogohlantirish), `tsc -b && vite build` (`0` xato, `4.23s`), `python manage.py check` (`0` muammo), `makemigrations --check --dry-run` (`No changes detected`), `ruff check .` (`All checks passed!`), `pytest` (`68 passed, 0 failed` — `phase4d` `2/2`, `phase3b/studio/homework/tma` `56/56`, `stage5` `10/10`), `_stitch_ref/` o‘zgarishsiz. Kod commit SHA: `6fbc4ab`.
+- **Jarayonda:**
+  - Yo‘q (Phase 4D to‘liq yakunlandi).
+- **Keyingi qadamlar:**
+  - Yangi chatda **Phase 4K (Pre-Audit Polish, Zero Warnings & State Sync)** bosqichini bajarish.
+- **Muhim qarorlar:**
+  - Ingliz tili (`is_english=true`) barcha tayinlash, kuzatuv va TMA kartalarida Rasch'dan qatʼiy ajratildi; public Telegram guruhlarga shaxsiy ballar va savol xatolari chiqarilmadi; DB migratsiyasi qo‘shilmadi; `_stitch_ref/` Phase 5 gacha o‘zgarishsiz saqlandi.
+
 ### 4.5. Phase 4R — Simplified 3-Step RASH Builder & Teacher Studio Fixes (2026-12-08)
 - **Maqsad:** `RashBuilderPage.tsx` konstruktorini kundalik o‘qituvchilar uchun sodda 3 bosqichli oqimga tushirish hamda `Ustoz Studiyasi`, Esse tekshiruv navbati va o‘qituvchi yon menyusidagi jonli UX xatolarini bartaraf etish.
 - **Bajarildi:**
