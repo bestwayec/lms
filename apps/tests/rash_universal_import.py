@@ -19,6 +19,7 @@ import csv
 import hashlib
 import io
 import json
+import logging
 import re
 from typing import Any
 
@@ -27,7 +28,14 @@ from django.utils import timezone
 
 from apps.accounts.models import AdministrativeAuditEvent
 from apps.essays.models import EssayTopic
-from apps.tests.import_extract import ImportError_, decode_text, extract, extract_docx, extract_pdf, sniff
+from apps.tests.import_extract import (
+    ImportError_,
+    decode_text,
+    extract,
+    extract_docx,
+    extract_pdf,
+    sniff,
+)
 from apps.tests.models import (
     Choice,
     ExamPart,
@@ -42,20 +50,66 @@ from apps.tests.models import (
 )
 from apps.tests.rash_import import FRAGMENT, LIBRARY
 from apps.tests.rash_policy import RUBRIC_VERSION, normalize_short_answer
-from apps.tests.studio_parser import KEY_PAIR_RE as STUDIO_KEY_PAIR_RE, latin_answer
+from apps.tests.studio_parser import (
+    KEY_PAIR_RE as STUDIO_KEY_PAIR_RE,
+    latin_answer,
+    split_inline_options,
+)
+
+logger = logging.getLogger(__name__)
 
 MANIFEST_SCHEMA_VERSION = "rash-manifest-1.0"
 RESERVED_PREMIUM_IDS = frozenset(LIBRARY.keys())
+MAX_RASH_SCANNED_PAGES = 24
 KEY_PAIR_RE = re.compile(r"\b(\d{1,2}[abAB]?)\s*[:=\-.)]\s*([^\n,;]+)")
-QUESTION_START_RE = re.compile(r"^\s*(?:Q(?:uestion)?\s*)?(\d{1,2})\s*(?:[-–]?\s*(?:savol|савол))?\s*[.)]\s+(.+)$", re.IGNORECASE)
+QUESTION_START_RE = re.compile(
+    r"^\s*(?:Q(?:uestion)?\s*|#|№\s*|(?:Savol|Савол)\s+)?(\d{1,2})\s*(?:[-–]?\s*(?:savol|савол))?\s*[.)]\s+(.+)$",
+    re.IGNORECASE,
+)
 OPTION_LINE_RE = re.compile(r"^\s*([A-Fa-fА-Еа-е])\s*[.)]\s+(.+)$")
 SUBPART_LINE_RE = re.compile(r"^\s*([abABабАБ])\s*[.)]\s+(.+)$")
 PASSAGE_HEADER_RE = re.compile(
-    r"^\s*(?:MATN|PASSAGE|G['ʻ’]?AZAL|ADABIY MATN|ILMIY MATN|МАТН|БАДИИЙ МАТН|ИЛМИЙ МАТН|ҒАЗАЛ)\s*[:#\-]?\s*(.*)$",
+    r"^\s*(?:\d+\s*[-–.]?\s*(?:MATN|МАТН)|MATN|PASSAGE|G['ʻ’‘]?AZAL|ADABIY\s+MATN|BADIIY\s+MATN|"
+    r"ILMIY(?:-OMMABOP)?\s+MATN|МАТН|БАДИИЙ\s+МАТН|ИЛМИЙ\s+МАТН|ҒАЗАЛ)\s*[:#\-–.]?\s*(.*)$",
+    re.IGNORECASE,
+)
+RANGE_HEADER_RE = re.compile(
+    r"^\s*(?:topshiriqlar|savollar|топшириқлар|саволлар)?\s*[\(\[]?\d{1,2}\s*[-–—]\s*\d{1,2}[\)\]]?\s*[-–—]?\s*"
+    r"(?:savol|topshiriq|савол|топшириқ|va\s+javob)",
     re.IGNORECASE,
 )
 ESSAY_HEADER_RE = re.compile(r"^\s*(?:45\s*[.)]?\s*)?(?:ESSE|YOZMA ISH|ESSAY|ЭССЕ|ЁЗМА ИШ)\s*[:\-]?\s*(.*)$", re.IGNORECASE)
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _rash_label_sort_key(label: str) -> tuple[int, str, str]:
+    """Sort RASH field labels numerically: 1, 2, ..., 9, 10, ..., 39, 40a, 40b, ..., 44b."""
+    m = re.fullmatch(r"(\d+)([ab]?)", str(label).strip().lower())
+    if m:
+        return (int(m.group(1)), m.group(2), "")
+    return (10**9, "", str(label))
+
+
+def _scan_rash_pdf(
+    data: bytes,
+    indices: list[int],
+    *,
+    provider: str | None = None,
+    meta_out: dict[str, Any] | None = None,
+) -> list[str]:
+    """OCR scanned RASH PDF pages (up to 24 pages) with 2-column sorting & Vision->Tesseract fallback."""
+    from apps.tests import ai_converter
+
+    return ai_converter._scan_pdf(
+        data,
+        indices,
+        provider=provider,
+        max_pages=MAX_RASH_SCANNED_PAGES,
+        two_column=True,
+        allow_blank_pages=True,
+        scale_to=2000,
+        meta_out=meta_out,
+    )
 
 
 class UniversalImportError(ValueError):
@@ -161,16 +215,20 @@ def _extract_structured_from_pages(
                 essay_prompt = (essay_prompt + "\n" + stripped).strip()
                 continue
 
+            if RANGE_HEADER_RE.match(stripped) and not QUESTION_START_RE.match(stripped):
+                flush_question()
+                continue
+
             pass_m = PASSAGE_HEADER_RE.match(stripped)
-            if pass_m:
+            if pass_m and len(stripped) <= 120 and not QUESTION_START_RE.match(stripped):
                 flush_question()
                 flush_passage()
                 pid = f"text-{len(passages) + 1}"
-                ptitle = pass_m.group(1).strip() or f"Matn {len(passages) + 1}"
+                ptitle = pass_m.group(1).strip() or stripped[:255] or f"Matn {len(passages) + 1}"
                 current_passage = {
                     "identifier": pid,
                     "title": ptitle[:255],
-                    "kind": "literary" if any(w in stripped.lower() for w in ("adabiy", "бадиий")) else ("ghazal" if ("az" in stripped.lower() or "ғазал" in stripped.lower()) else "informational"),
+                    "kind": "literary" if any(w in stripped.lower() for w in ("adabiy", "badiiy", "бадиий")) else ("ghazal" if ("azal" in stripped.lower() or "ғазал" in stripped.lower()) else "informational"),
                     "page": page_no,
                     "_lines": [],
                 }
@@ -185,7 +243,7 @@ def _extract_structured_from_pages(
                     current_q is not None
                     and not current_q["options"]
                     and not current_q["subparts"]
-                    and not re.match(r"^\s*(?:Q(?:uestion)?\s*\d|\d{1,2}\s*[-–]?\s*(?:savol|савол)\b)", stripped, re.IGNORECASE)
+                    and not re.match(r"^\s*(?:Q(?:uestion)?\s*\d|#|№\s*\d|\d{1,2}\s*[-–]?\s*(?:savol|савол)\b)", stripped, re.IGNORECASE)
                 ):
                     cur_num = current_q["number"]
                     if num <= cur_num:
@@ -210,13 +268,20 @@ def _extract_structured_from_pages(
                     flush_passage()
                     flush_question()
                     passage_id = passages[-1]["identifier"] if (18 <= num <= 32 and passages) else None
-                    frag_matches = FRAGMENT.findall(q_m.group(2))
+                    raw_body = q_m.group(2).strip()
+                    inline_opts: list[str] = []
+                    if num <= 35:
+                        head_text, parsed_inline = split_inline_options(raw_body)
+                        if parsed_inline:
+                            raw_body = head_text
+                            inline_opts = [opt_text for _, opt_text, _ in parsed_inline]
+                    frag_matches = FRAGMENT.findall(raw_body)
                     current_q = {
                         "number": num,
                         "page": page_no,
-                        "text": q_m.group(2).strip(),
+                        "text": raw_body,
                         "topic": "aralash",
-                        "options": [],
+                        "options": inline_opts,
                         "subparts": [],
                         "answers": [[], []] if num >= 40 else [[]],
                         "explanation": "",
@@ -227,6 +292,12 @@ def _extract_structured_from_pages(
                     continue
 
             if current_q is not None:
+                if current_q["number"] <= 35 and not current_q["options"]:
+                    head_inline, parsed_inline = split_inline_options(stripped)
+                    if not head_inline and parsed_inline:
+                        current_q["options"].extend(opt_text for _, opt_text, _ in parsed_inline)
+                        inner_list_last = 0
+                        continue
                 opt_m = OPTION_LINE_RE.match(stripped)
                 if opt_m and current_q["number"] <= 35:
                     label = opt_m.group(1).upper()
@@ -260,6 +331,15 @@ def _extract_structured_from_pages(
 
     flush_passage()
     flush_question()
+
+    # Propagate shared A-F matching options when written once after Q35 (Q33-34 empty, Q35 has 6 options)
+    q_by_num = {q["number"]: q for q in questions}
+    q35 = q_by_num.get(35)
+    if q35 and len(q35.get("options") or []) >= 5:
+        for match_num in (33, 34):
+            mq = q_by_num.get(match_num)
+            if mq is not None and not mq.get("options"):
+                mq["options"] = list(q35["options"])
 
     # Merge separate answer keys
     for q in questions:
@@ -652,7 +732,7 @@ def _reconcile_key_map(
     conflicts: list[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Compute transparent reconciliation stats between extracted questions and separate answer keys."""
-    conflict_list = sorted(str(c) for c in (conflicts or []))
+    conflict_list = sorted((str(c) for c in (conflicts or [])), key=_rash_label_sort_key)
     if not key_map and not conflict_list:
         return {
             "provided": False,
@@ -674,20 +754,20 @@ def _reconcile_key_map(
                 expected.update((f"{num}a", f"{num}b"))
             else:
                 expected.add(str(num))
-    matched = sorted(expected & set(key_map))
-    orphan = sorted(set(key_map) - expected)
-    unmatched = sorted(expected - set(key_map))
+    matched = sorted(expected & set(key_map), key=_rash_label_sort_key)
+    orphan = sorted(set(key_map) - expected, key=_rash_label_sort_key)
+    unmatched = sorted(expected - set(key_map), key=_rash_label_sort_key)
     return {
         "provided": True,
         "total_keys_in_file": len(key_map),
         "total_keys_supplied": len(key_map),
         "matched_fields": len(matched),
         "matched": len(matched),
-        "orphan_keys": orphan[:30],
-        "unmatched_keys": orphan[:30],
-        "unmatched_fields": unmatched[:30],
-        "missing_keys": unmatched[:30],
-        "conflicts": conflict_list[:30],
+        "orphan_keys": orphan[:60],
+        "unmatched_keys": orphan[:60],
+        "unmatched_fields": unmatched[:60],
+        "missing_keys": unmatched[:60],
+        "conflicts": conflict_list[:60],
     }
 
 
@@ -731,7 +811,7 @@ def preview_universal_rash_import(
 
     key_info = parse_separate_answer_key_detailed(answer_key_bytes, answer_key_filename) if answer_key_bytes else None
     key_map = key_info["answers"] if key_info else {}
-    key_conflicts = sorted(key_info["conflicts"]) if key_info else []
+    key_conflicts = sorted(key_info["conflicts"], key=_rash_label_sort_key) if key_info else []
     source_format = "json"
     source_pages_preview: list[dict[str, Any]] = []
     ocr_required = False
@@ -802,61 +882,108 @@ def preview_universal_rash_import(
         pages: list[str] = []
         if kind == "pdf":
             from apps.essays import ocr as ocr_mod
-            from apps.tests.ai_converter import _scan_pdf, converter_ocr_provider
+            from apps.tests.ai_converter import converter_ocr_provider
             from pypdf import PdfReader
 
+            def _safe_page_count() -> int:
+                try:
+                    return max(1, len(PdfReader(io.BytesIO(raw)).pages))
+                except Exception:
+                    return 1
+
             forced_provider = {"ocr": "tesseract", "vision": "openrouter_vision"}.get(processing_mode)
+            scan_meta: dict[str, Any] = {}
+            scan_cb = partial(_scan_rash_pdf, provider=forced_provider, meta_out=scan_meta)
+
             if processing_mode in ("ocr", "vision"):
                 source_format = "pdf_scan"
                 try:
-                    scan_cb = partial(_scan_pdf, provider=forced_provider)
                     extracted = extract_pdf(raw, scan_pages=scan_cb, force_scan=True, layout=True)
                     pages = extracted.page_text or [extracted.text]
                     ocr_status = "ocr_extracted"
-                    ocr_provider = forced_provider or converter_ocr_provider()
+                    ocr_provider = scan_meta.get("provider") or forced_provider or converter_ocr_provider()
                     ocr_required = False
+                    if scan_meta.get("low_pages"):
+                        extra_issues.append(
+                            f"OCR returned very little text on page(s) {', '.join(str(p) for p in scan_meta['low_pages'])}; please verify those pages manually."
+                        )
                 except ImportError_ as exc:
                     if exc.code in ("pdf_encrypted", "pdf_too_many_pages", "too_many_scan_pages", "file_corrupt", "scan_render_failed"):
                         raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
+                    logger.warning("Forced OCR import error on RASH PDF (%s): %s", filename, exc)
                     ocr_required = True
                     ocr_status = "ocr_unavailable"
-                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                    pages = [""] * max(1, page_count)
-                except (ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                    pages = [""] * _safe_page_count()
+                except (ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception) as exc:
+                    logger.warning("Forced OCR failed on RASH PDF (%s): %s", filename, exc)
                     ocr_required = True
                     ocr_status = "ocr_unavailable"
-                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                    pages = [""] * max(1, page_count)
+                    pages = [""] * _safe_page_count()
             else:
                 try:
                     extracted = extract_pdf(raw, layout=True)
                     source_format = "pdf_text"
                     pages = extracted.page_text or [extracted.text]
-                    for w in extracted.warnings:
-                        if isinstance(w, dict) and w.get("code") == "scanned_pages_skipped":
+                    skipped_warn = next(
+                        (w for w in extracted.warnings if isinstance(w, dict) and w.get("code") == "scanned_pages_skipped"),
+                        None,
+                    )
+                    if skipped_warn:
+                        if processing_mode == "quick":
                             extra_issues.append(
-                                f"Skipped scanned/low-text pages in digital PDF ({w.get('pages')}); re-run with OCR/Vision mode to extract those pages."
+                                f"Skipped scanned/low-text pages in digital PDF ({skipped_warn.get('pages')}); re-run with Auto or OCR/Vision mode to extract those pages."
                             )
+                        else:
+                            try:
+                                scan_meta.clear()
+                                extracted = extract_pdf(raw, scan_pages=scan_cb, layout=True)
+                                pages = extracted.page_text or [extracted.text]
+                                ocr_status = "ocr_extracted"
+                                ocr_provider = scan_meta.get("provider") or converter_ocr_provider()
+                                ocr_required = False
+                                if scan_meta.get("low_pages"):
+                                    extra_issues.append(
+                                        f"OCR returned very little text on page(s) {', '.join(str(p) for p in scan_meta['low_pages'])}; please verify those pages manually."
+                                    )
+                            except (ImportError_, ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception) as exc:
+                                logger.warning("Mixed PDF automatic OCR failed on RASH PDF (%s): %s", filename, exc)
+                                extra_issues.append(
+                                    f"Skipped scanned/low-text pages in digital PDF ({skipped_warn.get('pages')}); automatic OCR could not extract those pages."
+                                )
                 except ImportError_ as exc:
                     if exc.code == "scanned_pdf":
                         source_format = "pdf_scan"
                         if processing_mode == "quick":
                             ocr_required = True
                             ocr_status = "skipped_quick_mode"
-                            page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                            pages = [""] * max(1, page_count)
+                            pages = [""] * _safe_page_count()
                         else:
                             try:
-                                extracted = extract_pdf(raw, scan_pages=_scan_pdf, layout=True)
+                                scan_meta.clear()
+                                extracted = extract_pdf(raw, scan_pages=scan_cb, layout=True)
                                 pages = extracted.page_text or [extracted.text]
                                 ocr_status = "ocr_extracted"
-                                ocr_provider = converter_ocr_provider()
+                                ocr_provider = scan_meta.get("provider") or converter_ocr_provider()
                                 ocr_required = False
-                            except (ImportError_, ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception):
+                                if scan_meta.get("low_pages"):
+                                    extra_issues.append(
+                                        f"OCR returned very little text on page(s) {', '.join(str(p) for p in scan_meta['low_pages'])}; please verify those pages manually."
+                                    )
+                            except ImportError_ as ocr_exc:
+                                logger.warning("Scanned RASH PDF OCR import error (%s): %s", filename, ocr_exc.code)
                                 ocr_required = True
                                 ocr_status = "ocr_unavailable"
-                                page_count = len(PdfReader(io.BytesIO(raw)).pages)
-                                pages = [""] * max(1, page_count)
+                                if ocr_exc.code == "too_many_scan_pages":
+                                    limit = ocr_exc.extra.get("limit", MAX_RASH_SCANNED_PAGES)
+                                    extra_issues.append(
+                                        f"Scanned PDF exceeds the {limit}-page automatic OCR limit; split the PDF or supply a reviewed JSON manifest."
+                                    )
+                                pages = [""] * _safe_page_count()
+                            except (ocr_mod.OCRUnavailable, ocr_mod.OCRFailed, Exception) as ocr_exc:
+                                logger.warning("Automatic OCR failed for scanned RASH PDF (%s): %s", filename, ocr_exc)
+                                ocr_required = True
+                                ocr_status = "ocr_unavailable"
+                                pages = [""] * _safe_page_count()
                     else:
                         raise UniversalImportError(exc.code, "PDF faylni o'qib bo'lmadi.", **exc.extra) from exc
         elif kind == "image":

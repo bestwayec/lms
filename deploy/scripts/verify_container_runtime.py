@@ -59,6 +59,18 @@ def main() -> int:
 
     assert font_available(), "DejaVu Sans is missing: printable exam PDFs would not render Cyrillic"
 
+    # 1c. Local OCR (Tesseract + Uzbek/Russian/English packs) and Poppler (pdftoppm) for scanned RASH PDFs
+    import shutil
+    from apps.essays.ocr import _tesseract_languages
+
+    pdftoppm_bin = shutil.which("pdftoppm")
+    tesseract_bin = shutil.which("tesseract")
+    assert pdftoppm_bin, "pdftoppm (poppler-utils) is missing from production image"
+    assert tesseract_bin, "tesseract (tesseract-ocr) is missing from production image"
+    langs = _tesseract_languages(tesseract_bin)
+    for required_lang in ("eng", "rus", "uzb", "uzb_cyrl"):
+        assert required_lang in langs, f"Missing Tesseract language pack '{required_lang}' (available: {sorted(langs)})"
+
     # 2. PyAV codecs & container formats
     assert getattr(av, "__version__", ""), "PyAV __version__ empty"
     codecs = getattr(av, "codecs_available", set())
