@@ -592,6 +592,41 @@ urlpatterns = [
         views_billing.my_payment_receipts_view,
         name="billing-my-receipts",
     ),
+    path(
+        "payments/orders/",
+        views_billing.manual_order_create_view,
+        name="payments-orders",
+    ),
+    path(
+        "billing/orders/",
+        views_billing.manual_order_create_view,
+        name="billing-orders",
+    ),
+    path(
+        "payments/vouchers/generate/",
+        views_billing.voucher_generate_view,
+        name="payments-vouchers-generate",
+    ),
+    path(
+        "payments/vouchers/",
+        views_billing.voucher_list_view,
+        name="payments-vouchers-list",
+    ),
+    path(
+        "payments/vouchers/revoke/",
+        views_billing.voucher_revoke_view,
+        name="payments-vouchers-revoke",
+    ),
+    path(
+        "payments/vouchers/redeem/",
+        views_billing.voucher_redeem_view,
+        name="payments-vouchers-redeem",
+    ),
+    path(
+        "billing/vouchers/redeem/",
+        views_billing.voucher_redeem_view,
+        name="billing-vouchers-redeem",
+    ),
     # -- Google OAuth ----------------------------------------------------
     path("auth/telegram-webapp/", telegram_webapp_auth, name="auth-telegram-webapp"),
     path("auth/google/", google_auth_views.google_auth_verify, name="auth-google"),

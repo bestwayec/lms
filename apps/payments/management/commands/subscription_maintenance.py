@@ -128,7 +128,6 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  {plan.plan_type:<18} {plan.name:<28} "
                 f"{snapshot['price_uzs']:>8,} UZS  "
-                f"stars={plan.telegram_stars_price!r}  "
                 f"img={snapshot['image_essay_weekly_limit']!r} "
                 f"txt={snapshot['text_essay_weekly_limit']!r} "
                 f"cd={snapshot['text_essay_cooldown_hours']!r} "

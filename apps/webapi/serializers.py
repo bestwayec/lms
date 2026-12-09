@@ -21,6 +21,7 @@ from apps.games.models import Game, GameLevel, UserGameScore
 from apps.payments.models import (
     PaymentHistory,
     PaymentReceipt,
+    PromoVoucher,
     SubscriptionPlan,
     UserSubscription,
 )
@@ -361,7 +362,6 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             # Commercial quota configuration (START / PRO / sponsored).
             "duration_days",
             "is_public",
-            "telegram_stars_price",
             "image_essay_weekly_limit",
             "text_essay_weekly_limit",
             "text_essay_cooldown_hours",
@@ -412,6 +412,33 @@ class PaymentHistorySerializer(serializers.ModelSerializer):
         ]
 
 
+class PromoVoucherSerializer(serializers.ModelSerializer):
+    """Voucher metadata only — plain codes are never stored or returned here."""
+
+    plan_code = serializers.CharField(source="plan.plan_type", read_only=True)
+    redeemed_by_email = serializers.CharField(
+        source="redeemed_by.email", read_only=True, default=""
+    )
+
+    class Meta:
+        model = PromoVoucher
+        fields = [
+            "id",
+            "code_suffix",
+            "plan",
+            "plan_code",
+            "duration_days",
+            "batch_id",
+            "status",
+            "expires_at",
+            "redeemed_by",
+            "redeemed_by_email",
+            "redeemed_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
 class PaymentReceiptSerializer(serializers.ModelSerializer):
     # Both fields carry the authenticated download path, never a /media/ URL: the
     # receipt is private and only readable through views_private_files.
@@ -425,6 +452,8 @@ class PaymentReceiptSerializer(serializers.ModelSerializer):
             "plan",
             "tariff",
             "amount",
+            "expected_amount",
+            "reference_code",
             "receipt_image",
             "receipt_image_url",
             "status",
@@ -438,6 +467,8 @@ class PaymentReceiptSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "tariff",
+            "expected_amount",
+            "reference_code",
             "status",
             "source",
             "admin_note",

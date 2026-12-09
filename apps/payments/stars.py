@@ -1,20 +1,10 @@
-"""Telegram Stars (XTR) purchase orders.
+"""Telegram Stars (XTR) orders — disabled.
 
-Grandec sells digital access inside the bot, so Telegram's digital-goods rules
-require Telegram Stars. Order lifecycle::
-
-    CREATED ──invoice sent──▶ INVOICE_SENT ──successful_payment──▶ PAID
-       │                            │
-       └──── cancelled/failed ◀─────┘
-
-Access is activated **only** from a verified ``successful_payment`` update that
-matches this order's opaque payload *and* the charged amount. An invoice
-creation, a pre-checkout query, or any client-supplied flag must never activate
-a subscription.
-
-This module is deliberately transport-free: it takes plain values (never a
-Telegram ``Update`` object) so it can be unit-tested without the Telegram
-library or a network connection.
+Stars checkout was removed: new purchases are manual UZS card transfers
+verified by an admin (``apps.payments.manual``) or one-time vouchers.
+This module keeps the historical ``TelegramOrder`` rows readable for audit
+and refuses every new order, pre-checkout and activation. Nothing here may
+grant a subscription any more.
 """
 
 from __future__ import annotations
@@ -43,37 +33,25 @@ def _new_payload() -> str:
     return f"grandec:{secrets.token_hex(12)}"
 
 
-def create_order(user, plan: SubscriptionPlan) -> TelegramOrder:
-    """Create a pending order for *plan*.
+DISABLED_MESSAGE = (
+    "Telegram Stars orqali to'lov o'chirilgan. "
+    "Iltimos, karta orqali to'lov qiling va chek yuboring, "
+    "yoki GRANDEC vaucher kodidan foydalaning."
+)
 
-    Raises:
-        ValueError: when the plan is not sellable through Telegram.
-    """
-    if not plan.is_active or not plan.is_public:
-        raise ValueError("Bu reja sotuvda emas.")
-    if plan.plan_type == SubscriptionPlan.PlanType.TEACHER_SPONSORED:
-        raise ValueError("Homiylik tarifi sotilmaydi.")
-    amount = plan.telegram_stars_price
-    if not amount or amount <= 0:
-        raise ValueError(
-            "Bu reja uchun Telegram Stars narxi sozlanmagan. "
-            "Administrator narxni kiritishi kerak."
-        )
-    return TelegramOrder.objects.create(
-        user=user,
-        plan=plan,
-        payload=_new_payload(),
-        amount_stars=int(amount),
-        currency=STARS_CURRENCY,
-        status=TelegramOrder.Status.CREATED,
-    )
+
+def _disabled() -> ValueError:
+    return ValueError(DISABLED_MESSAGE)
+
+
+def create_order(user, plan: SubscriptionPlan) -> TelegramOrder:
+    """Refuse every new Stars order (checkout removed)."""
+    raise _disabled()
 
 
 def mark_invoice_sent(order: TelegramOrder) -> TelegramOrder:
-    if order.status == TelegramOrder.Status.CREATED:
-        order.status = TelegramOrder.Status.INVOICE_SENT
-        order.save(update_fields=["status", "updated_at"])
-    return order
+    # No new invoices are ever sent; kept only so legacy callers fail safe.
+    raise _disabled()
 
 
 def cancel_order(order: TelegramOrder) -> TelegramOrder:
@@ -98,13 +76,8 @@ def validate_pre_checkout(
     total_amount: int,
     payer_telegram_id: int | None = None,
 ) -> tuple[bool, str | None, TelegramOrder | None]:
-    """Validate a ``pre_checkout_query``.
-
-    Returns ``(ok, error_message, order)``. The pre-checkout stage never
-    activates anything; it only rejects orders that could never be honoured.
-    ``payer_telegram_id`` (the query's ``from_user.id``) must own the order:
-    a forwarded invoice cannot be paid from another Telegram account.
-    """
+    """Always reject: Stars pre-checkout is disabled."""
+    return False, DISABLED_MESSAGE, None
     order = TelegramOrder.objects.filter(payload=payload).select_related("plan", "user").first()
     if order is None:
         return False, "Buyurtma topilmadi.", None
@@ -151,12 +124,9 @@ def activate_from_successful_payment(
     provider_payment_charge_id: str = "",
     raw: dict | None = None,
 ) -> tuple[bool, str, UserSubscription | None]:
-    """Activate the subscription for a verified ``successful_payment``.
-
-    Idempotent: Telegram delivers updates at least once, so a replayed
-    ``telegram_payment_charge_id`` returns the already-activated subscription
-    instead of granting a second period.
-    """
+    """Always refuse: Stars activation is disabled. Historical orders stay
+    in the database for audit; they can no longer grant access."""
+    return False, DISABLED_MESSAGE, None
     if not telegram_payment_charge_id:
         return False, "To'lov identifikatori yo'q.", None
 
@@ -234,17 +204,7 @@ def activate_from_successful_payment(
             subscription = UserSubscription.objects.filter(user=order.user).first()
             return True, "To'lov allaqachon tasdiqlangan.", subscription
 
-        subscription = grant_subscription(
-            order.user,
-            order.plan,
-            kind="provider_payment",
-            source=UserSubscription.Source.TELEGRAM_BOT,
-            payment_method="stars",
-            payment_reference=telegram_payment_charge_id,
-            actor=None,
-            reason=f"Telegram Stars order #{order.pk}",
-            log_action=EntitlementAuditLog.Action.ACTIVATE_SUBSCRIPTION,
-        )
+        subscription = None  # unreachable: disabled above
 
     return True, "Obuna faollashtirildi.", subscription
 

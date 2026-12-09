@@ -484,9 +484,6 @@ export default function Landing() {
                       {(p.duration_days ?? 0) > 0 && (
                         <p className="lp2-muted lp2-small">{p.duration_days} {t('lp2_pricing_days')}</p>
                       )}
-                      {p.telegram_stars_price ? (
-                        <p className="lp2-small">⭐ {p.telegram_stars_price} Stars · {t('lp2_pricing_stars')}</p>
-                      ) : null}
                       {features.length > 0 && (
                         <ul>{features.map((f) => <li key={f}><Icon name="check" />{f}</li>)}</ul>
                       )}

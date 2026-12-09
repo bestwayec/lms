@@ -2472,8 +2472,6 @@ export interface BillingPlan {
   price_uzs?: number;
   display_order?: number;
   duration_days?: number;
-  /** Whole Stars charged inside Telegram; null = not sold through Telegram. */
-  telegram_stars_price?: number | null;
   image_essay_weekly_limit?: number | null;
   text_essay_weekly_limit?: number | null;
   text_essay_cooldown_hours?: number | null;
