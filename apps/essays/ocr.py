@@ -385,6 +385,108 @@ def _tesseract_languages(binary: str) -> frozenset[str]:
     return frozenset(result.stdout.decode("utf-8", errors="ignore").splitlines()[1:])
 
 
+def _tsv_to_ordered_text(tsv: str) -> str:
+    """Reconstruct text from Tesseract TSV output, ordering 2-column exam pages left-then-right."""
+    words: list[dict[str, int | str]] = []
+    page_w = 0
+    for row_idx, line in enumerate(tsv.splitlines()):
+        if row_idx == 0:
+            continue
+        cols = line.split("\t")
+        if len(cols) < 12:
+            continue
+        try:
+            level = int(cols[0])
+            left = int(cols[6])
+            top = int(cols[7])
+            width = int(cols[8])
+            height = int(cols[9])
+        except ValueError:
+            continue
+        if level == 1 and width > page_w:
+            page_w = width
+            continue
+        text = cols[11].strip()
+        if level != 5 or not text:
+            continue
+        words.append(
+            {
+                "block": int(cols[2]),
+                "par": int(cols[3]),
+                "line": int(cols[4]),
+                "left": left,
+                "top": top,
+                "right": left + width,
+                "height": height,
+                "text": text,
+            }
+        )
+    if not words:
+        return ""
+    if page_w <= 0:
+        page_w = max(int(w["right"]) for w in words)
+
+    # Group words into visual lines keyed by (block, par, line)
+    line_groups: dict[tuple[int, int, int], list[dict[str, int | str]]] = {}
+    for w in words:
+        key = (int(w["block"]), int(w["par"]), int(w["line"]))
+        line_groups.setdefault(key, []).append(w)
+
+    line_boxes: list[dict[str, int | str]] = []
+    for grp in line_groups.values():
+        grp.sort(key=lambda w: int(w["left"]))
+        l_left = min(int(w["left"]) for w in grp)
+        l_right = max(int(w["right"]) for w in grp)
+        l_top = min(int(w["top"]) for w in grp)
+        line_boxes.append(
+            {
+                "left": l_left,
+                "right": l_right,
+                "top": l_top,
+                "width": l_right - l_left,
+                "text": " ".join(str(w["text"]) for w in grp),
+            }
+        )
+
+    mid = page_w * 0.5
+    gutter_lo = page_w * 0.44
+    gutter_hi = page_w * 0.56
+    left_lines = [ln for ln in line_boxes if int(ln["right"]) <= gutter_hi]
+    right_lines = [ln for ln in line_boxes if int(ln["left"]) >= gutter_lo]
+    spanning_lines = [
+        ln for ln in line_boxes if int(ln["left"]) < gutter_lo and int(ln["right"]) > gutter_hi
+    ]
+
+    # Genuine 2-column layout: substantial content strictly on both halves with a clear vertical gutter
+    is_two_col = (
+        len(left_lines) >= 4
+        and len(right_lines) >= 4
+        and len(spanning_lines) <= max(3, int(len(line_boxes) * 0.2))
+    )
+    if is_two_col:
+        first_col_top = min(
+            min(int(ln["top"]) for ln in left_lines),
+            min(int(ln["top"]) for ln in right_lines),
+        )
+        headers = sorted(
+            [ln for ln in spanning_lines if int(ln["top"]) <= first_col_top],
+            key=lambda ln: (int(ln["top"]), int(ln["left"])),
+        )
+        footers = sorted(
+            [ln for ln in spanning_lines if int(ln["top"]) > first_col_top],
+            key=lambda ln: (int(ln["top"]), int(ln["left"])),
+        )
+        left_sorted = sorted(left_lines, key=lambda ln: (int(ln["top"]), int(ln["left"])))
+        right_sorted = sorted(right_lines, key=lambda ln: (int(ln["top"]), int(ln["left"])))
+        ordered = [*headers, *left_sorted, *right_sorted, *footers]
+        return "\n".join(str(ln["text"]) for ln in ordered).strip()
+
+    # Single-column layout: preserve visual top-to-bottom order
+    ordered = sorted(line_boxes, key=lambda ln: (int(ln["top"]), int(ln["left"])))
+    _ = mid
+    return "\n".join(str(ln["text"]) for ln in ordered).strip()
+
+
 class TesseractProvider:
     """On-device recognition for printed documents."""
 
@@ -395,30 +497,63 @@ class TesseractProvider:
         binary = shutil.which("tesseract")
         return bool(binary and set(self.languages.values()) & _tesseract_languages(binary))
 
-    def extract(self, pages: list[bytes], *, languages: tuple[str, ...]) -> OCRResult:
+    def extract(
+        self,
+        pages: list[bytes],
+        *,
+        languages: tuple[str, ...],
+        psm: str = "6",
+        two_column: bool = False,
+        allow_blank_pages: bool = False,
+    ) -> OCRResult:
         binary = shutil.which("tesseract")
         supported = _tesseract_languages(binary) if binary else frozenset()
         models = [self.languages[language] for language in languages if self.languages.get(language) in supported]
         if not binary or not models:
             raise OCRUnavailable("Printed-document recognition is unavailable.")
-        deadline = time.monotonic() + 45
-        transcripts = []
+        lang_arg = "+".join(models)
+        deadline = time.monotonic() + max(45.0, len(pages) * 15.0)
+        transcripts: list[OCRPage] = []
         for index, image in enumerate(pages):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise OCRFailed("Printed-document recognition timed out.")
-            try:
-                result = subprocess.run(  # nosec B603
-                    [binary, "stdin", "stdout", "-l", "+".join(models), "--psm", "6"],
-                    input=image, capture_output=True, check=True, timeout=min(remaining, 12),
-                    env={"OMP_THREAD_LIMIT": "1"},
-                )
-            except (OSError, subprocess.SubprocessError):
-                raise OCRFailed("Could not recognize the printed document.") from None
-            text = result.stdout.decode("utf-8", errors="replace").strip()
+            page_timeout = min(remaining, 18.0 if two_column else 12.0)
+            text = ""
+            if two_column:
+                try:
+                    tsv_res = subprocess.run(  # nosec B603
+                        [binary, "stdin", "stdout", "-l", lang_arg, "--psm", "3", "tsv"],
+                        input=image,
+                        capture_output=True,
+                        check=True,
+                        timeout=page_timeout,
+                        env={"OMP_THREAD_LIMIT": "1"},
+                    )
+                    text = _tsv_to_ordered_text(tsv_res.stdout.decode("utf-8", errors="replace"))
+                except (OSError, subprocess.SubprocessError):
+                    text = ""
             if not text:
+                try:
+                    result = subprocess.run(  # nosec B603
+                        [binary, "stdin", "stdout", "-l", lang_arg, "--psm", "3" if two_column else psm],
+                        input=image,
+                        capture_output=True,
+                        check=True,
+                        timeout=min(max(deadline - time.monotonic(), 4.0), 15.0),
+                        env={"OMP_THREAD_LIMIT": "1"},
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    if allow_blank_pages:
+                        transcripts.append(OCRPage(index=index, text=""))
+                        continue
+                    raise OCRFailed("Could not recognize the printed document.") from None
+                text = result.stdout.decode("utf-8", errors="replace").strip()
+            if not text and not allow_blank_pages:
                 raise OCRFailed("No readable text on a scanned page.")
             transcripts.append(OCRPage(index=index, text=text))
+        if allow_blank_pages and not any(p.text.strip() for p in transcripts):
+            raise OCRFailed("No readable text on any scanned page.")
         return OCRResult(text="\n".join(page.text for page in transcripts), pages=transcripts, provider=self.name)
 
 
@@ -457,6 +592,8 @@ def extract_text(
     provider: str | None = None,
     max_pages: int | None = None,
     vision_timeout: int | None = None,
+    two_column: bool = False,
+    allow_blank_pages: bool = False,
 ) -> OCRResult:
     """Validate, orient and transcribe multi-page essay images in order.
 
@@ -485,6 +622,13 @@ def extract_text(
     engine = get_provider(provider)
     if isinstance(engine, OpenRouterVisionProvider):
         result = engine.extract(tuple(prepared), languages=languages, timeout=vision_timeout)
+    elif isinstance(engine, TesseractProvider):
+        result = engine.extract(
+            tuple(prepared),
+            languages=languages,
+            two_column=two_column,
+            allow_blank_pages=allow_blank_pages,
+        )
     else:
         result = engine.extract(tuple(prepared), languages=languages)
     if result.is_probably_incomplete:

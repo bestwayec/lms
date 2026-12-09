@@ -16,7 +16,7 @@ from django.db import transaction
 
 from apps.core.ai_health import ALERT_AFTER, record_ai_failure, record_ai_success
 from apps.essays import ocr
-from apps.tests.import_extract import Extracted, ImportError_
+from apps.tests.import_extract import MIN_TEXT_CHARS_PER_PAGE, Extracted, ImportError_
 from apps.tests.mock_service import _get_or_create_mock_course, generate_unique_mock_code
 from apps.tests.models import Choice, Question, ReadingPassage, Test
 from apps.tests.studio_service import import_test_file
@@ -68,10 +68,18 @@ def _transcribe_pages(
     *,
     provider=None,
     languages: tuple[str, ...] | None = None,
+    max_pages: int = MAX_SCANNED_PAGES,
+    two_column: bool = False,
+    allow_blank_pages: bool = False,
 ) -> ocr.OCRResult:
     selected = converter_ocr_provider() if provider is None else provider
     langs = languages if languages is not None else (*ocr.DEFAULT_LANGUAGES, "en")
-    extract = partial(ocr.extract_text, pages, languages=langs, max_pages=MAX_SCANNED_PAGES)
+    extra_opts: dict[str, Any] = {}
+    if two_column:
+        extra_opts["two_column"] = True
+    if allow_blank_pages:
+        extra_opts["allow_blank_pages"] = True
+    extract = partial(ocr.extract_text, pages, languages=langs, max_pages=max_pages, **extra_opts)
     if selected != "openrouter_vision":
         return extract(provider=selected)
     try:
@@ -104,9 +112,14 @@ def _scan_pdf(
     *,
     provider=None,
     languages: tuple[str, ...] | None = None,
+    max_pages: int = MAX_SCANNED_PAGES,
+    two_column: bool = False,
+    allow_blank_pages: bool = False,
+    scale_to: int = 1800,
+    meta_out: dict[str, Any] | None = None,
 ) -> list[str]:
-    if len(indices) > MAX_SCANNED_PAGES:
-        raise ImportError_("too_many_scan_pages", limit=MAX_SCANNED_PAGES)
+    if len(indices) > max_pages:
+        raise ImportError_("too_many_scan_pages", limit=max_pages)
     selected = converter_ocr_provider() if provider is None else provider
     available = ocr.get_provider(selected).is_available()
     if provider is None and selected == "openrouter_vision":
@@ -118,7 +131,7 @@ def _scan_pdf(
         source = Path(folder, "exam.pdf")
         source.write_bytes(data)
         pages = []
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + max(20.0, len(indices) * 5.0)
         try:
             for index in indices:
                 remaining = deadline - time.monotonic()
@@ -126,23 +139,75 @@ def _scan_pdf(
                     raise TimeoutError
                 number = str(index + 1)
                 result = subprocess.run(  # nosec B603 B607
-                    ["pdftoppm", "-f", number, "-l", number, "-scale-to", "1800", "-singlefile", "-jpeg", str(source)],
-                    check=True, capture_output=True, timeout=min(remaining, 8),
+                    [
+                        "pdftoppm", "-f", number, "-l", number,
+                        "-scale-to", str(scale_to), "-singlefile", "-jpeg", str(source),
+                    ],
+                    check=True, capture_output=True, timeout=min(remaining, 10.0),
                 )
                 pages.append(result.stdout)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, TimeoutError):
             raise ImportError_("scan_render_failed") from None
     kwargs: dict[str, Any] = {}
     if provider is not None:
         kwargs["provider"] = provider
     if languages is not None:
         kwargs["languages"] = languages
-    result = _transcribe_pages(pages, **kwargs)
-    if len(indices) == 1:
-        return [result.text]
-    if len(result.pages) != len(indices) or any(not page.text.strip() for page in result.pages):
+    if max_pages != MAX_SCANNED_PAGES:
+        kwargs["max_pages"] = max_pages
+    if two_column:
+        kwargs["two_column"] = True
+    if allow_blank_pages:
+        kwargs["allow_blank_pages"] = True
+
+    # Batch Vision requests by 4 pages so multi-page RASH exams never exceed token/image
+    # limits and individual failed batches can gracefully fall back to local Tesseract.
+    if (
+        selected == "openrouter_vision"
+        and ocr.get_provider("openrouter_vision").is_available()
+        and len(pages) > 4
+    ):
+        page_texts: list[str] = []
+        used_providers: list[str] = []
+        for start in range(0, len(pages), 4):
+            batch = pages[start : start + 4]
+            result = _transcribe_pages(batch, **kwargs)
+            if len(batch) == 1:
+                page_texts.append(result.text)
+            elif len(result.pages) == len(batch):
+                page_texts.extend(page.text for page in result.pages)
+            else:
+                raise ocr.OCRFailed("OCR did not return all scanned pages.")
+            used_providers.append(getattr(result, "provider", "") or selected)
+        if meta_out is not None:
+            meta_out["provider"] = "+".join(dict.fromkeys(p for p in used_providers if p)) or selected
+    else:
+        result = _transcribe_pages(pages, **kwargs)
+        if meta_out is not None:
+            meta_out["provider"] = getattr(result, "provider", "") or selected
+        if len(indices) == 1:
+            page_texts = [result.text]
+        elif len(result.pages) == len(indices):
+            page_texts = [page.text for page in result.pages]
+        else:
+            raise ocr.OCRFailed("OCR did not return all scanned pages.")
+
+    if allow_blank_pages:
+        if not any(text.strip() for text in page_texts):
+            raise ocr.OCRFailed("OCR produced no readable text from scanned PDF.")
+        if meta_out is not None:
+            low_pages = [
+                indices[i] + 1
+                for i, text in enumerate(page_texts)
+                if len(text.strip()) < MIN_TEXT_CHARS_PER_PAGE
+            ]
+            if low_pages and len(low_pages) < len(indices):
+                meta_out["low_pages"] = low_pages
+        return page_texts
+
+    if any(not text.strip() for text in page_texts):
         raise ocr.OCRFailed("OCR did not return all scanned pages.")
-    return [page.text for page in result.pages]
+    return page_texts
 
 
 def _legacy_questions(blocks: list[dict]) -> list[dict]:
