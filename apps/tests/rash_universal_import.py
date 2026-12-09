@@ -90,6 +90,20 @@ def _rash_label_sort_key(label: str) -> tuple[int, str, str]:
     return (10**9, "", str(label))
 
 
+def _is_bare_passage_header(line: str) -> bool:
+    """True only for a short heading line, not a passage body sentence.
+
+    Body lines can start with the same words ("Ilmiy matn matni ..."), so a
+    bare heading must be short and must not end as a sentence.
+    """
+    stripped = line.strip()
+    if not stripped or len(stripped) > 80 or "[" in stripped:
+        return False
+    if stripped.endswith((".", "!", "?")):
+        return False
+    return bool(PASSAGE_HEADER_RE.match(stripped))
+
+
 def _scan_rash_pdf(
     data: bytes,
     indices: list[int],
@@ -220,7 +234,7 @@ def _extract_structured_from_pages(
                 continue
 
             pass_m = PASSAGE_HEADER_RE.match(stripped)
-            if pass_m and len(stripped) <= 120 and not QUESTION_START_RE.match(stripped):
+            if _is_bare_passage_header(stripped) and not QUESTION_START_RE.match(stripped):
                 flush_question()
                 flush_passage()
                 pid = f"text-{len(passages) + 1}"
@@ -292,6 +306,21 @@ def _extract_structured_from_pages(
                     continue
 
             if current_q is not None:
+                # A passage header line belongs to the passage, not the stem.
+                pass_m2 = PASSAGE_HEADER_RE.match(stripped)
+                if _is_bare_passage_header(stripped) and not QUESTION_START_RE.match(stripped):
+                    flush_question()
+                    flush_passage()
+                    pid = f"text-{len(passages) + 1}"
+                    ptitle = pass_m2.group(1).strip() or stripped[:255] or f"Matn {len(passages) + 1}"
+                    current_passage = {
+                        "identifier": pid,
+                        "title": ptitle[:255],
+                        "kind": "literary" if any(w in stripped.lower() for w in ("adabiy", "badiiy", "бадиий")) else ("ghazal" if ("azal" in stripped.lower() or "ғазал" in stripped.lower()) else "informational"),
+                        "page": page_no,
+                        "_lines": [],
+                    }
+                    continue
                 if current_q["number"] <= 35 and not current_q["options"]:
                     head_inline, parsed_inline = split_inline_options(stripped)
                     if not head_inline and parsed_inline:
@@ -732,7 +761,25 @@ def _reconcile_key_map(
     conflicts: list[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Compute transparent reconciliation stats between extracted questions and separate answer keys."""
-    conflict_list = sorted((str(c) for c in (conflicts or [])), key=_rash_label_sort_key)
+    conflict_set = {str(c) for c in conflicts or []}
+    conflict_list = sorted(conflict_set, key=_rash_label_sort_key)
+    # Embedded manifest answers count as supplied keys when no separate file is
+    # given, so a complete manifest reports 49/49 instead of 0/49.
+    if not key_map and not conflict_list:
+        embedded: dict[str, list[str]] = {}
+        for q in manifest.get("questions") or []:
+            num = q.get("number")
+            if not isinstance(num, int) or not 1 <= num <= 44:
+                continue
+            answers = q.get("answers") or []
+            if num >= 40:
+                for idx, sub in enumerate("ab"):
+                    if idx < len(answers) and answers[idx]:
+                        embedded[f"{num}{sub}"] = list(answers[idx])
+            elif answers and answers[0]:
+                embedded[str(num)] = list(answers[0])
+        if embedded:
+            key_map = embedded
     if not key_map and not conflict_list:
         return {
             "provided": False,
@@ -745,6 +792,8 @@ def _reconcile_key_map(
             "unmatched_fields": [],
             "missing_keys": [],
             "conflicts": [],
+            "expected_fields": 0,
+            "embedded_keys": False,
         }
     expected: set[str] = set()
     for q in manifest.get("questions") or []:
@@ -755,8 +804,8 @@ def _reconcile_key_map(
             else:
                 expected.add(str(num))
     matched = sorted(expected & set(key_map), key=_rash_label_sort_key)
-    orphan = sorted(set(key_map) - expected, key=_rash_label_sort_key)
-    unmatched = sorted(expected - set(key_map), key=_rash_label_sort_key)
+    orphan = sorted(set(key_map) - expected - conflict_set, key=_rash_label_sort_key)
+    unmatched = sorted(expected - set(key_map) - conflict_set, key=_rash_label_sort_key)
     return {
         "provided": True,
         "total_keys_in_file": len(key_map),
@@ -768,6 +817,8 @@ def _reconcile_key_map(
         "unmatched_fields": unmatched[:60],
         "missing_keys": unmatched[:60],
         "conflicts": conflict_list[:60],
+        "expected_fields": len(expected),
+        "embedded_keys": expected.issubset(set(key_map)),
     }
 
 

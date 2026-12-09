@@ -4626,7 +4626,7 @@
     "rash_import_preview_heading": "Import tahlili",
     "rash_import_preview_ready": "Import ko‘rib chiqish tayyor",
     "rash_import_rolled_back": "Import xavfsiz bekor qilindi.",
-    "rash_import_source_file": "Asosiy fayl (.json, .pdf, .docx, .txt)",
+    "rash_import_source_file": "Asosiy fayl (.json, .pdf, .docx, .txt, .png, .jpg)",
     "rash_inline_annotations": "Matn ichidagi izohlar (Inline Annotations)",
     "rash_internal_scale_disclaimer": "Eslatma: GRANDEC ichki mock kalibratsiyasi rasmiy davlat (UZBMB) imtihon ekvivalenti emas. Sintetik fiksturalar ishlab chiqarishda tasdiqlanmasligi shart.",
     "rash_issues": "Muammolar",
@@ -5451,7 +5451,9 @@
     "cbt_short_answer_ph": "Javobingizni yozing…",
     "studio_err_recipient_required": "Kamida bitta guruh yoki o‘quvchini tanlang",
     "studio_err_bad_schedule": "Ochilish vaqti topshirish muddatidan oldin bo‘lishi kerak",
-    "studio_err_bad_attempts": "Urinishlar soni 1 dan 20 gacha bo‘lishi kerak"
+    "studio_err_bad_attempts": "Urinishlar soni 1 dan 20 gacha bo‘lishi kerak",
+    "rash_import_parsing": "PDF / OCR tahlil qilinmoqda...",
+    "rash_key_slots": "Kalit maydonlari"
   },
   "ru": {
     "next10_highlight": "Выделить",
@@ -10080,7 +10082,7 @@
     "rash_import_preview_heading": "Предпросмотр импорта",
     "rash_import_preview_ready": "Предпросмотр импорта готов",
     "rash_import_rolled_back": "Импорт безопасно откачен.",
-    "rash_import_source_file": "Исходный файл (.json, .pdf, .docx, .txt)",
+    "rash_import_source_file": "Исходный файл (.json, .pdf, .docx, .txt, .png, .jpg)",
     "rash_inline_annotations": "Заметки в тексте (Inline Annotations)",
     "rash_internal_scale_disclaimer": "Примечание: внутренняя mock-калибровка GRANDEC не является официальным эквивалентом UZBMB. Синтетические фикстуры нельзя утверждать для продакшена.",
     "rash_issues": "Замечания",
@@ -10905,7 +10907,9 @@
     "cbt_short_answer_ph": "Введите ответ…",
     "studio_err_recipient_required": "Выберите хотя бы одну группу или ученика",
     "studio_err_bad_schedule": "Время открытия должно быть раньше срока сдачи",
-    "studio_err_bad_attempts": "Количество попыток должно быть от 1 до 20"
+    "studio_err_bad_attempts": "Количество попыток должно быть от 1 до 20",
+    "rash_import_parsing": "Идёт разбор PDF / OCR...",
+    "rash_key_slots": "Поля ключей"
   },
   "en": {
     "next10_highlight": "Highlight",
@@ -15534,7 +15538,7 @@
     "rash_import_preview_heading": "Import preview",
     "rash_import_preview_ready": "Import preview ready",
     "rash_import_rolled_back": "Import safely rolled back.",
-    "rash_import_source_file": "Source file (.json, .pdf, .docx, .txt)",
+    "rash_import_source_file": "Source file (.json, .pdf, .docx, .txt, .png, .jpg)",
     "rash_inline_annotations": "Inline Annotations",
     "rash_internal_scale_disclaimer": "Note: GRANDEC internal mock calibration is distinct from official UZBMB national exam equivalence. Synthetic fixtures must never be approved for production.",
     "rash_issues": "Issues",
@@ -16359,6 +16363,8 @@
     "cbt_short_answer_ph": "Type your answer…",
     "studio_err_recipient_required": "Select at least one group or student",
     "studio_err_bad_schedule": "Opening time must be earlier than the deadline",
-    "studio_err_bad_attempts": "Max attempts must be between 1 and 20"
+    "studio_err_bad_attempts": "Max attempts must be between 1 and 20",
+    "rash_import_parsing": "Parsing PDF / OCR...",
+    "rash_key_slots": "Key fields"
   }
 }
