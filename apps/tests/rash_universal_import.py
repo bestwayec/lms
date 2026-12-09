@@ -116,6 +116,7 @@ def _extract_structured_from_pages(
     current_passage: dict[str, Any] | None = None
     current_q: dict[str, Any] | None = None
     in_essay = False
+    inner_list_last = 0
     russian_order = any(
         any(ch in "БГДЖбгдж" for ch in str(val or ""))
         for vals in key_map.values()
@@ -132,14 +133,15 @@ def _extract_structured_from_pages(
             current_passage = None
 
     def flush_question():
-        nonlocal current_q
+        nonlocal current_q, inner_list_last
         if current_q is not None:
             questions.append(current_q)
             current_q = None
+            inner_list_last = 0
 
     for page_no, page_text in enumerate(pages, start=1):
-        for raw_line in page_text.splitlines():
-            line = raw_line.rstrip()
+        page_lines = [raw.rstrip() for raw in page_text.splitlines()]
+        for line_idx, line in enumerate(page_lines):
             stripped = line.strip()
             if not stripped:
                 if current_passage is not None:
@@ -177,6 +179,33 @@ def _extract_structured_from_pages(
             q_m = QUESTION_START_RE.match(stripped)
             if q_m:
                 num = int(q_m.group(1))
+                # Monotonic/context-aware guard: keep inner numbered lists (1. ... 4.) inside current stem
+                is_inner = False
+                if (
+                    current_q is not None
+                    and not current_q["options"]
+                    and not current_q["subparts"]
+                    and not re.match(r"^\s*(?:Q(?:uestion)?\s*\d|\d{1,2}\s*[-–]?\s*(?:savol|савол)\b)", stripped, re.IGNORECASE)
+                ):
+                    cur_num = current_q["number"]
+                    if num <= cur_num:
+                        is_inner = True
+                    elif inner_list_last > 0 and num == inner_list_last + 1:
+                        # Check if A) or a) follows after this inner list before next real question
+                        for ahead_raw in page_lines[line_idx + 1 : line_idx + 15]:
+                            ahead = ahead_raw.strip()
+                            if not ahead:
+                                continue
+                            if OPTION_LINE_RE.match(ahead) or SUBPART_LINE_RE.match(ahead):
+                                is_inner = True
+                                break
+                            aqm = QUESTION_START_RE.match(ahead)
+                            if aqm and int(aqm.group(1)) != num + 1:
+                                break
+                if is_inner and current_q is not None:
+                    current_q["text"] = f"{current_q['text']}\n{stripped}"
+                    inner_list_last = num
+                    continue
                 if 1 <= num <= 44:
                     flush_passage()
                     flush_question()
@@ -204,10 +233,12 @@ def _extract_structured_from_pages(
                     if label in "БГДЖ":
                         russian_order = True
                     current_q["options"].append(opt_m.group(2).strip())
+                    inner_list_last = 0
                     continue
                 sub_m = SUBPART_LINE_RE.match(stripped)
                 if sub_m and current_q["number"] >= 40:
                     current_q["subparts"].append(sub_m.group(2).strip())
+                    inner_list_last = 0
                     continue
                 if stripped.lower().startswith(("javob:", "жавоб:", "answer:")):
                     raw_val = stripped.split(":", 1)[1].strip()
@@ -238,6 +269,12 @@ def _extract_structured_from_pages(
                 q["answers"][0] = key_map[f"{num}a"]
             if f"{num}b" in key_map:
                 q["answers"][1] = key_map[f"{num}b"]
+            if (not q["answers"][0] and not q["answers"][1]) and str(num) in key_map:
+                first_val = key_map[str(num)][0]
+                if "/" in first_val:
+                    p0, p1 = first_val.split("/", 1)
+                    q["answers"][0] = [p0.strip()] if p0.strip() else []
+                    q["answers"][1] = [p1.strip()] if p1.strip() else []
         elif str(num) in key_map:
             if num <= 35:
                 q["answers"][0] = [latin_answer(v, russian_order) for v in key_map[str(num)]]

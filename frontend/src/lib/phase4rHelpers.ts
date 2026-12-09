@@ -255,16 +255,37 @@ export function computeRashReadiness(
   };
 }
 
+const SCAFFOLD_OPT_RE = /^[A-F]\s+variant$/i;
+const SCAFFOLD_PASSAGE_RE = /parcha matnini shu yerga kiriting|Badiiy matnning birinchi parchasi|Birinchi bayt yoki band/i;
+
+function incomingRichness(block: StudioBlock, q: StudioBlock['questions'][number]): number {
+  const opts = block.type === 'matching' && block.options.length > 0 ? block.options.length : (q.options?.length ?? 0);
+  const subs = q.subparts?.filter((s) => s.trim()).length ?? 0;
+  const textLen = (q.text || '').trim().length;
+  return opts * 100 + subs * 100 + Math.min(textLen, 99);
+}
+
 /** Map StudioBlock[] (e.g. from FastPasterWorkbench or Studio templates) into RashManifest slots. */
 export function mergeFastPasteBlocksIntoManifest(
   manifest: RashManifest,
   blocks: readonly StudioBlock[],
 ): { nextManifest: RashManifest; updatedCount: number; skippedNumbers: number[] } {
   const byNumber = new Map<number, { block: StudioBlock; q: StudioBlock['questions'][number] }>();
+  let incomingEssayTitle = '';
+  let incomingEssayPrompt = '';
+
   for (const block of blocks) {
+    if (block.type === 'written') {
+      incomingEssayTitle = block.title?.trim() || incomingEssayTitle;
+      incomingEssayPrompt = block.questions[0]?.text?.trim() || incomingEssayPrompt;
+      continue;
+    }
     for (const q of block.questions) {
       if (q.number >= 1) {
-        byNumber.set(q.number, { block, q });
+        const prev = byNumber.get(q.number);
+        if (!prev || incomingRichness(block, q) > incomingRichness(prev.block, prev.q)) {
+          byNumber.set(q.number, { block, q });
+        }
       }
     }
   }
@@ -280,49 +301,94 @@ export function mergeFastPasteBlocksIntoManifest(
     updatedCount += 1;
 
     const { block, q } = incoming;
+    const isMultipartRow = block.type === 'multipart' || row.number >= 40;
     let answers = row.answers;
-    if (block.type === 'multipart') {
-      const a0 = q.answers?.[0]?.trim() ? [q.answers[0].trim()] : [];
-      const a1 = q.answers?.[1]?.trim() ? [q.answers[1].trim()] : [];
-      answers = [a0, a1];
+    if (isMultipartRow) {
+      const rawA = q.answers?.[0]?.trim() ?? '';
+      const rawB = q.answers?.[1]?.trim() ?? '';
+      if (rawA || rawB) {
+        answers = [
+          rawA ? rawA.split('|').map((s) => s.trim()).filter(Boolean) : [],
+          rawB ? rawB.split('|').map((s) => s.trim()).filter(Boolean) : [],
+        ];
+      } else if (q.answer?.trim()) {
+        const sep = q.answer.includes('/') ? '/' : '|';
+        const [p0 = '', p1 = ''] = q.answer.split(sep, 2);
+        answers = [
+          p0.trim() ? p0.split('|').map((s) => s.trim()).filter(Boolean) : [],
+          p1.trim() ? p1.split('|').map((s) => s.trim()).filter(Boolean) : [],
+        ];
+      } else {
+        answers = [[], []];
+      }
     } else if (row.options.length > 0) {
-      const letter = q.answer.trim().toUpperCase();
+      const letter = (q.answer || '').trim().toUpperCase().split(',')[0]?.trim() ?? '';
       answers = letter ? [[letter]] : [[]];
     } else {
-      const alts = q.answer
+      const alts = (q.answer || '')
         .split('|')
         .map((s) => s.trim())
         .filter(Boolean);
       answers = [alts];
     }
 
+    const incomingOptions =
+      block.type === 'matching' && block.options.length > 0
+        ? block.options
+        : q.options || [];
     let options = row.options;
-    if (row.options.length > 0 && q.options.length > 0) {
-      options = row.options.map((oldOpt, idx) => q.options[idx] ?? oldOpt);
+    if (row.options.length > 0 && incomingOptions.length > 0) {
+      options = row.options.map((oldOpt, idx) => {
+        const nextOpt = incomingOptions[idx]?.trim();
+        if (nextOpt) return nextOpt;
+        return SCAFFOLD_OPT_RE.test(oldOpt.trim()) ? '' : oldOpt;
+      });
+    }
+
+    let subparts = row.subparts;
+    if (isMultipartRow && Array.isArray(q.subparts) && q.subparts.length > 0) {
+      subparts = [
+        q.subparts[0]?.trim() || row.subparts?.[0] || '',
+        q.subparts[1]?.trim() || row.subparts?.[1] || '',
+      ];
     }
 
     let passageId = row.passage;
     if (block.passage?.trim()) {
-      const slug = (block.stimulus_ref || `matn-${row.number}`).slice(0, 40);
-      const found = existingPassages.find((p) => p.identifier === slug || p.text.trim() === block.passage.trim());
-      if (found) {
-        passageId = found.identifier;
+      const trimmedPassage = block.passage.trim();
+      const slug = (block.stimulus_ref || row.passage || `matn-${row.number}`).slice(0, 40);
+      const exactMatch = existingPassages.find((p) => p.text.trim() === trimmedPassage);
+      if (exactMatch) {
+        passageId = exactMatch.identifier;
       } else {
-        existingPassages.push({
-          identifier: slug,
-          title: block.title?.trim() || `Matn (${slug})`,
-          text: block.passage.trim(),
-        });
-        passageId = slug;
+        const targetSlot =
+          existingPassages.find((p) => p.identifier === slug && SCAFFOLD_PASSAGE_RE.test(p.text)) ??
+          existingPassages.find((p) => SCAFFOLD_PASSAGE_RE.test(p.text));
+        if (targetSlot) {
+          targetSlot.text = trimmedPassage;
+          if (block.title?.trim()) targetSlot.title = block.title.trim();
+          passageId = targetSlot.identifier;
+        } else {
+          const uniqueSlug = existingPassages.some((p) => p.identifier === slug)
+            ? `${slug}-${existingPassages.length + 1}`
+            : slug;
+          existingPassages.push({
+            identifier: uniqueSlug,
+            title: block.title?.trim() || `Matn (${uniqueSlug})`,
+            text: trimmedPassage,
+          });
+          passageId = uniqueSlug;
+        }
       }
     }
 
+    const nextText = (q.text || '').trim();
     return {
       ...row,
-      text: q.text.trim() || row.text,
+      text: nextText || row.text,
       topic: q.topic || block.topic || row.topic,
       options,
-      subparts: block.type === 'multipart' && q.subparts?.length === 2 ? [...q.subparts] : row.subparts,
+      ...(isMultipartRow ? { subparts } : {}),
       answers,
       passage: passageId,
       explanation: q.explanation ?? row.explanation,
@@ -334,11 +400,96 @@ export function mergeFastPasteBlocksIntoManifest(
   return {
     nextManifest: {
       ...manifest,
+      essay_title: incomingEssayTitle || manifest.essay_title,
+      essay_prompt: incomingEssayPrompt || manifest.essay_prompt,
       passages: existingPassages,
       questions: nextQuestions,
     },
     updatedCount,
     skippedNumbers,
+  };
+}
+
+/** Canonical state-merge helper for applying FastPaster blocks onto a RASH builder draft. */
+export const applyFastPasterToRashDraft = mergeFastPasteBlocksIntoManifest;
+
+/** Parse and normalize a `rash-manifest-1.0` JSON file for 1-click import in Step 2. */
+export function parseRashManifestJson(rawJson: string): RashManifest {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('JSON fayl formati noto‘g‘ri.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('JSON manifest obyekt ko‘rinishida bo‘lishi kerak.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.schema_version && obj.schema_version !== 'rash-manifest-1.0') {
+    throw new Error(`Qo‘llab-quvvatlanmaydigan schema_version: ${String(obj.schema_version)}`);
+  }
+  if (!Array.isArray(obj.questions) || obj.questions.length === 0) {
+    throw new Error('Manifestda savollar (questions) ro‘yxati topilmadi.');
+  }
+
+  const passages: RashPassage[] = Array.isArray(obj.passages)
+    ? obj.passages
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+        .map((p, idx) => ({
+          identifier: String(p.identifier || `matn-${idx + 1}`).trim(),
+          title: String(p.title || `Matn ${idx + 1}`).trim(),
+          ...(p.kind === 'informational' || p.kind === 'literary' || p.kind === 'ghazal' ? { kind: p.kind } : {}),
+          text: String(p.text || ''),
+        }))
+    : [];
+
+  const questions: RashQuestionRow[] = obj.questions
+    .filter((q): q is Record<string, unknown> => Boolean(q && typeof q === 'object'))
+    .map((q, idx) => {
+      const num = Number(q.number ?? idx + 1);
+      const isMulti = num >= 40;
+      const options = Array.isArray(q.options) ? q.options.map((o) => String(o ?? '')) : [];
+      const subparts = Array.isArray(q.subparts) ? q.subparts.map((s) => String(s ?? '')) : undefined;
+      let answers: string[][];
+      if (Array.isArray(q.answers)) {
+        answers = q.answers.map((grp) =>
+          Array.isArray(grp) ? grp.map((a) => String(a ?? '').trim()).filter(Boolean) : [String(grp ?? '').trim()].filter(Boolean),
+        );
+      } else {
+        answers = isMulti ? [[], []] : [[]];
+      }
+      if (isMulti && answers.length < 2) {
+        while (answers.length < 2) answers.push([]);
+      }
+      return {
+        number: num,
+        page: Number(q.page ?? 1) || 1,
+        text: String(q.text ?? ''),
+        topic: String(q.topic || 'aralash'),
+        options,
+        ...(subparts && subparts.length ? { subparts } : isMulti ? { subparts: ['', ''] } : {}),
+        answers,
+        ...(q.passage ? { passage: String(q.passage) } : {}),
+        ...(q.fragment ? { fragment: String(q.fragment) } : {}),
+        explanation: String(q.explanation ?? ''),
+      };
+    })
+    .sort((a, b) => a.number - b.number);
+
+  const mode: RashMode = obj.mode === 'full' ? 'full' : 'practice';
+  const title = String(obj.title || 'Import qilingan RASH imtihoni').trim();
+  return {
+    schema_version: 'rash-manifest-1.0',
+    identifier: String(obj.identifier || 'imported-rash-exam').trim(),
+    mode,
+    revision: String(obj.revision || 'v1').trim(),
+    attribution: String(obj.attribution || 'Imported RASH manifest').trim(),
+    title,
+    time_limit_minutes: Number(obj.time_limit_minutes) || (mode === 'full' ? 180 : 150),
+    essay_title: String(obj.essay_title || `${title} — Esse`),
+    essay_prompt: String(obj.essay_prompt || ''),
+    passages,
+    questions,
   };
 }
 

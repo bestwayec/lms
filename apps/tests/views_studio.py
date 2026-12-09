@@ -636,6 +636,7 @@ def studio_fast_paste_preview_view(request):
     subject = str(request.data.get("subject") or "uzbek").strip().lower()
     section = str(request.data.get("section") or "GENERAL").strip().upper()
     auto_format_chem = bool(request.data.get("auto_format_chemistry", False))
+    rash_mode = bool(request.data.get("rash_mode", False))
     try:
         result = fast_paste_preview(
             raw_text,
@@ -643,6 +644,7 @@ def studio_fast_paste_preview_view(request):
             subject=subject,
             section=section,
             auto_format_chemistry=auto_format_chem,
+            rash_mode=rash_mode,
         )
     except svc.StudioError as exc:
         return _err(exc)
