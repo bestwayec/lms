@@ -47,6 +47,7 @@ def parse_bulk_answer_key(text: str) -> dict[str, Any]:
             "answers": {},
             "multi_answers": {},
             "int_answers": {},
+            "multipart_answers": {},
             "conflicts": [],
             "int_conflicts": set(),
             "duplicates": [],
@@ -79,6 +80,7 @@ def parse_bulk_answer_key(text: str) -> dict[str, Any]:
             "answers": {},
             "multi_answers": {},
             "int_answers": {},
+            "multipart_answers": {},
             "conflicts": [],
             "int_conflicts": set(),
             "duplicates": [],
@@ -107,6 +109,7 @@ def parse_bulk_answer_key(text: str) -> dict[str, Any]:
         "answers": parsed["answers"],
         "multi_answers": parsed["multi_answers"],
         "int_answers": parsed["int_answers"],
+        "multipart_answers": parsed.get("multipart_answers", {}),
         "conflicts": sorted(parsed["conflicts"]),
         "int_conflicts": set(parsed["int_conflicts"]),
         "duplicates": sorted(parsed["duplicates"]),
@@ -427,8 +430,11 @@ def build_validation_diagnostics(
                         )
                     )
                 ans_pair = q.get("answers") or []
-                if len(ans_pair) < 2 or not all(str(a or "").strip() for a in ans_pair[:2]):
-                    if not [p.strip() for p in answer.split("|") if p.strip()]:
+                has_both_pair = len(ans_pair) >= 2 and all(str(a or "").strip() for a in ans_pair[:2])
+                if not has_both_pair:
+                    sep = "/" if "/" in answer else "|"
+                    fallback_parts = [p.strip() for p in answer.split(sep, 1) if p.strip()]
+                    if len(fallback_parts) < 2:
                         _record(
                             _issue_entry(
                                 error_code="missing_answer",
@@ -480,6 +486,7 @@ def fast_paste_preview(
     subject: str = "uzbek",
     section: str = "GENERAL",
     auto_format_chemistry: bool = False,
+    rash_mode: bool = False,
 ) -> dict[str, Any]:
     """Parse messy Word/Telegram text + optional bulk answer key deterministically (<100ms, 0 AI calls)."""
     from apps.tests.studio_service import StudioError
@@ -495,7 +502,7 @@ def fast_paste_preview(
         resolved_subject = "uzbek"
     resolved_section = section if section in SECTIONS else "GENERAL"
 
-    parsed = parse_smart_paste(raw_text, default_section=resolved_section)
+    parsed = parse_smart_paste(raw_text, default_section=resolved_section, rash_mode=rash_mode)
     blocks = parsed["blocks"]
     warnings = list(parsed.get("warnings") or [])
 
@@ -512,10 +519,12 @@ def fast_paste_preview(
             flat_idx += 1
 
     key_info = parse_bulk_answer_key(answer_key_text)
+    mp_answers: dict[int, tuple[str, str]] = dict(key_info.get("multipart_answers") or {})
+    supplied_nums = set(key_info["int_answers"].keys()) | set(mp_answers.keys())
     extra_issues: list[dict[str, Any]] = []
     key_reconciliation: dict[str, Any] = {
         "provided": key_info["provided"],
-        "supplied_count": len(key_info["int_answers"]),
+        "supplied_count": len(supplied_nums),
         "matched_count": 0,
         "missing_questions": [],
         "conflicting_questions": [],
@@ -589,16 +598,29 @@ def fast_paste_preview(
             )
 
         all_parsed_nums = sorted(num_to_coords.keys())
+        filtered_supplied = set(filtered_key_info["int_answers"].keys()) | set(mp_answers.keys())
         matched_nums = [
             n for n in all_parsed_nums
-            if n in filtered_key_info["int_answers"] and n not in conflicting_nums and num_counts[n] == 1
+            if n in filtered_supplied and n not in conflicting_nums and num_counts[n] == 1
         ]
+
+        def _q_missing_key(btype: str, q_obj: dict[str, Any]) -> bool:
+            if btype == "written":
+                return False
+            if btype == "multipart":
+                pair = q_obj.get("answers") or []
+                if len(pair) >= 2 and all(str(a or "").strip() for a in pair[:2]):
+                    return False
+                ans = str(q_obj.get("answer") or "").strip()
+                sep = "/" if "/" in ans else "|"
+                return len([p.strip() for p in ans.split(sep, 1) if p.strip()]) < 2
+            return not str(q_obj.get("answer") or "").strip()
+
         missing_nums = [
             q.get("number")
             for b in blocks
-            if b.get("type") != "written"
             for q in (b.get("questions") or [])
-            if not str(q.get("answer") or "").strip() and q.get("number") not in conflicting_nums
+            if _q_missing_key(b.get("type") or "mcq", q) and q.get("number") not in conflicting_nums
         ]
         key_reconciliation.update(
             {
@@ -636,7 +658,11 @@ def fast_paste_preview(
     diagnostics = build_validation_diagnostics(blocks, extra_issues=extra_issues)
     elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
     detected_answers = sum(
-        1 for b in blocks for q in (b.get("questions") or []) if str(q.get("answer") or "").strip()
+        1
+        for b in blocks
+        for q in (b.get("questions") or [])
+        if str(q.get("answer") or "").strip()
+        or (len(q.get("answers") or []) >= 2 and all(str(a or "").strip() for a in q["answers"][:2]))
     )
 
     return {

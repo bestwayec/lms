@@ -459,6 +459,7 @@ export const StudioApi = {
     subject?: string;
     section?: SectionCode;
     auto_format_chemistry?: boolean;
+    rash_mode?: boolean;
   }) => api.post<FastPastePreviewResult>(`${BASE}/fast-paste/preview/`, payload),
   formatChemistryText: (text: string) =>
     api.post<{ text: string; replacements: number; changed: boolean }>(`${BASE}/format-chemistry/`, { text }),

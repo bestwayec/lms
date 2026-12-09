@@ -41,13 +41,14 @@ import LivePreviewModal from '../components/studio/LivePreviewModal';
 import AssignDialog from '../components/studio/AssignDialog';
 import {
   RASH_BUILDER_SUBJECTS,
+  applyFastPasterToRashDraft,
   applyStudioTemplateToBuilder,
   classifyRashQuestionStatus,
   computeRashReadiness,
   findNextIncompleteQuestionNumber,
   getRashTemplatesForSubject,
   isValidRashBuilderSubject,
-  mergeFastPasteBlocksIntoManifest,
+  parseRashManifestJson,
   rashQuestionsToStudioBlocks,
   shouldShowEssaySection,
   shouldShowPassagesSection,
@@ -720,15 +721,61 @@ export default function RashBuilderPage() {
     });
   };
 
+  const jsonManifestInputRef = useRef<HTMLInputElement | null>(null);
+
+  const applyImportedRashManifest = useCallback(
+    (imported: RashManifest) => {
+      setPast((p) => (manifest ? [...p.slice(-24), manifest] : p));
+      setFuture([]);
+      setEngine('rash44');
+      setSubject('uzbek');
+      setTemplateHasPassages(imported.passages.length > 0);
+      setTemplateHasEssay(imported.mode === 'full' || Boolean(imported.essay_prompt?.trim()));
+      setManifest(imported);
+      setSelectedQ(imported.questions[0]?.number ?? 1);
+      setInputMode('manual');
+      setError('');
+      showToast(
+        t('r4_applied_count', '{n} ta savol muvaffaqiyatli qo‘llandi').replace(
+          '{n}',
+          String(imported.questions.length),
+        ),
+      );
+    },
+    [manifest, showToast, t],
+  );
+
+  const handleQuickJsonManifestUpload = async (file: File | null) => {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    try {
+      const text = await file.text();
+      const parsed = parseRashManifestJson(text);
+      applyImportedRashManifest(parsed);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('error', 'Xatolik yuz berdi'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleApplyFastPaste = (blocks: StudioBlock[]) => {
     if (!manifest || !blocks.length) return;
     if (engine === 'rash44' && subject === 'uzbek') {
-      const { nextManifest, updatedCount } = mergeFastPasteBlocksIntoManifest(manifest, blocks);
+      const { nextManifest, updatedCount } = applyFastPasterToRashDraft(manifest, blocks);
       setPast((p) => [...p.slice(-24), manifest]);
       setFuture([]);
       setManifest(nextManifest);
+      if (nextManifest.passages.length > 0) setTemplateHasPassages(true);
+      if (nextManifest.essay_prompt?.trim() && nextManifest.essay_prompt !== manifest.essay_prompt) {
+        setTemplateHasEssay(true);
+      }
+      setSelectedQ(1);
       setInputMode('manual');
-      showToast(t('r4_applied_count', '{n} ta savol konstruktorga qo‘llandi').replace('{n}', String(updatedCount)));
+      showToast(
+        t('r4_applied_count', '{n} ta savol muvaffaqiyatli qo‘llandi').replace('{n}', String(updatedCount)),
+      );
       return;
     }
     const conv = studioBlocksToRashQuestions(blocks);
@@ -751,7 +798,7 @@ export default function RashBuilderPage() {
       setSelectedQ(conv.questions[0].number);
       setInputMode('manual');
       showToast(
-        t('r4_applied_count', '{n} ta savol konstruktorga qo‘llandi').replace('{n}', String(conv.questions.length)),
+        t('r4_applied_count', '{n} ta savol muvaffaqiyatli qo‘llandi').replace('{n}', String(conv.questions.length)),
       );
     }
   };
@@ -797,8 +844,13 @@ export default function RashBuilderPage() {
       if (!dryRun && res.test_id) {
         setTestId(res.test_id);
         setManifest(importPreview.manifest);
+        setTemplateHasPassages(importPreview.manifest.passages.length > 0);
+        setTemplateHasEssay(
+          importPreview.manifest.mode === 'full' || Boolean(importPreview.manifest.essay_prompt?.trim()),
+        );
         setEngine('rash44');
         setSubject('uzbek');
+        setSelectedQ(1);
         setInputMode('manual');
       }
       RashApi.importHistory().then((r) => setImports(r.results)).catch(() => {});
@@ -1201,34 +1253,56 @@ export default function RashBuilderPage() {
       {step === 2 && manifest && (
         <div style={{ display: 'grid', gap: 16 }}>
           {/* Primary Input Mode Bar */}
-          <div className="st-chip-row" role="tablist" aria-label={t('r4_step2_title', 'Savollar kiritish rejimi')}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inputMode === 'fast_paste'}
-              className={`st-chip${inputMode === 'fast_paste' ? ' is-active' : ''}`}
-              onClick={() => setInputMode('fast_paste')}
-            >
-              <ClipboardPaste size={15} aria-hidden="true" /> {t('r4_input_mode_fast_paste', 'Tezkor joylash')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inputMode === 'file_import'}
-              className={`st-chip${inputMode === 'file_import' ? ' is-active' : ''}`}
-              onClick={() => setInputMode('file_import')}
-            >
-              <Upload size={15} aria-hidden="true" /> {t('r4_input_mode_import', 'Fayl Import (PDF/DOCX/Rasm)')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inputMode === 'manual'}
-              className={`st-chip${inputMode === 'manual' ? ' is-active' : ''}`}
-              onClick={() => setInputMode('manual')}
-            >
-              <Sparkles size={15} aria-hidden="true" /> {t('r4_input_mode_manual', 'Qo‘lda tahrirlash')} ({manifest.questions.length})
-            </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="st-chip-row" role="tablist" aria-label={t('r4_step2_title', 'Savollar kiritish rejimi')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'fast_paste'}
+                className={`st-chip${inputMode === 'fast_paste' ? ' is-active' : ''}`}
+                onClick={() => setInputMode('fast_paste')}
+              >
+                <ClipboardPaste size={15} aria-hidden="true" /> {t('r4_input_mode_fast_paste', 'Tezkor joylash')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'file_import'}
+                className={`st-chip${inputMode === 'file_import' ? ' is-active' : ''}`}
+                onClick={() => setInputMode('file_import')}
+              >
+                <Upload size={15} aria-hidden="true" /> {t('r4_input_mode_import', 'Fayl Import (PDF/DOCX/Rasm)')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inputMode === 'manual'}
+                className={`st-chip${inputMode === 'manual' ? ' is-active' : ''}`}
+                onClick={() => setInputMode('manual')}
+              >
+                <Sparkles size={15} aria-hidden="true" /> {t('r4_input_mode_manual', 'Qo‘lda tahrirlash')} ({manifest.questions.length})
+              </button>
+            </div>
+            <div>
+              <input
+                ref={jsonManifestInputRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={(e) => {
+                  void handleQuickJsonManifestUpload(e.target.files?.[0] ?? null);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                disabled={busy}
+                onClick={() => jsonManifestInputRef.current?.click()}
+              >
+                <Upload size={14} aria-hidden="true" /> {t('r4_import_json_btn', 'JSON manifest yuklash (.json)')}
+              </button>
+            </div>
           </div>
 
           {inputMode === 'fast_paste' && (
@@ -1237,10 +1311,12 @@ export default function RashBuilderPage() {
               title={manifest.title}
               timeLimitMinutes={manifest.time_limit_minutes}
               assessmentCategory={manifest.mode === 'full' ? 'full_mock' : 'topic_test'}
+              rashMode={engine === 'rash44' && subject === 'uzbek'}
               rawText={fpRawText}
               onRawTextChange={setFpRawText}
               answerKeyText={fpKeyText}
               onAnswerKeyTextChange={setFpKeyText}
+              onRashManifestImport={applyImportedRashManifest}
               onConverterHandoff={(res) => {
                 navigate(`/teacher/rash-builder/${res.test_id}`);
               }}
@@ -1295,11 +1371,29 @@ export default function RashBuilderPage() {
                   <textarea rows={4} value={importText} onChange={(e) => setImportText(e.target.value)} style={{ width: '100%' }} />
                 </label>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  {importFile?.name.toLowerCase().endsWith('.json') && (
+                    <button
+                      type="button"
+                      className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+                      disabled={busy}
+                      onClick={() => void handleQuickJsonManifestUpload(importFile)}
+                    >
+                      <Sparkles size={14} aria-hidden="true" /> {t('r4_apply_to_builder', 'Savollarga qo‘llash')} (JSON)
+                    </button>
+                  )}
                   <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" disabled={busy} onClick={() => void handleImportPreview()}>
                     {t('rash_import_preview_btn', 'Tahlil va ko‘rib chiqish')}
                   </button>
                   {importPreview && (
                     <>
+                      <button
+                        type="button"
+                        className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+                        disabled={busy}
+                        onClick={() => applyImportedRashManifest(importPreview.manifest)}
+                      >
+                        <Sparkles size={14} aria-hidden="true" /> {t('r4_apply_to_builder', 'Savollarga qo‘llash')}
+                      </button>
                       <button type="button" className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" disabled={busy} onClick={() => void handleImportCommit(true)}>
                         {t('rash_import_dry_run', 'Dry-run tekshiruv')}
                       </button>

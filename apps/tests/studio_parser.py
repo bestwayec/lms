@@ -88,6 +88,25 @@ HEADING_RE = re.compile(
     r"matn|text)\b\s*[:.]?\s*(.*)$",
     re.IGNORECASE,
 )
+_EXPLICIT_QUESTION_PREFIX_RE = re.compile(
+    r"^\s*(?:Q(?:uestion)?\s*\d|#|№\s*\d|(?:Savol|Савол)\s+\d|\d{1,3}\s*[-–]?\s*(?:savol|topshiriq|савол|топшириқ|вопрос|задание)\b)",
+    re.IGNORECASE,
+)
+SUBPART_RE = re.compile(r"^\s*([abаб])\s*[.)\]]\s+(.+?)\s*$")
+RANGE_HEADING_RE = re.compile(
+    r"^\s*(?:topshiriqlar|savollar|топшириқлар|саволлар)?\s*[\(\[]?\d{1,3}\s*[-–—]\s*\d{1,3}[\)\]]?\s*[-–—]?\s*(?:savol|topshiriq|савол|топшириқ|va\s+javob)",
+    re.IGNORECASE,
+)
+UZ_PASSAGE_HEADING_RE = re.compile(
+    r"^\s*(?:\d+\s*[-–.]?\s*(?:matn|матн)|(?:ilmiy(?:-ommabop)?|badiiy|adabiy)\s+matn|g"
+    + APOS
+    + r"?azal|и?лмий\s+матн|бадиий\s+матн|ғазал)\b[:.\-–—]?\s*(.*)$",
+    re.IGNORECASE,
+)
+ESSAY_HEADING_RE = re.compile(
+    r"^\s*(?:45\s*[.)]?\s*)?(?:esse|yozma\s+ish|essay|эссе|ёзма\s+иш)\s*[:\-–—]?\s*(.*)$",
+    re.IGNORECASE,
+)
 INSTRUCTION_RE = re.compile(
     r"^\s*(choose|write|match|complete|read|listen|answer|label|look|decide|do the following|"
     r"which|tanlang|javob|moslang|to" + APOS + r"?ldiring|o" + APOS + r"?qing|tinglang|выберите|ответьте|заполните|прочитайте)\b",
@@ -245,12 +264,83 @@ def gap_context(gap_text: str) -> str:
     return "\n".join(line for line in gap_text.splitlines() if line.strip() and not GAP_RE.search(line)).strip()
 
 
-def _finalize(block: _Block) -> list[dict[str, Any]]:
-    """Decide the block type; a passage with gaps becomes its own gap block."""
+def _build_typed_block(
+    block: _Block,
+    btype: str,
+    questions: list[dict[str, Any]],
+    *,
+    options: list[str] | None = None,
+    title: str = "",
+    instructions: str = "",
+    passage: str = "",
+) -> dict[str, Any]:
+    block_opts = list(options or [])
+    norm_questions = []
+    for q in questions:
+        opts = q.get("options") or []
+        subparts = list(q.get("subparts") or [])
+        answer = q.get("answer", "")
+        if btype == "mcq":
+            marked = ",".join(letter for letter, _, star in opts if star)
+            answer = normalize_choices(answer, len(opts), q.get("russian_order", False)) if answer else marked
+            if answer and marked and answer != marked:
+                answer = ""
+                q["conflicting_answer"] = True
+        elif btype == "matching":
+            answer = normalize_letter(answer, len(block_opts))
+        elif btype == "tfng":
+            answer = normalize_tf(answer, block_opts)
+        entry: dict[str, Any] = {
+            "number": q["number"],
+            "text": q["text"].strip(),
+            "options": [text for _, text, _ in opts] if btype == "mcq" else [],
+            "answer": answer,
+            **({"conflicting_answer": True} if q.get("conflicting_answer") else {}),
+        }
+        if btype == "multipart":
+            entry["subparts"] = subparts[:2] if subparts else []
+            existing_ans = list(q.get("answers") or [])
+            if len(existing_ans) >= 2:
+                entry["answers"] = [str(existing_ans[0]).strip(), str(existing_ans[1]).strip()]
+            else:
+                entry["answers"] = ["", ""]
+        norm_questions.append(entry)
+    return {
+        "type": btype,
+        "section": block.section,
+        "title": title,
+        "instructions": instructions,
+        "passage": passage,
+        "gap_text": "",
+        "options": block_opts if btype in ("matching", "tfng") else [],
+        "questions": norm_questions,
+    }
+
+
+def _is_gap_passage(passage: str, *, has_questions: bool, rash_mode: bool) -> bool:
+    """True when ``[n]`` / ``[n:ans]`` markers in ``passage`` are gap-fill blanks rather than RASH fragment markers."""
+    if not passage:
+        return False
+    matches = list(GAP_RE.finditer(passage))
+    if not matches:
+        return False
+    if any(m.group(2) is not None for m in matches):
+        return True
+    if rash_mode:
+        return False
+    if has_questions:
+        lines = [ln.strip() for ln in passage.splitlines() if ln.strip()]
+        if all(re.match(r"^\[\d{1,3}\]\s+\S", ln) for ln in lines if GAP_RE.search(ln)):
+            return False
+    return True
+
+
+def _finalize(block: _Block, *, rash_mode: bool = False) -> list[dict[str, Any]]:
+    """Decide the block type(s); splits heterogeneous RASH runs into mcq/matching/short/multipart."""
     out: list[dict[str, Any]] = []
     passage = "\n".join(block.passage).strip()
     instructions = "\n".join(block.instructions).strip()
-    if passage and GAP_RE.search(passage):
+    if _is_gap_passage(passage, has_questions=bool(block.questions), rash_mode=rash_mode):
         out.append(
             {
                 "type": "gap",
@@ -276,6 +366,7 @@ def _finalize(block: _Block) -> list[dict[str, Any]]:
         and len(questions) >= 2
         and questions[-1]["options"]
         and not any(q["options"] for q in questions[:-1])
+        and not any(q.get("subparts") for q in questions)
     ):
         options = [text for _, text, _ in questions[-1]["options"]]
         questions[-1]["options"] = []
@@ -297,64 +388,218 @@ def _finalize(block: _Block) -> list[dict[str, Any]]:
         return out
 
     if block.tf_labels is not None and not any(q["options"] for q in questions):
-        btype = "tfng"
-        options = list(block.tf_labels)
-    elif options and not any(q["options"] for q in questions):
-        btype = "matching"
-    elif any(q["options"] for q in questions):
-        btype = "mcq"
-    else:
-        btype = "short"
-
-    norm_questions = []
-    for q in questions:
-        opts = q["options"]
-        answer = q.get("answer", "")
-        if btype == "mcq":
-            marked = ",".join(letter for letter, _, star in opts if star)
-            answer = normalize_choices(answer, len(opts), q.get("russian_order", False)) if answer else marked
-            if answer and marked and answer != marked:
-                answer = ""
-                q["conflicting_answer"] = True
-        elif btype == "matching":
-            answer = normalize_letter(answer, len(options))
-        elif btype == "tfng":
-            answer = normalize_tf(answer, options)
-        norm_questions.append(
-            {
-                "number": q["number"],
-                "text": q["text"].strip(),
-                "options": [text for _, text, _ in opts] if btype == "mcq" else [],
-                "answer": answer,
-                **({"conflicting_answer": True} if q.get("conflicting_answer") else {}),
-            }
+        out.append(
+            _build_typed_block(
+                block,
+                "tfng",
+                questions,
+                options=list(block.tf_labels),
+                title=block.title,
+                instructions=instructions,
+                passage=passage,
+            )
         )
-    out.append(
-        {
-            "type": btype,
-            "section": block.section,
-            "title": block.title,
-            "instructions": instructions,
-            "passage": passage,
-            "gap_text": "",
-            "options": options if btype in ("matching", "tfng") else [],
-            "questions": norm_questions,
-        }
-    )
+        return out
+
+    if options and not any(q["options"] for q in questions) and not any(q.get("subparts") for q in questions):
+        # In RASH mode, if shared options were for 33-35 and 36-44 also ended up in this block, split them.
+        if rash_mode and any(q["number"] >= 36 for q in questions) and any(q["number"] <= 35 for q in questions):
+            match_qs = [q for q in questions if q["number"] <= 35]
+            rest_qs = [q for q in questions if q["number"] >= 36]
+            out.append(
+                _build_typed_block(
+                    block,
+                    "matching",
+                    match_qs,
+                    options=options,
+                    title=block.title,
+                    instructions=instructions,
+                    passage=passage,
+                )
+            )
+            rest_block = _Block(section=block.section, questions=rest_qs)
+            out.extend(_finalize(rest_block, rash_mode=rash_mode))
+            return out
+        out.append(
+            _build_typed_block(
+                block,
+                "matching",
+                questions,
+                options=options,
+                title=block.title,
+                instructions=instructions,
+                passage=passage,
+            )
+        )
+        return out
+
+    # Partition questions into typed runs when mixed types (MCQ / Matching / Short / Multipart) coexist.
+    def _q_shape(q: dict[str, Any]) -> str:
+        if q.get("subparts") or (rash_mode and 40 <= q["number"] <= 44):
+            return "multipart"
+        if q.get("options"):
+            return "options"
+        return "plain"
+
+    shapes = [_q_shape(q) for q in questions]
+    if all(s == "options" for s in shapes):
+        out.append(
+            _build_typed_block(
+                block, "mcq", questions, title=block.title, instructions=instructions, passage=passage,
+            )
+        )
+        return out
+    if all(s == "multipart" for s in shapes):
+        out.append(
+            _build_typed_block(
+                block, "multipart", questions, title=block.title, instructions=instructions, passage=passage,
+            )
+        )
+        return out
+    if all(s == "plain" for s in shapes):
+        out.append(
+            _build_typed_block(
+                block, "short", questions, title=block.title, instructions=instructions, passage=passage,
+            )
+        )
+        return out
+
+    # Heterogeneous block: group into clean typed sub-blocks without breaking MCQ missing-option detection.
+    segments: list[tuple[str, list[dict[str, Any]], list[str]]] = []
+    idx = 0
+    total = len(questions)
+    while idx < total:
+        shape = shapes[idx]
+        if shape == "multipart":
+            run: list[dict[str, Any]] = []
+            while idx < total and shapes[idx] == "multipart":
+                run.append(questions[idx])
+                idx += 1
+            segments.append(("multipart", run, []))
+            continue
+
+        if shape == "plain":
+            start = idx
+            while idx < total and shapes[idx] == "plain":
+                idx += 1
+            plain_run = questions[start:idx]
+            # Check if this plain run + the immediately following optioned question form a shared matching group
+            # (e.g., Q33, Q34 optionless + Q35 carrying shared A-F options).
+            if (
+                idx < total
+                and shapes[idx] == "options"
+                and (
+                    len(questions[idx]["options"]) >= 5
+                    or (rash_mode and all(33 <= q["number"] <= 35 for q in plain_run) and questions[idx]["number"] == 35)
+                )
+            ):
+                shared_opts = [text for _, text, _ in questions[idx]["options"]]
+                tail_q = {**questions[idx], "options": []}
+                segments.append(("matching", [*plain_run, tail_q], shared_opts))
+                idx += 1
+                continue
+            # Decide whether optionless run is short-answer (RASH 36-39 or trailing open questions >= 36)
+            # vs a broken MCQ missing options in the middle of an MCQ block.
+            is_short_run = (
+                rash_mode and all(q["number"] >= 36 for q in plain_run)
+            ) or (
+                all(q["number"] >= 36 for q in plain_run)
+                and (idx == total or shapes[idx] == "multipart")
+            )
+            if is_short_run:
+                segments.append(("short", plain_run, []))
+            else:
+                if segments and segments[-1][0] == "mcq":
+                    segments[-1][1].extend(plain_run)
+                else:
+                    segments.append(("mcq", plain_run, []))
+            continue
+
+        # shape == "options"
+        opt_run: list[dict[str, Any]] = []
+        while idx < total and shapes[idx] == "options":
+            opt_run.append(questions[idx])
+            idx += 1
+        if segments and segments[-1][0] == "mcq":
+            segments[-1][1].extend(opt_run)
+        else:
+            segments.append(("mcq", opt_run, []))
+
+    for seg_idx, (seg_type, seg_qs, seg_opts) in enumerate(segments):
+        out.append(
+            _build_typed_block(
+                block,
+                seg_type,
+                seg_qs,
+                options=seg_opts,
+                title=block.title if seg_idx == 0 else "",
+                instructions=instructions if seg_idx == 0 else "",
+                passage=passage if seg_idx == 0 else "",
+            )
+        )
     return out
 
 
 def apply_answer_key(
-    blocks: list[dict[str, Any]], key: dict[int, str], russian_order: bool = False,
+    blocks: list[dict[str, Any]],
+    key: dict[int, str],
+    russian_order: bool = False,
+    *,
+    multipart_keys: dict[int, tuple[str, str]] | None = None,
 ) -> list[int]:
-    """Fill unanswered questions from ``key``. Returns key numbers that matched nothing."""
+    """Fill unanswered questions from ``key`` (and ``multipart_keys`` for a/b items).
+
+    Returns integer key numbers that matched nothing.
+    """
     used: set[int] = set()
+    mp_keys = multipart_keys or {}
     for block in blocks:
         for q in block["questions"]:
-            raw = key.get(q["number"])
+            num = q["number"]
+            if block["type"] == "multipart":
+                mp = mp_keys.get(num)
+                raw = key.get(num)
+                if mp is None and raw is None:
+                    continue
+                used.add(num)
+                if q.get("conflicting_answer"):
+                    continue
+                if mp is not None:
+                    a_val, b_val = mp[0].strip(), mp[1].strip()
+                else:
+                    raw_str = str(raw or "").strip()
+                    if "/" in raw_str:
+                        p0, p1 = raw_str.split("/", 1)
+                        a_val, b_val = p0.strip(), p1.strip()
+                    elif "|" in raw_str:
+                        p0, p1 = raw_str.split("|", 1)
+                        a_val, b_val = p0.strip(), p1.strip()
+                    else:
+                        a_val, b_val = raw_str, ""
+                cur_pair = list(q.get("answers") or ["", ""])
+                while len(cur_pair) < 2:
+                    cur_pair.append("")
+                if (cur_pair[0] and a_val and cur_pair[0] != a_val) or (
+                    cur_pair[1] and b_val and cur_pair[1] != b_val
+                ):
+                    q["answers"] = ["", ""]
+                    q["answer"] = ""
+                    q["conflicting_answer"] = True
+                else:
+                    final_a = cur_pair[0] or a_val
+                    final_b = cur_pair[1] or b_val
+                    q["answers"] = [final_a, final_b]
+                    q["answer"] = (
+                        f"{final_a} / {final_b}"
+                        if (final_a and final_b)
+                        else (final_a or final_b)
+                    )
+                continue
+
+            raw = key.get(num)
             if raw is None:
                 continue
-            used.add(q["number"])
+            used.add(num)
             if q.get("conflicting_answer"):
                 continue
             if block["type"] == "mcq":
@@ -372,10 +617,15 @@ def apply_answer_key(
                 q["conflicting_answer"] = True
             elif not q.get("answer"):
                 q["answer"] = answer
-    return sorted(set(key) - used)
+    return sorted((set(key) | set(mp_keys)) - used)
 
 
-def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, Any]:
+def parse_smart_paste(
+    text: str,
+    default_section: str = "GENERAL",
+    *,
+    rash_mode: bool = False,
+) -> dict[str, Any]:
     """Parse pasted text into ``{"blocks": [...], "answer_key": {...}, "warnings": [...]}``."""
     raw_input = text or ""
     truncated = len(raw_input) > MAX_TEXT_CHARS
@@ -389,27 +639,142 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
     russian_order = False  # options lettered А Б В Г … (Cyrillic alphabet order)
     last_q: dict[str, Any] | None = None
     after_options = False  # a plain line after options opens the next block
+    inner_list_last = 0  # tracks monotonic inner numbered statements (1., 2., 3., 4.) inside current question stem
 
     def flush(keep_passage: bool = False, final: bool = False) -> None:
-        nonlocal cur, last_q, after_options
-        has_gaps = bool(GAP_RE.search("\n".join(cur.passage)))
+        nonlocal cur, last_q, after_options, inner_list_last
+        has_gaps = _is_gap_passage("\n".join(cur.passage), has_questions=bool(cur.questions), rash_mode=rash_mode)
         passage_only = not cur.questions and not cur.options and not has_gaps
         inherited = cur.passage if (keep_passage or passage_only) and not has_gaps else []
         if not passage_only or (final and cur.passage):
-            blocks.extend(_finalize(cur))
+            blocks.extend(_finalize(cur, rash_mode=rash_mode))
         cur = _Block(section=section, passage=list(inherited))
         last_q = None
         after_options = False
+        inner_list_last = 0
 
     lines = [(lineno, raw) for lineno, raw in enumerate(text.split("\n"), 1) if raw.strip()]
     last_number = 0
     skip: set[int] = set()
 
-    def stem_continues(start: int) -> bool:
-        """True when an ``A)`` option follows before the next question, key or heading."""
-        for _ln, ahead in lines[start:start + 12]:
-            if QUESTION_RE.match(ahead) or KEY_HEADER_RE.match(ahead) or KEY_ONLY_RE.match(ahead):
+    def _is_two_part_subpart_block(start_idx: int, q_obj: dict[str, Any]) -> bool:
+        """True when lowercase ``a)`` / ``b)`` lines represent two-part open subparts (not a 3-4 option MCQ)."""
+        existing = q_obj.get("subparts") or []
+        sub_m = SUBPART_RE.match(lines[start_idx][1].strip())
+        if not sub_m:
+            return False
+        lbl = sub_m.group(1).lower()
+        if existing:
+            return len(existing) == 1 and lbl in ("b", "б")
+        if lbl not in ("a", "а"):
+            return False
+        if rash_mode and 40 <= q_obj["number"] <= 44:
+            return True
+        if q_obj["number"] < 40:
+            return False
+        saw_b = False
+        for _ln, ahead_raw in lines[start_idx + 1 : start_idx + 12]:
+            ahead = ahead_raw.strip()
+            if QUESTION_RE.match(ahead) or KEY_HEADER_RE.match(ahead) or HEADING_RE.match(ahead) or RANGE_HEADING_RE.match(ahead):
+                break
+            opt_ahead = OPTION_RE.match(ahead)
+            if opt_ahead:
+                letter_ahead = option_letter(opt_ahead.group(2), 1 if not saw_b else 2)
+                if letter_ahead == "B" and opt_ahead.group(2).islower():
+                    saw_b = True
+                    continue
+                if letter_ahead == "C":
+                    return False
+        return saw_b
+
+    def _inner_list_leads_to_options_or_subparts(start_idx: int, cur_num: int, item_num: int) -> bool:
+        """Look ahead from an inner list item ``item_num > cur_num`` to verify it precedes options/subparts of ``cur_num``."""
+        expected_inner = item_num
+        opt_start: int | None = None
+        for offset, (_ln, ahead_raw) in enumerate(lines[start_idx + 1 : start_idx + 22], start=start_idx + 1):
+            ahead = ahead_raw.strip()
+            if KEY_HEADER_RE.match(ahead) or KEY_ONLY_RE.match(ahead) or RANGE_HEADING_RE.match(ahead) or UZ_PASSAGE_HEADING_RE.match(ahead):
                 return False
+            sub_m = SUBPART_RE.match(ahead)
+            if sub_m and sub_m.group(1).lower() in ("a", "а"):
+                opt_start = offset
+                break
+            opt_m = OPTION_RE.match(ahead)
+            if opt_m and option_letter(opt_m.group(2), 0) == "A":
+                opt_start = offset
+                break
+            qm = QUESTION_RE.match(ahead)
+            if qm:
+                if _EXPLICIT_QUESTION_PREFIX_RE.match(ahead):
+                    return False
+                next_n = int(qm.group(1))
+                if next_n == expected_inner + 1:
+                    expected_inner = next_n
+                    continue
+                return False
+        if opt_start is None:
+            return False
+        # Scan past the options/subparts to check the next question number (if any).
+        next_q_num: int | None = None
+        for _ln, ahead_raw in lines[opt_start + 1 : opt_start + 20]:
+            ahead = ahead_raw.strip()
+            if KEY_HEADER_RE.match(ahead) or KEY_ONLY_RE.match(ahead) or RANGE_HEADING_RE.match(ahead) or UZ_PASSAGE_HEADING_RE.match(ahead):
+                break
+            if OPTION_RE.match(ahead) or SUBPART_RE.match(ahead) or SINGLE_ANSWER_RE.match(ahead):
+                continue
+            qm = QUESTION_RE.match(ahead)
+            if qm:
+                next_q_num = int(qm.group(1))
+                break
+        return next_q_num is None or next_q_num == cur_num + 1 or next_q_num != item_num + 1
+
+    def _is_inner_numbered_item(idx: int, number: int, line_text: str) -> bool:
+        """Context-aware monotonic check: distinguish inner numbered lists (1. ... 4.) from real questions."""
+        if (
+            last_q is None
+            or cur.tf_labels is not None
+            or _EXPLICIT_QUESTION_PREFIX_RE.match(line_text)
+            or last_q["options"]
+            or last_q.get("subparts")
+            or after_options
+        ):
+            return False
+        cur_num = last_q["number"]
+        if number <= cur_num:
+            # Guard against degenerate 2-line duplicate short-answer "1. Q1?\n1. Q2?" (no 2. and no A)/a) ahead)
+            if number == 1 and cur_num == 1 and inner_list_last == 0:
+                for _ln, ahead_raw in lines[idx + 1 : idx + 12]:
+                    ahead = ahead_raw.strip()
+                    if OPTION_RE.match(ahead) or SUBPART_RE.match(ahead):
+                        return True
+                    qm = QUESTION_RE.match(ahead)
+                    if qm and int(qm.group(1)) == 2:
+                        return True
+                return False
+            return True
+        if inner_list_last > 0 and number == inner_list_last + 1:
+            return _inner_list_leads_to_options_or_subparts(idx, cur_num, number)
+        return False
+
+    def stem_continues(start: int) -> bool:
+        """True when an ``A)`` option or ``a)`` subpart follows before the next real question, key or heading."""
+        sim_inner = inner_list_last
+        for idx_ahead in range(start, min(len(lines), start + 24)):
+            ahead = lines[idx_ahead][1].strip()
+            if KEY_HEADER_RE.match(ahead) or KEY_ONLY_RE.match(ahead) or RANGE_HEADING_RE.match(ahead) or UZ_PASSAGE_HEADING_RE.match(ahead):
+                return False
+            qm = QUESTION_RE.match(ahead)
+            if qm:
+                num_ahead = int(qm.group(1))
+                if last_q is not None and not _EXPLICIT_QUESTION_PREFIX_RE.match(ahead):
+                    if num_ahead <= last_q["number"] or (sim_inner > 0 and num_ahead == sim_inner + 1):
+                        sim_inner = num_ahead
+                        continue
+                return False
+            if last_q is not None and (rash_mode or last_q["number"] >= 40):
+                sub_m = SUBPART_RE.match(ahead)
+                if sub_m and sub_m.group(1).lower() in ("a", "а"):
+                    return True
             option = OPTION_RE.match(ahead)
             if option:
                 return option_letter(option.group(2), 0) == "A"
@@ -430,6 +795,7 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                     last_q["answer"] = latin_answer(ans_str, last_q.get("russian_order", russian_order))
                     after_options = True
                     key_mode = False
+                    inner_list_last = 0
                     continue
 
         if header and (header.group(1) == "" or header_pairs or len(line) < 40):
@@ -464,6 +830,19 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                 key.update(pairs)
                 continue
 
+        if RANGE_HEADING_RE.match(line) and len(line) <= 160 and not QUESTION_RE.match(line):
+            if cur.questions or cur.options:
+                flush(keep_passage=False)
+            cur.instructions.append(line)
+            continue
+
+        uz_pass_heading = UZ_PASSAGE_HEADING_RE.match(line)
+        if uz_pass_heading and len(line) <= 100 and not QUESTION_RE.match(line):
+            flush(keep_passage=False)
+            cur.section = "READING"
+            cur.title = line.strip("#: ").strip()
+            continue
+
         heading = HEADING_RE.match(line)
         if heading and len(line) <= 80 and not QUESTION_RE.match(line):
             word = heading.group(1).lower()
@@ -493,7 +872,12 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
         q = QUESTION_RE.match(line)
         if q:
             number = int(q.group(1))
+            if _is_inner_numbered_item(index, number, line):
+                last_q["text"] = f"{last_q['text']}\n{line}".strip()
+                inner_list_last = number
+                continue
             last_number = max(last_number, number)
+            inner_list_last = 0
             body = q.group(2).strip()
             if cur.tf_labels is not None:
                 # "1. Bees can see red. FALSE" — a trailing label is the answer.
@@ -502,19 +886,35 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                 if m and len(body) > len(m.group(0)) + 3:
                     answer = m.group(1)
                     body = body[: m.start()].strip()
-                last_q = {"number": number, "text": body, "options": [], "answer": answer}
+                last_q = {"number": number, "text": body, "options": [], "subparts": [], "answer": answer}
             else:
                 head, inline = split_inline_options(body)
-                last_q = {"number": number, "text": head, "options": inline, "answer": ""}
+                last_q = {"number": number, "text": head, "options": inline, "subparts": [], "answer": ""}
             cur.questions.append(last_q)
             after_options = bool(last_q["options"])
             continue
 
-        if cur.tf_labels is None and last_q is not None and not last_q["options"]:
+        # Two-part a)/b) open subparts (RASH Q40-44) — MUST run before OPTION_RE!
+        if (
+            last_q is not None
+            and cur.tf_labels is None
+            and not last_q["options"]
+            and SUBPART_RE.match(line)
+            and _is_two_part_subpart_block(index, last_q)
+        ):
+            sub_m = SUBPART_RE.match(line)
+            assert sub_m is not None
+            last_q.setdefault("subparts", []).append(sub_m.group(2).strip())
+            inner_list_last = 0
+            after_options = True
+            continue
+
+        if cur.tf_labels is None and last_q is not None and not last_q["options"] and not last_q.get("subparts"):
             head, inline = split_inline_options(line)
             if not head and inline:
                 last_q["options"].extend(inline)
                 after_options = True
+                inner_list_last = 0
                 continue
 
         opt = OPTION_RE.match(line)
@@ -524,13 +924,14 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
             star = bool(opt.group(1) or opt.group(4) or tagged)
             if raw_letter.upper() in "БГДЖ":
                 russian_order = True
-            if last_q is not None:
+            if last_q is not None and not last_q.get("subparts"):
                 letter = option_letter(raw_letter, len(last_q["options"]))
                 expected = LETTERS[len(last_q["options"])] if len(last_q["options"]) < len(LETTERS) else ""
                 if letter == expected:
                     last_q["options"].append((letter, body, star))
                     last_q["russian_order"] = last_q.get("russian_order", False) or raw_letter.upper() in "БГДЖ"
                     after_options = True
+                    inner_list_last = 0
                     continue
             if not cur.questions:
                 letter = option_letter(raw_letter, len(cur.options))
@@ -542,12 +943,13 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
             continue
 
         continuing_stem = (
-            last_q is not None and not after_options and not last_q["options"]
+            last_q is not None and not after_options and not last_q["options"] and not last_q.get("subparts")
             and bool(line) and line[0].islower() and not re.search(r"[?.!:]$", last_q["text"])
         )
         if not continuing_stem and line.endswith("?") and next_option and option_letter(next_option.group(2), 0) == "A":
             last_number += 1
-            last_q = {"number": last_number, "text": line, "options": [], "answer": ""}
+            inner_list_last = 0
+            last_q = {"number": last_number, "text": line, "options": [], "subparts": [], "answer": ""}
             cur.questions.append(last_q)
             after_options = False
             continue
@@ -560,13 +962,39 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
                 opts[-1] = (letter, f"{body}\n{line}", star)
                 continue
 
-        # Multiline stem: quoted text or a second sentence before the first option.
+        # Multiline continuation of a subpart a)/b)
+        if last_q and last_q.get("subparts") and not ESSAY_HEADING_RE.match(line):
+            next_is_b = (
+                len(last_q["subparts"]) == 1
+                and index + 1 < len(lines)
+                and bool(SUBPART_RE.match(lines[index + 1][1].strip()))
+            )
+            if raw_line[:1].isspace() or next_is_b:
+                last_q["subparts"][-1] = f"{last_q['subparts'][-1]}\n{line}"
+                continue
+
+        # Multiline stem: quoted text or a second sentence before the first option or subpart.
         if (
             last_q is not None
             and not last_q["options"]
+            and not last_q.get("subparts")
             and cur.tf_labels is None
             and not GAP_RE.search(line)
             and stem_continues(index + 1)
+        ):
+            last_q["text"] = f"{last_q['text']}\n{line}".strip()
+            continue
+
+        # Short-answer multiline stem (e.g. RASH Q36-39 example sentence below the prompt).
+        if (
+            last_q is not None
+            and not last_q["options"]
+            and not last_q.get("subparts")
+            and not after_options
+            and cur.tf_labels is None
+            and (rash_mode or last_q["number"] >= 36)
+            and not ESSAY_HEADING_RE.match(line)
+            and not GAP_RE.search(line)
         ):
             last_q["text"] = f"{last_q['text']}\n{line}".strip()
             continue
@@ -575,6 +1003,7 @@ def parse_smart_paste(text: str, default_section: str = "GENERAL") -> dict[str, 
         if (
             last_q is not None
             and not last_q["options"]
+            and not last_q.get("subparts")
             and not after_options
             and cur.tf_labels is None
             and not re.search(r"[?.!:]$", last_q["text"])

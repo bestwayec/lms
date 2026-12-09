@@ -18,9 +18,17 @@ import { type ApiError } from '../../lib/api';
 import {
   buildDiagnosticJumpTarget,
   flattenPreviewCards,
+  formatFastPasterFilesSelected,
+  formatFastPasterInvalidKeyOpts,
+  formatFastPasterIssuesPill,
+  formatFastPasterJumpHint,
+  formatFastPasterReadyPill,
   getCardDiagnosticSummary,
+  shouldShowChemistryFormatButton,
   upsertBulkAnswerKeyEntry,
 } from '../../lib/fastPaster';
+import { parseRashManifestJson } from '../../lib/phase4rHelpers';
+import type { RashManifest } from '../../lib/rash';
 import {
   LETTERS,
   STUDIO_SUBJECTS,
@@ -127,6 +135,8 @@ export interface FastPasterWorkbenchProps {
   title?: string;
   timeLimitMinutes?: number;
   assessmentCategory?: AssessmentCategory;
+  /** Enable 44-question RASH structural parsing (1-32 MCQ, 33-35 matching A-F, 36-39 short, 40-44 a/b multipart) */
+  rashMode?: boolean;
   rawText: string;
   onRawTextChange: (text: string) => void;
   answerKeyText: string;
@@ -136,6 +146,8 @@ export interface FastPasterWorkbenchProps {
   disabled?: boolean;
   /** Optional custom callback when preview updates from backend */
   onPreviewChange?: (preview: FastPastePreviewResult | null) => void;
+  /** Optional 1-click JSON manifest import handler for `rash-manifest-1.0` files */
+  onRashManifestImport?: (manifest: RashManifest) => void;
   /** Render custom action buttons in the Right Pane footer (e.g. Apply to Studio or Save Mock) */
   renderActions?: (ctx: {
     preview: FastPastePreviewResult | null;
@@ -161,6 +173,7 @@ export default function FastPasterWorkbench({
   title = '',
   timeLimitMinutes = 60,
   assessmentCategory = 'topic_test',
+  rashMode = false,
   rawText,
   onRawTextChange,
   answerKeyText,
@@ -169,6 +182,7 @@ export default function FastPasterWorkbench({
   onSectionChange,
   disabled = false,
   onPreviewChange,
+  onRashManifestImport,
   renderActions,
   onConverterHandoff,
 }: FastPasterWorkbenchProps) {
@@ -203,10 +217,11 @@ export default function FastPasterWorkbench({
   const normalizedSubject = STUDIO_SUBJECTS.includes(subject as (typeof STUDIO_SUBJECTS)[number])
     ? subject
     : 'uzbek';
-  const autoFormatChem = chemOverride ?? (normalizedSubject === 'chemistry');
+  const showChemistryControls = shouldShowChemistryFormatButton(normalizedSubject);
+  const autoFormatChem = showChemistryControls ? (chemOverride ?? true) : false;
 
   const trimmedRaw = rawText.trim();
-  const previewKey = `${normalizedSubject}|${section}|${autoFormatChem ? '1' : '0'}|${rawText}|${answerKeyText}`;
+  const previewKey = `${normalizedSubject}|${section}|${autoFormatChem ? '1' : '0'}|${rashMode ? '1' : '0'}|${rawText}|${answerKeyText}`;
   const preview = trimmedRaw && previewState?.key === previewKey ? previewState.data : null;
   const previewErr = trimmedRaw && previewState?.key === previewKey ? previewState.error : null;
   const previewLoading = Boolean(trimmedRaw) && previewPendingKey === previewKey;
@@ -242,6 +257,7 @@ export default function FastPasterWorkbench({
           subject: normalizedSubject,
           section,
           auto_format_chemistry: autoFormatChem,
+          rash_mode: rashMode,
         });
         if (seq !== previewSeq.current) return;
         setPreviewState({ key: previewKey, data: res, error: null });
@@ -262,7 +278,7 @@ export default function FastPasterWorkbench({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [trimmedRaw, previewKey, rawText, answerKeyText, normalizedSubject, section, autoFormatChem, t, onPreviewChange]);
+  }, [trimmedRaw, previewKey, rawText, answerKeyText, normalizedSubject, section, autoFormatChem, rashMode, t, onPreviewChange]);
 
   // Converter job polling
   const isJobOngoing = convJob?.status === 'queued' || convJob?.status === 'running';
@@ -321,6 +337,25 @@ export default function FastPasterWorkbench({
     const totalBytes = files.reduce((s, f) => s + f.size, 0);
     if (files.length > 6 || totalBytes > MAX_UPLOAD_BYTES) {
       setConvErr(t('converter_file_too_large', 'Fayl hajmi 15 MB dan oshmasligi kerak.'));
+      return;
+    }
+    // 1-click JSON manifest import for rash-manifest-1.0 files when handler is provided
+    if (onRashManifestImport && files.length === 1 && files[0].name.toLowerCase().endsWith('.json')) {
+      void files[0]
+        .text()
+        .then((raw) => {
+          const parsedManifest = parseRashManifestJson(raw);
+          setConvErr(null);
+          setConvFiles([]);
+          setConverterOpen(false);
+          onRashManifestImport(parsedManifest);
+        })
+        .catch(() => {
+          // Not a RASH manifest JSON — fall back to regular converter upload
+          convReqKey.current = undefined;
+          setConvFiles(files);
+          setConvErr(null);
+        });
       return;
     }
     convReqKey.current = undefined;
@@ -413,6 +448,16 @@ export default function FastPasterWorkbench({
   }, []);
 
   const cards = useMemo(() => flattenPreviewCards(preview?.blocks ?? []), [preview?.blocks]);
+  const maxChoiceCount = useMemo(() => {
+    let maxOpts = rashMode ? 6 : 4;
+    for (const b of preview?.blocks ?? []) {
+      if (b.type === 'matching' && b.options.length > maxOpts) maxOpts = b.options.length;
+      for (const q of b.questions ?? []) {
+        if (q.options.length > maxOpts) maxOpts = q.options.length;
+      }
+    }
+    return maxOpts;
+  }, [preview?.blocks, rashMode]);
   const diagnostics = preview?.diagnostics;
   const recon = preview?.key_reconciliation;
   const readyCount = preview?.ready_count ?? diagnostics?.ready_count ?? 0;
@@ -507,16 +552,18 @@ export default function FastPasterWorkbench({
               </label>
             )}
 
-            <button
-              type="button"
-              className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm"
-              disabled={disabled || chemBusy || !rawText.trim()}
-              onClick={() => void handleFormatChemistry()}
-              title="H2SO4 → H₂SO₄, Fe3+ → Fe³⁺, -> → →, <=> → ⇌"
-            >
-              <FlaskConical size={14} aria-hidden="true" />{' '}
-              {chemBusy ? t('loading', 'Yuklanmoqda...') : t('fp_chem_format_btn', 'Kimyo formulalarini formatlash')}
-            </button>
+            {showChemistryControls && (
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm"
+                disabled={disabled || chemBusy || !rawText.trim()}
+                onClick={() => void handleFormatChemistry()}
+                title="H2SO4 → H₂SO₄, Fe3+ → Fe³⁺, -> → →, <=> → ⇌"
+              >
+                <FlaskConical size={14} aria-hidden="true" />{' '}
+                {chemBusy ? t('loading', 'Yuklanmoqda...') : t('fp_chem_format_btn', 'Kimyo formulalarini formatlash')}
+              </button>
+            )}
 
             <button
               type="button"
@@ -528,7 +575,7 @@ export default function FastPasterWorkbench({
             </button>
           </div>
 
-          {normalizedSubject === 'chemistry' && (
+          {showChemistryControls && (
             <label className="st-fast-paster__check">
               <input
                 type="checkbox"
@@ -576,7 +623,7 @@ export default function FastPasterWorkbench({
                 >
                   <FileText size={14} aria-hidden="true" />{' '}
                   {convFiles.length
-                    ? `${convFiles.length} ${t('fp_files_selected', 'ta fayl tanlandi')}`
+                    ? formatFastPasterFilesSelected(t('fp_files_selected', '{n} ta fayl tanlandi'), convFiles.length)
                     : t('converter_choose', 'PDF / DOCX / Rasm tanlang')}
                 </button>
 
@@ -786,10 +833,10 @@ export default function FastPasterWorkbench({
           <div className="st-fast-paster__status-bar">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="st-pill st-pill--emerald">
-                {t('fp_pill_ready', 'Tayyor')}: {readyCount}
+                {formatFastPasterReadyPill(t('fp_pill_ready', 'Tayyor: {n}'), readyCount)}
               </span>
               <span className={`st-pill ${issueCount > 0 ? 'st-pill--danger' : 'st-pill--neutral'}`}>
-                {t('fp_pill_issues', 'Kalitsiz / Xato')}: {issueCount}
+                {formatFastPasterIssuesPill(t('fp_pill_issues', 'Kalitsiz/Xato: {n}'), issueCount)}
               </span>
               {preview?.stats && (
                 <span className="st-pill st-pill--indigo st-font-mono">
@@ -821,7 +868,12 @@ export default function FastPasterWorkbench({
               )}
               {recon.invalid_key_options.length > 0 && (
                 <div>
-                  <strong>{t('fp_invalid_key_opts', 'Variantlarga mos kelmagan kalitlar')}:</strong>{' '}
+                  <strong>
+                    {formatFastPasterInvalidKeyOpts(
+                      t('fp_invalid_key_opts', 'Faqat berilgan variantlardan tanlang ({opts})'),
+                      maxChoiceCount,
+                    )}:
+                  </strong>{' '}
                   {recon.invalid_key_options.map((n) => `#${n}`).join(', ')}
                 </div>
               )}
@@ -836,9 +888,13 @@ export default function FastPasterWorkbench({
 
           {/* 1-Click Jump to Broken Item Diagnostic Strip */}
           {diagnostics && diagnostics.issues.length > 0 && (
-            <div className="st-fast-paster__diagnostics" role="region" aria-label={t('fp_diag_label', 'Xatolar ro‘yxati — 1 bosishda o‘tish')}>
+            <div
+              className="st-fast-paster__diagnostics"
+              role="region"
+              aria-label={formatFastPasterJumpHint(t('fp_jump_hint', 'Xato yoki kalitsiz savolga o‘tish uchun ustiga bosing:'))}
+            >
               <span className="small muted" style={{ fontWeight: 700 }}>
-                {t('fp_jump_hint', 'Muammoga 1 bosishda o‘tish')}:
+                {formatFastPasterJumpHint(t('fp_jump_hint', 'Xato yoki kalitsiz savolga o‘tish uchun ustiga bosing:'))}
               </span>
               <div className="st-fast-paster__diag-pills">
                 {diagnostics.issues.map((iss, idx) => {
@@ -876,6 +932,10 @@ export default function FastPasterWorkbench({
                 const isHighlighted = highlightedCardId === targetId;
                 const answerVal = (question.answer || '').trim();
                 const isWritten = block.type === 'written';
+                const isMultipart = block.type === 'multipart';
+                const mpAnsA = question.answers?.[0]?.trim() || '';
+                const mpAnsB = question.answers?.[1]?.trim() || '';
+                const hasCompleteAnswer = isMultipart ? Boolean(mpAnsA && mpAnsB) : Boolean(answerVal);
                 const hasMcqChoices = block.type === 'mcq' && question.options.length > 0;
                 const hasMatchingChoices = block.type === 'matching' && block.options.length > 0;
                 const hasTfngChoices = block.type === 'tfng';
@@ -901,11 +961,11 @@ export default function FastPasterWorkbench({
                         <span className="st-pill st-pill--danger">{t('fp_badge_conflict', 'Ziddiyatli kalit!')}</span>
                       ) : summary.hasInvalidKey ? (
                         <span className="st-pill st-pill--danger">{t('fp_badge_invalid_key', 'Noto‘g‘ri kalit')}</span>
-                      ) : summary.hasMissingKey || !answerVal ? (
+                      ) : summary.hasMissingKey || !hasCompleteAnswer ? (
                         <span className="st-pill st-pill--amber">{t('fp_badge_missing', 'Kalitsiz')}</span>
                       ) : (
                         <span className="st-pill st-pill--emerald">
-                          {t('fp_badge_key', 'Javob')}: {answerVal}
+                          {t('fp_badge_key', 'Javob')}: {isMultipart ? `${mpAnsA} / ${mpAnsB}` : answerVal}
                         </span>
                       )}
                     </header>
@@ -918,6 +978,7 @@ export default function FastPasterWorkbench({
                       id={`${targetId}-field-text`}
                       tabIndex={-1}
                       className={`st-fp-card__stem${summary.hasEmptyText ? ' is-empty-warn' : ''}`}
+                      style={{ whiteSpace: 'pre-line' }}
                     >
                       {question.text || t('fp_missing_stem', '(Savol matni kiritilmagan)')}
                     </p>
@@ -965,6 +1026,27 @@ export default function FastPasterWorkbench({
                             </button>
                           );
                         })}
+                      </div>
+                    ) : isMultipart ? (
+                      <div id={`${targetId}-field-answer`} tabIndex={-1} style={{ display: 'grid', gap: 8, marginTop: 6 }}>
+                        {(['a', 'b'] as const).map((sub, sIdx) => (
+                          <label key={sub} className="studio-field" style={{ margin: 0 }}>
+                            <span className="small muted">
+                              <strong>{question.number}{sub})</strong> {question.subparts?.[sIdx] || ''}
+                            </span>
+                            <input
+                              type="text"
+                              value={sIdx === 0 ? mpAnsA : mpAnsB}
+                              disabled={disabled}
+                              placeholder={`${question.number}${sub} ${t('studio_short_ph', 'Javob kalitini kiriting...')}`}
+                              onChange={(e) =>
+                                onAnswerKeyTextChange(
+                                  upsertBulkAnswerKeyEntry(answerKeyText, question.number, e.target.value, sub),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
                       </div>
                     ) : !isWritten ? (
                       <label className="studio-field" style={{ marginTop: 6 }}>

@@ -47,9 +47,17 @@ KEY_FILE_EXTENSIONS = frozenset({".txt", ".pdf", ".docx", ".csv", ".tsv", ".xlsx
 _TABULAR_WHITESPACE_PAIR_RE = re.compile(
     r"^\s*(\d{1,3}[abAB]?)\s+([A-Ha-hА-Жа-ж](?:\s*,\s*[A-Ha-hА-Жа-ж])*|\S+)\s*$"
 )
-_LABEL_PAIR_RE = re.compile(
-    r"(?:^|[\s,;])(\d{1,3}[abAB]?)\s*(?:[:=\-)]|\.(?!\d))\s*(.+?)(?=(?:[\s,;]+\d{1,3}[abAB]?\s*(?:[:=\-)]|\.(?!\d)))|[;\n]|$)"
+# Boundary-aware splitter: never splits commas/semicolons inside punctuation keys like 37-:":-:,-:".
+_KEY_BOUNDARY_SPLIT_RE = re.compile(
+    r"(?:,\s*|\s*;\s*|\n+|\s+)(?=\d{1,3}[abAB]?\s*(?:[-–—:=)]|\.(?!\d)))"
 )
+_SINGLE_KEY_PAIR_RE = re.compile(
+    r"^\s*(\d{1,3}[abAB]?)\s*(?:[-–—:=)]|\.(?!\d))\s*(.+?)\s*$"
+)
+_COMPACT_KEY_LINE_RE = re.compile(
+    r"^\s*(?:[A-F]{3,}(?:\s+[A-F]{3,})*|[А-Ж]{3,}(?:\s+[А-Ж]{3,})*|[a-f]{8,})\s*$"
+)
+_WORD_CHAR_RE = re.compile(r"[A-Za-z0-9\u0400-\u04FF]")
 
 
 def ocr_languages_for_subject(subject: str | None) -> tuple[str, ...]:
@@ -91,13 +99,61 @@ def _detect_russian_order(values: list[str]) -> bool:
 
 
 def _norm_key_value(raw: str, russian_order: bool) -> str:
-    cleaned = str(raw or "").strip().strip(",;").strip()
+    cleaned = str(raw or "").strip()
     if not cleaned:
         return ""
-    if "," in cleaned and all(len(part.strip().strip(".)")) == 1 for part in cleaned.split(",") if part.strip()):
+    # Strip trailing list delimiters only on alphanumeric values, preserving literal punctuation keys like :":-:,-:".
+    if _WORD_CHAR_RE.search(cleaned):
+        cleaned = cleaned.rstrip(",;").strip()
+    if not cleaned:
+        return ""
+    if "," in cleaned and all(
+        len(part.strip().strip(".)")) == 1 and _WORD_CHAR_RE.fullmatch(part.strip().strip(".)"))
+        for part in cleaned.split(",")
+        if part.strip()
+    ):
         parts = [latin_answer(part.strip(), russian_order) for part in cleaned.split(",") if part.strip()]
         return ",".join(parts)
     return latin_answer(cleaned, russian_order)
+
+
+def _extract_pairs_from_key_line(line: str) -> list[tuple[str, str]]:
+    """Extract (label, raw_value) pairs from one key line using boundary-aware splitting."""
+    stripped = line.strip()
+    if not stripped:
+        return []
+    if _COMPACT_KEY_LINE_RE.match(stripped):
+        letters = re.sub(r"\s+", "", stripped)
+        return [(str(idx), ch.upper()) for idx, ch in enumerate(letters, start=1)]
+
+    chunks = [c.strip() for c in _KEY_BOUNDARY_SPLIT_RE.split(stripped) if c.strip()]
+    out: list[tuple[str, str]] = []
+    for idx, chunk in enumerate(chunks):
+        if idx == 0 and _COMPACT_KEY_LINE_RE.match(chunk):
+            letters = re.sub(r"\s+", "", chunk)
+            out.extend((str(i), ch.upper()) for i, ch in enumerate(letters, start=1))
+            continue
+        m = _SINGLE_KEY_PAIR_RE.match(chunk)
+        if m:
+            val = m.group(2).strip()
+            if _WORD_CHAR_RE.search(val):
+                val = val.rstrip(",;").strip()
+            if val:
+                out.append((m.group(1).lower(), val))
+    if out:
+        return out
+
+    for m in KEY_PAIR_RE.finditer(stripped):
+        val = m.group(2).strip()
+        if val:
+            out.append((m.group(1).lower(), val))
+    if out:
+        return out
+
+    ws = _TABULAR_WHITESPACE_PAIR_RE.match(stripped)
+    if ws:
+        return [(ws.group(1).lower(), ws.group(2).strip())]
+    return []
 
 
 def parse_unified_answer_key(data: bytes, filename: str = "") -> dict[str, Any]:
@@ -165,18 +221,7 @@ def parse_unified_answer_key(data: bytes, filename: str = "") -> dict[str, Any]:
                             raw_pairs.append((num.lower(), ans.strip()))
                         skip.add(idx + 1)
                         continue
-                found = False
-                for m in _LABEL_PAIR_RE.finditer(line):
-                    raw_pairs.append((m.group(1).lower(), m.group(2).strip().rstrip(",;").strip()))
-                    found = True
-                if not found:
-                    for m in KEY_PAIR_RE.finditer(line):
-                        raw_pairs.append((m.group(1).lower(), m.group(2).strip()))
-                        found = True
-                if not found:
-                    ws = _TABULAR_WHITESPACE_PAIR_RE.match(line)
-                    if ws:
-                        raw_pairs.append((ws.group(1).lower(), ws.group(2).strip()))
+                raw_pairs.extend(_extract_pairs_from_key_line(line))
 
     if not raw_pairs:
         raise ImportError_("empty_answer_key")
@@ -204,6 +249,8 @@ def parse_unified_answer_key(data: bytes, filename: str = "") -> dict[str, Any]:
     int_answers: dict[int, str] = {}
     int_conflicts: set[int] = set()
     int_duplicates: set[int] = set()
+    multipart_answers: dict[int, tuple[str, str]] = {}
+    multipart_conflicts: set[int] = set()
     for label, val in answers.items():
         if label.isdigit():
             num = int(label)
@@ -212,15 +259,25 @@ def parse_unified_answer_key(data: bytes, filename: str = "") -> dict[str, Any]:
                 int_conflicts.add(num)
             if label in duplicates:
                 int_duplicates.add(num)
+        else:
+            m_sub = re.fullmatch(r"(\d{1,3})([ab])", label)
+            if m_sub:
+                num = int(m_sub.group(1))
+                part = m_sub.group(2)
+                cur_a, cur_b = multipart_answers.get(num, ("", ""))
+                multipart_answers[num] = (val, cur_b) if part == "a" else (cur_a, val)
+                if label in conflicts:
+                    multipart_conflicts.add(num)
 
     return {
         "answers": answers,
         "multi_answers": multi_answers,
         "int_answers": int_answers,
+        "multipart_answers": multipart_answers,
         "russian_order": russian_order,
         "conflicts": conflicts,
         "duplicates": duplicates,
-        "int_conflicts": int_conflicts,
+        "int_conflicts": int_conflicts | multipart_conflicts,
         "int_duplicates": int_duplicates,
     }
 
@@ -252,18 +309,29 @@ def reconcile_source_blocks(
 
     if key_info is not None:
         answers: dict[int, str] = dict(key_info.get("int_answers") or {})
+        mp_answers: dict[int, tuple[str, str]] = dict(key_info.get("multipart_answers") or {})
+        if not mp_answers and isinstance(key_info.get("answers"), dict):
+            for lbl, val in key_info["answers"].items():
+                m_sub = re.fullmatch(r"(\d{1,3})([ab])", str(lbl).strip().lower())
+                if m_sub:
+                    num = int(m_sub.group(1))
+                    cur_a, cur_b = mp_answers.get(num, ("", ""))
+                    mp_answers[num] = (str(val), cur_b) if m_sub.group(2) == "a" else (cur_a, str(val))
         conflicts: set[int] = set(key_info.get("int_conflicts") or set())
         duplicates: set[int] = set(key_info.get("int_duplicates") or set())
         russian_order = bool(key_info.get("russian_order", False))
-        ambiguous = {num for num in answers if numbers[num] > 1}
+        ambiguous = {num for num in (set(answers) | set(mp_answers)) if numbers[num] > 1}
         out_warnings.extend({"code": "duplicate_key", "number": n} for n in sorted(duplicates))
         out_warnings.extend({"code": "ambiguous_key", "number": n} for n in sorted(ambiguous))
         safe = {num: val for num, val in answers.items() if num not in (conflicts | ambiguous)}
+        safe_mp = {num: pair for num, pair in mp_answers.items() if num not in (conflicts | ambiguous)}
         for q in questions:
             if q.get("number") in conflicts:
                 q["answer"] = ""
+                if "answers" in q:
+                    q["answers"] = ["", ""]
                 q["conflicting_answer"] = True
-        unmatched = apply_answer_key(blocks, safe, russian_order=russian_order)
+        unmatched = apply_answer_key(blocks, safe, russian_order=russian_order, multipart_keys=safe_mp)
         out_warnings.extend({"code": "key_unmatched", "number": n} for n in unmatched)
         for q in questions:
             if q.pop("conflicting_answer", False):
