@@ -444,11 +444,16 @@ class PaymentReceiptSerializer(serializers.ModelSerializer):
     # receipt is private and only readable through views_private_files.
     receipt_image = serializers.SerializerMethodField()
     receipt_image_url = serializers.SerializerMethodField()
+    user_name = serializers.SerializerMethodField()
+    user_email = serializers.SerializerMethodField()
 
     class Meta:
         model = PaymentReceipt
         fields = [
             "id",
+            "user",
+            "user_name",
+            "user_email",
             "plan",
             "tariff",
             "amount",
@@ -487,6 +492,13 @@ class PaymentReceiptSerializer(serializers.ModelSerializer):
 
             return payment_receipt_path(obj.pk)
         return ""
+
+    def get_user_name(self, obj: PaymentReceipt) -> str:
+        user = obj.user
+        return f"{user.first_name or ''} {user.last_name or ''}".strip() or user.email
+
+    def get_user_email(self, obj: PaymentReceipt) -> str:
+        return obj.user.email
 
 
 # ---------------------------------------------------------------------------

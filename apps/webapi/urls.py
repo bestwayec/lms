@@ -413,6 +413,7 @@ urlpatterns = [
     path("panel/billing/plans/<int:plan_id>/", views_panel.billing_plan_detail_view, name="panel-billing-plan-detail"),
     path("panel/billing/payments/", views_panel.billing_payments_view, name="panel-billing-payments"),
     path("panel/billing/payments/<int:payment_id>/refund/", views_panel.billing_refund_view, name="panel-billing-refund"),
+    path("panel/billing/receipts/", views_panel.billing_receipts_view, name="panel-billing-receipts"),
     path("panel/attempts/<int:attempt_id>/", views_panel.attempt_admin_view, name="panel-attempt-admin"),
     path(
         "panel/tests/<int:test_id>/questions/<int:question_id>/correct-key/",

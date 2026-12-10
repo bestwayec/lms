@@ -32,7 +32,7 @@ from apps.accounts.services.admin_accounts import (
 )
 from apps.essays.models import EssaySubmission, EssayTopic
 from apps.organizations.models import LearningCenter
-from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentRequest, SubscriptionPlan, UserSubscription
+from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentReceipt, PaymentRequest, SubscriptionPlan, UserSubscription
 from apps.tests.admin_test_service import (
     annotate_test_metrics,
     apply_studio_tests_visibility_transition,
@@ -72,6 +72,7 @@ from .permissions import (
 from .serializers import (
     EssayTopicSerializer,
     PaymentHistorySerializer,
+    PaymentReceiptSerializer,
     QuestionAdminSerializer,
     TestAdminSerializer,
     UserAdminSerializer,
@@ -1034,6 +1035,60 @@ def billing_refund_view(request, payment_id: int):
     except BillingError as exc:
         return Response({"detail": str(exc)}, status=409)
     return Response(outcome)
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def billing_receipts_view(request):
+    """GET /api/v1/panel/billing/receipts/ — superadmin list of ALL UZS receipts.
+
+    Returns receipts newest-first with optional ``status`` (pending/approved/rejected)
+    and ``q`` (user email/name or reference code) filters. Serialized with
+    ``PaymentReceiptSerializer`` which exposes the authenticated private-media
+    receipt image URL (never a bare /media/ URL).
+    """
+    from apps.payments.access import is_superadmin
+
+    if not is_superadmin(request.user):
+        return Response(
+            {"detail": "Faqat superadmin to'lov cheklarini ko'ra oladi."},
+            status=403,
+        )
+
+    qs = (
+        PaymentReceipt.objects.select_related("user")
+        .order_by("-created_at")
+    )
+    status_filter = request.query_params.get("status")
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+    query = request.query_params.get("q")
+    if query:
+        qs = qs.filter(
+            Q(user__email__icontains=query)
+            | Q(user__first_name__icontains=query)
+            | Q(user__last_name__icontains=query)
+            | Q(reference_code__icontains=query)
+        )
+
+    page = int(request.query_params.get("page") or "1")
+    page_size = int(request.query_params.get("page_size") or "50")
+    page = max(1, page)
+    page_size = max(1, min(page_size, 200))
+    start = (page - 1) * page_size
+    end = start + page_size
+    total = qs.count()
+    results = PaymentReceiptSerializer(qs[start:end], many=True).data
+
+    return Response(
+        {
+            "results": results,
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": max(1, (total + page_size - 1) // page_size),
+        }
+    )
 
 
 @api_view(["GET"])

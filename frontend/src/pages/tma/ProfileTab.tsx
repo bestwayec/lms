@@ -4,6 +4,7 @@ import { useLang } from '../../i18n/LangContext';
 import type { StudentInsightsResponse } from '../../lib/api';
 import { TmaApi } from './api';
 import type { TmaProfile } from './api';
+import UZSPaymentTabs from '../../components/UZSPaymentTabs';
 
 export default function ProfileTab({ profile }: { profile: TmaProfile | null }) {
   const { lang, setLang, t } = useLang();
@@ -226,6 +227,14 @@ export default function ProfileTab({ profile }: { profile: TmaProfile | null }) 
           )}
         </div>
       )}
+
+      {/* UZS Checkout: manual cheque + voucher redemption */}
+      <div className="tma-card" style={{ marginBottom: 16, padding: 16 }}>
+        <p className="tma-sub" style={{ fontWeight: 700, color: 'var(--tma-ink)', marginBottom: 12 }}>
+          💳 {t('bl_tab_receipts')}
+        </p>
+        <UZSPaymentTabs compact={true} />
+      </div>
 
       {/* Privacy & Optional Gamification Preferences */}
       <div className="tma-card" style={{ marginBottom: 16 }}>
