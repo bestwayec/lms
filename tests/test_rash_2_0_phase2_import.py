@@ -41,6 +41,13 @@ from apps.tests.universal_import import (
 User = get_user_model()
 JOBS_URL = "/api/v1/tests/conversion-jobs/"
 
+# Real Tesseract is required only for the local-OCR tests; skip them when the
+# binary is not installed (e.g. local dev without Docker) while CI runs them.
+HAS_TESSERACT = ocr.get_provider("tesseract").is_available()
+skip_without_tesseract = pytest.mark.skipif(
+    not HAS_TESSERACT, reason="tesseract-ocr binary is not installed"
+)
+
 
 def _make_docx(xml_body: str) -> bytes:
     doc_xml = (
@@ -164,6 +171,7 @@ def test_quick_mode_deterministic_under_100ms_and_never_invents_keys():
 # ---------------------------------------------------------------------------
 
 
+@skip_without_tesseract
 def test_local_ocr_mode_real_tesseract_on_rendered_png(settings):
     settings.CONVERTER_OCR_PROVIDER = "tesseract"
     png = _render_exam_png([
@@ -213,6 +221,7 @@ def test_vision_provider_rejects_length_truncation_and_strips_fences(settings):
         ocr.validate_image_bytes(b"GIF89a" + b"\x00" * 40)
 
 
+@skip_without_tesseract
 def test_auto_mode_vision_failure_falls_back_to_local_tesseract(settings):
     settings.CONVERTER_OCR_PROVIDER = "openrouter_vision"
     settings.OPENROUTER_API_KEY = "sk-or-test-key"
