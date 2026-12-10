@@ -2582,6 +2582,15 @@ export const PaymentsApi = {
       body: fd,
     });
   },
+  redeemVoucher: (code: string) => {
+    return api<{ success: boolean; detail: string; plan?: string; expires_at?: string }>(
+      '/api/v1/payments/vouchers/redeem/',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      },
+    );
+  },
   myReceipts: () => api<{ results: PaymentReceiptItem[] }>('/api/v1/payments/my-receipts/'),
   verifyReceipt: (plan: 'starter' | 'pro' | 'premium', file: File) => {
     const fd = new FormData();
