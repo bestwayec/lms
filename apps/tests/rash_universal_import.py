@@ -804,8 +804,12 @@ def _reconcile_key_map(
             else:
                 expected.add(str(num))
     matched = sorted(expected & set(key_map), key=_rash_label_sort_key)
-    orphan = sorted(set(key_map) - expected - conflict_set, key=_rash_label_sort_key)
-    unmatched = sorted(expected - set(key_map) - conflict_set, key=_rash_label_sort_key)
+    # Conflicting labels are surfaced via ``conflicts`` but are NOT hidden from
+    # the orphan/missing lists: a conflicting key that has no matching question
+    # is still an orphan, and an expected field with no usable key is still
+    # missing (v5.10.0 reconciliation contract).
+    orphan = sorted(set(key_map) - expected, key=_rash_label_sort_key)
+    unmatched = sorted(expected - set(key_map), key=_rash_label_sort_key)
     return {
         "provided": True,
         "total_keys_in_file": len(key_map),
