@@ -283,7 +283,7 @@
 .rc-head p { margin: 0; max-width: 62ch; }
 .rc-types { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
 .rc-types button {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; white-space: nowrap;
   border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface);
   color: var(--text-secondary); font: inherit; font-size: 0.86rem; font-weight: 650; cursor: pointer;
 }
@@ -336,7 +336,7 @@
 .uzc-head p { margin: 0; max-width: 62ch; }
 .uzc-eyebrow { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-primary); }
 .uzc-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.uzc-tools .btn { min-height: 40px; }
+.uzc-tools .btn { min-height: 44px; }
 .uzc-subjects .btn { min-height: 44px; }
 .uzc-subjects .btn[aria-current="page"] { color: var(--brand-primary); border-color: currentColor; }
 .uzc-tracks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
@@ -344,7 +344,7 @@
 .uzc-track header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .uzc-track h2 { margin: 0; font-size: 1.05rem; }
 .uzc-track p { margin: 0; }
-.uzc-track > .btn { justify-self: start; min-height: 40px; }
+.uzc-track > .btn { justify-self: start; min-height: 44px; }
 .uzc-tests { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uzc-tests li { display: grid; gap: 1px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
 .uzc-tests li:last-child { border-bottom: 0; }
@@ -358,7 +358,7 @@
 /* Classroom Telegram tab */
 .tg-panel { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); display: grid; gap: 10px; }
 .tg-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.tg-panel__actions .btn { min-height: 40px; }
+.tg-panel__actions .btn { min-height: 44px; }
 .tg-panel__link { background: var(--telegram-solid); color: #fff; border: 0; text-decoration: none; }
 .tg-panel__hints { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--text-secondary); }
 .tg-panel__copy { background: none; border: 0; padding: 4px 0; min-height: 32px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -411,7 +411,7 @@
 .tg-check { display: grid; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 10px; }
 .tg-check__head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tg-check__head h3 { margin: 0; margin-right: auto; }
-.tg-check__head .btn { min-height: 40px; }
+.tg-check__head .btn { min-height: 44px; }
 .tg-check__facts { margin: 0; }
 .tg-check__steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .studio-print { display: inline-flex; flex-wrap: wrap; gap: 6px; }
