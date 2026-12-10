@@ -424,3 +424,31 @@ def test_voucher_list_rbac(student, superadmin, pro_plan):
     resp = _client(superadmin).get(reverse("webapi:payments-vouchers-list"))
     assert resp.status_code == 200
     assert "code_hash" not in str(resp.json())
+
+
+# --- Panel billing receipts RBAC -------------------------------------------
+def test_panel_receipts_rbac(student, platform_admin, superadmin, pro_plan):
+    # Create a receipt so superadmin has something to list
+    order = ManualReceiptProvider.create_order(student, "pro")
+    ManualReceiptProvider.attach_cheque(order, _jpeg(), "hash-rbac-1")
+
+    # Anonymous: 401
+    assert APIClient().get(reverse("webapi:panel-billing-receipts")).status_code == 401
+
+    # Student: 403
+    assert _client(student).get(reverse("webapi:panel-billing-receipts")).status_code == 403
+
+    # Platform admin (non-superadmin): 403
+    assert _client(platform_admin).get(reverse("webapi:panel-billing-receipts")).status_code == 403
+
+    # Superadmin: 200 with user_name, user_email, private receipt_image_url
+    resp = _client(superadmin).get(reverse("webapi:panel-billing-receipts"))
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] >= 1
+    receipt = data["results"][0]
+    assert "user_name" in receipt
+    assert "user_email" in receipt
+    assert receipt["user_email"] == student.email
+    assert "/api/v1/files/payment-receipts/" in receipt["receipt_image_url"]
+    assert "/media/" not in receipt["receipt_image_url"]
