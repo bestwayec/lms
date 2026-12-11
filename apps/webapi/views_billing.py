@@ -38,6 +38,7 @@ from apps.payments.entitlements import (
 from apps.payments.models import (
     PaymentHistory,
     PaymentReceipt,
+    PromoVoucher,
     SubscriptionPlan,
     SubscriptionUsage,
 )
@@ -45,6 +46,7 @@ from apps.payments.models import (
 from .serializers import (
     PaymentHistorySerializer,
     PaymentReceiptSerializer,
+    PromoVoucherSerializer,
     SubscriptionPlanSerializer,
     UserSubscriptionSerializer,
 )
@@ -233,6 +235,20 @@ def payment_receipt_upload_view(request):
     if not quote:
         return Response({"code": "plan_unavailable", "detail": "Tarif savdoda mavjud emas."}, status=400)
     amount = quote.price_monthly
+    # A pre-created manual order (POST /payments/orders/) carries the
+    # disambiguation amount + reference code to transfer; reuse it so the
+    # uploaded cheque is tied to that exact order.
+    order = None
+    receipt_id = request.data.get("receipt_id") or request.data.get("order_id")
+    if receipt_id:
+        order = PaymentReceipt.objects.filter(
+            pk=receipt_id, user=request.user, status=PaymentReceipt.Status.PENDING
+        ).first()
+        if order is None:
+            return Response({"detail": "Buyurtma topilmadi yoki allaqachon ko'rib chiqilgan."}, status=404)
+        if order.plan != plan:
+            return Response({"detail": "Buyurtma tarifi tanlangan tarifga mos kelmaydi."}, status=400)
+        amount = order.amount
     amount_val = request.data.get("amount")
     if amount_val is not None:
         try:
@@ -259,15 +275,22 @@ def payment_receipt_upload_view(request):
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
 
-    receipt = PaymentReceipt.objects.create(
-        user=request.user,
-        plan=plan,
-        amount=amount,
-        receipt_image=receipt_image,
-        image_hash=image_hash,
-        source=PaymentReceipt.Source.WEB,
-        status=PaymentReceipt.Status.PENDING,
-    )
+    if order is not None:
+        from apps.payments.manual import ManualReceiptProvider
+
+        ManualReceiptProvider.attach_cheque(order, receipt_image, image_hash)
+        receipt = order
+    else:
+        receipt = PaymentReceipt.objects.create(
+            user=request.user,
+            plan=plan,
+            amount=amount,
+            expected_amount=quote.price_monthly,
+            receipt_image=receipt_image,
+            image_hash=image_hash,
+            source=PaymentReceipt.Source.WEB,
+            status=PaymentReceipt.Status.PENDING,
+        )
 
     # No access is granted here: an uploaded image proves nothing until an
     # administrator approves the receipt (approve_receipt → grant_subscription).
@@ -320,11 +343,13 @@ def receipt_review_view(request, receipt_id: int):
     action = str(request.data.get("action", "")).strip().lower()
     note = str(request.data.get("note", "") or request.data.get("admin_notes", "")).strip()
 
-    from apps.payments.services import approve_payment_receipt, reject_payment_receipt
+    from apps.payments.manual import ManualReceiptProvider
 
     if action == "approve":
         try:
-            subscription = approve_payment_receipt(receipt, admin_user=user)
+            subscription = ManualReceiptProvider.approve(receipt_id, admin_user=user)
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(
@@ -338,7 +363,16 @@ def receipt_review_view(request, receipt_id: int):
             status=status.HTTP_200_OK,
         )
     elif action == "reject":
-        reject_payment_receipt(receipt, note=note or "Admin tomonidan rad etildi", admin_user=user)
+        try:
+            ManualReceiptProvider.reject(
+                receipt_id,
+                admin_user=user,
+                note=note or "Admin tomonidan rad etildi",
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(
             {
                 "success": True,
@@ -395,3 +429,168 @@ def verify_receipt_view(request):
         return Response(result, status=status.HTTP_400_BAD_REQUEST)
 
     return Response(result, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------------------
+# Manual UZS orders + promo vouchers
+# ---------------------------------------------------------------------------
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def manual_order_create_view(request):
+    """POST /api/v1/payments/orders/ — create a pending UZS order.
+
+    Returns the exact disambiguation amount + ``GR-XXXX`` reference code the
+    student must use for the transfer, plus the configured card details.
+    """
+    from apps.payments.card import get_payment_card
+    from apps.payments.manual import ManualReceiptProvider
+
+    plan_code = str(request.data.get("plan") or request.data.get("tariff") or "").strip()
+    try:
+        order = ManualReceiptProvider.create_order(request.user, plan_code)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    card = get_payment_card()
+    return Response(
+        {
+            "id": order.pk,
+            "receipt_id": order.pk,
+            "plan": order.plan,
+            "amount": str(order.amount),
+            "amount_uzs": int(order.amount),
+            "expected_amount": str(order.expected_amount) if order.expected_amount else None,
+            "reference_code": order.reference_code,
+            "reference": order.reference_code,
+            "status": order.status,
+            "card_number": card.number if card else "",
+            "card_holder": card.holder if card else "",
+            "card_bank": card.bank if card else "",
+            "created_at": order.created_at.isoformat() if order.created_at else None,
+        },
+        status=201,
+    )
+
+
+@api_view(["POST"])
+# Privileged superadmin mutation: cookie sessions MUST carry a CSRF token
+# (the SPA sends X-CSRFToken); Bearer/JWT clients are unaffected.
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def voucher_generate_view(request):
+    """POST /api/v1/payments/vouchers/generate/ — superadmin-only batch."""
+    from apps.payments.access import is_superadmin
+    from apps.payments.manual import PromoVoucherProvider
+
+    if not is_superadmin(request.user):
+        return Response({"detail": "Faqat superadmin vaucher yarat oladi."}, status=403)
+    plan_type = str(request.data.get("plan") or request.data.get("plan_type") or "").strip().lower()
+    if plan_type == "start":
+        plan_type = "starter"
+    plan = SubscriptionPlan.objects.filter(plan_type=plan_type, is_active=True).first()
+    if plan is None:
+        return Response({"detail": "Reja topilmadi."}, status=400)
+    duration = request.data.get("duration_days")
+    try:
+        duration_days = int(duration) if duration not in (None, "") else None
+    except (TypeError, ValueError):
+        return Response({"detail": "duration_days butun son bo'lishi kerak."}, status=400)
+    expires_at = None
+    raw_expiry = request.data.get("expires_at")
+    if raw_expiry:
+        from django.utils.dateparse import parse_datetime
+        from django.utils import timezone as _tz
+
+        expires_at = parse_datetime(str(raw_expiry))
+        if expires_at is None:
+            return Response({"detail": "expires_at ISO formatda bo'lishi kerak."}, status=400)
+        if expires_at.tzinfo is None:
+            expires_at = _tz.make_aware(expires_at)
+    try:
+        batch_id, codes = PromoVoucherProvider.generate_batch(
+            actor=request.user,
+            plan=plan,
+            count=request.data.get("count", 1),
+            duration_days=duration_days,
+            expires_at=expires_at,
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    return Response(
+        {"batch_id": batch_id, "count": len(codes), "codes": codes, "plan": plan.plan_type},
+        status=201,
+    )
+
+
+@csrf_exempt
+@api_view(["GET"])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def voucher_list_view(request):
+    """GET /api/v1/payments/vouchers/ — superadmin-only listing (no plain codes)."""
+    from apps.payments.access import is_superadmin
+
+    if not is_superadmin(request.user):
+        return Response({"detail": "Faqat superadmin vaucherlarni ko'ra oladi."}, status=403)
+    qs = PromoVoucher.objects.select_related("plan", "redeemed_by").order_by("-created_at")
+    batch_id = request.query_params.get("batch_id")
+    if batch_id:
+        qs = qs.filter(batch_id=batch_id)
+    status_filter = request.query_params.get("status")
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+    return Response({"results": PromoVoucherSerializer(qs[:200], many=True).data})
+
+
+@api_view(["POST"])
+# Privileged superadmin mutation: cookie sessions MUST carry a CSRF token
+# (the SPA sends X-CSRFToken); Bearer/JWT clients are unaffected.
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def voucher_revoke_view(request):
+    """POST /api/v1/payments/vouchers/revoke/ — superadmin-only revocation."""
+    from apps.payments.access import is_superadmin
+    from apps.payments.manual import PromoVoucherProvider
+
+    if not is_superadmin(request.user):
+        return Response({"detail": "Faqat superadmin vaucherni bekor qila oladi."}, status=403)
+    try:
+        voucher = PromoVoucherProvider.revoke(
+            str(request.data.get("code") or ""), actor=request.user
+        )
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    return Response(PromoVoucherSerializer(voucher).data)
+
+
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def voucher_redeem_view(request):
+    """POST /api/v1/payments/vouchers/redeem/ — redeem one single-use code."""
+    from apps.payments.manual import PromoVoucherProvider
+
+    code = str(
+        request.data.get("code") or request.data.get("voucher_code") or ""
+    )
+    try:
+        subscription = PromoVoucherProvider.redeem(request.user, code)
+    except PermissionError as exc:
+        return Response({"detail": str(exc)}, status=403)
+    except ValueError as exc:
+        return Response({"detail": str(exc)}, status=400)
+    return Response(
+        {
+            "success": True,
+            "detail": "Vaucher ishlatildi, tarif faollashtirildi.",
+            "plan": subscription.plan.plan_type if subscription.plan else None,
+            "expires_at": subscription.expires_at.isoformat() if subscription.expires_at else None,
+            "subscription": UserSubscriptionSerializer(subscription).data,
+        }
+    )

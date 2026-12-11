@@ -413,6 +413,7 @@ urlpatterns = [
     path("panel/billing/plans/<int:plan_id>/", views_panel.billing_plan_detail_view, name="panel-billing-plan-detail"),
     path("panel/billing/payments/", views_panel.billing_payments_view, name="panel-billing-payments"),
     path("panel/billing/payments/<int:payment_id>/refund/", views_panel.billing_refund_view, name="panel-billing-refund"),
+    path("panel/billing/receipts/", views_panel.billing_receipts_view, name="panel-billing-receipts"),
     path("panel/attempts/<int:attempt_id>/", views_panel.attempt_admin_view, name="panel-attempt-admin"),
     path(
         "panel/tests/<int:test_id>/questions/<int:question_id>/correct-key/",
@@ -591,6 +592,41 @@ urlpatterns = [
         "billing/my-receipts/",
         views_billing.my_payment_receipts_view,
         name="billing-my-receipts",
+    ),
+    path(
+        "payments/orders/",
+        views_billing.manual_order_create_view,
+        name="payments-orders",
+    ),
+    path(
+        "billing/orders/",
+        views_billing.manual_order_create_view,
+        name="billing-orders",
+    ),
+    path(
+        "payments/vouchers/generate/",
+        views_billing.voucher_generate_view,
+        name="payments-vouchers-generate",
+    ),
+    path(
+        "payments/vouchers/",
+        views_billing.voucher_list_view,
+        name="payments-vouchers-list",
+    ),
+    path(
+        "payments/vouchers/revoke/",
+        views_billing.voucher_revoke_view,
+        name="payments-vouchers-revoke",
+    ),
+    path(
+        "payments/vouchers/redeem/",
+        views_billing.voucher_redeem_view,
+        name="payments-vouchers-redeem",
+    ),
+    path(
+        "billing/vouchers/redeem/",
+        views_billing.voucher_redeem_view,
+        name="billing-vouchers-redeem",
     ),
     # -- Google OAuth ----------------------------------------------------
     path("auth/telegram-webapp/", telegram_webapp_auth, name="auth-telegram-webapp"),
