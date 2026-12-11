@@ -41,6 +41,13 @@ from apps.tests.universal_import import (
 User = get_user_model()
 JOBS_URL = "/api/v1/tests/conversion-jobs/"
 
+# Real Tesseract is required only for the local-OCR tests; skip them when the
+# binary is not installed (e.g. local dev without Docker) while CI runs them.
+HAS_TESSERACT = ocr.get_provider("tesseract").is_available()
+skip_without_tesseract = pytest.mark.skipif(
+    not HAS_TESSERACT, reason="tesseract-ocr binary is not installed"
+)
+
 
 def _make_docx(xml_body: str) -> bytes:
     doc_xml = (
@@ -74,17 +81,42 @@ def _make_text_pdf(pages: list[list[tuple[int, int, str]]]) -> bytes:
     return buf.getvalue()
 
 
+def _load_crisp_font(size_px: int) -> ImageFont.FreeTypeFont:
+    """Load a crisp, scalable TrueType font at the requested size.
+
+    Tries common system font locations so the rendered PNG is legible to
+    real Tesseract on any CI image (DejaVu, Liberation, FreeSans). Falls back
+    to PIL's default bitmap font only as a last resort, but the callers
+    prefer a scalable font so OCR characters are not misread.
+    """
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size_px)
+        except OSError:
+            continue
+    # Last resort: scalable font unavailable. The tiny default bitmap font
+    # is unreliable for real Tesseract, so we still return it but callers
+    # should not depend on it in CI where a system font is expected.
+    return ImageFont.load_default()
+
+
 def _render_exam_png(lines: list[str]) -> bytes:
-    img = Image.new("RGB", (900, 320), color=(255, 255, 255))
+    img = Image.new("RGB", (1100, 420), color=(255, 255, 255))
     draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 24)
-    except OSError:
-        font = ImageFont.load_default()
-    y = 24
+    font = _load_crisp_font(28)
+    pad_x, pad_y = 40, 36
+    line_gap = 46
+    y = pad_y
     for line in lines:
-        draw.text((24, y), line, fill=(0, 0, 0), font=font)
-        y += 38
+        draw.text((pad_x, y), line, fill=(0, 0, 0), font=font)
+        y += line_gap
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -164,6 +196,7 @@ def test_quick_mode_deterministic_under_100ms_and_never_invents_keys():
 # ---------------------------------------------------------------------------
 
 
+@skip_without_tesseract
 def test_local_ocr_mode_real_tesseract_on_rendered_png(settings):
     settings.CONVERTER_OCR_PROVIDER = "tesseract"
     png = _render_exam_png([
@@ -213,6 +246,7 @@ def test_vision_provider_rejects_length_truncation_and_strips_fences(settings):
         ocr.validate_image_bytes(b"GIF89a" + b"\x00" * 40)
 
 
+@skip_without_tesseract
 def test_auto_mode_vision_failure_falls_back_to_local_tesseract(settings):
     settings.CONVERTER_OCR_PROVIDER = "openrouter_vision"
     settings.OPENROUTER_API_KEY = "sk-or-test-key"
