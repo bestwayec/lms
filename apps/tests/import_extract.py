@@ -43,6 +43,10 @@ EXT_KIND = {
     "docx": "docx",
     "pdf": "pdf",
     "json": "json",
+    "png": "image",
+    "jpg": "image",
+    "jpeg": "image",
+    "webp": "image",
 }
 
 W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -118,6 +122,10 @@ def sniff(data: bytes, filename: str = "", *, max_bytes: int = MAX_UPLOAD_BYTES)
         raise ImportError_("file_too_large", limit_mb=max_bytes // (1024 * 1024))
     if data.startswith(b"%PDF-"):
         kind = "pdf"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff") or (
+        len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    ):
+        kind = "image"
     elif data.startswith(b"PK\x03\x04"):
         kind = _zip_kind(data)
     elif data.startswith((b"\xd0\xcf\x11\xe0",)):  # legacy .doc / .xls (OLE2)
@@ -574,6 +582,8 @@ def extract(data: bytes, filename: str = "", **options) -> Extracted:
     kind = sniff(data, filename, **options)
     if kind == "pdf":
         return extract_pdf(data, scan_pages=scan_pages, force_scan=force_scan, layout=layout)
+    if kind == "image":
+        return Extracted(kind="image")
     if kind == "docx":
         return extract_docx(data)
     if kind == "xlsx":

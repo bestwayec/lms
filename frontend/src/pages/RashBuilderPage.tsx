@@ -722,6 +722,7 @@ export default function RashBuilderPage() {
   };
 
   const jsonManifestInputRef = useRef<HTMLInputElement | null>(null);
+  const [importParsing, setImportParsing] = useState(false);
 
   const applyImportedRashManifest = useCallback(
     (imported: RashManifest) => {
@@ -805,6 +806,7 @@ export default function RashBuilderPage() {
 
   const handleImportPreview = async () => {
     setBusy(true);
+    setImportParsing(true);
     setError('');
     try {
       const fd = new FormData();
@@ -820,6 +822,7 @@ export default function RashBuilderPage() {
       setError(e instanceof Error ? e.message : t('error'));
     } finally {
       setBusy(false);
+      setImportParsing(false);
     }
   };
 
@@ -1351,8 +1354,8 @@ export default function RashBuilderPage() {
                 </p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                   <label className="studio-field">
-                    <span>{t('rash_import_source_file', 'Asosiy fayl (.json, .pdf, .docx, .txt)')}</span>
-                    <input type="file" accept=".json,.pdf,.docx,.txt" onChange={(e) => setImportFile(e.target.files?.[0] ?? null)} />
+                    <span>{t('rash_import_source_file', 'Asosiy fayl (.json, .pdf, .docx, .txt, .png, .jpg)')}</span>
+                    <input type="file" accept=".json,.pdf,.docx,.txt,.png,.jpg,.jpeg,.webp" onChange={(e) => setImportFile(e.target.files?.[0] ?? null)} />
                   </label>
                   <label className="studio-field">
                     <span>{t('rash_import_key_file', 'Alohida javob kaliti (ixtiyoriy: .txt, .csv, .json)')}</span>
@@ -1371,6 +1374,11 @@ export default function RashBuilderPage() {
                   <textarea rows={4} value={importText} onChange={(e) => setImportText(e.target.value)} style={{ width: '100%' }} />
                 </label>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  {importParsing && (
+                    <p className="studio-alert" role="status" aria-live="polite">
+                      {t('rash_import_parsing', 'PDF / OCR tahlil qilinmoqda...')}
+                    </p>
+                  )}
                   {importFile?.name.toLowerCase().endsWith('.json') && (
                     <button
                       type="button"
@@ -1409,7 +1417,7 @@ export default function RashBuilderPage() {
                 <section className="st-card" style={{ padding: 16 }}>
                   <h3 style={{ marginTop: 0 }}>
                     {t('rash_import_preview_heading', 'Import tahlili')}: {importPreview.source_format} ·{' '}
-                    {importPreview.validation.summary.questions} / 44
+                      {importPreview.validation.summary.questions} / 44 · {t('rash_key_slots', 'Kalit maydonlari')}: {(importPreview.validation.summary.objective_fields ?? 0)} / 49
                   </h3>
                   {importPreview.ocr_status === 'ocr_extracted' && (
                     <p className="studio-alert" role="status">
@@ -1423,7 +1431,7 @@ export default function RashBuilderPage() {
                   {importPreview.key_reconciliation && importPreview.key_reconciliation.total_keys_supplied > 0 && (
                     <p className="small" style={{ marginTop: 6 }}>
                       <strong>{t('rash_key_reconciliation', 'Kalit mosligi')}:</strong>{' '}
-                      {importPreview.key_reconciliation.matched}/{importPreview.key_reconciliation.total_keys_supplied}
+                      {importPreview.key_reconciliation.matched}/{importPreview.key_reconciliation.total_keys_supplied} ({importPreview.validation.summary.objective_fields} / 49)
                       {importPreview.key_reconciliation.unmatched_keys.length > 0 &&
                         ` · ${t('rash_unmatched_keys', 'Mos kelmagan')}: ${importPreview.key_reconciliation.unmatched_keys.join(', ')}`}
                       {importPreview.key_reconciliation.missing_keys.length > 0 &&
