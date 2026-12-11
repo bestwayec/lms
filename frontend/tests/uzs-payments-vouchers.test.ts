@@ -64,10 +64,11 @@ test('translations contain no telegram stars / XTR / crypto payment remnants in 
       assert.ok(!banned.test(value), `banned payment reference in ${lang}.${key}: ${value}`);
     }
   }
-  // the legacy key names remain for backwards-compat, but their labels must not offer Stars
-  assert.equal(T['uz']['sub_pm_stars'], "Karta o'tkazmasi (UZS)");
-  assert.equal(T['ru']['sub_pm_stars'], 'Перевод на карту (UZS)');
-  assert.equal(T['en']['sub_pm_stars'], 'Card transfer (UZS)');
+  // the unused legacy Stars key names are removed entirely
+  for (const lang of LANGS) {
+    assert.equal(T[lang]['sub_pm_stars'], undefined);
+    assert.equal(T[lang]['lp2_pricing_stars'], undefined);
+  }
 });
 
 test('GRANDEC voucher code format (XXXX-XXXX, single-use, one-time)', () => {

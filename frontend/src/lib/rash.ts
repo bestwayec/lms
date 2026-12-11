@@ -569,10 +569,13 @@ export const RashApi = {
       ocr_status?: 'not_needed' | 'ocr_extracted' | 'ocr_unavailable';
       ocr_provider?: string;
       key_reconciliation?: {
+        provided?: boolean;
         total_keys_supplied: number;
         matched: number;
         unmatched_keys: string[];
         missing_keys: string[];
+        expected_fields?: number;
+        embedded_keys?: boolean;
       };
       inspector?: ValidationInspectorReport;
       pages_preview: { page: number; chars: number; excerpt: string }[];
