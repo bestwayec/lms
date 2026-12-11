@@ -473,9 +473,10 @@ def manual_order_create_view(request):
     )
 
 
-@csrf_exempt
 @api_view(["POST"])
-@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
+# Privileged superadmin mutation: cookie sessions MUST carry a CSRF token
+# (the SPA sends X-CSRFToken); Bearer/JWT clients are unaffected.
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def voucher_generate_view(request):
     """POST /api/v1/payments/vouchers/generate/ — superadmin-only batch."""
@@ -544,9 +545,10 @@ def voucher_list_view(request):
     return Response({"results": PromoVoucherSerializer(qs[:200], many=True).data})
 
 
-@csrf_exempt
 @api_view(["POST"])
-@authentication_classes([SessionJWTAuthentication, CsrfExemptSessionAuthentication])
+# Privileged superadmin mutation: cookie sessions MUST carry a CSRF token
+# (the SPA sends X-CSRFToken); Bearer/JWT clients are unaffected.
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def voucher_revoke_view(request):
     """POST /api/v1/payments/vouchers/revoke/ — superadmin-only revocation."""

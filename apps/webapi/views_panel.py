@@ -1059,10 +1059,12 @@ def billing_receipts_view(request):
         PaymentReceipt.objects.select_related("user")
         .order_by("-created_at")
     )
-    status_filter = request.query_params.get("status")
+    status_filter = (request.query_params.get("status") or "").strip().lower()
     if status_filter:
+        if status_filter not in PaymentReceipt.Status.values:
+            return Response({"detail": "Noma'lum holat filtri."}, status=400)
         qs = qs.filter(status=status_filter)
-    query = request.query_params.get("q")
+    query = (request.query_params.get("q") or "").strip()
     if query:
         qs = qs.filter(
             Q(user__email__icontains=query)
@@ -1071,10 +1073,14 @@ def billing_receipts_view(request):
             | Q(reference_code__icontains=query)
         )
 
-    page = int(request.query_params.get("page") or "1")
-    page_size = int(request.query_params.get("page_size") or "50")
-    page = max(1, page)
-    page_size = max(1, min(page_size, 200))
+    def _int_param(name: str, default: int) -> int:
+        try:
+            return int(request.query_params.get(name) or default)
+        except (TypeError, ValueError):
+            return default
+
+    page = max(1, _int_param("page", 1))
+    page_size = max(1, min(_int_param("page_size", 50), 200))
     start = (page - 1) * page_size
     end = start + page_size
     total = qs.count()

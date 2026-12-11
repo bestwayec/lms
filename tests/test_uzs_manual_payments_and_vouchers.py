@@ -424,3 +424,122 @@ def test_voucher_list_rbac(student, superadmin, pro_plan):
     resp = _client(superadmin).get(reverse("webapi:payments-vouchers-list"))
     assert resp.status_code == 200
     assert "code_hash" not in str(resp.json())
+
+
+# --- Superadmin receipts list: GET /api/v1/panel/billing/receipts/ ---------
+RECEIPTS_URL = "/api/v1/panel/billing/receipts/"
+
+
+@pytest.fixture
+def teacher(db):
+    return User.objects.create_user(
+        email="uzs-teacher@example.test", password="StrongPass123!", role="teacher"
+    )
+
+
+def test_panel_receipts_rbac(student, teacher, platform_admin, superadmin, pro_plan):
+    assert _upload(_client(student)).status_code == 201
+
+    assert APIClient().get(RECEIPTS_URL).status_code in (401, 403)
+    assert _client(student).get(RECEIPTS_URL).status_code == 403
+    assert _client(teacher).get(RECEIPTS_URL).status_code == 403
+    # A plain platform admin may review receipts elsewhere, but the global
+    # receipts ledger is superadmin-only.
+    assert _client(platform_admin).get(RECEIPTS_URL).status_code == 403
+    assert _client(superadmin).get(RECEIPTS_URL).status_code == 200
+
+
+def test_panel_receipts_serializer_output(student, other_student, superadmin, pro_plan):
+    first = _upload(_client(student)).json()
+    _upload(_client(other_student), receipt_image=_jpeg("blue", "other.jpg"))
+
+    resp = _client(superadmin).get(RECEIPTS_URL)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2 and body["page"] == 1 and body["total_pages"] == 1
+    assert len(body["results"]) == 2
+
+    row = next(r for r in body["results"] if r["id"] == first["id"])
+    for key in (
+        "user_email",
+        "user_name",
+        "plan",
+        "amount",
+        "expected_amount",
+        "reference_code",
+        "status",
+        "receipt_image_url",
+        "created_at",
+    ):
+        assert key in row, key
+    assert row["user_email"] == student.email
+    assert row["status"] == PaymentReceipt.Status.PENDING
+    # Direct uploads (no prior order) carry no GR- reference; orders do.
+    assert row["reference_code"] == "" or REF_RE.match(row["reference_code"])
+    # Private media: only the authenticated download path, never /media/.
+    expected_path = reverse("webapi:private-file-payment-receipt", args=[first["id"]])
+    assert row["receipt_image_url"] == expected_path
+    assert row["receipt_image"] == expected_path
+    assert "/media/" not in str(body)
+    # Newest first.
+    assert body["results"][0]["id"] != first["id"]
+
+
+def test_panel_receipts_filters_and_paging(student, other_student, superadmin, pro_plan):
+    _upload(_client(student))
+    _upload(_client(other_student), receipt_image=_jpeg("blue", "other.jpg"))
+    admin = _client(superadmin)
+
+    by_email = admin.get(RECEIPTS_URL, {"q": "uzs-other"}).json()
+    assert by_email["total"] == 1
+    assert by_email["results"][0]["user_email"] == other_student.email
+
+    assert admin.get(RECEIPTS_URL, {"status": "approved"}).json()["total"] == 0
+    assert admin.get(RECEIPTS_URL, {"status": "pending"}).json()["total"] == 2
+    assert admin.get(RECEIPTS_URL, {"status": "bogus"}).status_code == 400
+
+    paged = admin.get(RECEIPTS_URL, {"page_size": 1, "page": 2}).json()
+    assert paged["page_size"] == 1 and paged["total_pages"] == 2
+    assert len(paged["results"]) == 1
+
+    # Malformed paging params fall back to defaults instead of a 500.
+    junk = admin.get(RECEIPTS_URL, {"page": "abc", "page_size": "x"})
+    assert junk.status_code == 200
+    assert junk.json()["page"] == 1 and junk.json()["page_size"] == 50
+
+
+def test_voucher_admin_mutations_enforce_csrf_for_cookie_sessions(superadmin, pro_plan):
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(superadmin)
+    url = reverse("webapi:payments-vouchers-generate")
+
+    blocked = client.post(url, {"plan": "pro", "count": 1}, content_type="application/json")
+    assert blocked.status_code == 403
+    assert not PromoVoucher.objects.exists()
+
+    client.get("/api/v1/auth/csrf/")
+    token = client.cookies.get("csrftoken")
+    if token is None:
+        from django.middleware.csrf import _get_new_csrf_string
+
+        token_value = _get_new_csrf_string()
+        client.cookies["csrftoken"] = token_value
+    else:
+        token_value = token.value
+    allowed = client.post(
+        url,
+        {"plan": "pro", "count": 1},
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=token_value,
+    )
+    assert allowed.status_code == 201
+    assert PromoVoucher.objects.count() == 1
+
+    revoke = client.post(
+        reverse("webapi:payments-vouchers-revoke"),
+        {"code": allowed.json()["codes"][0]},
+        content_type="application/json",
+    )
+    assert revoke.status_code == 403
