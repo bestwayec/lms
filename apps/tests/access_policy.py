@@ -140,13 +140,12 @@ def test_access_payload(user, test) -> dict[str, Any]:
         for plan in plans:
             if plan.premium_test_subjects and test.subject not in plan.premium_test_subjects:
                 continue
-            if plan.price_monthly > 0 or plan.telegram_stars_price:
+            if plan.price_monthly > 0:
                 options.append({
                     "id": plan.pk,
                     "code": plan.plan_type,
                     "name": plan.name,
                     "price_uzs": plan.price_uzs,
-                    "telegram_stars_price": plan.telegram_stars_price,
                 })
     subscription = get_active_subscription(user)
     expires_at = subscription.expires_at if subscription else None

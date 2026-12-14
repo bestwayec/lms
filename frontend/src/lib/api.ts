@@ -2472,8 +2472,6 @@ export interface BillingPlan {
   price_uzs?: number;
   display_order?: number;
   duration_days?: number;
-  /** Whole Stars charged inside Telegram; null = not sold through Telegram. */
-  telegram_stars_price?: number | null;
   image_essay_weekly_limit?: number | null;
   text_essay_weekly_limit?: number | null;
   text_essay_cooldown_hours?: number | null;
@@ -2522,11 +2520,15 @@ export interface PaymentReceiptItem {
   id: number;
   plan: 'starter' | 'pro' | 'premium';
   amount: number | string;
+  expected_amount?: number | string | null;
+  reference_code: string;
   receipt_image: string;
   receipt_image_url: string;
   status: 'pending' | 'approved' | 'rejected';
   source: 'web' | 'bot';
   admin_note: string | null;
+  user_name: string;
+  user_email: string;
   created_at: string;
   updated_at: string;
 }
@@ -2570,6 +2572,39 @@ export const BillingApi = {
     );
   },
   myReceipts: () => api<{ results: PaymentReceiptItem[] }>('/api/v1/billing/my-receipts/'),
+  panelReceipts: (params?: { status?: string; q?: string; page?: number; page_size?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set('status', params.status);
+    if (params?.q) sp.set('q', params.q);
+    if (params?.page) sp.set('page', String(params.page));
+    if (params?.page_size) sp.set('page_size', String(params.page_size));
+    return api<{ results: PaymentReceiptItem[]; page: number; page_size: number; total: number; total_pages: number }>(
+      `/api/v1/panel/billing/receipts/?${sp.toString()}`
+    );
+  },
+  voucherGenerate: (body: { plan: string; count?: number; duration_days?: number; expires_at?: string }) => {
+    return api<{ batch_id: string; count: number; codes: string[]; plan: string }>(
+      '/api/v1/payments/vouchers/generate/',
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+  voucherList: (params?: { status?: string; batch_id?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set('status', params.status);
+    if (params?.batch_id) sp.set('batch_id', params.batch_id);
+    return api<{ results: Array<{
+      id: number; code_suffix: string; plan_code: string; duration_days: number | null;
+      batch_id: string; status: string; expires_at: string | null;
+      redeemed_by: number | null; redeemed_by_email: string; redeemed_at: string | null;
+      created_at: string;
+    }>}>(`/api/v1/payments/vouchers/?${sp.toString()}`);
+  },
+  voucherRevoke: (code: string) => {
+    return api<{ success: boolean; detail: string }>(
+      '/api/v1/payments/vouchers/revoke/',
+      { method: 'POST', body: JSON.stringify({ code }) }
+    );
+  },
 };
 
 export const PaymentsApi = {
@@ -2583,6 +2618,15 @@ export const PaymentsApi = {
       method: 'POST',
       body: fd,
     });
+  },
+  redeemVoucher: (code: string) => {
+    return api<{ success: boolean; detail: string; plan?: string; expires_at?: string }>(
+      '/api/v1/payments/vouchers/redeem/',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      },
+    );
   },
   myReceipts: () => api<{ results: PaymentReceiptItem[] }>('/api/v1/payments/my-receipts/'),
   verifyReceipt: (plan: 'starter' | 'pro' | 'premium', file: File) => {

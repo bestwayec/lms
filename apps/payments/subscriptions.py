@@ -4,8 +4,9 @@ Every activation path funnels through :func:`grant_subscription`, and only
 these kinds are accepted (anything else raises :class:`SubscriptionGrantDenied`):
 
 - ``approved_payment`` — a card receipt / payment request approved by an admin;
-- ``provider_payment`` — a verified payment provider callback (Telegram Stars);
-- ``admin`` — a platform administrator's manual grant;
+- ``provider_payment`` — a verified payment provider callback (kept for the
+  audit trail; Telegram Stars checkout is disabled and no caller uses it);
+- ``admin`` — a platform administrator's manual grant (incl. voucher redemption);
 - ``teacher_quota`` — a teacher spending one unit of their PRO/PREMIUM quota.
 
 There is no automatic, reward, trial or self-service path. Every grant writes
@@ -37,14 +38,18 @@ class SubscriptionGrantDenied(PermissionError):
 GRANT_KINDS = ("approved_payment", "provider_payment", "admin", "teacher_quota")
 
 
-def _check_grant(kind: str, actor, payment_reference: str, reason: str) -> None:
+def _check_grant(
+    kind: str, actor, payment_reference: str, reason: str, *, voucher_redemption: bool = False
+) -> None:
     from apps.accounts.access import is_platform_admin
 
     if kind not in GRANT_KINDS:
         raise SubscriptionGrantDenied(f"Unknown subscription grant kind: {kind!r}")
     if not (reason or "").strip():
         raise SubscriptionGrantDenied("A subscription grant needs a reason.")
-    if kind in ("admin", "approved_payment") and not is_platform_admin(actor):
+    if kind == "approved_payment" and not is_platform_admin(actor):
+        raise SubscriptionGrantDenied(f"{kind} grants need a platform admin actor.")
+    if kind == "admin" and not voucher_redemption and not is_platform_admin(actor):
         raise SubscriptionGrantDenied(f"{kind} grants need a platform admin actor.")
     if kind in ("approved_payment", "provider_payment") and not payment_reference:
         raise SubscriptionGrantDenied(f"{kind} grants need a payment reference.")
@@ -88,6 +93,7 @@ def grant_subscription(
     actor=None,
     reason: str = "",
     log_action: str | None = EntitlementAuditLog.Action.ACTIVATE_SUBSCRIPTION,
+    voucher_redemption: bool = False,
 ) -> UserSubscription:
     """Activate or extend *plan* for *user*. Deterministic and repeatable.
 
@@ -101,7 +107,7 @@ def grant_subscription(
     * The plan configuration and the effective entitlement are snapshotted onto
       the row, so a later plan edit cannot retroactively change what was bought.
     """
-    _check_grant(kind, actor, payment_reference, reason)
+    _check_grant(kind, actor, payment_reference, reason, voucher_redemption=voucher_redemption)
     if hours is not None:
         duration = timedelta(hours=int(hours))
     else:

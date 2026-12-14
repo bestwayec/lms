@@ -337,7 +337,7 @@ const EXPLICIT_Q_PREFIX_RE =
 const OPTION_LINE_RE = /^\s*([*+])?\s*[([ ]?([A-Ha-hА-Жа-жСс])\s*[.):\]]\s+(.+?)\s*([*])?\s*$/;
 const SUBPART_LINE_RE = /^\s*([abаб])\s*[.)\]]\s+(.+?)\s*$/;
 const RANGE_HEADER_RE =
-  /^\s*(?:topshiriqlar|savollar|топшириқлар|саволлар)?\s*[\(\[]?\d{1,3}\s*[-–—]\s*\d{1,3}[\)\]]?\s*[-–—]?\s*(?:savol|topshiriq|савол|топшириқ|va\s+javob)/i;
+  /^\s*(?:topshiriqlar|savollar|топшириқлар|саволлар)?\s*[([]?\d{1,3}\s*[-–—]\s*\d{1,3}[)\]]?\s*[-–—]?\s*(?:savol|topshiriq|савол|топшириқ|va\s+javob)/i;
 const PASSAGE_HEADER_RE =
   /^\s*(?:\d+\s*[-–.]?\s*(?:matn|матн)|(?:ilmiy(?:-ommabop)?|badiiy|adabiy)\s+matn|g['’‘ʻʼ]?azal|matn\s*\d*)\b[:.\-–—]?\s*(.*)$/i;
 

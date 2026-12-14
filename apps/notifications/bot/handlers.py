@@ -10,7 +10,8 @@ Commands:
     /essays   — Essay topics
     /essay    — Submit an essay (text or image/OCR)
     /plans    — Commercial plans (START / PRO)
-    /buy      — Purchase a plan with Telegram Stars
+    /buy      — Purchase instructions: manual UZS card transfer + cheque,
+                or a GRANDEC voucher code (Telegram Stars removed)
     /myplan   — Current subscription status
     /limits   — Remaining commercial allowances
     /paysupport — Payment support
@@ -2969,7 +2970,7 @@ async def cancel_essay_handler(
 
 
 # ---------------------------------------------------------------------------
-# Commercial plans, quotas and Telegram Stars payments
+# Commercial plans, quotas and manual UZS payments (Stars removed)
 # ---------------------------------------------------------------------------
 
 #: Interactive states for the essay flows (kept in ``context.user_data``).
@@ -3452,7 +3453,7 @@ async def plans_and_payment_handler(
 
 
 async def plans_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/plans — list purchasable plans with their Telegram Stars prices."""
+    """/plans — list purchasable plans with UZS card-transfer prices."""
     user = await _get_or_create_user_async(update)
     if not user:
         await send_reply(update, "Xatolik yuz berdi. /start ni bosing.")
@@ -3480,25 +3481,14 @@ async def plans_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         price = int(plan.price_monthly or 0)
         lines.append(f"📦 *{plan.name}* — {price:,} so'm / {plan.duration_days} kun")
         lines.append(f"   {_plan_quota_line(plan)}")
-        stars_price = plan.telegram_stars_price
-        if stars_price:
-            lines.append(f"   💫 Narx: *{stars_price} Stars*")
-            buttons.append(
-                [
-                    InlineKeyboardButton(
-                        f"💫 {plan.name} — {stars_price} Stars",
-                        callback_data=f"tg_buy_{plan.id}",
-                    )
-                ]
-            )
-        else:
+        if price > 0:
             lines.append(
-                "   💳 To'lov: Click / Payme / Stars"
-                "(https://grandec.uz/pricing)"
+                "   💳 To'lov: karta o'tkazmasi (UZS), chekni yuboring — "
+                "administrator tasdiqlaydi. Yoki GRANDEC vaucher kodini kiriting."
             )
         lines.append("")
 
-    lines.append("To'lovni *Click / Payme* yoki *Telegram Stars* orqali amalga oshirishingiz mumkin.")
+    lines.append("To'lovni karta o'tkazmasi (UZS) yoki vaucher bilan amalga oshirishingiz mumkin.")
     buttons.insert(0, [InlineKeyboardButton("💳 Click / Payme orqali to'lash", url="https://grandec.uz/pricing")])
     buttons.append([InlineKeyboardButton("📊 Limitlarim", callback_data="cb_limits")])
     buttons.append([InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")])
@@ -3511,7 +3501,7 @@ async def plans_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def buy_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/buy [start|pro|plan_id] — start a Telegram Stars purchase."""
+    """/buy [plan] — manual UZS card-transfer instructions (Stars removed)."""
     from apps.payments.models import SubscriptionPlan
 
     args = [a for a in (context.args or []) if a]
@@ -3531,73 +3521,36 @@ async def buy_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if plan is None:
         await send_reply(update, "Reja topilmadi. /plans ni bosing.")
         return
-    await _send_stars_invoice(update, context, plan)
+    price = int(plan.price_monthly or 0)
+    await send_reply(
+        update,
+        f"💳 *{plan.name}* — {price:,} so'm / {plan.duration_days} kun\n\n"
+        "Karta raqami va to'lov bo'yicha ma'lumot: https://grandec.uz/pricing\n"
+        "To'lovdan so'ng chek rasmini shu botga yuboring — administrator "
+        "tasdiqlagach obuna faollashadi. Yoki GRANDEC-XXXX-XXXX vaucher "
+        "kodini saytda kiriting.",
+        parse_mode="Markdown",
+    )
 
 
 async def _tg_buy_callback(update, context, plan_id: int) -> None:
-    """Handle a tg_buy_<plan_id> button — send the Stars invoice."""
-    from apps.payments.models import SubscriptionPlan
-
-    plan = await _run_db(
-        lambda: SubscriptionPlan.objects.filter(id=plan_id, is_active=True).first()
+    """Legacy tg_buy_<id> button — Stars checkout is disabled."""
+    await send_reply(
+        update,
+        "Telegram Stars orqali to'lov o'chirilgan. /plans dan tarifni "
+        "tanlang va karta orqali to'lov qiling, yoki vaucher kiriting.",
     )
-    if plan is None:
-        await send_reply(update, "Reja topilmadi.")
-        return
-    await _send_stars_invoice(update, context, plan)
 
 
 async def _send_stars_invoice(update, context, plan) -> None:
-    """Create an internal order and hand Telegram a Stars invoice for it."""
-    from telegram import LabeledPrice
-
-    from apps.payments import stars
-
-    user = await _get_or_create_user_async(update)
-    if not user:
-        await send_reply(update, "Xatolik yuz berdi. /start ni bosing.")
-        return
-
-    try:
-        order = await _run_db(stars.create_order, user, plan)
-    except ValueError as exc:
-        # e.g. no Stars price configured yet, or the plan is not sellable.
-        await send_reply(update, f"❌ {exc}")
-        return
-
-    chat_id = getattr(update.effective_chat, "id", None) or update.effective_user.id
-    try:
-        await context.bot.send_invoice(
-            chat_id=chat_id,
-            title=f"Grandec {plan.name}",
-            description=(plan.description or f"Grandec {plan.name} obuna")[:255],
-            payload=order.payload,
-            provider_token="",  # Telegram Stars requires an empty token
-            currency=stars.STARS_CURRENCY,
-            prices=[
-                LabeledPrice(
-                    label=f"Grandec {plan.name}",
-                    amount=order.amount_stars,
-                )
-            ],
-        )
-    except Exception:
-        logger.exception("Failed to send Stars invoice for order %s", order.payload)
-        await _run_db(stars.cancel_order, order)
-        await send_reply(
-            update,
-            "To'lov hisob-fakturasini yuborib bo'lmadi. Keyinroq urinib ko'ring "
-            "yoki /paysupport orqali bog'laning.",
-        )
-        return
-
-    await _run_db(stars.mark_invoice_sent, order)
+    """Defunct: Stars invoices are no longer sent."""
+    await send_reply(update, "Telegram Stars orqali to'lov o'chirilgan. /plans ni bosing.")
 
 
 async def pre_checkout_handler(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Answer a Telegram Stars pre-checkout query. Never activates access."""
+    """Reject every Stars pre-checkout: checkout removed."""
     from apps.payments import stars
 
     query = update.pre_checkout_query
@@ -3643,54 +3596,12 @@ def _payment_summary(subscription) -> dict:
 async def successful_payment_handler(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Activate a subscription from a verified Telegram Stars payment."""
-    from apps.payments import stars
+    """Defunct: Stars successful_payment updates no longer activate access.
 
-    message = update.message
-    payment = getattr(message, "successful_payment", None) if message else None
-    if payment is None:
-        return
-
-    user = await _get_or_create_user_async(update)
-    if not user:
-        logger.warning(
-            "successful_payment for an unresolvable user (payload=%s)",
-            payment.invoice_payload,
-        )
-        return
-
-    ok, text, subscription = await _run_db(
-        stars.activate_from_successful_payment,
-        payload=payment.invoice_payload,
-        currency=payment.currency,
-        total_amount=payment.total_amount,
-        telegram_payment_charge_id=payment.telegram_payment_charge_id,
-        provider_payment_charge_id=payment.provider_payment_charge_id or "",
-        raw={
-            "invoice_payload": payment.invoice_payload,
-            "currency": payment.currency,
-            "total_amount": payment.total_amount,
-        },
-    )
-
-    if not ok:
-        await send_reply(update, f"❌ {text}\nYordam uchun /paysupport ni bosing.")
-        return
-
-    summary = await _run_db(_payment_summary, subscription)
-    lines = [f"✅ {text}"]
-    if summary.get("plan_name"):
-        lines.append(f"📦 Reja: *{summary['plan_name']}*")
-    if summary.get("expires_at"):
-        lines.append(f"⏰ Amal qiladi: {summary['expires_at']}")
-    lines.append("")
-    lines.append("Limitlaringizni /limits buyrug'i orqali ko'rishingiz mumkin.")
-    await send_reply(
-        update,
-        "\n".join(lines),
-        parse_mode="Markdown",
-        reply_markup=_main_menu_keyboard(),
-    )
+    Unregistered in ``register_handlers`` and the service layer refuses
+    activation, so a (possibly forged) Stars payment can never grant a plan.
+    """
+    return
 
 
 # ---------------------------------------------------------------------------
@@ -4251,11 +4162,11 @@ async def paysupport_handler(
     lines = [
         "🆘 *To'lov bo'yicha yordam*",
         "",
-        "• Bot ichidagi xaridlar *Telegram Stars* (XTR) orqali amalga "
-        "oshiriladi — summa Telegram hisobingizdan yechiladi.",
-        "• To'lov tasdiqlangach obuna avtomatik faollashadi.",
-        "• To'lovlar tarixini Telegram → Sozlamalar → To'lovlar "
-        "bo'limidan ko'rishingiz mumkin.",
+        "• To'lov karta o'tkazmasi (UZS) orqali amalga oshiriladi: "
+                "summatni to'g'ri kiriting (referens kod bilan) va chekni yuboring.",
+        "• Administrator chekni tasdiqlagach obuna faollashadi. "
+        "Shuningdek GRANDEC vaucher kodidan foydalanishingiz mumkin.",
+        "• To'lovlar tarixini saytdagi profil bo'limidan ko'rishingiz mumkin.",
         "• Xato yechilgan to'lov yoki obuna bo'yicha savollar uchun "
         "biz bilan bog'laning.",
     ]
@@ -6221,23 +6132,15 @@ async def daily_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def premium_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/premium — legacy alias for /plans.
-
-    Grandec sells digital access, and Telegram's digital-goods rules require
-    Telegram Stars for purchases made inside Telegram, so every purchase entry
-    point routes to /plans. /plans issues an XTR invoice when a plan has a
-    Stars price and otherwise states that Telegram sales are not configured —
-    it never falls back to a card transfer.
-    """
+    """/premium — legacy alias for /plans (manual UZS card / voucher)."""
     await plans_handler(update, context)
 
 
-# NOTE: the historical card-transfer helpers (buy_plan_callback,
-# payment_screenshot_handler, approve/reject_payment_callback) are still
-# registered and tested because the website's admin-verified receipt flow and
-# the payment-approval pipeline use them. They are no longer reachable as a
-# Telegram *purchase* path: /plans and /buy are Stars-only, so the
-# ``buy_plan_<id>`` callback that armed the screenshot flow is never emitted.
+# NOTE: the card-transfer helpers (buy_plan_callback,
+# payment_screenshot_handler, approve/reject callbacks) are the live manual
+# UZS path: /plans and /buy explain the transfer + cheque flow, and receipts
+# uploaded in the bot are reviewed by an admin via the same atomic service
+# the web panel uses.
 
 
 # Payment card details — from settings (PAYMENT_CARD_*) with safe fallbacks
@@ -6836,21 +6739,19 @@ async def approve_receipt_callback(
                 pass
         return
 
-    from apps.payments.models import PaymentReceipt
-    from apps.payments.services import approve_payment_receipt
-
     def _approve():
-        from django.db import transaction
+        from apps.payments.manual import ManualReceiptProvider
 
-        with transaction.atomic():
-            try:
-                rec = PaymentReceipt.objects.select_for_update().get(
-                    id=receipt_id, status=PaymentReceipt.Status.PENDING
-                )
-            except PaymentReceipt.DoesNotExist:
-                return False, "To'lov cheki topilmadi yoki allaqachon ko'rib chiqilgan."
-            approve_payment_receipt(rec, admin_user=admin_user)
-            return True, rec
+        try:
+            ManualReceiptProvider.approve(receipt_id, admin_user=admin_user)
+        except PermissionError as exc:
+            return False, str(exc)
+        except ValueError as exc:
+            return False, str(exc)
+        from apps.payments.models import PaymentReceipt
+
+        rec = PaymentReceipt.objects.filter(pk=receipt_id).first()
+        return True, rec
 
     success, result = await _run_db(_approve)
 
@@ -6924,23 +6825,21 @@ async def reject_receipt_callback(
                 pass
         return
 
-    from apps.payments.models import PaymentReceipt
-    from apps.payments.services import reject_payment_receipt
-
     def _reject():
-        from django.db import transaction
+        from apps.payments.manual import ManualReceiptProvider
 
-        with transaction.atomic():
-            try:
-                rec = PaymentReceipt.objects.select_for_update().get(
-                    id=receipt_id, status=PaymentReceipt.Status.PENDING
-                )
-            except PaymentReceipt.DoesNotExist:
-                return False, "To'lov cheki topilmadi yoki allaqachon ko'rib chiqilgan."
-            reject_payment_receipt(
-                rec, note="Admin tomonidan rad etildi", admin_user=admin_user
+        try:
+            ManualReceiptProvider.reject(
+                receipt_id, admin_user=admin_user, note="Admin tomonidan rad etildi"
             )
-            return True, rec
+        except PermissionError as exc:
+            return False, str(exc)
+        except ValueError as exc:
+            return False, str(exc)
+        from apps.payments.models import PaymentReceipt
+
+        rec = PaymentReceipt.objects.filter(pk=receipt_id).first()
+        return True, rec
 
     success, result = await _run_db(_reject)
 
@@ -10007,14 +9906,10 @@ def setup_handlers(app) -> None:
     app.add_handler(CommandHandler("certificates", certificates_handler))
     app.add_handler(CommandHandler("myattendance", myattendance_handler))
 
-    # Telegram Stars payments — registered before the generic message handlers
-    # so a paid update can never be swallowed by the text/photo routers.
-    from telegram.ext import PreCheckoutQueryHandler
-
-    app.add_handler(PreCheckoutQueryHandler(pre_checkout_handler))
-    app.add_handler(
-        MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler)
-    )
+    # Telegram Stars checkout is disabled: pre-checkout is always rejected
+    # and successful_payment updates never activate access (service layer
+    # also refuses). Handlers stay registered only to fail closed instead
+    # of falling through to generic routers.
 
     # Essay page images. A lower group keeps the payment-screenshot handler
     # working: each handler no-ops when its own flow is not active.
@@ -10141,7 +10036,7 @@ async def post_init(app) -> None:
             BotCommand("essay", "Esse topshirish (matn/rasm)"),
             BotCommand("certificates", "📜 Mening sertifikatlarim"),
             BotCommand("plans", "Tariflar va narxlar"),
-            BotCommand("buy", "Tarif sotib olish (Telegram Stars)"),
+            BotCommand("buy", "Tarif sotib olish (karta / vaucher)"),
             BotCommand("myplan", "Mening platforma tarifim"),
             BotCommand("mytuition", "Kurs to'lovlari"),
             BotCommand("myattendance", "📅 Mening davomatim"),

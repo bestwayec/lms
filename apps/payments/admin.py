@@ -1,7 +1,8 @@
 """Admin configuration for the commercial subscription system.
 
-This module is the project owner's control surface: prices, Telegram Stars
-prices, essay/test quotas, cooldowns, sponsored access and per-student
+This module is the project owner's control surface: prices, manual UZS
+card-transfer receipts, promo vouchers, essay/test quotas, cooldowns,
+sponsored access and per-student
 overrides are all editable here without touching source code.
 
 Conventions kept from the original file
@@ -20,12 +21,13 @@ from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .access import can_manage_payments
+from .access import can_manage_payments, is_superadmin
 from .models import (
     EntitlementAuditLog,
     PaymentHistory,
     PaymentReceipt,
     PaymentRequest,
+    PromoVoucher,
     SubscriptionOverride,
     SubscriptionPlan,
     SubscriptionUsage,
@@ -54,7 +56,6 @@ class SubscriptionPlanAdmin(admin.ModelAdmin):
         "name",
         "code_display",
         "price_monthly",
-        "telegram_stars_price",
         "image_essay_weekly_limit",
         "text_essay_weekly_limit",
         "text_essay_cooldown_hours",
@@ -66,6 +67,7 @@ class SubscriptionPlanAdmin(admin.ModelAdmin):
     search_fields = ("name", "plan_type")
     ordering = ("sort_order", "price_monthly")
     readonly_fields = (
+        "telegram_stars_price",
         "code_display",
         "price_uzs_display",
         "purchasable_display",
@@ -90,15 +92,14 @@ class SubscriptionPlanAdmin(admin.ModelAdmin):
             },
         ),
         (
-            "Telegram Stars (XTR)",
+            "Legacy: Telegram Stars (XTR)",
             {
                 "fields": ("telegram_stars_price",),
                 "description": (
-                    "Telegram ichida raqamli tovar uchun faqat Stars qabul "
-                    "qilinadi. Bu yerga haqiqiy yechib olinadigan butun Stars "
-                    "sonini kiriting — valyuta kursi avtomatik hisoblanmaydi. "
-                    "Bo'sh qoldirilsa, reja Telegram orqali sotilmaydi."
+                    "Stars to'lovi o'chirilgan. Bu ustun faqat tarixiy yozuvlar "
+                    "uchun saqlanadi va hech qachon yechilmaydi."
                 ),
+                "classes": ("collapse",),
             },
         ),
         (
@@ -613,7 +614,70 @@ class TeacherSponsorshipAdmin(admin.ModelAdmin):
 
 
 # ---------------------------------------------------------------------------
-# Telegram Stars orders — append-only
+# Promo vouchers — superadmin-managed, single-use
+# ---------------------------------------------------------------------------
+
+
+@admin.register(PromoVoucher)
+class PromoVoucherAdmin(admin.ModelAdmin):
+    """Superadmin-only voucher records. Plain codes are never stored."""
+
+    list_display = (
+        "code_suffix",
+        "plan",
+        "duration_days",
+        "batch_id",
+        "status",
+        "expires_at",
+        "redeemed_by",
+        "created_at",
+    )
+    list_filter = ("status", "plan")
+    search_fields = ("code_suffix", "batch_id", "redeemed_by__email")
+    readonly_fields = (
+        "code_hash",
+        "code_suffix",
+        "batch_id",
+        "created_by",
+        "redeemed_by",
+        "redeemed_at",
+        "created_at",
+        "updated_at",
+    )
+    actions = ("revoke_selected",)
+
+    def has_module_permission(self, request):
+        return is_superadmin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return is_superadmin(request.user)
+
+    def has_add_permission(self, request):
+        return False  # generate via POST /payments/vouchers/generate/
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return is_superadmin(request.user)
+
+    @admin.action(description="Tanlangan vaucherlarni bekor qilish")
+    def revoke_selected(self, request, queryset):
+        revoked = 0
+        for voucher in queryset:
+            if voucher.status != PromoVoucher.Status.REDEEMED:
+                voucher.status = PromoVoucher.Status.REVOKED
+                voucher.save(update_fields=["status", "updated_at"])
+                revoked += 1
+        self.message_user(
+            request,
+            f"{revoked} ta vaucher bekor qilindi.",
+            level=messages.SUCCESS,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Telegram Stars orders (legacy history) — append-only
 # ---------------------------------------------------------------------------
 
 

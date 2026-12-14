@@ -18,7 +18,12 @@ Payment Systems (O'zbekiston):
     PAYME    — Payme.uz
     UZCARD   — UzCard
     STRIPE   — Xalqaro to'lov
-    STARS    — Telegram Stars (XTR) — raqamli tovarlar uchun
+    CARD     — Manual UZS card transfer + cheque, verified by an admin
+    VOUCHER  — One-time GRANDEC activation code (PromoVoucher)
+
+Telegram Stars (XTR) checkout is disabled. The legacy ``telegram_stars_price``
+column and ``TelegramOrder`` rows are kept only so historical payment records
+stay readable for audit; nothing creates new Stars orders any more.
 """
 
 from decimal import Decimal
@@ -171,8 +176,8 @@ class SubscriptionPlan(models.Model):
         null=True,
         blank=True,
         help_text=_(
-            "Telegram ichida yechib olinadigan butun Stars soni. "
-            "Bo'sh bo'lsa Telegram orqali sotilmaydi (admin kiritishi shart)."
+            "Legacy field kept only for historical records. Telegram Stars "
+            "checkout is disabled and this value is never charged."
         ),
     )
     is_public = models.BooleanField(
@@ -218,7 +223,9 @@ class SubscriptionPlan(models.Model):
 
     @property
     def is_purchasable_in_telegram(self) -> bool:
-        return bool(self.is_purchasable and self.telegram_stars_price)
+        # Telegram Stars checkout is disabled (manual UZS card transfer only).
+        # Kept as a property so legacy callers fail closed instead of selling.
+        return False
 
     def quota_snapshot(self) -> dict:
         """Frozen copy of the entitlement-relevant plan configuration."""
@@ -311,6 +318,10 @@ class UserSubscription(models.Model):
             ("uzcard", "UzCard"),
             ("stripe", "Stripe"),
             ("card", "Karta (admin tasdiqlagan)"),
+            ("manual_card", "Karta o'tkazmasi (UZS, chek bilan)"),
+            ("voucher", "GRANDEC vaucher kodi"),
+            # Historical value only: existing rows keep it, no new Stars sale
+            # can be created through this method any more.
             ("stars", "Telegram Stars"),
             ("free", "Bepul"),
         ],
@@ -331,7 +342,7 @@ class UserSubscription(models.Model):
         _("to'lov havolasi"),
         max_length=200,
         blank=True,
-        help_text=_("Masalan: Telegram Stars charge ID."),
+        help_text=_("Masalan: receipt:123 yoki voucher batch ID."),
     )
     grant_source = models.CharField(
         _("berilish manbasi"),
@@ -687,16 +698,16 @@ class EntitlementAuditLog(models.Model):
 
 
 # ---------------------------------------------------------------------------
-# Telegram Stars orders
+# Telegram Stars orders (legacy — checkout disabled, history preserved)
 # ---------------------------------------------------------------------------
 class TelegramOrder(models.Model):
-    """A Telegram Stars (XTR) purchase attempt for one plan.
+    """Historical Telegram Stars (XTR) purchase attempt for one plan.
 
-    Access is only activated from a verified ``successful_payment`` update that
-    matches this order's opaque ``payload`` and the charged amount — never from
-    the invoice or pre-checkout stage, and never from a flag supplied by a
-    client. ``telegram_payment_charge_id`` is UNIQUE so Telegram's at-least-once
-    update delivery cannot activate a subscription twice.
+    Checkout is disabled: ``apps.payments.stars.create_order`` now refuses
+    every new order. This table is append-only audit history and must never
+    be dropped, so old charges stay reconcilable. A historic row could only
+    be activated from the old verified ``successful_payment`` flow, which no
+    longer runs.
     """
 
     class Status(models.TextChoices):
@@ -936,9 +947,41 @@ class PaymentReceipt(models.Model):
         max_digits=12,
         decimal_places=2,
     )
-    receipt_image = models.ImageField(
-        _("chek rasmi"),
+    # Stored under receipts/ on purpose: the private-media Nginx rules block
+    # /media/receipts/ for anonymous requests and serve it only through the
+    # authenticated private-file view (apps.webapi.views_private_files).
+    # PDF receipts are also accepted, so this is a FileField, not ImageField:
+    # Django's image validation would reject a PDF cheque.
+    receipt_image = models.FileField(
+        _("chek fayli"),
         upload_to="receipts/%Y/%m/",
+    )
+    reference_code = models.CharField(
+        _("referens kod"),
+        max_length=16,
+        blank=True,
+        db_index=True,
+        help_text=_("GR-XXXX kod yoki farqlash summasi; eski yozuvlarda bo'sh."),
+    )
+    expected_amount = models.DecimalField(
+        _("kutilayotgan summa (UZS)"),
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text=_("Buyurtma yaratilgandagi summa; tasdiqlashda solishtiriladi."),
+    )
+    telegram_chat_id = models.BigIntegerField(
+        _("admin Telegram chat"),
+        null=True,
+        blank=True,
+        help_text=_("Chek xabari yuborilgan admin chat; tugma bosilgach tozalanadi."),
+    )
+    telegram_message_id_tracked = models.BigIntegerField(
+        _("admin Telegram xabar ID"),
+        null=True,
+        blank=True,
+        help_text=_("Tasdiqlash tugmasi bosilgach xabarni yangilash uchun."),
     )
     image_hash = models.CharField(
         _("rasm xeshi (SHA-256)"),
@@ -997,3 +1040,88 @@ class PaymentReceipt(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user} — {self.plan} ({int(self.amount):,} so'm) — {self.status}"
+
+
+# ---------------------------------------------------------------------------
+# Promo vouchers (one-time activation codes for B2B teachers / centres)
+# ---------------------------------------------------------------------------
+class PromoVoucher(models.Model):
+    """A single-use GRANDEC-XXXX-XXXX activation code bound to one plan.
+
+    Codes are generated only by a superadmin in batches. The plain code is
+    shown once at generation time; the database stores only its SHA-256 hash,
+    so a database leak does not hand out usable codes. Redemption is atomic
+    (``select_for_update(of=("self",))``) so two concurrent requests with the
+    same code can never both activate a subscription.
+    """
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", _("Faol")
+        REDEEMED = "redeemed", _("Ishlatilgan")
+        REVOKED = "revoked", _("Bekor qilingan")
+        EXPIRED = "expired", _("Muddati tugagan")
+
+    # Hash of the full plain code, never the code itself.
+    code_hash = models.CharField(_("kod xeshi"), max_length=64, unique=True)
+    # Last 4 characters of the code, for display/search only (not usable alone).
+    code_suffix = models.CharField(_("kod oxiri"), max_length=4, db_index=True)
+    plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.PROTECT,
+        related_name="promo_vouchers",
+        verbose_name=_("reja"),
+    )
+    duration_days = models.PositiveIntegerField(
+        _("davomiylik (kun)"),
+        null=True,
+        blank=True,
+        help_text=_("Bo'sh bo'lsa rejaning standart davomiyligi ishlatiladi."),
+    )
+    batch_id = models.CharField(
+        _("partiya ID"), max_length=32, db_index=True,
+        help_text=_("Birgalikda yaratilgan kodlarni bog'laydi."),
+    )
+    status = models.CharField(
+        _("holat"), max_length=20, choices=Status.choices,
+        default=Status.ACTIVE, db_index=True,
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_vouchers",
+        verbose_name=_("yaratgan"),
+    )
+    expires_at = models.DateTimeField(
+        _("tugash vaqti"), null=True, blank=True,
+        help_text=_("Bo'sh bo'lsa muddat cheklovi yo'q."),
+    )
+    redeemed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="redeemed_vouchers",
+        verbose_name=_("ishlatgan"),
+    )
+    redeemed_at = models.DateTimeField(_("ishlatilgan vaqt"), null=True, blank=True)
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Promo vaucher")
+        verbose_name_plural = _("Promo vaucherlar")
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["batch_id", "status"], name="idx_voucher_batch"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Voucher …{self.code_suffix} ({self.status})"
+
+    @property
+    def is_expired(self) -> bool:
+        return bool(
+            self.expires_at and self.expires_at <= timezone.now()
+        ) or self.status == self.Status.EXPIRED

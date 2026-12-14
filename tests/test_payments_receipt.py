@@ -292,7 +292,7 @@ def test_receipt_image_validation_and_duplicate_hash():
     # 2. Rejection for non-image / invalid magic bytes
     with pytest.raises(ValueError) as exc_info:
         validate_and_hash_receipt_image(b"fake plain text file content")
-    assert "Faqat JPG, PNG yoki WEBP" in str(exc_info.value)
+    assert "Faqat JPG, PNG, WEBP yoki PDF" in str(exc_info.value)
 
     # 3. Rejection for file > 5MB
     large_payload = b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024 + 10)

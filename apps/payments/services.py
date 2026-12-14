@@ -63,24 +63,26 @@ def validate_and_hash_receipt_image(file_or_bytes: Any) -> tuple[str, bytes]:
     # JPEG: starts with \xff\xd8\xff
     # PNG: starts with \x89PNG\r\n\x1a\n
     # WEBP: starts with RIFF and WEBP at bytes 8..12
+    # PDF: starts with %PDF-
     is_jpeg = raw_bytes[:3] == b"\xff\xd8\xff"
     is_png = raw_bytes[:8] == b"\x89PNG\r\n\x1a\n"
     is_webp = (
         raw_bytes[:4] == b"RIFF" and len(raw_bytes) > 12 and raw_bytes[8:12] == b"WEBP"
     )
+    is_pdf = raw_bytes[:5] == b"%PDF-"
 
-    if not (is_jpeg or is_png or is_webp):
+    if not (is_jpeg or is_png or is_webp or is_pdf):
         # Also try opening with Pillow as verification
         try:
             with Image.open(BytesIO(raw_bytes)) as img:
                 fmt = (img.format or "").upper()
                 if fmt not in ("JPEG", "JPG", "PNG", "WEBP"):
                     raise ValueError(
-                        "Faqat JPG, PNG yoki WEBP formatidagi cheklar qabul qilinadi."
+                        "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."
                     )
         except Exception:
             raise ValueError(
-                "Faqat JPG, PNG yoki WEBP formatidagi cheklar qabul qilinadi."
+                "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."
             )
 
     image_hash = hashlib.sha256(raw_bytes).hexdigest()
@@ -120,10 +122,12 @@ def notify_admin_new_receipt(receipt: PaymentReceipt) -> None:
         else timezone.now().strftime("%d.%m.%Y, %H:%M")
     )
 
+    reference = getattr(receipt, "reference_code", "") or ""
     caption = (
         "🧾 <b>Yangi to'lov cheki!</b>\n"
         f"👤 <b>Foydalanuvchi:</b> {user_name} ({tg_handle})\n"
         f"📦 <b>Tanlangan tarif:</b> {plan_name} ({int(receipt.amount):,} so'm)\n"
+        f"🔖 <b>Referens:</b> {reference or f'#{receipt.id}'}\n"
         f"📅 <b>Sana:</b> {created_str}\n"
         f"⏳ <b>Holat:</b> admin tasdig'i kutilmoqda (tarif hali yoqilmagan)"
     )
@@ -217,7 +221,7 @@ def approve_payment_receipt(
     - Agar foydalanuvchi Telegram bog'lagan bo'lsa, xabarnoma yuboriladi.
     """
     locked_receipt = (
-        PaymentReceipt.objects.select_for_update()
+        PaymentReceipt.objects.select_for_update(of=("self",))
         .select_related("user")
         .filter(pk=receipt.pk)
         .first()
@@ -314,6 +318,20 @@ def reject_payment_receipt(
     - Admin izohi (admin_note) saqlanadi.
     - Agar Telegram ulangan bo'lsa, xabarnoma yuboriladi.
     """
+    locked_receipt = (
+        PaymentReceipt.objects.select_for_update(of=("self",))
+        .select_related("user")
+        .filter(pk=receipt.pk)
+        .first()
+    )
+    if locked_receipt is not None:
+        if locked_receipt.status == PaymentReceipt.Status.APPROVED:
+            raise ValueError("Tasdiqlangan chekni rad etib bo'lmaydi.")
+        if locked_receipt.status == PaymentReceipt.Status.REJECTED:
+            return None
+        receipt = locked_receipt
+    elif receipt.status != PaymentReceipt.Status.PENDING:
+        raise ValueError("Faqat kutilayotgan chekni rad etish mumkin.")
     receipt.status = PaymentReceipt.Status.REJECTED
     receipt.admin_note = note
     receipt.reviewed_at = timezone.now()
