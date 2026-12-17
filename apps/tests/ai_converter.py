@@ -356,7 +356,8 @@ def save_converted_test(
         norm_subject = "uzbek"
     
     try:
-        time_limit = int(payload.get("time_limit_minutes", 60) or 0)
+        raw_limit = payload.get("time_limit_minutes") if payload.get("time_limit_minutes") is not None else payload.get("duration_minutes", 60)
+        time_limit = int(raw_limit or 0)
     except (ValueError, TypeError):
         time_limit = 60
 
@@ -368,6 +369,37 @@ def save_converted_test(
 
     reading_passage_text = str(payload.get("reading_passage") or "").strip()
     questions_data = payload.get("questions") or []
+    if isinstance(questions_data, list):
+        normalized_qs = []
+        for idx, raw_q in enumerate(questions_data, start=1):
+            if not isinstance(raw_q, dict):
+                normalized_qs.append(raw_q)
+                continue
+            if "choices" not in raw_q and isinstance(raw_q.get("options"), dict):
+                opts = raw_q["options"]
+                ordered = sorted(opts.keys(), key=lambda k: (ord(str(k).strip().upper()[0]) if str(k).strip() else 999))
+                choices = [{"code": str(k).strip().upper(), "text": str(opts[k] or "").strip()} for k in ordered]
+                normalized_qs.append({
+                    "order": raw_q.get("number") or idx,
+                    "text": raw_q.get("text") or "",
+                    "choices": choices,
+                    "correct_answer": str(raw_q.get("correct") or raw_q.get("correct_answer") or "").strip().upper(),
+                    "explanation": str(raw_q.get("explanation") or "").strip(),
+                    "points": int(raw_q.get("points") or 1),
+                })
+            elif "choices" not in raw_q and isinstance(raw_q.get("options"), list):
+                choices = [{"code": chr(65 + i), "text": str(v or "").strip()} for i, v in enumerate(raw_q["options"][:8])]
+                normalized_qs.append({
+                    "order": raw_q.get("number") or idx,
+                    "text": raw_q.get("text") or "",
+                    "choices": choices,
+                    "correct_answer": str(raw_q.get("correct") or raw_q.get("correct_answer") or "").strip().upper(),
+                    "explanation": str(raw_q.get("explanation") or "").strip(),
+                    "points": int(raw_q.get("points") or 1),
+                })
+            else:
+                normalized_qs.append(raw_q)
+        questions_data = normalized_qs
 
     # Agar savollar massivi berilmagan bo'lsa, xom matn orqali parse qilish
     if not questions_data and payload.get("raw_text"):
@@ -436,6 +468,7 @@ def save_converted_test(
     auto_archive = bool(payload.get("auto_archive_on_completion", False))
     access_pin = str(payload.get("access_pin") or "").strip()[:10]
     strict_anti_cheat = bool(payload.get("strict_anti_cheat", False) or is_strict_mode)
+    enable_rash = bool(payload.get("enable_rash", False))
 
     test = Test.objects.create(
         course=course,
@@ -447,6 +480,8 @@ def save_converted_test(
         strict_anti_cheat=strict_anti_cheat,
         subject=norm_subject,
         exam_type=exam_type,
+        scoring_type=Test.ScoringType.RASCH_DYNAMIC if enable_rash else Test.ScoringType.STANDARD,
+        enable_rash=enable_rash,
         title=title,
         description=f"Smart Paste orqali yaratilgan {len(questions_data)} ta savolli test. Kod: {mock_code}",
         time_limit_minutes=time_limit,
@@ -473,12 +508,17 @@ def save_converted_test(
         correct_ans = str(q_data.get("correct_answer") or "").strip().upper()
         explanation = str(q_data.get("explanation") or "").strip()
 
+        try:
+            q_pts = max(1, min(100, int(q_data.get("points") or 1)))
+        except (TypeError, ValueError):
+            q_pts = 1
+
         question = Question.objects.create(
             test=test,
             reading_passage=passage_obj,
             text=q_text,
             question_type=Question.QuestionType.SINGLE_CHOICE,
-            points=1,
+            points=q_pts,
             explanation=explanation,
             position=idx,
         )
@@ -505,6 +545,7 @@ def save_converted_test(
         "title": test.title,
         "subject": test.subject,
         "questions_count": len(questions_data),
+        "enable_rash": test.enable_rash,
         "share_url": f"/tests/{test.id}",
         "message": f"Test muvaffaqiyatli saqlandi! Unikal ulanish kodi: {mock_code}",
     }

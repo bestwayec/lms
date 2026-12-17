@@ -37,6 +37,10 @@ export interface ReviewQuestion {
   can_ai_explain?: boolean;
   points?: number;
   earned_points?: number | null;
+  accuracy_pct?: number | null;
+  difficulty_level?: 'easy' | 'medium' | 'hard' | string | null;
+  total_attempts?: number;
+  correct_attempts?: number;
 }
 
 /** Choice questions where the option letter is part of the answer ("B: It starts at 9 a.m."). */

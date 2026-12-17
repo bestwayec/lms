@@ -79,6 +79,7 @@ interface ResultDetailData extends ResultListItem {
   scoring_version?: string;
   scoring_state?: string;
   official_national_equivalence?: boolean;
+  enable_rash?: boolean;
   is_english?: boolean;
   english_skills?: {
     band_score?: string | number | null;
@@ -550,8 +551,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         wrongCount={Number(detail.wrong_answers ?? 0)}
         unansweredCount={Number(detail.unanswered ?? 0)}
         timeSpentSeconds={Number(detail.time_taken_seconds ?? 0)}
-        raschScore={pres.isEnglish ? undefined : detail.rasch_score}
-        raschGrade={pres.isEnglish ? undefined : detail.rasch_grade}
+        raschScore={!pres.isEnglish || detail.enable_rash ? detail.rasch_score : undefined}
+        raschGrade={!pres.isEnglish || detail.enable_rash ? detail.rasch_grade : undefined}
         bmbGrade={pres.rasch?.isOfficialEquivalent ? detail.bmb_grade : undefined}
         courseTitle={detail.test_title}
         subject={resolvedSubject}

@@ -56,7 +56,7 @@ def _result_scoring_metadata(obj: Result) -> tuple[str, bool]:
     from apps.tests.rasch_core import SCORING_STATE_RAW, resolve_scoring_state
     from apps.tests.rash_architecture import is_english_assessment
 
-    if is_english_assessment(obj.test):
+    if is_english_assessment(obj.test) and not getattr(obj.test, "enable_rash", False):
         return SCORING_STATE_RAW, False
     if (obj.scoring_version or "").startswith("rash:"):
         cache = getattr(obj, "_prefetched_objects_cache", {})
@@ -94,6 +94,7 @@ class ResultListSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source="course.title", read_only=True)
     test_subject = serializers.CharField(source="test.subject", read_only=True, default="uzbek")
     exam_type = serializers.CharField(source="test.exam_type", read_only=True, default="general")
+    enable_rash = serializers.BooleanField(source="test.enable_rash", read_only=True, default=False)
     student_name = serializers.SerializerMethodField()
     certificate_status = serializers.SerializerMethodField()
     bmb_grade = serializers.CharField(read_only=True)
@@ -113,6 +114,7 @@ class ResultListSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "enable_rash",
             "is_english",
             "english_skills",
             "course",
@@ -198,6 +200,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     bmb_info = serializers.DictField(read_only=True)
     test_subject = serializers.CharField(source="test.subject", read_only=True, default="uzbek")
     exam_type = serializers.CharField(source="test.exam_type", read_only=True, default="general")
+    enable_rash = serializers.BooleanField(source="test.enable_rash", read_only=True, default=False)
     cefr_summary = serializers.SerializerMethodField()
     trial_part = serializers.SerializerMethodField()
     show_estimate_notice = serializers.SerializerMethodField()
@@ -223,6 +226,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "test_title",
             "test_subject",
             "exam_type",
+            "enable_rash",
             "is_english",
             "english_skills",
             "cefr_summary",
@@ -254,6 +258,12 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "calculated_at",
             "bmb_grade",
             "bmb_info",
+            "rasch_score",
+            "max_rasch_score",
+            "rasch_grade",
+            "rasch_mode",
+            "rasch_grade_label",
+            "rasch_explanation",
             "subject_analysis",
             "branch_info",
             "share_data",
@@ -606,6 +616,10 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             tagged_topic = (q.config or {}).get("topic")
             if isinstance(tagged_topic, str) and tagged_topic:
                 q_topic = tagged_topic
+            tot_att = int(q.total_attempts or 0)
+            corr_att = int(q.correct_attempts or 0)
+            acc_pct = round((corr_att / tot_att) * 100.0, 1) if tot_att > 0 else (100.0 if is_correct else 0.0)
+            diff_level = "easy" if acc_pct >= 70.0 else ("medium" if acc_pct >= 40.0 else "hard")
             result.append(
                 {
                     "question_id": q.id,
@@ -622,8 +636,10 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                     "section_id": q.section_id,
                     "current_rasch_weight": float(q.current_rasch_weight or 2.0),
                     "difficulty_logit": float(q.difficulty_logit or 0.0),
-                    "total_attempts": int(q.total_attempts or 0),
-                    "correct_attempts": int(q.correct_attempts or 0),
+                    "total_attempts": tot_att,
+                    "correct_attempts": corr_att,
+                    "accuracy_pct": acc_pct if reveal_answers else None,
+                    "difficulty_level": diff_level if reveal_answers else None,
                     "correct_choices": correct_choices,
                     "selected_choices": selected,
                     "student_answer_text": student_text_answer,

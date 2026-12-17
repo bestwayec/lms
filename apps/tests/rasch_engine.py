@@ -313,7 +313,7 @@ class RaschEngine:
         from apps.tests.rash_policy import package_for
 
         test = getattr(attempt, "test", None)
-        if test is not None and is_english_assessment(test):
+        if test is not None and is_english_assessment(test) and not getattr(test, "enable_rash", False):
             return RaschOutcome(
                 score=Decimal("0"),
                 max_score=Decimal("0"),
