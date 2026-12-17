@@ -284,13 +284,16 @@ export default function SmartTestCreate() {
           is_strict_mode: strictAntiCheat,
           strict_anti_cheat: strictAntiCheat,
           access_type: accessType,
-          assigned_group_id: accessType === 'STUDENTS_ONLY' && assignedGroupId ? Number(assignedGroupId) : undefined,
+          assigned_group_id: assignedGroupId ? Number(assignedGroupId) : undefined,
           auto_archive_on_completion: autoArchive,
           access_pin: accessPin.trim() || undefined,
           custom_code: customCode.trim() || undefined,
           reading_passage: passageText,
           questions: flatQuestions,
         });
+        if (assignedGroupId) {
+          await StudioApi.assign(res.test_id, { group_id: Number(assignedGroupId), due_at: nextWeekDueIso() }).catch(() => {});
+        }
         setCreatedResult({
           test_id: res.test_id,
           mock_code: res.mock_code,
@@ -308,7 +311,7 @@ export default function SmartTestCreate() {
           blocks,
         });
         const published = await StudioApi.publish(created.test.id);
-        if (accessType === 'STUDENTS_ONLY' && assignedGroupId) {
+        if (assignedGroupId) {
           await StudioApi.assign(published.test.id, { group_id: Number(assignedGroupId), due_at: nextWeekDueIso() }).catch(() => {});
         }
         setCreatedResult({
@@ -524,13 +527,14 @@ export default function SmartTestCreate() {
               ))}
             </div>
 
-            {accessType === 'STUDENTS_ONLY' && groups.length > 0 && (
+            {groups.length > 0 && (
               <select
                 value={assignedGroupId}
                 onChange={(e) => setAssignedGroupId(e.target.value)}
                 aria-label={t('groups')}
                 style={{ maxWidth: 280 }}
               >
+                <option value="">{t('fp_no_group_assign', 'Guruhga biriktirish (ixtiyoriy)')}</option>
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
                     {g.name} ({g.student_count})

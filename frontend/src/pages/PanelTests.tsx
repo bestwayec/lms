@@ -356,9 +356,6 @@ export default function PanelTests() {
           <Link className="btn secondary sm" to="/panel/resources?resource=certificates">
             {t('panel_certificates_nav')}
           </Link>
-          <Link className="btn secondary sm" to="/panel/rash">
-            {t('rash_admin_nav')}
-          </Link>
           <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new">
             + {t('panel_new_test')}
           </Link>

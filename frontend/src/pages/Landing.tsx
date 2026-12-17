@@ -12,6 +12,7 @@ import {
 } from '../lib/api';
 import { VALID_SUBJECTS, type Subject } from '../lib/useSubject';
 import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 import SEO from '../components/SEO';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import FeedbackModal from '../components/FeedbackModal';
@@ -145,10 +146,18 @@ export default function Landing() {
 
   const planFeatures = (p: BillingPlan): string[] => {
     const f: string[] = [];
-    if (p.unlimited_tests) f.push(t('lp2_pricing_unlimited_tests'));
-    else if (p.max_tests_per_day) f.push(t('lp2_pricing_tests_day').replace('{n}', String(p.max_tests_per_day)));
-    if (p.unlimited_essays) f.push(t('lp2_pricing_unlimited_essays'));
-    else if (p.max_essays_per_week) f.push(t('lp2_pricing_essays_week').replace('{n}', String(p.max_essays_per_week)));
+    const testsLim = p.test_limit ?? p.max_tests_per_day;
+    if (p.unlimited_tests || p.is_unlimited_tests || (typeof testsLim === 'number' && testsLim >= 100)) {
+      f.push(t('lp2_pricing_unlimited_tests'));
+    } else if (testsLim) {
+      f.push(t('lp2_pricing_tests_day').replace('{n}', String(testsLim)));
+    }
+    const essaysLim = p.text_essay_weekly_limit ?? p.max_essays_per_week;
+    if (p.unlimited_essays || p.is_unlimited_text_essays || (typeof essaysLim === 'number' && essaysLim >= 100)) {
+      f.push(t('lp2_pricing_unlimited_essays'));
+    } else if (essaysLim) {
+      f.push(t('lp2_pricing_essays_week').replace('{n}', String(essaysLim)));
+    }
     if (p.detailed_analytics) f.push(t('lp2_pricing_analytics'));
     if (p.pdf_certificate) f.push(t('lp2_pricing_cert'));
     return f;
@@ -538,6 +547,7 @@ export default function Landing() {
           </nav>
           <span className="lp2-small lp2-muted">© {YEAR} GRANDEC · grandec.uz</span>
         </div>
+        <FooterCredit compact />
       </footer>
 
       <PassingScoresModal isOpen={scoresOpen} onClose={() => setScoresOpen(false)} />

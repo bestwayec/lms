@@ -261,8 +261,11 @@ def studio_import_file_view(request):
         data = upload.read(MAX_UPLOAD_BYTES + 1)
         name = upload.name or ""
     elif "content" in request.data:
-        data = str(request.data["content"]).encode("utf-8")
-        name = "pasted.csv"
+        raw_content = str(request.data["content"])
+        data = raw_content.encode("utf-8")
+        first_line = raw_content.lstrip().splitlines()[0].lower() if raw_content.strip() else ""
+        looks_delimited = any(tok in first_line for tok in ("question", "savol", "вопрос", "choice_a", "\t", ";"))
+        name = str(request.data.get("filename") or "").strip() or ("pasted.csv" if looks_delimited else "pasted.txt")
     else:
         return Response({"code": "file_or_content_required"}, status=400)
     try:

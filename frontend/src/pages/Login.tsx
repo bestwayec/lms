@@ -9,6 +9,7 @@ import { ArrowLeftIcon } from '../components/icons';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
 import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 import { safeNext } from '../lib/safeNext';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
@@ -692,6 +693,7 @@ export default function Login() {
           <Link to="/register">{t('register')}</Link>
         </p>
 
+        <FooterCredit compact />
       </div>
     </main>
   );

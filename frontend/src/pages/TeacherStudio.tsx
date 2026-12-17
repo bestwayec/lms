@@ -169,6 +169,9 @@ export default function TeacherStudio() {
           <p className="muted">{t('studio_subtitle', 'Savollar tuzing, guruhga biriktiring va natijalarni tahlil qiling')}</p>
         </div>
         <div className="st-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/tests/create" className="st-btn-3d st-btn-3d--amber st-btn-3d--sm">
+            + Tezkor Test &amp; Guruhga Berish
+          </Link>
           <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
             <Plus size={16} aria-hidden="true" /> {t('studio_new_test')}
           </Link>

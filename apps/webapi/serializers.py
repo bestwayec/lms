@@ -508,6 +508,8 @@ class GroupMemberSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="get_full_name", read_only=True)
     has_pro = serializers.SerializerMethodField()
     pro_status_label = serializers.SerializerMethodField()
+    subscription_plan = serializers.SerializerMethodField()
+    subscription_expires_at = serializers.SerializerMethodField()
     tests_count = serializers.SerializerMethodField()
     essays_count = serializers.SerializerMethodField()
 
@@ -521,6 +523,8 @@ class GroupMemberSerializer(serializers.ModelSerializer):
             "full_name",
             "has_pro",
             "pro_status_label",
+            "subscription_plan",
+            "subscription_expires_at",
             "tests_count",
             "essays_count",
         ]
@@ -530,6 +534,18 @@ class GroupMemberSerializer(serializers.ModelSerializer):
 
     def get_pro_status_label(self, obj) -> str:
         return "PRO" if getattr(obj, "has_pro_access", False) else "Free"
+
+    def get_subscription_plan(self, obj) -> str:
+        sub = getattr(obj, "subscription", None)
+        if sub is not None and getattr(sub, "is_active", False) and sub.plan:
+            return str(sub.plan.plan_type).lower()
+        return "pro" if getattr(obj, "has_pro_access", False) else "free"
+
+    def get_subscription_expires_at(self, obj) -> str | None:
+        sub = getattr(obj, "subscription", None)
+        if sub is not None and getattr(sub, "is_active", False) and sub.expires_at:
+            return sub.expires_at.isoformat()
+        return None
 
     def get_tests_count(self, obj):
         from apps.results.models import Result

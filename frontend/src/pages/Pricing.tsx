@@ -5,6 +5,7 @@ import { useLang } from '../i18n/LangContext';
 import { PaymentsApi } from '../lib/api';
 import { CreditCardIcon, CheckIcon, CopyIcon, ZapIcon } from '../components/icons';
 import CardPaymentModal from '../components/CardPaymentModal';
+import FooterCredit from '../components/FooterCredit';
 import SafeBoldText from '../components/SafeBoldText';
 import { useCardInfo } from '../lib/useCardInfo';
 
@@ -426,6 +427,7 @@ export default function Pricing() {
         onClose={() => setPaymentModalOpen(false)}
         onSuccess={() => setPaymentModalOpen(false)}
       />
+      <FooterCredit />
     </div>
   );
 }

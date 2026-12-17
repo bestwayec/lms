@@ -26,7 +26,7 @@ const TARIFF_DETAILS = {
     name: 'Pro',
     price: 15000,
     label: "15 000 so'm",
-    tag: '⭐ Tavsiya etiladi',
+    tag: 'Tavsiya etiladi',
     color: 'var(--warning-text)',
   },
   PREMIUM: {

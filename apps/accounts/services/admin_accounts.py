@@ -190,14 +190,14 @@ def account_dependency_report(target, *, code):
         } if system else None,
     }
 
-def account_removal_digest(target, impact, code) -> str:
+def account_removal_digest(target, impact, code, *, force: bool = False) -> str:
     """Deterministic digest over the target account's state and deletion impact."""
     from hashlib import sha256
 
     report = account_dependency_report(target, code=code)
     h = sha256(
         f"user:{target.pk}:{target.role}:{int(target.is_active)}:{int(target.is_staff)}:"
-        f"{int(target.is_superuser)}:{target.session_version}:{code}".encode("utf-8")
+        f"{int(target.is_superuser)}:{target.session_version}:{code}:force={int(force)}".encode("utf-8")
     )
     for key in sorted(impact):
         h.update(f"|imp:{key}={impact[key]}".encode("utf-8"))
@@ -209,16 +209,23 @@ def account_removal_digest(target, impact, code) -> str:
 ACCOUNT_REMOVAL_SALT = "reviewed-account-removal"
 
 
-def account_removal_review_token(target, impact, code) -> str:
+def account_removal_review_token(target, impact, code, *, force: bool = False) -> str:
     from django.core import signing
 
     return signing.dumps(
-        {"user_id": target.pk, "code": code, "digest": account_removal_digest(target, impact, code)},
+        {
+            "user_id": target.pk,
+            "code": code,
+            "force": bool(force),
+            "digest": account_removal_digest(target, impact, code, force=force),
+        },
         salt=ACCOUNT_REMOVAL_SALT,
     )
 
 
-def verify_account_removal_review_token(token: str, target, impact, code, *, max_age: int = 900) -> bool:
+def verify_account_removal_review_token(
+    token: str, target, impact, code, *, force: bool = False, max_age: int = 900
+) -> bool:
     from django.core import signing
 
     if not isinstance(token, str) or not token:
@@ -231,12 +238,17 @@ def verify_account_removal_review_token(token: str, target, impact, code, *, max
         isinstance(payload, dict)
         and payload.get("user_id") == target.pk
         and payload.get("code") == code
-        and payload.get("digest") == account_removal_digest(target, impact, code)
+        and bool(payload.get("force", False)) == bool(force)
+        and payload.get("digest") == account_removal_digest(target, impact, code, force=force)
     )
 
 
-def account_removal_review(target, *, actor=None):
-    """Allow removal of inactive, unused teacher/student accounts, and eligible unused admin accounts by superuser."""
+class _ForceAccountDeleteSentinel:
+    """Marker returned by account_removal_review(..., force=True) for superadmin cascade deletion."""
+
+
+def account_removal_review(target, *, actor=None, force: bool = False):
+    """Allow removal of inactive, unused teacher/student accounts, eligible admin accounts, or superuser force deletion."""
     from apps.courses.models import Homework, StudentGroup
     from apps.tests.models import Test
 
@@ -250,12 +262,20 @@ def account_removal_review(target, *, actor=None):
     if is_system_account(target):
         return None, impact, "system_account"
     is_privileged = target.is_superuser or target.is_staff or target.role == User.Role.ADMIN
+    if actor is not None and actor.pk == target.pk:
+        return None, impact, "protected_account"
     if is_privileged:
-        if actor is None or not getattr(actor, "is_superuser", False) or actor.pk == target.pk:
+        if actor is None or not getattr(actor, "is_superuser", False):
             return None, impact, "protected_account"
         if target.is_superuser and not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists():
             return None, impact, "last_superadmin"
-    elif target.role not in (User.Role.TEACHER, User.Role.STUDENT):
+    elif target.role not in (User.Role.TEACHER, User.Role.STUDENT, User.Role.CENTER_ADMIN, User.Role.PARENT):
+        return None, impact, "protected_account"
+
+    if force and actor is not None and getattr(actor, "is_superuser", False):
+        return _ForceAccountDeleteSentinel(), impact, "force_eligible"
+
+    if target.role not in (User.Role.TEACHER, User.Role.STUDENT) and not is_privileged:
         return None, impact, "protected_account"
     if target.is_active:
         return None, impact, "account_active"
@@ -291,6 +311,75 @@ def account_removal_review(target, *, actor=None):
             return None, impact, "retained_history"
         del collector.field_updates[(field, value)]
     return collector, impact, "eligible"
+
+
+def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) -> None:
+    """Superadmin-only hard delete for an account and its blocking/protected relations inside an atomic tx."""
+    from apps.courses.models import ClassroomTelegramMember, Course, Homework, StudentGroup
+    from apps.organizations.models import CenterBranch, LearningCenter
+    from apps.results.models import Certificate, RashCertificateHistory, Result
+    from apps.tests.models import (
+        RashCalibration,
+        RashEditorialDecision,
+        RashExamPackage,
+        RashImportRecord,
+        RashResultRevision,
+        Test,
+        TestAttempt,
+    )
+
+    if not getattr(actor, "is_superuser", False) or actor.pk == target.pk or is_system_account(target):
+        raise PermissionDenied("Only a platform superuser can force-delete other non-system accounts.")
+    if target.is_superuser and not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists():
+        raise ValidationError({"detail": "The last active platform superuser must be kept."})
+
+    revoke_account_sessions(target)
+
+    # Preserve centers while detaching/transferring governance to acting superadmin
+    LearningCenter.objects.filter(owner=target).update(owner=actor)
+    CenterBranch.objects.filter(director=target).update(director=None)
+
+    # Remove group memberships and owned courses/groups/tests + resolve PROTECT links
+    target.student_groups.clear()
+    owned_test_ids = list(
+        Test.objects.filter(Q(created_by=target) | Q(course__teacher=target)).values_list("pk", flat=True)
+    )
+    owned_group_ids = list(StudentGroup.objects.filter(teacher=target).values_list("pk", flat=True))
+
+    # Clear Certificate & Result PROTECT links on RashResultRevision
+    related_results = Result.objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids))
+    related_result_ids = list(related_results.values_list("pk", flat=True))
+    Certificate.objects.filter(result_id__in=related_result_ids).delete()
+    RashCertificateHistory.objects.filter(revision__result_id__in=related_result_ids).delete()
+    RashResultRevision.objects.filter(result_id__in=related_result_ids).delete()
+
+    # Clear RASH editorial/import/calibration PROTECT references
+    RashEditorialDecision.objects.filter(Q(reviewer=target) | Q(package__test_id__in=owned_test_ids)).delete()
+    RashCalibration.objects.filter(package__test_id__in=owned_test_ids).delete()
+    RashCalibration.objects.filter(approved_by=target).update(approved_by=None)
+    RashImportRecord.objects.filter(actor=target).delete()
+    RashExamPackage.objects.filter(rubric_approved_by=target).update(rubric_approved_by=None)
+    RashExamPackage.objects.filter(test_id__in=owned_test_ids).update(supersedes=None)
+    RashExamPackage.objects.filter(test_id__in=owned_test_ids).delete()
+
+    # Delete owned attempts, homeworks, groups, tests, courses cleanly
+    TestAttempt.objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids)).delete()
+    ClassroomTelegramMember.objects.filter(Q(user=target) | Q(group_id__in=owned_group_ids)).delete()
+    Homework.objects.filter(
+        Q(created_by=target) | Q(student=target) | Q(group_id__in=owned_group_ids) | Q(test_id__in=owned_test_ids)
+    ).delete()
+    Test.objects.filter(pk__in=owned_test_ids).delete()
+    StudentGroup.objects.filter(pk__in=owned_group_ids).delete()
+    Course.objects.filter(teacher=target).delete()
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=target.pk,
+        action="account.force_delete",
+        reason=reason,
+        details={"role": target.role, "force": True, "reauthenticated": True, **impact},
+    )
+    target.delete()
 
 
 # ---------------------------------------------------------------------------

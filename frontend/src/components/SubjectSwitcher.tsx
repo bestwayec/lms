@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { ProfileApi } from '../lib/api';
-import { useSubject, type Subject } from '../lib/useSubject';
+import { resolveStudentAllowedSubjects, useSubject, type Subject } from '../lib/useSubject';
 import { hapticImpact } from '../lib/haptics';
 
 interface SubjectSwitcherProps {
@@ -10,6 +10,8 @@ interface SubjectSwitcherProps {
   size?: 'sm' | 'md' | 'lg';
   /** seg = full-width scrollable segmented control for mobile & sub-headers. */
   variant?: 'pill' | 'seg';
+  /** When true (e.g. inside Profile / Settings), allow switching to any subject. */
+  allowAllSubjects?: boolean;
   onSwitch?: (subject: Subject) => void;
 }
 
@@ -89,6 +91,7 @@ export default function SubjectSwitcher({
   className = '',
   size = 'md',
   variant = 'pill',
+  allowAllSubjects = false,
   onSwitch,
 }: SubjectSwitcherProps) {
   const { user, updateUserLocal } = useAuth();
@@ -96,6 +99,10 @@ export default function SubjectSwitcher({
   const [loading, setLoading] = useState(false);
 
   const currentSubject = useSubject();
+  const { locked, allowedSubjects } = resolveStudentAllowedSubjects(user, currentSubject);
+  const visibleConfigs = allowAllSubjects || !locked
+    ? SUBJECT_CONFIGS
+    : SUBJECT_CONFIGS.filter((s) => allowedSubjects.includes(s.id));
   const [error, setError] = useState<string | null>(null);
   const examOptions = currentSubject === 'english'
     ? [['undecided', t('exam_undecided', 'Hali tanlanmagan')], ['ielts', 'IELTS'], ['multilevel', 'CEFR Multilevel']]
@@ -165,7 +172,7 @@ export default function SubjectSwitcher({
             borderRadius: 14,
           }}
         >
-          {SUBJECT_CONFIGS.map((s) => {
+          {visibleConfigs.map((s) => {
             const isActive = currentSubject === s.id;
             return (
               <button

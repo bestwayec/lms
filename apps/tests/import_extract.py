@@ -594,7 +594,10 @@ def extract(data: bytes, filename: str = "", **options) -> Extracted:
         return Extracted(kind="json")
     text = decode_text(data)
     if kind == "csv":
-        return Extracted(kind="csv", rows=_csv_rows(text))
+        rows = _csv_rows(text)
+        if _looks_tabular(rows):
+            return Extracted(kind="csv", rows=rows)
+        return Extracted(kind="text", text=text)
     return Extracted(kind="text", text=text)
 
 

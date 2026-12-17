@@ -133,6 +133,34 @@ function JoinGroupContent({ token }: { token?: string }) {
           </div>
         )}
       </section>
+      <section className="card join-page__card" style={{ marginTop: 12, borderColor: 'rgba(14, 165, 233, 0.35)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <strong>✈️ Telegram Kursxona &amp; Mini App</strong>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>
+              Taklif kodi bilan guruhga qo&apos;shiling — barcha yangi testlar va natijalar Telegram botda darhol keladi.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <a
+              className="btn sm primary"
+              href={`https://t.me/uz_essaygrader_bot/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              📱 Mini App&apos;da ochish
+            </a>
+            <a
+              className="btn sm secondary"
+              href="https://t.me/uz_essaygrader_bot"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ✈️ Botni ochish
+            </a>
+          </div>
+        </div>
+      </section>
       <Link className="join-page__rankings" to="/leaderboard">{t('jg_leaderboard_card_cta')} <ArrowRight size={16} aria-hidden /></Link>
     </main>
   );

@@ -16,6 +16,7 @@ import UsageLimits from '../components/UsageLimits';
 import ParentMonitoringCard from '../components/ParentMonitoringCard';
 import ReferralCard from '../components/ReferralCard';
 import MyFeedback from '../components/MyFeedback';
+import SubjectSwitcher from '../components/SubjectSwitcher';
 
 export default function Profile() {
   const { user, updateUserLocal } = useAuth();
@@ -260,6 +261,28 @@ export default function Profile() {
           </div>
         </div>
       </div>
+
+      {/* Subject & Exam Track Settings */}
+      <section
+        id="subject-settings"
+        className="card"
+        style={{
+          marginTop: 24,
+          padding: 20,
+          borderRadius: 16,
+          border: '1px solid var(--border-subtle)',
+        }}
+      >
+        <div style={{ marginBottom: 12 }}>
+          <h2 style={{ fontSize: 18, margin: 0, fontWeight: 800 }}>
+            {t('pf_subject_settings_title', "Yo'nalish va fan sozlamalari")}
+          </h2>
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            {t('pf_subject_settings_hint', "O'zingiz tayyorlanayotgan asosiy fan va imtihon turini bu yerdan o'zgartirishingiz mumkin.")}
+          </p>
+        </div>
+        <SubjectSwitcher variant="seg" allowAllSubjects />
+      </section>
 
       {/* Telegram Account Linking Card */}
       <div

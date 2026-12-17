@@ -54,7 +54,7 @@ def _check_grant(
     if kind in ("approved_payment", "provider_payment") and not payment_reference:
         raise SubscriptionGrantDenied(f"{kind} grants need a payment reference.")
     if kind == "teacher_quota" and not (
-        is_platform_admin(actor) or getattr(actor, "role", "") == "teacher"
+        is_platform_admin(actor) or getattr(actor, "role", "") in ("teacher", "center_admin")
     ):
         raise SubscriptionGrantDenied("teacher_quota grants need a teacher actor.")
 

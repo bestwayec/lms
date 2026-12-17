@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Building2, Ellipsis, GraduationCap, Plus, Search, Users } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { Dropdown, Modal } from '../components/ui';
+import PermanentDeletionReview from './PermanentDeletionReview';
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, TeacherManagementApi, type TeacherManagementItem } from '../lib/api';
@@ -10,7 +11,7 @@ import { STUDIO_SUBJECTS } from '../lib/studio';
 
 type Teacher = TeacherManagementItem;
 type Branch = NonNullable<Teacher['branch']>;
-type Dialog = { kind: 'new' } | { kind: 'edit' | 'details' | 'status'; teacher: Teacher };
+type Dialog = { kind: 'new' } | { kind: 'edit' | 'details' | 'status' | 'delete'; teacher: Teacher };
 
 export default function PanelTeachers() {
   const { t } = useLang();
@@ -121,6 +122,9 @@ export default function PanelTeachers() {
                     onClick: () => setDialog({ kind: 'status', teacher }) },
                 ] : []),
                 ...(platformAdmin ? [{ id: 'lifecycle', label: t('next93_account_lifecycle'), onClick: () => navigate(userRoute(teacher)) }] : []),
+                ...(actor?.is_superuser && actor.id !== teacher.id && !teacher.is_system_account
+                  ? [{ id: 'delete', label: t('delete', "O'chirish"), danger: true, onClick: () => setDialog({ kind: 'delete', teacher }) }]
+                  : []),
               ]} />
           </article>;
         })}
@@ -152,6 +156,18 @@ export default function PanelTeachers() {
     </Modal>}
     {(dialog?.kind === 'new' || dialog?.kind === 'edit') && <TeacherEditor teacher={current}
       branches={data?.branches ?? []} global={platformAdmin} busy={saving} onClose={close} save={save} />}
+    {dialog?.kind === 'delete' && current && (
+      <PermanentDeletionReview
+        resource="account"
+        target={{ id: current.id, title: current.name || current.email }}
+        onClose={close}
+        onDeleted={() => {
+          setDialog(undefined);
+          setRevision((value) => value + 1);
+          showSuccess(t('pu_deleted', "O'chirildi"));
+        }}
+      />
+    )}
     {temporaryPassword && <Modal open title={t('next93_temporary_password')} onClose={() => setTemporaryPassword('')}
       footer={<button className="btn primary" type="button" onClick={() => setTemporaryPassword('')}>{t('close')}</button>}>
       <p>{t('next93_password_hint')}</p><code className="gx-teacher-password">{temporaryPassword}</code>

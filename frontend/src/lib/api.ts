@@ -332,6 +332,7 @@ export interface AuthUser {
   telegram_chat_id?: number | null;
   telegram_identity_verified_at?: string | null;
   primary_group_id?: number | null;
+  enrolled_subjects?: string[];
   plan?: string;
   is_paid?: boolean;
   tariff?: string;
@@ -451,6 +452,9 @@ export function normalizeUser(raw: Record<string, unknown>): AuthUser {
       typeof raw.telegram_identity_verified_at === 'string' ? raw.telegram_identity_verified_at : null,
     primary_group_id:
       typeof raw.primary_group_id === 'number' ? raw.primary_group_id : null,
+    enrolled_subjects: Array.isArray(raw.enrolled_subjects)
+      ? raw.enrolled_subjects.filter((s): s is string => typeof s === 'string')
+      : [],
     plan:
       isAdmin
         ? 'ADMIN_UNLIMITED'
@@ -2182,12 +2186,12 @@ export const Panel = {
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteTest: (id: number | string) =>
     api<unknown>(`/api/v1/panel/tests/${id}/`, { method: 'DELETE' }),
-  permanentDeletionPreview: (id: number) => api<{
+  permanentDeletionPreview: (id: number, force = false) => api<{
     eligible: boolean;
     detail: string;
     impact: { questions_count: number; attempts_count: number; results_count: number; assignments_count: number };
-  }>(`/api/v1/panel/tests/${id}/permanent-delete/`),
-  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string }) =>
+  }>(`/api/v1/panel/tests/${id}/permanent-delete/${force ? '?force=1' : ''}`),
+  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string; force?: boolean }) =>
     api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   testAttempts: (id: number | string, params: { status?: string; q?: string; page?: number } = {}) => {
     const sp = new URLSearchParams();
@@ -2220,16 +2224,17 @@ export const Panel = {
     api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
   reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
     api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
-  accountDeletionPreview: (id: number) => api<AccountDeletionPreview & {
+  accountDeletionPreview: (id: number, force = false) => api<AccountDeletionPreview & {
     impact_digest?: string;
     review_token?: string;
+    force?: boolean;
     recent_auth_verified?: boolean;
     reauth_required?: boolean;
     requires_password?: boolean;
-  }>(`/api/v1/panel/users/${id}/permanent-delete/`),
+  }>(`/api/v1/panel/users/${id}/permanent-delete/${force ? '?force=1' : ''}`),
   accountLifecycle: (payload: { ids: number[]; action: AccountLifecycleAction; reason: string; confirmation: string; password: string }) =>
     api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
-  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string }) =>
+  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string; force?: boolean }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   createUser: (payload: {
     email: string;
@@ -4040,6 +4045,28 @@ export const ClassroomApi = {
       `/api/classroom/teacher/groups/${groupId}/delete/`,
       { method: 'POST' },
     ),
+  removeStudent: (groupId: number | string, studentId: number, reason = 'teacher_removal') =>
+    api<{ status: string; removed: boolean; message: string }>(
+      `/api/classroom/teacher/groups/${groupId}/remove-student/`,
+      { method: 'POST', body: JSON.stringify({ student_id: studentId, reason }) },
+    ),
+  manageStudentSubscription: (
+    groupId: number | string,
+    studentId: number,
+    payload: { action?: 'grant' | 'revoke'; plan_type?: 'start' | 'pro' | 'premium'; days?: number; note?: string },
+  ) =>
+    api<{
+      status: string;
+      message: string;
+      student_id: number;
+      plan_type: string;
+      plan_name: string;
+      is_active: boolean;
+      expires_at: string | null;
+    }>(`/api/classroom/teacher/groups/${groupId}/students/${studentId}/subscription/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   exportGroupReportUrl: (groupId: number | string) =>
     `${API_BASE}/api/classroom/groups/${groupId}/report/export/`,
 };
@@ -4292,6 +4319,8 @@ export const EnglishCenterApi = {
 // -- Educational Center Branches & Teacher Management ------------------------
 export interface BranchItem {
   id: number;
+  center_id?: number | null;
+  center_name?: string | null;
   name: string;
   slug: string;
   branch_code: string;
@@ -4473,8 +4502,8 @@ export const BranchApi = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
-  delete: (id: number) =>
-    api<{ success: boolean; message: string }>(`/api/v1/panel/branches/${id}/`, {
+  delete: (id: number, options?: { hard?: boolean }) =>
+    api<{ success: boolean; message: string }>(`/api/v1/panel/branches/${id}/${options?.hard ? '?hard=1' : ''}`, {
       method: 'DELETE',
     }),
   getRetentionRisk: (branchId: number) =>

@@ -4,7 +4,6 @@ import { Alert, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import {
   Panel,
-  type PanelAiMetricsResponse,
   type PanelDashboardResponse,
   type PanelGroupItem,
   type PanelTeacherItem,
@@ -40,7 +39,6 @@ export default function PanelDashboard() {
 
   // Groups, Teachers, and Attendance Management
   const [groups, setGroups] = useState<PanelGroupItem[]>([]);
-  const [aiMetrics, setAiMetrics] = useState<PanelAiMetricsResponse | null>(null);
   const [teachers, setTeachers] = useState<PanelTeacherItem[]>([]);
   const [attendance, setAttendance] = useState<PanelAttendanceItem[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(true);
@@ -88,10 +86,9 @@ export default function PanelDashboard() {
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([Panel.groups(), Panel.teachers(), Panel.attendance(), Panel.aiMetrics()])
-      .then(([gRes, tRes, aRes, aiRes]) => {
+    Promise.allSettled([Panel.groups(), Panel.teachers(), Panel.attendance()])
+      .then(([gRes, tRes, aRes]) => {
         if (!active) return;
-        if (aiRes.status === 'fulfilled') setAiMetrics(aiRes.value);
         if (gRes.status === 'fulfilled') {
           setGroups(gRes.value.results || []);
         } else {
@@ -174,7 +171,6 @@ export default function PanelDashboard() {
         </div>
         <div className="gx-page-actions">
           <Link className="btn secondary sm" to="/panel/resources"><FolderOpenIcon size={16} /> {t('rc_title')}</Link>
-          <Link className="btn secondary sm" to="/panel/rash"><TargetIcon size={16} /> {t('rash_admin_nav')}</Link>
           <Link className="btn secondary sm" to="/panel/users"><UsersIcon size={16} /> {t('users')}</Link>
           <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new"><FileTextIcon size={16} /> {t('panel_action_new_test')}</Link>
         </div>
@@ -237,18 +233,6 @@ export default function PanelDashboard() {
         <Link className="st-card stat admin-action" to="/panel/resources">
           <span className="stat-label"><FolderOpenIcon size={15} className="ico" /> {t('rc_title')}</span>
           <span className="muted small">{t('panel_dash_rc_hint')}</span>
-        </Link>
-        <Link className="st-card stat admin-action" to="/panel/rash">
-          <span className="stat-label"><TargetIcon size={15} className="ico" /> {t('rash_admin_nav')}</span>
-          <span className="muted small">{t('panel_dash_rash_hint')}</span>
-        </Link>
-        <Link className="st-card stat admin-action" to="/panel/resources?resource=student_answers">
-          <span className="stat-label"><PenLineIcon size={15} className="ico" /> {t('panel_grade_correction_nav')}</span>
-          <span className="muted small">{t('panel_dash_grade_correction_hint')}</span>
-        </Link>
-        <Link className="st-card stat admin-action" to="/panel/resources?resource=manual_results">
-          <span className="stat-label"><ScrollTextIcon size={15} className="ico" /> {t('panel_manual_results_nav')}</span>
-          <span className="muted small">{t('panel_dash_manual_results_hint')}</span>
         </Link>
         <button
           type="button"
@@ -315,167 +299,6 @@ export default function PanelDashboard() {
           </span>
         </div>
       </div>
-
-      {/* AI Gateway & Cost Control Telemetry */}
-      {aiMetrics && (
-        <section style={{ marginTop: 20, marginBottom: 20 }}>
-          <h2>⚡ {t('panel_ai_metrics_title')}</h2>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-            <div className="card stat">
-              <span className="stat-label">{t('panel_ai_total_calls')}</span>
-              <span className="stat-value">{aiMetrics.total_calls}</span>
-            </div>
-            <div className="card stat">
-              <span className="stat-label">{t('panel_ai_total_cost')}</span>
-              <span className="stat-value">${aiMetrics.total_cost_usd.toFixed(4)}</span>
-            </div>
-            {Object.entries(aiMetrics.features).map(([feat, info]) => (
-              <div key={feat} className="card stat">
-                <span className="stat-label">{feat}</span>
-                <span className="stat-value">{info.circuit_open ? 'OPEN' : 'OK'}</span>
-                <span className="muted small">
-                  calls: {info.usage?.calls ?? 0} · fail: {info.recent_failures}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Smart Onboarding Audience Segmentation & Cohort Analytics */}
-      {d.cohort_analytics && (
-        <section style={{ marginTop: 24, marginBottom: 24 }}>
-          <h2>{t('panel_dash_cohort_title')}</h2>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 16 }}>
-            {/* Audience Segmentation Card */}
-            <div className="st-card" style={{ padding: '20px' }}>
-              <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>{t('panel_dash_cohort_tracks')}</span>
-              </h3>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {/* National Certificate */}
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', fontWeight: 700, marginBottom: 6 }}>
-                    <span style={{ color: 'var(--st-emerald)' }}>{t('panel_dash_track_national')}</span>
-                    <span>
-                      {d.cohort_analytics.segmentation.national_certificate.count} ({d.cohort_analytics.segmentation.national_certificate.percentage}%)
-                    </span>
-                  </div>
-                  <div style={{ height: 10, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        width: `${Math.min(100, Math.max(0, d.cohort_analytics.segmentation.national_certificate.percentage))}%`,
-                        height: '100%',
-                        background: 'var(--st-emerald)',
-                        borderRadius: 5,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Attestation */}
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem', fontWeight: 700, marginBottom: 6 }}>
-                    <span style={{ color: 'var(--st-indigo)' }}>{t('panel_dash_track_attestation')}</span>
-                    <span>
-                      {d.cohort_analytics.segmentation.attestation.count} ({d.cohort_analytics.segmentation.attestation.percentage}%)
-                    </span>
-                  </div>
-                  <div style={{ height: 10, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', borderRadius: 5, overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        width: `${Math.min(100, Math.max(0, d.cohort_analytics.segmentation.attestation.percentage))}%`,
-                        height: '100%',
-                        background: 'var(--st-indigo-bright)',
-                        borderRadius: 5,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    marginTop: 8,
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    background: 'var(--st-bg-elevated)',
-                    border: '1px solid var(--st-border-subtle)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: '0.82rem', color: 'var(--st-text-secondary)' }}>
-                    {t('panel_dash_placement_avg')}
-                  </span>
-                  <strong style={{ color: 'var(--st-streak)', fontSize: '1.05rem' }}>
-                    {d.cohort_analytics.avg_placement_score} / 5.0
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Timeline Breakdown Card */}
-            <div className="st-card" style={{ padding: '20px' }}>
-              <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>{t('panel_dash_timeline_title')}</span>
-              </h3>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 10, marginTop: 10 }}>
-                <div
-                  style={{
-                    padding: '14px 10px',
-                    borderRadius: 12,
-                    background: 'var(--st-danger-soft)',
-                    border: '1px solid var(--st-danger-border)',
-                    textAlign: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--st-danger)', fontWeight: 600 }}>{t('panel_dash_timeline_1m')}</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-danger)', marginTop: 4 }}>
-                    {d.cohort_analytics.timeline_breakdown.months_1.count}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '14px 10px',
-                    borderRadius: 12,
-                    background: 'var(--st-streak-soft)',
-                    border: '1px solid var(--st-streak-border)',
-                    textAlign: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--st-streak)', fontWeight: 600 }}>{t('panel_dash_timeline_3m')}</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-streak)', marginTop: 4 }}>
-                    {d.cohort_analytics.timeline_breakdown.months_3.count}
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '14px 10px',
-                    borderRadius: 12,
-                    background: 'var(--st-emerald-soft)',
-                    border: '1px solid var(--st-emerald-border)',
-                    textAlign: 'center',
-                  }}
-                >
-                  <span style={{ fontSize: '0.74rem', color: 'var(--st-emerald)', fontWeight: 600 }}>{t('panel_dash_timeline_6m')}</span>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--st-emerald)', marginTop: 4 }}>
-                    {d.cohort_analytics.timeline_breakdown.months_6.count}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ marginTop: 16, fontSize: '0.8rem', color: 'var(--st-text-muted)' }}>
-                {t('panel_dash_total_onboarded')}: <strong>{d.cohort_analytics.total_onboarded}</strong>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
 
       <h2>{t('panel_users_by_role')}</h2>
       <div className="grid">

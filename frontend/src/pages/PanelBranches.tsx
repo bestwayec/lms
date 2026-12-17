@@ -17,10 +17,13 @@ import {
   ShieldAlert,
   Bell,
   CheckCircle,
+  Trash2,
 } from 'lucide-react';
-import { BranchApi, type BranchItem, type RetentionRiskResponse } from '../lib/api';
+import { api, BranchApi, type BranchItem, type RetentionRiskResponse } from '../lib/api';
+import { useAuth } from '../auth/authState';
 import { useToast } from '../context/toastState';
 import { Modal } from '../components/ui';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 
 const SUBJECT_OPTIONS = [
   { value: 'biology', label: '🧬 Biologiya' },
@@ -31,7 +34,12 @@ const SUBJECT_OPTIONS = [
 ];
 
 export default function PanelBranches() {
+  const { user: actor } = useAuth();
   const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [centers, setCenters] = useState<{ id: number; name: string; branches_count?: number; total_students?: number; is_active: boolean }[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<{ resource: 'branches' | 'centers'; id: number; title: string } | null>(null);
+  const [centerId, setCenterId] = useState<string>('');
+  const [isActiveBranch, setIsActiveBranch] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -103,8 +111,12 @@ export default function PanelBranches() {
   const loadBranches = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await BranchApi.list();
+      const [data, ent] = await Promise.all([
+        BranchApi.list(),
+        api.get<{ centers?: { id: number; name: string; branches_count?: number; total_students?: number; is_active: boolean }[] }>('/api/v1/enterprise/dashboard/').catch(() => ({ centers: [] })),
+      ]);
       setBranches(Array.isArray(data) ? data : []);
+      setCenters(Array.isArray(ent?.centers) ? ent.centers : []);
     } catch {
       showLoadError('Filiallar ro‘yxatini yuklashda xatolik yuz berdi');
     } finally {
@@ -114,8 +126,15 @@ export default function PanelBranches() {
 
   useEffect(() => {
     let active = true;
-    BranchApi.list()
-      .then((data) => { if (active) setBranches(Array.isArray(data) ? data : []); })
+    Promise.all([
+      BranchApi.list(),
+      api.get<{ centers?: { id: number; name: string; branches_count?: number; total_students?: number; is_active: boolean }[] }>('/api/v1/enterprise/dashboard/').catch(() => ({ centers: [] })),
+    ])
+      .then(([data, ent]) => {
+        if (!active) return;
+        setBranches(Array.isArray(data) ? data : []);
+        setCenters(Array.isArray(ent?.centers) ? ent.centers : []);
+      })
       .catch(() => { if (active) showLoadError('Filiallar ro‘yxatini yuklashda xatolik yuz berdi'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -125,6 +144,8 @@ export default function PanelBranches() {
     setEditingBranch(null);
     setName('');
     setBranchCode('');
+    setCenterId(centers[0]?.id ? String(centers[0].id) : '');
+    setIsActiveBranch(true);
     setRegion('');
     setAddress('');
     setPhone('');
@@ -138,7 +159,9 @@ export default function PanelBranches() {
   const openEditModal = (b: BranchItem) => {
     setEditingBranch(b);
     setName(b.name);
-    setBranchCode(b.branch_code);
+    setBranchCode(b.branch_code || '');
+    setCenterId(b.center_id ? String(b.center_id) : '');
+    setIsActiveBranch(b.is_active !== false);
     setRegion(b.region || '');
     setAddress(b.address || '');
     setPhone(b.phone || '');
@@ -170,6 +193,8 @@ export default function PanelBranches() {
         await BranchApi.update(editingBranch.id, {
           name: name.trim(),
           branch_code: branchCode.trim().toUpperCase(),
+          ...(centerId ? { center_id: Number(centerId) } : { center_id: null }),
+          is_active: isActiveBranch,
           region: region.trim(),
           address: address.trim(),
           phone: phone.trim(),
@@ -183,6 +208,7 @@ export default function PanelBranches() {
         await BranchApi.create({
           name: name.trim(),
           branch_code: branchCode.trim().toUpperCase(),
+          ...(centerId ? { center_id: Number(centerId) } : {}),
           region: region.trim(),
           address: address.trim(),
           phone: phone.trim(),
@@ -206,8 +232,9 @@ export default function PanelBranches() {
   const filteredBranches = branches.filter((b) => {
     const q = search.toLowerCase();
     return (
-      b.name.toLowerCase().includes(q) ||
-      b.branch_code.toLowerCase().includes(q) ||
+      (b.name || '').toLowerCase().includes(q) ||
+      (b.branch_code || '').toLowerCase().includes(q) ||
+      (b.center_name || '').toLowerCase().includes(q) ||
       (b.region && b.region.toLowerCase().includes(q))
     );
   });
@@ -457,6 +484,43 @@ export default function PanelBranches() {
         )}
       </div>
 
+      {/* Centers summary for admins */}
+      {centers.length > 0 && (
+        <div style={{ marginBottom: 22 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 10px' }}>O‘quv Markazlari ({centers.length} ta)</h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            {centers.map((c) => (
+              <div
+                key={c.id}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 12px',
+                  borderRadius: 12,
+                  background: 'var(--card-bg)',
+                  border: '1px solid var(--border-color, rgba(255,255,255,0.1))',
+                  fontSize: 13,
+                }}
+              >
+                <strong>{c.name}</strong>
+                <span className="muted small">({c.branches_count ?? 0} filial · {c.total_students ?? 0} o‘quvchi)</span>
+                {actor?.is_superuser && (
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    onClick={() => setDeleteTarget({ resource: 'centers', id: c.id, title: c.name })}
+                    title="Markazni o'chirish"
+                  >
+                    <Trash2 size={13} aria-hidden /> O‘chirish
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Branch Cards Grid */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
@@ -519,40 +583,61 @@ export default function PanelBranches() {
                 {/* Card Top */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                   <div>
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        padding: '4px 10px',
-                        borderRadius: 8,
-                        background: 'rgba(200,146,42,0.15)',
-                        color: 'var(--warning-text)',
-                        fontSize: 12,
-                        fontWeight: 700,
-                        border: '1px solid rgba(200,146,42,0.3)',
-                        marginBottom: 8,
-                      }}
-                    >
-                      {b.branch_code}
-                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {b.branch_code && (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '4px 10px',
+                            borderRadius: 8,
+                            background: 'rgba(200,146,42,0.15)',
+                            color: 'var(--warning-text)',
+                            fontSize: 12,
+                            fontWeight: 700,
+                            border: '1px solid rgba(200,146,42,0.3)',
+                          }}
+                        >
+                          {b.branch_code}
+                        </span>
+                      )}
+                      {b.center_name && (
+                        <span className="badge" style={{ fontSize: 11 }}>{b.center_name}</span>
+                      )}
+                      {!b.is_active && (
+                        <span className="badge rose" style={{ fontSize: 11 }}>Faol emas</span>
+                      )}
+                    </div>
                     <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0, color: 'var(--text-primary, #F8FAFC)' }}>
                       {b.name}
                     </h3>
                   </div>
 
-                  <button
-                    onClick={() => openEditModal(b)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(255,255,255,0.06)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      color: 'var(--text-primary, #F8FAFC)',
-                      fontSize: 12,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Tahrirlash
-                  </button>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(b)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 8,
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                        color: 'var(--text-primary, #F8FAFC)',
+                        fontSize: 12,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Tahrirlash
+                    </button>
+                    {actor?.is_superuser && (
+                      <button
+                        type="button"
+                        className="btn danger sm"
+                        onClick={() => setDeleteTarget({ resource: 'branches', id: b.id, title: b.name })}
+                      >
+                        <Trash2 size={13} aria-hidden /> O‘chirish
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Details */}
@@ -1170,6 +1255,18 @@ export default function PanelBranches() {
             ) : null}
           </div>
         </div>
+      )}
+      {deleteTarget && (
+        <ImpactPreviewDeleteModal
+          resource={deleteTarget.resource}
+          row={{ id: deleteTarget.id, title: deleteTarget.title }}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => {
+            setDeleteTarget(null);
+            toast.success("O'chirildi");
+            void loadBranches();
+          }}
+        />
       )}
 </div>
   );

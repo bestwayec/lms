@@ -17,6 +17,8 @@ export interface GroupMember {
   full_name: string;
   has_pro?: boolean;
   pro_status_label?: string;
+  subscription_plan?: string;
+  subscription_expires_at?: string | null;
   tests_count?: number;
   essays_count?: number;
 }

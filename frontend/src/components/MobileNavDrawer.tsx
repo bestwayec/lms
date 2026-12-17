@@ -240,11 +240,7 @@ export default function MobileNavDrawer({
                   </NavLink>
                   <NavLink to="/teacher/rash-builder" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
-                    <span>{t('nav_rash_quick_builder', 'RASH / Tezkor Test')}</span>
-                  </NavLink>
-                  <NavLink to="/teacher/rash" style={linkStyle} onClick={onClose}>
-                    <FileTextIcon size={18} />
-                    <span>{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+                    <span>RASH Test</span>
                   </NavLink>
                   <NavLink to="/analytics" style={linkStyle} onClick={onClose}>
                     <BarChartIcon size={18} />

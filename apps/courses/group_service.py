@@ -347,6 +347,29 @@ def add_student_to_group(
         if update_fields:
             student.save(update_fields=update_fields)
 
+        # Auto-focus student workspace on joined classroom's subject on first/single enrollment
+        if (
+            getattr(student, "role", "student") == "student"
+            and locked_group.subject in ("uzbek", "english", "biology", "chemistry", "law")
+        ):
+            try:
+                prof = student.profile
+            except Exception:
+                prof = None
+            if prof is not None and (
+                not prof.onboarding_completed
+                or StudentGroup.objects.filter(students=student, status=StudentGroup.Status.ACTIVE).count() <= 1
+            ):
+                prof_updates = []
+                if prof.active_subject != locked_group.subject:
+                    prof.active_subject = locked_group.subject
+                    prof_updates.append("active_subject")
+                if not prof.onboarding_completed:
+                    prof.onboarding_completed = True
+                    prof_updates.append("onboarding_completed")
+                if prof_updates:
+                    prof.save(update_fields=prof_updates)
+
         # Ensure/activate GroupEnrollment (Truthful billing state: do not fabricate past payments)
         today = timezone.localdate()
         enrollment, created = GroupEnrollment.objects.get_or_create(
