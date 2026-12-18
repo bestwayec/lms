@@ -1566,7 +1566,7 @@ async def group_assistant_callback_handler(update: Update, context: ContextTypes
             if not group:
                 await query.answer(bt("group_not_found"), show_alert=True)
                 return
-            bot_username = getattr(context.bot, "username", "") or "grandec_bot"
+            bot_username = getattr(context.bot, "username", "") or "uz_essaygrader_bot"
             deep_link = f"https://t.me/{bot_username}?start=join_{group.invite_code}"
             text = (
                 f"🔗 <b>'{escape(group.name)}' guruhi taklifnomasi:</b>\n\n"
