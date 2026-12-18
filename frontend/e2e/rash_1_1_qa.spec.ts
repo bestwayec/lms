@@ -65,6 +65,7 @@ async function setupRole(page: Page, role: 'student' | 'teacher' | 'admin', dark
     is_platform_admin: role === 'admin',
     is_active: true,
     active_subject: 'uzbek',
+    enrolled_subjects: role === 'student' ? ['uzbek', 'english'] : [],
     onboarding_completed: true,
     plan: 'PRO',
   };
@@ -357,13 +358,13 @@ async function setupRole(page: Page, role: 'student' | 'teacher' | 'admin', dark
         },
       });
     }
-    if (path === '/api/v1/teacher/studio/tests/' || path === '/api/v1/teacher/studio/rash-library/') {
+    if (p === '/api/v1/teacher/studio/tests/' || p === '/api/v1/teacher/studio/rash-library/') {
       return route.fulfill({ json: [] });
     }
-    if (path === '/api/v1/essays/teacher/queue/') {
+    if (p === '/api/v1/essays/teacher/queue/') {
       return route.fulfill({ json: { student_requested: [], pending: [], reviewed: [] } });
     }
-    if (path === '/api/v1/panel/tests/') {
+    if (p === '/api/v1/panel/tests/') {
       return route.fulfill({
         json: {
           results: [],
