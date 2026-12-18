@@ -21,8 +21,10 @@ from apps.tests.import_extract import (
     MAX_PDF_PAGES,
     MAX_UPLOAD_BYTES as STUDIO_MAX_UPLOAD_BYTES,
     ImportError_,
+    _csv_rows,
     decode_text,
     extract,
+    sniff,
 )
 from apps.tests.models import ConversionJob, Test
 from apps.tests.studio_parser import (
@@ -193,35 +195,45 @@ def parse_unified_answer_key(data: bytes, filename: str = "") -> dict[str, Any]:
             if joined:
                 raw_pairs.append((label, joined))
     else:
-        source = extract(data, filename or "key.txt", max_bytes=MAX_KEY_BYTES)
-        if any(w.get("code") == "xlsx_first_sheet_only" for w in source.warnings):
-            raise ImportError_("key_multiple_sheets")
-        if source.rows is not None:
-            for row in source.rows:
+        if ext in {".csv", ".tsv"}:
+            sniff(data, filename, max_bytes=MAX_KEY_BYTES)
+            for row in _csv_rows(decode_text(data)):
                 if len(row) < 2:
                     continue
                 label = row[0].strip().lower()
                 val = row[1].strip()
                 if re.fullmatch(r"\d{1,3}[ab]?", label) and val:
                     raw_pairs.append((label, val))
-        else:
-            lines = source.text.splitlines()
-            skip: set[int] = set()
-            for idx, raw_line in enumerate(lines):
-                if idx in skip:
-                    continue
-                line = raw_line.strip()
-                if not line:
-                    continue
-                if KEY_NUMBERS_RE.match(line) and idx + 1 < len(lines):
-                    nums = line.split()
-                    ans_tokens = lines[idx + 1].split()
-                    if len(nums) == len(ans_tokens):
-                        for num, ans in zip(nums, ans_tokens, strict=True):
-                            raw_pairs.append((num.lower(), ans.strip()))
-                        skip.add(idx + 1)
+        if not raw_pairs:
+            source = extract(data, filename or "key.txt", max_bytes=MAX_KEY_BYTES)
+            if any(w.get("code") == "xlsx_first_sheet_only" for w in source.warnings):
+                raise ImportError_("key_multiple_sheets")
+            if source.rows is not None:
+                for row in source.rows:
+                    if len(row) < 2:
                         continue
-                raw_pairs.extend(_extract_pairs_from_key_line(line))
+                    label = row[0].strip().lower()
+                    val = row[1].strip()
+                    if re.fullmatch(r"\d{1,3}[ab]?", label) and val:
+                        raw_pairs.append((label, val))
+            else:
+                lines = source.text.splitlines()
+                skip: set[int] = set()
+                for idx, raw_line in enumerate(lines):
+                    if idx in skip:
+                        continue
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    if KEY_NUMBERS_RE.match(line) and idx + 1 < len(lines):
+                        nums = line.split()
+                        ans_tokens = lines[idx + 1].split()
+                        if len(nums) == len(ans_tokens):
+                            for num, ans in zip(nums, ans_tokens, strict=True):
+                                raw_pairs.append((num.lower(), ans.strip()))
+                            skip.add(idx + 1)
+                            continue
+                    raw_pairs.extend(_extract_pairs_from_key_line(line))
 
     if not raw_pairs:
         raise ImportError_("empty_answer_key")

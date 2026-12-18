@@ -53,7 +53,7 @@ def test_teacher_can_grant_and_revoke_subscription_for_own_group_student():
     assert TeacherSponsorship.objects.filter(student=student, group=group, is_active=True).exists()
     assert EntitlementAuditLog.objects.filter(actor=teacher, student=student).exists()
     assert AdministrativeAuditEvent.objects.filter(
-        actor_id=teacher.pk, subject_id=student.pk, action="account.teacher_group_subscription_granted"
+        actor_id=teacher.pk, subject_id=student.pk, action="account.teacher_group_sub_granted"
     ).exists()
 
     # Owner teacher revokes subscription
@@ -62,7 +62,7 @@ def test_teacher_can_grant_and_revoke_subscription_for_own_group_student():
     assert rev.json()["revoked"] is True
     assert not TeacherSponsorship.objects.filter(student=student, group=group, is_active=True).exists()
     assert AdministrativeAuditEvent.objects.filter(
-        actor_id=teacher.pk, subject_id=student.pk, action="account.teacher_group_subscription_revoked"
+        actor_id=teacher.pk, subject_id=student.pk, action="account.teacher_group_sub_revoked"
     ).exists()
 
 

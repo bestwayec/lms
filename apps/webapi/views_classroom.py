@@ -663,7 +663,7 @@ def teacher_group_student_subscription_view(
             AdministrativeAuditEvent.objects.create(
                 actor_id=actor.pk,
                 subject_id=student.pk,
-                action="account.teacher_group_subscription_revoked",
+                action="account.teacher_group_sub_revoked",
                 details={
                     "group_id": group.id,
                     "teacher_id": group.teacher_id,
@@ -730,7 +730,7 @@ def teacher_group_student_subscription_view(
         AdministrativeAuditEvent.objects.create(
             actor_id=actor.pk,
             subject_id=student.pk,
-            action="account.teacher_group_subscription_granted",
+            action="account.teacher_group_sub_granted",
             details={
                 "group_id": group.id,
                 "teacher_id": group.teacher_id,

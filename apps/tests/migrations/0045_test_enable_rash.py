@@ -11,7 +11,10 @@ class Migration(migrations.Migration):
             model_name="test",
             name="enable_rash",
             field=models.BooleanField(
-                db_index=True, default=False, verbose_name="RASH baholash yoqilgan"
+                db_default=False,
+                db_index=True,
+                default=False,
+                verbose_name="RASH baholash yoqilgan",
             ),
         ),
     ]
