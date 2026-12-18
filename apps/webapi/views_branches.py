@@ -257,7 +257,9 @@ def panel_branch_detail_view(request, branch_id: int):
     if request.method == "DELETE":
         if not is_global:
             return _forbidden()
-        if request.query_params.get("hard") == "1" and request.user.is_superuser:
+        if request.query_params.get("hard") == "1":
+            if not request.user.is_superuser:
+                return _forbidden()
             from apps.accounts.models import AdministrativeAuditEvent
 
             with transaction.atomic():

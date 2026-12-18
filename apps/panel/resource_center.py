@@ -1029,14 +1029,25 @@ def _clear_test_protections(test_ids: list[int]) -> None:
         TestAttempt,
     )
 
-    result_ids = list(Result.objects.filter(test_id__in=test_ids).values_list("pk", flat=True))
-    if result_ids:
-        Certificate.objects.filter(result_id__in=result_ids).delete()
-        RashCertificateHistory.objects.filter(revision__result_id__in=result_ids).delete()
-        RashResultRevision.objects.filter(result_id__in=result_ids).delete()
+    result_ids = list(Result.all_objects.filter(test_id__in=test_ids).values_list("pk", flat=True))
+    Certificate.objects.filter(
+        Q(result_id__in=result_ids)
+        | Q(rash_revision__result_id__in=result_ids)
+        | Q(rash_revision__calibration__package__test_id__in=test_ids)
+    ).delete()
+    RashCertificateHistory.objects.filter(
+        Q(revision__result_id__in=result_ids)
+        | Q(revision__calibration__package__test_id__in=test_ids)
+    ).delete()
+    RashResultRevision.objects.filter(
+        Q(result_id__in=result_ids)
+        | Q(calibration__package__test_id__in=test_ids)
+    ).delete()
     RashEditorialDecision.objects.filter(package__test_id__in=test_ids).delete()
     RashCalibration.objects.filter(package__test_id__in=test_ids).delete()
-    RashExamPackage.objects.filter(test_id__in=test_ids).update(supersedes=None)
+    RashExamPackage.objects.filter(
+        Q(test_id__in=test_ids) | Q(supersedes__test_id__in=test_ids)
+    ).update(supersedes=None)
     RashExamPackage.objects.filter(test_id__in=test_ids).delete()
     TestAttempt.objects.filter(test_id__in=test_ids, status=TestAttempt.Status.IN_PROGRESS).update(
         status=TestAttempt.Status.TIMEOUT
@@ -1070,9 +1081,9 @@ def _apply_cascade_prepare(spec: ResourceSpec, obj) -> list[tuple[str, type[mode
         attempt_ids = list(attempts.values_list("pk", flat=True))
         if attempt_ids:
             attempts.filter(status=TestAttempt.Status.IN_PROGRESS).update(status=TestAttempt.Status.TIMEOUT)
-            res_ids = list(Result.objects.filter(attempt_id__in=attempt_ids).values_list("pk", flat=True))
+            res_ids = list(Result.all_objects.filter(attempt_id__in=attempt_ids).values_list("pk", flat=True))
             if res_ids:
-                Certificate.objects.filter(result_id__in=res_ids).delete()
+                Certificate.objects.filter(Q(result_id__in=res_ids) | Q(rash_revision__result_id__in=res_ids)).delete()
                 RashCertificateHistory.objects.filter(revision__result_id__in=res_ids).delete()
                 RashResultRevision.objects.filter(result_id__in=res_ids).delete()
         member_ids = list(obj.students.order_by("pk").values_list("pk", flat=True))
@@ -1105,9 +1116,9 @@ def _apply_cascade_prepare(spec: ResourceSpec, obj) -> list[tuple[str, type[mode
         if obj.status == TestAttempt.Status.IN_PROGRESS:
             obj.status = TestAttempt.Status.TIMEOUT
             obj.save(update_fields=["status"])
-        res_ids = list(Result.objects.filter(attempt=obj).values_list("pk", flat=True))
+        res_ids = list(Result.all_objects.filter(attempt=obj).values_list("pk", flat=True))
         if res_ids:
-            Certificate.objects.filter(result_id__in=res_ids).delete()
+            Certificate.objects.filter(Q(result_id__in=res_ids) | Q(rash_revision__result_id__in=res_ids)).delete()
             RashCertificateHistory.objects.filter(revision__result_id__in=res_ids).delete()
             RashResultRevision.objects.filter(result_id__in=res_ids).delete()
     elif spec.key == "results":

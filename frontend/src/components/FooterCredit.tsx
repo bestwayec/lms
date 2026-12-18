@@ -1,19 +1,23 @@
+import type { MouseEvent } from 'react';
+import { openExternalLink } from '../pages/tma/telegram';
+
+const AUTHOR_INSTAGRAM_URL = 'https://www.instagram.com/rozievkomiljon/';
+
 export default function FooterCredit({ compact = false }: { compact?: boolean }) {
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (openExternalLink(AUTHOR_INSTAGRAM_URL)) {
+      e.preventDefault();
+    }
+  };
+
   return (
-    <footer
-      className="gx-footer-credit"
-      style={{
-        textAlign: 'center',
-        padding: compact ? '8px 12px' : '16px 12px',
-        fontSize: '0.82rem',
-        color: 'var(--text-muted, var(--muted, #64748B))',
-      }}
-    >
+    <footer className={`gx-footer-credit${compact ? ' is-compact' : ''}`}>
       <a
-        href="https://www.instagram.com/rozievkomiljon/"
+        href={AUTHOR_INSTAGRAM_URL}
         target="_blank"
         rel="noopener noreferrer"
-        style={{ color: 'inherit', fontWeight: 600, textDecoration: 'none' }}
+        className="gx-footer-credit__link"
+        onClick={handleClick}
       >
         Websayt Komiljon Ro‘ziyev tomonidan tayyorlandi
       </a>

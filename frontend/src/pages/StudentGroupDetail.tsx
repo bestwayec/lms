@@ -1021,7 +1021,7 @@ export default function StudentGroupDetail() {
             title={group.name}
             code={group.invite_code}
             webUrl={`${window.location.origin}/groups/${group.id}`}
-            tmaUrl={`https://t.me/grandec_bot/app?startapp=group_${group.id}`}
+            tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=group_${group.id}`}
             subtitle="Sinfxona proyektorida yoki telefonda o'quvchilarga ko'rsating — guruhga qo'shilish va vazifalarni ochish uchun"
           />
         </Suspense>

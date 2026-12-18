@@ -61,6 +61,7 @@ interface BranchItem {
   students_count: number;
   avg_score: number;
   phone: string;
+  is_active?: boolean;
 }
 
 interface TeacherItem {
@@ -225,9 +226,7 @@ export default function EnterpriseDashboard() {
       if (selectedFile) {
         const formData = new FormData();
         formData.append('file', selectedFile);
-        res = await api.post<{ message: string; manual_setup_required?: number }>('/api/v1/enterprise/students/bulk-import/', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        res = await api.post<{ message: string; manual_setup_required?: number }>('/api/v1/enterprise/students/bulk-import/', formData);
       } else if (csvText.trim()) {
         const lines = csvText.trim().split('\n');
         const students = lines.map((line) => {
@@ -840,7 +839,12 @@ export default function EnterpriseDashboard() {
                       #{idx + 1}
                     </span>
                     <div>
-                      <strong style={{ display: 'block', fontSize: 14 }}>{b.name}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 14 }}>{b.name}</strong>
+                        {b.is_active === false && (
+                          <span className="badge rose" style={{ fontSize: 10 }}>Faol emas</span>
+                        )}
+                      </div>
                       <span className="muted small">{b.students_count} nafar o'quvchi</span>
                     </div>
                   </div>

@@ -70,6 +70,8 @@ export interface TelegramWebApp {
   disableClosingConfirmation: () => void;
   setHeaderColor: (color: string) => void;
   setBackgroundColor: (color: string) => void;
+  openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
+  openTelegramLink?: (url: string) => void;
 }
 
 declare global {
@@ -84,6 +86,41 @@ export function tg(): TelegramWebApp | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Open an external URL safely inside Telegram Mini App when supported.
+ * Returns true only when Telegram WebApp actually handled the navigation
+ * (so callers should call e.preventDefault() only on true).
+ */
+export function openExternalLink(url: string): boolean {
+  const wa = tg();
+  if (!wa || typeof wa.openLink !== 'function') return false;
+  try {
+    wa.openLink(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open a https://t.me/... link natively inside Telegram Mini App when supported.
+ * Falls back to openLink if openTelegramLink is unavailable.
+ * Returns true only when Telegram WebApp actually handled the navigation.
+ */
+export function openTelegramUrl(url: string): boolean {
+  const wa = tg();
+  if (!wa) return false;
+  if (typeof wa.openTelegramLink === 'function' && /^https:\/\/t\.me\//i.test(url)) {
+    try {
+      wa.openTelegramLink(url);
+      return true;
+    } catch {
+      /* fallback to openLink below */
+    }
+  }
+  return openExternalLink(url);
 }
 
 export function hasTelegramLaunch(): boolean {

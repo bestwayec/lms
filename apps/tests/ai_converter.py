@@ -357,13 +357,14 @@ def save_converted_test(
     
     try:
         raw_limit = payload.get("time_limit_minutes") if payload.get("time_limit_minutes") is not None else payload.get("duration_minutes", 60)
-        time_limit = int(raw_limit or 0)
+        time_limit = max(0, min(600, int(raw_limit if raw_limit is not None and raw_limit != "" and not isinstance(raw_limit, bool) else 0)))
     except (ValueError, TypeError):
         time_limit = 60
 
     is_strict_mode = bool(payload.get("is_strict_mode", False))
     try:
-        pass_percentage = int(payload.get("pass_percentage", 60) or 60)
+        raw_pass = payload.get("pass_percentage", 60)
+        pass_percentage = max(0, min(100, int(raw_pass if raw_pass is not None and raw_pass != "" and not isinstance(raw_pass, bool) else 60)))
     except (ValueError, TypeError):
         pass_percentage = 60
 
@@ -375,6 +376,13 @@ def save_converted_test(
             if not isinstance(raw_q, dict):
                 normalized_qs.append(raw_q)
                 continue
+            try:
+                raw_pts = raw_q.get("points")
+                q_points = max(1, min(100, int(raw_pts if raw_pts is not None and raw_pts != "" and not isinstance(raw_pts, bool) else 1)))
+            except (TypeError, ValueError):
+                q_points = 1
+            raw_ans = raw_q.get("correct") or raw_q.get("answer") or raw_q.get("correct_answer") or ""
+            ans_str = raw_ans.strip().strip(".)").upper() if isinstance(raw_ans, str) else ""
             if "choices" not in raw_q and isinstance(raw_q.get("options"), dict):
                 opts = raw_q["options"]
                 ordered = sorted(opts.keys(), key=lambda k: (ord(str(k).strip().upper()[0]) if str(k).strip() else 999))
@@ -383,9 +391,9 @@ def save_converted_test(
                     "order": raw_q.get("number") or idx,
                     "text": raw_q.get("text") or "",
                     "choices": choices,
-                    "correct_answer": str(raw_q.get("correct") or raw_q.get("correct_answer") or "").strip().upper(),
+                    "correct_answer": ans_str,
                     "explanation": str(raw_q.get("explanation") or "").strip(),
-                    "points": int(raw_q.get("points") or 1),
+                    "points": q_points,
                 })
             elif "choices" not in raw_q and isinstance(raw_q.get("options"), list):
                 choices = [{"code": chr(65 + i), "text": str(v or "").strip()} for i, v in enumerate(raw_q["options"][:8])]
@@ -393,9 +401,9 @@ def save_converted_test(
                     "order": raw_q.get("number") or idx,
                     "text": raw_q.get("text") or "",
                     "choices": choices,
-                    "correct_answer": str(raw_q.get("correct") or raw_q.get("correct_answer") or "").strip().upper(),
+                    "correct_answer": ans_str,
                     "explanation": str(raw_q.get("explanation") or "").strip(),
-                    "points": int(raw_q.get("points") or 1),
+                    "points": q_points,
                 })
             else:
                 normalized_qs.append(raw_q)
@@ -461,14 +469,28 @@ def save_converted_test(
     )
     assigned_group_id = payload.get("assigned_group_id") or payload.get("assigned_group")
     assigned_group = None
-    if assigned_group_id:
+    if assigned_group_id not in (None, ""):
         from apps.courses.models import StudentGroup
-        assigned_group = StudentGroup.objects.filter(id=assigned_group_id, teacher=teacher).first()
+
+        if isinstance(assigned_group_id, bool):
+            raise ValueError("Guruh ID noto'g'ri.")
+        try:
+            gid = int(assigned_group_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Guruh ID butun son bo'lishi kerak.") from exc
+        assigned_group = StudentGroup.objects.filter(id=gid, teacher=teacher).first()
+        if assigned_group is None:
+            raise ValueError("Tanlangan guruh topilmadi yoki sizga tegishli emas.")
 
     auto_archive = bool(payload.get("auto_archive_on_completion", False))
     access_pin = str(payload.get("access_pin") or "").strip()[:10]
     strict_anti_cheat = bool(payload.get("strict_anti_cheat", False) or is_strict_mode)
-    enable_rash = bool(payload.get("enable_rash", False))
+    raw_rash = payload.get("enable_rash", False)
+    enable_rash = (
+        raw_rash.strip().lower() in ("1", "true", "yes", "ha", "on")
+        if isinstance(raw_rash, str)
+        else bool(raw_rash)
+    )
 
     test = Test.objects.create(
         course=course,
@@ -524,16 +546,24 @@ def save_converted_test(
         )
 
         choices = q_data.get("choices") or []
+        seen_texts: set[str] = set()
         for c_idx, c in enumerate(choices, start=1):
             code = str(c.get("code") or chr(64 + c_idx)).strip().upper()
-            c_text = str(c.get("text") or "").strip()
+            c_text = str(c.get("text") or "").strip()[:500]
             if not c_text:
                 continue
+            label = c_text
+            while label in seen_texts:
+                label = f"{label} "[:500]
+                if label in seen_texts:
+                    label = f"{c_text[:490]} ({c_idx})"
+                    break
+            seen_texts.add(label)
             is_correct = code == correct_ans
 
             Choice.objects.create(
                 question=question,
-                text=c_text,
+                text=label,
                 is_correct=is_correct,
                 position=c_idx,
             )

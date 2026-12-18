@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Auth } from '../lib/api';
 import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 
 /** Sets a new password from an emailed reset link (/password-reset/confirm/:uid/:token). */
 export default function PasswordResetConfirm() {
@@ -84,6 +85,7 @@ export default function PasswordResetConfirm() {
             </p>
           </>
         )}
+        <FooterCredit compact />
       </div>
     </main>
   );

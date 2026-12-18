@@ -66,7 +66,7 @@ def enterprise_dashboard_view(request):
         centers_qs = LearningCenter.objects.none()
 
     centers_qs = centers_qs.annotate(
-        annotated_students_count=Count("users", filter=Q(users__role="student"), distinct=True),
+        annotated_students_count=Count("users", filter=Q(users__role="student", users__is_active=True), distinct=True),
         annotated_branches_count=Count("branches", distinct=True),
     )
 
@@ -110,7 +110,7 @@ def enterprise_dashboard_view(request):
             }
         )
 
-    students = center.users.filter(role="student")
+    students = center.users.filter(role="student", is_active=True)
     total_students = students.count()
     seat_limit = center.student_seat_limit
 
@@ -169,12 +169,13 @@ def enterprise_dashboard_view(request):
                 "students_count": b_count,
                 "avg_score": round(float(b_avg), 1),
                 "phone": branch.phone,
+                "is_active": branch.is_active,
             }
         )
     branches_data.sort(key=lambda x: x["avg_score"], reverse=True)
 
     # Teachers ranking (batched)
-    teachers = list(center.users.filter(role="teacher").select_related("branch"))
+    teachers = list(center.users.filter(role="teacher", is_active=True).select_related("branch"))
     teachers_data = []
     for t in teachers:
         if t.branch_id:

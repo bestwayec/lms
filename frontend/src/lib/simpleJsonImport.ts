@@ -26,6 +26,7 @@ export interface NormalizedSimpleQuestion {
   optionsMap: Record<string, string>;
   optionsList: string[];
   correct: string;
+  studioAnswer: string;
   explanation: string;
   points: number;
 }
@@ -82,7 +83,7 @@ export const SIMPLE_JSON_TEMPLATE_STRING = JSON.stringify(SIMPLE_JSON_TEMPLATE, 
 const ALLOWED_SUBJECTS = new Set(['uzbek', 'chemistry', 'biology', 'law', 'english']);
 
 export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationResult {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(/^\uFEFF/, '').trim();
   const emptyResult: SimpleJsonValidationResult = {
     valid: false,
     errors: [],
@@ -133,15 +134,26 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
   }
   const rawDuration = obj.duration_minutes ?? obj.time_limit_minutes;
   if (rawDuration !== undefined && rawDuration !== null && rawDuration !== '') {
-    const durNum = Number(rawDuration);
-    if (!Number.isFinite(durNum) || durNum < 0 || durNum > 600) {
+    const durNum = typeof rawDuration === 'boolean' ? NaN : Number(rawDuration);
+    if (!Number.isFinite(durNum) || !Number.isInteger(durNum) || durNum < 0 || durNum > 600) {
       errors.push("'duration_minutes' maydoni 0 dan 600 gacha butun son bo'lishi kerak");
     } else {
-      meta.duration_minutes = Math.round(durNum);
+      meta.duration_minutes = durNum;
     }
   }
   if (typeof obj.enable_rash === 'boolean') {
     meta.enable_rash = obj.enable_rash;
+  } else if (typeof obj.enable_rash === 'string') {
+    const normalizedBool = obj.enable_rash.trim().toLowerCase();
+    if (normalizedBool === 'true') {
+      meta.enable_rash = true;
+    } else if (normalizedBool === 'false') {
+      meta.enable_rash = false;
+    } else if (normalizedBool !== '') {
+      errors.push("'enable_rash' maydoni true yoki false (boolean) bo'lishi kerak");
+    }
+  } else if (obj.enable_rash !== undefined && obj.enable_rash !== null) {
+    errors.push("'enable_rash' maydoni true yoki false (boolean) bo'lishi kerak");
   }
 
   if (!Array.isArray(obj.questions) || obj.questions.length === 0) {
@@ -173,10 +185,22 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
     const optionsList: string[] = [];
     const expectedLetters: string[] = [];
 
+    const formatOptionValue = (v: unknown): string | null => {
+      if (v === null || v === undefined) return '';
+      if (typeof v === 'string') return v.trim();
+      if (typeof v === 'number' || typeof v === 'boolean') return String(v).trim();
+      return null;
+    };
+
     if (Array.isArray(q.options)) {
       q.options.forEach((item, optIdx) => {
         const letter = String.fromCharCode(65 + optIdx);
-        const val = typeof item === 'string' ? item.trim() : String(item ?? '').trim();
+        const val = formatOptionValue(item);
+        if (val === null) {
+          errors.push(`${qNum}-savolda '${letter}' varianti matn yoki son bo'lishi kerak`);
+          qHasError = true;
+          return;
+        }
         if (val) {
           optionsMap[letter] = val;
           optionsList.push(val);
@@ -185,10 +209,23 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
       });
     } else if (q.options && typeof q.options === 'object') {
       const entries = Object.entries(q.options as Record<string, unknown>);
+      const seenKeys = new Set<string>();
       for (const [k, v] of entries) {
-        const letter = String(k).trim().toUpperCase();
-        const val = typeof v === 'string' ? v.trim() : String(v ?? '').trim();
-        if (letter && val) {
+        const letter = String(k).trim().replace(/[).:\s]+$/g, '').toUpperCase();
+        if (!letter) continue;
+        if (seenKeys.has(letter)) {
+          errors.push(`${qNum}-savolda '${letter}' varianti takrorlangan`);
+          qHasError = true;
+          continue;
+        }
+        seenKeys.add(letter);
+        const val = formatOptionValue(v);
+        if (val === null) {
+          errors.push(`${qNum}-savolda '${letter}' varianti matn yoki son bo'lishi kerak`);
+          qHasError = true;
+          continue;
+        }
+        if (val) {
           optionsMap[letter] = val;
           optionsList.push(val);
           expectedLetters.push(letter);
@@ -201,16 +238,21 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
       qHasError = true;
     }
 
-    const rawCorrect = typeof q.correct === 'string' ? q.correct.trim().toUpperCase() : '';
+    const rawCorrect =
+      typeof q.correct === 'string'
+        ? q.correct.trim().replace(/[).:\s]+$/g, '').toUpperCase()
+        : '';
     const allowedLabel = expectedLetters.length >= 2 ? expectedLetters.join('/') : 'A/B/C/D';
-    if (!rawCorrect || (expectedLetters.length > 0 && !expectedLetters.includes(rawCorrect))) {
+    const matchedIdx = rawCorrect ? expectedLetters.indexOf(rawCorrect) : -1;
+    if (!rawCorrect || (expectedLetters.length > 0 && matchedIdx < 0)) {
       errors.push(`${qNum}-savolda 'correct' maydoni ${allowedLabel} bo'lishi kerak`);
       qHasError = true;
     }
+    const studioAnswer = matchedIdx >= 0 ? String.fromCharCode(65 + matchedIdx) : rawCorrect;
 
     let pts = 1;
     if (q.points !== undefined && q.points !== null && q.points !== '') {
-      const parsedPts = Number(q.points);
+      const parsedPts = typeof q.points === 'boolean' ? NaN : Number(q.points);
       if (!Number.isFinite(parsedPts) || parsedPts <= 0) {
         errors.push(`${qNum}-savolda 'points' musbat son bo'lishi kerak`);
         qHasError = true;
@@ -228,6 +270,7 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
         optionsMap,
         optionsList,
         correct: rawCorrect,
+        studioAnswer,
         explanation,
         points: pts,
       });
@@ -238,7 +281,7 @@ export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationRes
     number: nq.number,
     text: nq.text,
     options: nq.optionsList,
-    answer: nq.correct,
+    answer: nq.studioAnswer,
     explanation: nq.explanation,
     points: nq.points,
     multiple_answers: false,

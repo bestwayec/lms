@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import Brand from '../components/Brand';
 import { Alert } from '../components/ui';
+import FooterCredit from '../components/FooterCredit';
+import { openTelegramUrl } from './tma/telegram';
 import { useLang } from '../i18n/LangContext';
 import { ClassroomApi, GroupInviteApi } from '../lib/api';
 import './JoinGroup.css';
@@ -147,6 +149,10 @@ function JoinGroupContent({ token }: { token?: string }) {
               href={`https://t.me/uz_essaygrader_bot/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                const url = `https://t.me/uz_essaygrader_bot/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`;
+                if (openTelegramUrl(url)) e.preventDefault();
+              }}
             >
               📱 Mini App&apos;da ochish
             </a>
@@ -155,6 +161,9 @@ function JoinGroupContent({ token }: { token?: string }) {
               href="https://t.me/uz_essaygrader_bot"
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                if (openTelegramUrl('https://t.me/uz_essaygrader_bot')) e.preventDefault();
+              }}
             >
               ✈️ Botni ochish
             </a>
@@ -162,6 +171,7 @@ function JoinGroupContent({ token }: { token?: string }) {
         </div>
       </section>
       <Link className="join-page__rankings" to="/leaderboard">{t('jg_leaderboard_card_cta')} <ArrowRight size={16} aria-hidden /></Link>
+      <FooterCredit compact />
     </main>
   );
 }

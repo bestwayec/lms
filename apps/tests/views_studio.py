@@ -263,9 +263,15 @@ def studio_import_file_view(request):
         data = upload.read(MAX_UPLOAD_BYTES + 1)
         name = upload.name or ""
     elif "content" in request.data:
-        raw_content = str(request.data["content"])
+        import json as _json
+
+        raw_payload = request.data["content"]
+        if isinstance(raw_payload, (dict, list)):
+            raw_content = _json.dumps(raw_payload, ensure_ascii=False)
+        else:
+            raw_content = str(raw_payload)
         data = raw_content.encode("utf-8")
-        stripped = raw_content.lstrip()
+        stripped = raw_content.lstrip("\ufeff \t\r\n")
         if stripped.startswith("{") or stripped.startswith("["):
             name = str(request.data.get("filename") or "").strip() or "pasted.json"
         else:

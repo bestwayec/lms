@@ -25,6 +25,7 @@ import { Target, KeyRound, Trophy, Settings, Users } from 'lucide-react';
 import { hapticImpact, hapticNotify } from '../lib/haptics';
 import { useToast } from '../context/toastState';
 import ReferralCard from '../components/ReferralCard';
+import { openTelegramUrl } from './tma/telegram';
 
 const GoalModal = lazy(() => import('../components/GoalModal'));
 const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
@@ -885,6 +886,9 @@ export default function Dashboard() {
               href="https://t.me/uz_essaygrader_bot/app"
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                if (openTelegramUrl('https://t.me/uz_essaygrader_bot/app')) e.preventDefault();
+              }}
               className="bento-btn bento-btn-indigo text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
             >
               📱 Mini App
@@ -893,6 +897,10 @@ export default function Dashboard() {
               href={user?.id ? `https://t.me/uz_essaygrader_bot?start=link_${user.id}` : 'https://t.me/uz_essaygrader_bot'}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => {
+                const url = user?.id ? `https://t.me/uz_essaygrader_bot?start=link_${user.id}` : 'https://t.me/uz_essaygrader_bot';
+                if (openTelegramUrl(url)) e.preventDefault();
+              }}
               className="bento-btn bento-btn-gold text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
             >
               ✈️ {user?.telegram_chat_id ? 'Telegram Bot' : 'Botga ulanish'}

@@ -616,8 +616,8 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             tagged_topic = (q.config or {}).get("topic")
             if isinstance(tagged_topic, str) and tagged_topic:
                 q_topic = tagged_topic
-            tot_att = int(q.total_attempts or 0)
-            corr_att = int(q.correct_attempts or 0)
+            tot_att = max(0, int(q.total_attempts or 0))
+            corr_att = max(0, min(int(q.correct_attempts or 0), tot_att)) if tot_att > 0 else 0
             acc_pct = round((corr_att / tot_att) * 100.0, 1) if tot_att > 0 else (100.0 if is_correct else 0.0)
             diff_level = "easy" if acc_pct >= 70.0 else ("medium" if acc_pct >= 40.0 else "hard")
             result.append(

@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { CheckIcon, CopyIcon, CreditCardIcon, XIcon, ZapIcon } from './icons';
 import { BillingApi, type PaymentReceiptItem } from '../lib/api';
 import { useCardInfo } from '../lib/useCardInfo';
@@ -81,6 +81,12 @@ export default function CardPaymentModal({
       setPreviewUrl(null);
     }
   }
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   if (!isOpen) return null;
 
@@ -569,10 +575,10 @@ export default function CardPaymentModal({
                     ? '2px solid #10B981'
                     : '2px dashed rgba(100, 116, 139, 0.3)',
                   background: dragOver
-                    ? 'rgba(245, 158, 11, 0.05)'
+                    ? 'rgba(245, 158, 11, 0.08)'
                     : selectedFile
-                    ? 'rgba(16, 185, 129, 0.04)'
-                    : 'rgba(248, 250, 252, 0.6)',
+                    ? 'rgba(16, 185, 129, 0.06)'
+                    : 'var(--bg-surface, var(--card))',
                   borderRadius: 18,
                   padding: '20px 16px',
                   textAlign: 'center',

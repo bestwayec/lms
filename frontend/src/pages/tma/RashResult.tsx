@@ -6,6 +6,7 @@ import ScoringSummaryCard from '../../components/ScoringSummaryCard';
 import RashEssayReview from '../../components/RashEssayReview';
 import ResultBreakdown from '../../components/ResultBreakdown';
 import TmaSiteLink from './TmaSiteLink';
+import FooterCredit from '../../components/FooterCredit';
 import type { ReviewQuestion } from '../../lib/review';
 import type { ResultPresentationInput } from '../../lib/resultPresentation';
 import './Tma.css';
@@ -124,6 +125,7 @@ export default function RashResult() {
             )}
           </div>
         )}
+        <FooterCredit compact />
       </main>
     </div>
   );

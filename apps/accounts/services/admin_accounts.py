@@ -346,12 +346,22 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
     )
     owned_group_ids = list(StudentGroup.objects.filter(teacher=target).values_list("pk", flat=True))
 
-    # Clear Certificate & Result PROTECT links on RashResultRevision
-    related_results = Result.objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids))
+    # Clear Certificate & Result PROTECT links on RashResultRevision (including voided results)
+    related_results = Result.all_objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids))
     related_result_ids = list(related_results.values_list("pk", flat=True))
-    Certificate.objects.filter(result_id__in=related_result_ids).delete()
-    RashCertificateHistory.objects.filter(revision__result_id__in=related_result_ids).delete()
-    RashResultRevision.objects.filter(result_id__in=related_result_ids).delete()
+    Certificate.objects.filter(
+        Q(result_id__in=related_result_ids)
+        | Q(rash_revision__result_id__in=related_result_ids)
+        | Q(rash_revision__calibration__package__test_id__in=owned_test_ids)
+    ).delete()
+    RashCertificateHistory.objects.filter(
+        Q(revision__result_id__in=related_result_ids)
+        | Q(revision__calibration__package__test_id__in=owned_test_ids)
+    ).delete()
+    RashResultRevision.objects.filter(
+        Q(result_id__in=related_result_ids)
+        | Q(calibration__package__test_id__in=owned_test_ids)
+    ).delete()
 
     # Clear RASH editorial/import/calibration PROTECT references
     RashEditorialDecision.objects.filter(Q(reviewer=target) | Q(package__test_id__in=owned_test_ids)).delete()
@@ -359,7 +369,9 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
     RashCalibration.objects.filter(approved_by=target).update(approved_by=None)
     RashImportRecord.objects.filter(actor=target).delete()
     RashExamPackage.objects.filter(rubric_approved_by=target).update(rubric_approved_by=None)
-    RashExamPackage.objects.filter(test_id__in=owned_test_ids).update(supersedes=None)
+    RashExamPackage.objects.filter(
+        Q(test_id__in=owned_test_ids) | Q(supersedes__test_id__in=owned_test_ids)
+    ).update(supersedes=None)
     RashExamPackage.objects.filter(test_id__in=owned_test_ids).delete()
 
     # Delete owned attempts, homeworks, groups, tests, courses cleanly

@@ -470,7 +470,13 @@ def test_permanent_delete_view(request, test_id: int):
 
             spec = rc.get_spec("tests", request.user)
             _collector, plan = rc.build_deletion_plan(spec, test, exam_records=True, assignments=True, dependency_mode="cascade")
-            return Response({"eligible": plan["eligible"], "detail": "", "impact": plan.get("impact_summary", {}), "plan": plan})
+            return Response({
+                "eligible": plan["eligible"],
+                "detail": "",
+                "impact": plan.get("impact_summary", {}),
+                "review_token": plan.get("review_token"),
+                "plan": plan,
+            })
         permitted, message, impact = check_safe_deletion(test, allow_archived=True)
         return Response({"eligible": permitted, "detail": message, "impact": impact})
 
@@ -486,7 +492,16 @@ def test_permanent_delete_view(request, test_id: int):
 
             spec = rc.get_spec("tests", actor)
             try:
-                rc.delete(spec, test, actor, reason=reason, exam_records=True, assignments=True, dependency_mode="cascade")
+                rc.delete(
+                    spec,
+                    test,
+                    actor,
+                    reason=reason,
+                    exam_records=True,
+                    assignments=True,
+                    review_token=request.data.get("review_token"),
+                    dependency_mode="cascade",
+                )
             except rc.ResourceError as exc:
                 return Response({"detail": str(exc)}, status=exc.status)
             return Response(status=204)

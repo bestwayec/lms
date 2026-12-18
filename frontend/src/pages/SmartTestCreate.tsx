@@ -275,13 +275,13 @@ export default function SmartTestCreate() {
           if (paramGroupId) {
             setAssignedGroupId(paramGroupId);
             setAccessType('STUDENTS_ONLY');
-          } else if (res.length > 0 && !assignedGroupId) {
-            setAssignedGroupId(String(res[0].id));
+          } else if (res.length > 0) {
+            setAssignedGroupId((prev) => (prev ? prev : String(res[0].id)));
           }
         }
       })
       .catch(() => {});
-  }, [paramGroupId, assignedGroupId]);
+  }, [paramGroupId]);
 
   useEffect(() => {
     if (createdResult) return undefined;
@@ -352,7 +352,7 @@ export default function SmartTestCreate() {
   };
 
   const copyToClipboard = (text: string, type: 'link' | 'code' | 'template') => {
-    void navigator.clipboard.writeText(text);
+    void navigator.clipboard?.writeText(text).catch(() => {});
     if (type === 'link') {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2200);
@@ -396,12 +396,13 @@ export default function SmartTestCreate() {
     setJsonServerError(null);
     setErrorMsg(null);
     try {
-      const content = await file.text();
+      const content = (await file.text()).replace(/^\uFEFF/, '');
       setJsonText(content);
       const localCheck = parseAndValidateSimpleJson(content);
       syncMetaFromJson(localCheck.meta);
       if (localCheck.valid) {
-        const res = await StudioApi.importFile(file, subject === 'english' ? 'READING' : 'GENERAL');
+        const effSubject = localCheck.meta.subject || subject;
+        const res = await StudioApi.importFile(file, effSubject === 'english' ? 'READING' : 'GENERAL');
         if (res.title && !title.trim()) setTitle(res.title);
         if (res.subject && STUDIO_SUBJECTS.includes(res.subject as (typeof STUDIO_SUBJECTS)[number])) {
           setSubject(res.subject);
@@ -433,7 +434,11 @@ export default function SmartTestCreate() {
     setErrorMsg(null);
     const effectiveSubject = metaOverride?.subject ?? subject;
     const effectiveTime =
-      typeof metaOverride?.duration_minutes === 'number' ? metaOverride.duration_minutes : Number(timeLimit) || 30;
+      typeof metaOverride?.duration_minutes === 'number'
+        ? metaOverride.duration_minutes
+        : Number.isFinite(Number(timeLimit))
+        ? Math.max(0, Number(timeLimit))
+        : 30;
     const effectiveRash =
       typeof metaOverride?.enable_rash === 'boolean' ? metaOverride.enable_rash : enableRash;
     try {
@@ -547,7 +552,7 @@ export default function SmartTestCreate() {
         const created = await StudioApi.create({
           title: resolvedTitle,
           subject: effectiveSubject,
-          time_limit_minutes: effectiveTime || 30,
+          time_limit_minutes: effectiveTime,
           enable_rash: effectiveRash,
           audience: resolveAudience(),
           blocks,

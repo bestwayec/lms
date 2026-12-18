@@ -117,6 +117,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
           reason: reason.trim(),
           confirmation,
           password,
+          review_token: review?.review_token,
           force: forceMode,
         });
       }

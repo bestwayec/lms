@@ -791,7 +791,12 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
         test.available_from = meta.available_from
         test.available_until = meta.available_until
         if "enable_rash" in payload:
-            test.enable_rash = bool(payload.get("enable_rash"))
+            raw_rash = payload.get("enable_rash")
+            test.enable_rash = (
+                raw_rash.strip().lower() in ("1", "true", "yes", "ha", "on")
+                if isinstance(raw_rash, str)
+                else bool(raw_rash)
+            )
             test.scoring_type = Test.ScoringType.RASCH_DYNAMIC if test.enable_rash else Test.ScoringType.STANDARD
         test.status = Test.Status.DRAFT
         test.content_version = (test.content_version or 1) + 1
@@ -799,7 +804,12 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
     else:
         from apps.tests.mock_service import _get_or_create_mock_course
 
-        enable_rash = bool(payload.get("enable_rash", False))
+        raw_rash = payload.get("enable_rash", False)
+        enable_rash = (
+            raw_rash.strip().lower() in ("1", "true", "yes", "ha", "on")
+            if isinstance(raw_rash, str)
+            else bool(raw_rash)
+        )
         test = Test.objects.create(
             course=_get_or_create_mock_course(user),
             created_by=user,

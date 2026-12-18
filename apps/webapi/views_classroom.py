@@ -547,10 +547,14 @@ def teacher_remove_student_view(request: HttpRequest, group_id: int) -> JsonResp
         return JsonResponse({"error": "Ruxsat etilmagan."}, status=403)
 
     payload = _parse_body(request)
-    student_id = payload.get("student_id") or request.GET.get("student_id")
+    raw_student_id = payload.get("student_id") or request.GET.get("student_id")
     reason = payload.get("reason", "teacher_removal")
-    if not student_id:
+    if raw_student_id in (None, "") or isinstance(raw_student_id, bool):
         return JsonResponse({"error": "student_id kiritilmadi."}, status=400)
+    try:
+        student_id = int(raw_student_id)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "student_id butun son bo'lishi kerak."}, status=400)
 
     student = User.objects.filter(id=student_id).first()
     if not student:
@@ -632,6 +636,18 @@ def teacher_group_student_subscription_view(
     if action == "revoke":
         now = timezone.now()
         with transaction.atomic():
+            if not is_admin:
+                existing_sub = UserSubscription.objects.select_for_update().filter(user=student).first()
+                if existing_sub is not None and existing_sub.is_active:
+                    src = existing_sub.purchase_source or ""
+                    gsrc = existing_sub.grant_source or ""
+                    if src != UserSubscription.Source.TEACHER_SPONSORED or (
+                        gsrc.startswith("teacher_group:") and gsrc != f"teacher_group:{group.id}"
+                    ):
+                        return JsonResponse(
+                            {"error": "Faqat shu guruh orqali berilgan ustoz obunasini bekor qilish mumkin."},
+                            status=403,
+                        )
             revoked = revoke_subscription(
                 student,
                 actor=actor,
@@ -641,7 +657,7 @@ def teacher_group_student_subscription_view(
                 is_active=False,
                 revoked_at=now,
             )
-            if hasattr(student, "profile"):
+            if revoked and hasattr(student, "profile"):
                 student.profile.plan = "free"
                 student.profile.save(update_fields=["plan"])
             AdministrativeAuditEvent.objects.create(
@@ -668,8 +684,11 @@ def teacher_group_student_subscription_view(
     if plan_type not in ("start", "pro", "premium"):
         return JsonResponse({"error": "Tarif start, pro yoki premium bo'lishi kerak."}, status=400)
 
+    raw_days = payload.get("days") if payload.get("days") is not None else 30
+    if isinstance(raw_days, bool):
+        return JsonResponse({"error": "Kunlar soni noto'g'ri."}, status=400)
     try:
-        days = int(payload.get("days") if payload.get("days") is not None else 30)
+        days = int(raw_days)
     except (TypeError, ValueError):
         return JsonResponse({"error": "Kunlar soni noto'g'ri."}, status=400)
     if days < 1 or days > 365:

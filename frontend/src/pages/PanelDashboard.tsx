@@ -140,7 +140,7 @@ export default function PanelDashboard() {
   };
 
   const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
+    void navigator.clipboard?.writeText(code).catch(() => {});
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2500);
   };
@@ -554,7 +554,7 @@ export default function PanelDashboard() {
               id="panel-group-teacher"
               required
               value={groupTeacherId}
-              onChange={(e) => setGroupTeacherId(Number(e.target.value))}
+              onChange={(e) => setGroupTeacherId(e.target.value ? Number(e.target.value) : '')}
             >
               <option value="">{t('tm_choose_owner')}</option>
               {teachers.map((teacherItem) => (

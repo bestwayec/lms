@@ -27,6 +27,8 @@ import {
 
 import type { WorkspaceMode } from '../lib/routeTitle';
 import Brand from './Brand';
+import FooterCredit from './FooterCredit';
+import { openTelegramUrl } from '../pages/tma/telegram';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -356,6 +358,9 @@ export default function MobileNavDrawer({
                 href="https://t.me/uz_essaygrader_bot"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (openTelegramUrl('https://t.me/uz_essaygrader_bot')) e.preventDefault();
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -374,6 +379,7 @@ export default function MobileNavDrawer({
                 <span>✈️</span>
                 <span>{t('nav_tg_bot')}</span>
               </a>
+              <FooterCredit compact />
             </div>
           </motion.div>
         </div>

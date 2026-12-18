@@ -2189,9 +2189,10 @@ export const Panel = {
   permanentDeletionPreview: (id: number, force = false) => api<{
     eligible: boolean;
     detail: string;
+    review_token?: string;
     impact: { questions_count: number; attempts_count: number; results_count: number; assignments_count: number };
   }>(`/api/v1/panel/tests/${id}/permanent-delete/${force ? '?force=1' : ''}`),
-  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string; force?: boolean }) =>
+  permanentlyDeleteTest: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string; force?: boolean }) =>
     api<void>(`/api/v1/panel/tests/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   testAttempts: (id: number | string, params: { status?: string; q?: string; page?: number } = {}) => {
     const sp = new URLSearchParams();

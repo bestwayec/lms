@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Certificates, apiBlob } from '../lib/api';
+import FooterCredit from '../components/FooterCredit';
 import type { ApiError } from '../lib/api';
 
 interface VerifyResult {
@@ -193,6 +194,7 @@ export default function VerifyCertificate() {
         <p className="muted" style={{ marginTop: 16 }}>
           <Link to="/">{t('back_home')}</Link>
         </p>
+        <FooterCredit compact />
       </div>
     </div>
   );

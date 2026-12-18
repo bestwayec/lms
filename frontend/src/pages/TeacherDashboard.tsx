@@ -1148,7 +1148,7 @@ export default function TeacherDashboard() {
               </div>
             </div>
             <p className="muted small" style={{ margin: '8px 0 0' }}>
-              💡 O‘quvchilaringiz ushbu kodni saytda yoki Telegram botda (@grandec_bot) kiritib, 1 bosishda testni boshlashlari mumkin!
+              💡 O‘quvchilaringiz ushbu kodni saytda yoki Telegram botda (@uz_essaygrader_bot) kiritib, 1 bosishda testni boshlashlari mumkin!
             </p>
           </div>
         )}
@@ -1479,7 +1479,7 @@ export default function TeacherDashboard() {
                     type="button"
                     onClick={() => {
                       const webUrl = `${window.location.origin}/groups/${g.id}`;
-                      const tmaUrl = `https://t.me/grandec_bot/app?startapp=group_${g.id}`;
+                      const tmaUrl = `https://t.me/uz_essaygrader_bot/app?startapp=group_${g.id}`;
                       setQrModalData({
                         isOpen: true,
                         title: g.name,

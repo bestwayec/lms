@@ -43,9 +43,17 @@ def _text(value, maximum):
     return value
 
 
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "ha", "on")
+    return bool(value)
+
+
 def _options(question, btype, qtype):
     raw_options = question.get("options") or question.get("choices")
-    if len(raw_options) > MAX_OPTIONS:
+    if not isinstance(raw_options, list) or len(raw_options) > MAX_OPTIONS:
         raise StudioError("invalid_exam_json")
     options = [_text(opt.get("text") or opt.get("label") or "", 500) if isinstance(opt, dict) else _text(opt, 500)
                for opt in raw_options]
@@ -248,6 +256,7 @@ def _review_simple_json_test(payload: dict) -> dict:
         raw_opts = q.get("options")
         options: list[str] = []
         allowed_letters: list[str] = []
+        key_to_slot: dict[str, str] = {}
         if isinstance(raw_opts, dict):
             ordered_keys = sorted(
                 raw_opts.keys(),
@@ -257,13 +266,17 @@ def _review_simple_json_test(payload: dict) -> dict:
                 key_u = str(k).strip().upper()
                 val = str(raw_opts[k] if raw_opts[k] is not None else "").strip()
                 if key_u in LETTERS[:MAX_OPTIONS] and val:
+                    slot = LETTERS[len(options)]
                     allowed_letters.append(key_u)
+                    key_to_slot[key_u] = slot
                     options.append(val[:500])
         elif isinstance(raw_opts, list):
-            for opt_idx, opt in enumerate(raw_opts[:MAX_OPTIONS]):
+            for opt in raw_opts[:MAX_OPTIONS]:
                 val = str(opt.get("text") or opt.get("label") or "" if isinstance(opt, dict) else (opt or "")).strip()
                 if val:
-                    allowed_letters.append(LETTERS[len(options)])
+                    slot = LETTERS[len(options)]
+                    allowed_letters.append(slot)
+                    key_to_slot[slot] = slot
                     options.append(val[:500])
         else:
             errors.append(f"{idx}-savolda 'options' {{A, B, C, D}} yoki ro'yxat bo'lishi kerak.")
@@ -273,11 +286,17 @@ def _review_simple_json_test(payload: dict) -> dict:
             errors.append(f"{idx}-savolda kamida 2 ta bo'sh bo'lmagan variant bo'lishi kerak.")
             continue
 
-        raw_correct = str(q.get("correct") or q.get("answer") or q.get("correct_answer") or "").strip().upper()
+        raw_correct_val = q.get("correct")
+        if raw_correct_val is None or raw_correct_val == "":
+            raw_correct_val = q.get("answer")
+        if raw_correct_val is None or raw_correct_val == "":
+            raw_correct_val = q.get("correct_answer")
+        raw_correct = raw_correct_val.strip().strip(".)").upper() if isinstance(raw_correct_val, str) else ""
         expected_str = "/".join(allowed_letters)
-        if not raw_correct or raw_correct not in allowed_letters:
+        if not raw_correct or raw_correct not in key_to_slot:
             errors.append(f"{idx}-savolda 'correct' maydoni {expected_str} bo'lishi kerak.")
             continue
+        mapped_correct = key_to_slot[raw_correct]
 
         raw_points = q.get("points", 1)
         if type(raw_points) is not int or not 1 <= raw_points <= 100:
@@ -295,7 +314,7 @@ def _review_simple_json_test(payload: dict) -> dict:
             "points": raw_points,
             "explanation": explanation,
             "options": options,
-            "answer": raw_correct,
+            "answer": mapped_correct,
         })
 
     if errors:
@@ -304,11 +323,14 @@ def _review_simple_json_test(payload: dict) -> dict:
     title = str(payload.get("title") or "").strip()[:255] or "JSON Test"
     subj_raw = str(payload.get("subject") or "uzbek").strip().lower()
     subject = subj_raw if subj_raw in _SIMPLE_SUBJECTS else "uzbek"
+    raw_duration = payload.get("duration_minutes")
+    if raw_duration is None or raw_duration == "":
+        raw_duration = payload.get("time_limit_minutes")
     try:
-        duration_minutes = max(0, min(600, int(payload.get("duration_minutes") or payload.get("time_limit_minutes") or 30)))
+        duration_minutes = max(0, min(600, int(raw_duration))) if raw_duration is not None and raw_duration != "" and not isinstance(raw_duration, bool) else 30
     except (TypeError, ValueError):
         duration_minutes = 30
-    enable_rash = bool(payload.get("enable_rash", False))
+    enable_rash = _as_bool(payload.get("enable_rash", False))
 
     blocks = [{
         "type": "mcq",

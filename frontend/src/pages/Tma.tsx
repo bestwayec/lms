@@ -9,6 +9,7 @@ import { Sun, Moon } from 'lucide-react';
 import { TmaApi } from './tma/api';
 import type { TmaProfile } from './tma/api';
 import { hasTelegramLaunch, tg } from './tma/telegram';
+import FooterCredit from '../components/FooterCredit';
 import { useKeyboardOpen, useVisualViewport } from '../lib/useVisualViewport';
 import { isValidSubject, type Subject } from '../lib/useSubject';
 import Home from './tma/Home';
@@ -203,6 +204,7 @@ export default function Tma() {
             <p className="tma-muted" style={{ marginTop: 16 }}>
               <a href="/login" target={window.self !== window.top ? "_blank" : undefined} rel="noopener noreferrer" style={{ color: 'var(--tma-hl)' }}>{t('login_with_telegram')}</a>
             </p>
+            <FooterCredit compact />
           </div>
         </div>
       </div>
@@ -237,6 +239,7 @@ export default function Tma() {
                 🌐 {t('tma_open_in_browser')}
               </button>
             </div>
+            <FooterCredit compact />
           </div>
         </div>
       </div>
@@ -308,6 +311,7 @@ export default function Tma() {
               <ProfileTab profile={profile} />
             )}
           </Suspense>
+          {!inFlow && <FooterCredit compact />}
         </main>
 
         {!inFlow && !keyboardOpen && (
