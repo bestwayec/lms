@@ -69,6 +69,7 @@ class Test(models.Model):
     enable_rash = models.BooleanField(
         _("RASH baholash yoqilgan"),
         default=False,
+        db_default=False,
         db_index=True,
     )
 
