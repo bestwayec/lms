@@ -108,7 +108,7 @@ export default function PanelTeachers() {
               <strong>{labelSubject(teacher.subject)}</strong>
               <small><Building2 size={13} aria-hidden />{teacher.branch?.name || t('next93_no_branch')}</small>
             </div>
-            <dl className="gx-teacher-record__metrics">
+            <dl className="gx-teacher-record__metrics tabular-nums">
               <div><dt>{t('groups')}</dt><dd>{teacher.groups_count}</dd></div>
               <div><dt>{t('panel_total_students', 'Students')}</dt><dd>{teacher.students_count}</dd></div>
             </dl>

@@ -61,13 +61,15 @@ export default function MobileNavDrawer({
     display: 'flex',
     alignItems: 'center',
     gap: 12,
-    padding: '11px 14px',
-    borderRadius: 14,
+    minHeight: 44,
+    padding: '10px 14px',
+    borderRadius: 12,
     textDecoration: 'none',
     fontSize: 14,
-    fontWeight: isActive ? 800 : 700,
+    fontWeight: isActive ? 750 : 650,
     color: isActive ? 'var(--brand-primary)' : 'var(--text-primary)',
     background: isActive ? 'var(--brand-tint)' : 'transparent',
+    transition: 'background-color 150ms ease, color 150ms ease',
   });
 
   return (
@@ -118,7 +120,7 @@ export default function MobileNavDrawer({
               flexDirection: 'column',
               overflowY: 'auto',
               overflowX: 'hidden',
-              padding: '24px 20px',
+              padding: '20px 20px calc(20px + env(safe-area-inset-bottom, 0px))',
               zIndex: 101,
             }}
           >
@@ -129,7 +131,7 @@ export default function MobileNavDrawer({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 paddingBottom: 14,
-                borderBottom: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #F1F5F9',
+                borderBottom: '1px solid var(--border-subtle)',
                 marginBottom: 14,
               }}
             >
@@ -140,12 +142,12 @@ export default function MobileNavDrawer({
                 onClick={onClose}
                 aria-label="Yopish"
                 style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  background: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
-                  border: 'none',
-                  color: isDark ? '#94A3B8' : '#64748B',
+                  width: 44,
+                  height: 44,
+                  borderRadius: 12,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  color: 'var(--text-secondary)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -225,7 +227,7 @@ export default function MobileNavDrawer({
 
               {workspace === 'teacher' && isTeacher && (
                 <>
-                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: isDark ? '#94A3B8' : '#64748B' }}>
+                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
                     {t('nav_sec_teacher')}
                   </p>
                   <NavLink to={workspaceLanding(workspace, user)} end style={linkStyle} onClick={onClose}>
@@ -263,7 +265,7 @@ export default function MobileNavDrawer({
 
               {workspace === 'student' && (
                 <>
-                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: isDark ? '#94A3B8' : '#64748B' }}>
+                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
                     {t('nav_sec_main')}
                   </p>
                   <NavLink to={workspaceLanding(workspace, user)} style={linkStyle} onClick={onClose}>
@@ -317,7 +319,7 @@ export default function MobileNavDrawer({
             {/* Bottom Actions: Theme Toggle & Telegram Bot */}
             <div
               style={{
-                borderTop: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid #E2E8F0',
+                borderTop: '1px solid var(--border-subtle)',
                 paddingTop: 14,
                 marginTop: 14,
                 display: 'flex',
@@ -366,11 +368,12 @@ export default function MobileNavDrawer({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 8,
+                  minHeight: 44,
                   padding: '10px 14px',
                   borderRadius: 12,
-                  background: 'rgba(2, 132, 199, 0.1)',
+                  background: 'var(--brand-telegram-bg)',
                   color: 'var(--info-text)',
-                  border: '1px solid rgba(2, 132, 199, 0.25)',
+                  border: '1px solid var(--info-border)',
                   fontSize: 13,
                   fontWeight: 700,
                   textDecoration: 'none',

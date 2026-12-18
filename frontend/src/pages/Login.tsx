@@ -300,25 +300,27 @@ export default function Login() {
         canonical="/login"
       />
       <div className="auth-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-          <Link to="/" className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, textDecoration: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+          <Link to="/" className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, textDecoration: 'none' }}>
             <ArrowLeftIcon size={14} className="ico" /> {t('back_home')}
           </Link>
-          <div role="group" aria-label="Language" style={{ display: 'inline-flex', gap: 4, background: 'rgba(15, 23, 42, 0.06)', padding: 3, borderRadius: 8, border: '1px solid var(--border)' }}>
+          <div role="group" aria-label="Language" style={{ display: 'inline-flex', gap: 4, background: 'var(--bg-elevated)', padding: 3, borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
             {(['uz', 'ru', 'en'] as const).map((code) => (
               <button
                 key={code}
                 type="button"
                 onClick={() => setLang(code)}
                 style={{
+                  minHeight: 32,
+                  minWidth: 36,
                   padding: '4px 8px',
-                  borderRadius: 6,
+                  borderRadius: 7,
                   border: 'none',
                   fontSize: 11,
                   fontWeight: 700,
                   cursor: 'pointer',
                   background: lang === code ? 'var(--brand-primary)' : 'transparent',
-                  color: lang === code ? 'var(--brand-primary-text)' : 'var(--muted)',
+                  color: lang === code ? 'var(--brand-primary-text)' : 'var(--text-muted)',
                 }}
               >
                 {code.toUpperCase()}
@@ -335,12 +337,12 @@ export default function Login() {
           role="tablist"
           style={{
             display: 'flex',
-            background: 'rgba(15, 23, 42, 0.06)',
+            background: 'var(--bg-elevated)',
             borderRadius: 12,
             padding: 4,
             marginTop: 16,
             marginBottom: 20,
-            border: '1px solid var(--border)',
+            border: '1px solid var(--border-subtle)',
             gap: 4,
           }}
         >
@@ -351,15 +353,16 @@ export default function Login() {
             onClick={() => setAuthTab('student')}
             style={{
               flex: 1,
-              padding: '10px 12px',
+              minHeight: 44,
+              padding: '8px 10px',
               borderRadius: 8,
               border: 'none',
               background: authTab === 'student' ? 'var(--brand-primary)' : 'transparent',
-              color: authTab === 'student' ? 'var(--brand-primary-text)' : 'var(--ink)',
+              color: authTab === 'student' ? 'var(--brand-primary-text)' : 'var(--text-primary)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
-              transition: 'all 0.2s ease',
+              transition: 'background-color 160ms ease, color 160ms ease',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -375,15 +378,16 @@ export default function Login() {
             onClick={() => setAuthTab('staff')}
             style={{
               flex: 1,
-              padding: '10px 12px',
+              minHeight: 44,
+              padding: '8px 10px',
               borderRadius: 8,
               border: 'none',
               background: authTab === 'staff' ? 'var(--brand-primary)' : 'transparent',
-              color: authTab === 'staff' ? 'var(--brand-primary-text)' : 'var(--ink)',
+              color: authTab === 'staff' ? 'var(--brand-primary-text)' : 'var(--text-primary)',
               fontWeight: 700,
               fontSize: 13,
               cursor: 'pointer',
-              transition: 'all 0.2s ease',
+              transition: 'background-color 160ms ease, color 160ms ease',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -398,8 +402,8 @@ export default function Login() {
           <div>
             <div
               style={{
-                background: 'rgba(34, 158, 217, 0.08)',
-                border: '1px solid rgba(34, 158, 217, 0.25)',
+                background: 'var(--brand-telegram-bg)',
+                border: '1px solid var(--info-border)',
                 borderRadius: 12,
                 padding: '12px 14px',
                 marginBottom: 18,
@@ -431,6 +435,7 @@ export default function Login() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 10,
+                  minHeight: 48,
                   background: '#1F6391', // Telegram blue at 6.6:1 with white text
                   border: 'none',
                   color: '#ffffff',
@@ -507,18 +512,19 @@ export default function Login() {
                     ✕
                   </button>
                 </div>
-                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed rgba(255, 255, 255, 0.1)' }}>
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--border-subtle)' }}>
                   <button
                     type="button"
                     onClick={() => setTgPhase('code')}
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: 'var(--muted)',
+                      color: 'var(--text-muted)',
                       fontSize: 12,
+                      minHeight: 36,
                       cursor: 'pointer',
                       textDecoration: 'underline',
-                      padding: 0,
+                      padding: '4px 0',
                     }}
                   >
                     {t('telegram_manual_code_fallback')}
@@ -594,8 +600,9 @@ export default function Login() {
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: '#94a3b8',
+                      color: 'var(--text-muted)',
                       fontSize: 12,
+                      minHeight: 36,
                       cursor: 'pointer',
                       padding: '4px 6px',
                     }}
@@ -615,13 +622,14 @@ export default function Login() {
                 className="btn"
                 style={{
                   width: '100%',
+                  minHeight: 44,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 10,
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  color: '#f8fafc',
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-strong)',
+                  color: 'var(--text-primary)',
                   fontWeight: 700,
                   padding: '12px 16px',
                   borderRadius: 12,

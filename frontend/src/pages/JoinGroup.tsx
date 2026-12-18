@@ -135,7 +135,7 @@ function JoinGroupContent({ token }: { token?: string }) {
           </div>
         )}
       </section>
-      <section className="card join-page__card" style={{ marginTop: 12, borderColor: 'rgba(14, 165, 233, 0.35)' }}>
+      <section className="card join-page__card" style={{ marginTop: 12, borderColor: 'var(--info-border)', background: 'var(--brand-telegram-bg)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <strong>✈️ Telegram Kursxona &amp; Mini App</strong>

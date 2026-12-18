@@ -337,14 +337,14 @@ export default function EnterpriseDashboard() {
         )}
 
         <div
-          className="card"
+          className="st-card"
           style={{
-            padding: '56px 32px',
+            padding: '56px 24px',
             textAlign: 'center',
             borderRadius: 24,
-            background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.85))',
-            border: '1px solid rgba(245, 158, 11, 0.3)',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+            background: 'var(--st-bg-surface)',
+            border: '1px solid var(--st-gold-border)',
+            boxShadow: 'var(--st-shadow-elevated)',
           }}
         >
           <div
@@ -388,8 +388,9 @@ export default function EnterpriseDashboard() {
               padding: '16px 32px',
               fontSize: 16,
               fontWeight: 800,
+              minHeight: 44,
               background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-              color: '#000',
+              color: '#0F172A',
               border: 'none',
               borderRadius: 14,
               cursor: 'pointer',
@@ -635,8 +636,9 @@ export default function EnterpriseDashboard() {
                 style={{
                   fontWeight: 800,
                   background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                  color: '#000',
+                  color: '#0F172A',
                   border: 'none',
+                  minHeight: 44,
                 }}
               >
                 {creatingCenter ? "Yaratilmoqda..." : "Markazni saqlash ✓"}
@@ -652,12 +654,12 @@ export default function EnterpriseDashboard() {
     <div style={{ maxWidth: 1140, margin: '0 auto', paddingBottom: 60 }}>
       {/* Top Header Card */}
       <div
-        className="card"
+        className="st-card"
         style={{
-          padding: '28px 24px',
+          padding: '24px 20px',
           borderRadius: 20,
-          background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(30, 41, 59, 0.6))',
-          border: '1px solid rgba(245, 158, 11, 0.3)',
+          background: 'linear-gradient(135deg, var(--st-gold-soft), var(--st-bg-surface))',
+          border: '1px solid var(--st-gold-border)',
           marginBottom: 24,
           display: 'flex',
           justifyContent: 'space-between',

@@ -11,37 +11,54 @@ html.light,
   --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
+  /* Spacing & radius rhythm (4/8/12/16/24/32px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+
   /* Surfaces (Academic Ivory) */
   --st-bg-canvas: #F8F9FA;
   --st-bg-surface: #FFFFFF;
   --st-bg-elevated: #F1F5F9;
-  --st-bg-glass: rgba(255, 255, 255, 0.88);
+  --st-bg-glass: rgba(255, 255, 255, 0.9);
   --st-border-subtle: #E2E8F0;
   --st-border-strong: #CBD5E1;
 
-  /* Ink */
+  /* Ink (WCAG AA >= 4.5:1 on canvas, surface & elevated) */
   --st-text-primary: #0F172A;
-  --st-text-secondary: #475569;
-  --st-text-muted: #64748B;
+  --st-text-secondary: #334155;
+  --st-text-muted: #526071;
 
   /* Semantic Accents */
   --st-emerald: #15803D;
+  --st-emerald-text: #166534;
   --st-emerald-bright: #22C55E;
   --st-emerald-lip: #166534;
   --st-emerald-ink: #FFFFFF;
-  --st-emerald-soft: rgba(22, 163, 74, 0.12);
-  --st-emerald-border: rgba(22, 163, 74, 0.32);
+  --st-emerald-soft: rgba(22, 163, 74, 0.11);
+  --st-emerald-border: rgba(22, 163, 74, 0.34);
 
-  --st-streak: #EA580C;
+  --st-streak: #C2410C;
   --st-streak-bright: #FF9900;
-  --st-streak-lip: #C2410C;
-  --st-streak-soft: rgba(249, 115, 22, 0.12);
-  --st-streak-border: rgba(249, 115, 22, 0.34);
+  --st-streak-lip: #9A3412;
+  --st-streak-soft: rgba(249, 115, 22, 0.11);
+  --st-streak-border: rgba(194, 65, 12, 0.32);
 
-  --st-gold: #B45309;
+  --st-gold: #9A4A06;
   --st-gold-bright: #D4AF37;
-  --st-gold-soft: rgba(212, 175, 55, 0.14);
-  --st-gold-border: rgba(180, 83, 9, 0.34);
+  --st-gold-soft: rgba(212, 175, 55, 0.16);
+  --st-gold-border: rgba(154, 74, 6, 0.34);
 
   --st-indigo: #2563EB;
   --st-indigo-bright: #3B82F6;
@@ -65,15 +82,32 @@ html.light,
   /* Backward-compatible legacy semantic map */
   --bg: var(--st-bg-canvas);
   --bg-main: var(--st-bg-canvas);
+  --bg-page: var(--st-bg-canvas);
   --bg-card: var(--st-bg-surface);
   --bg-surface: var(--st-bg-surface);
   --bg-subtle: var(--st-bg-elevated);
   --bg-elevated: var(--st-bg-elevated);
   --card: var(--st-bg-surface);
   --card-2: var(--st-bg-elevated);
+  --card-bg: var(--st-bg-surface);
+  --card-hover: var(--st-bg-elevated);
+  --modal-bg: var(--st-bg-surface);
+  --header-bg: var(--st-bg-canvas);
+  --topbar-bg: var(--st-bg-glass);
+  --bnav-bg: var(--st-bg-glass);
+  --dropdown-bg: var(--st-bg-surface);
+  --dropdown-border: var(--st-border-subtle);
+  --dropdown-hover: var(--st-bg-elevated);
+  --row-hover: var(--st-bg-elevated);
+  --row-selected: var(--st-emerald-soft);
   --ink: var(--st-text-primary);
+  --ink-soft: var(--st-text-secondary);
+  --ink-muted: var(--st-text-muted);
+  --text: var(--st-text-primary);
+  --text-main: var(--st-text-primary);
   --text-primary: var(--st-text-primary);
   --text-secondary: var(--st-text-secondary);
+  --text-muted: var(--st-text-muted);
   --muted: var(--st-text-muted);
   --border: var(--st-border-subtle);
   --border-subtle: var(--st-border-subtle);
@@ -81,7 +115,11 @@ html.light,
   --accent: var(--st-emerald);
   --accent-dark: var(--st-emerald-lip);
   --border-focus: var(--st-emerald-bright);
+  --focus-ring: var(--st-focus-ring);
   --brand-primary: var(--st-emerald);
+  --brand-primary-hover: var(--st-emerald-lip);
+  --brand-primary-text: var(--st-emerald-ink);
+  --brand-tint: var(--st-emerald-soft);
   --emerald: var(--st-emerald);
   --danger: var(--st-danger);
   --card-shadow: var(--st-shadow-card);
@@ -100,17 +138,18 @@ html.dark,
   --st-bg-canvas: #0B0D10;
   --st-bg-surface: #13161C;
   --st-bg-elevated: #1C212B;
-  --st-bg-glass: rgba(11, 13, 16, 0.88);
-  --st-border-subtle: rgba(255, 255, 255, 0.08);
-  --st-border-strong: #232A38;
+  --st-bg-glass: rgba(11, 13, 16, 0.9);
+  --st-border-subtle: rgba(255, 255, 255, 0.1);
+  --st-border-strong: #2A3242;
 
   /* Ink — WCAG AA on #13161C & #0B0D10 */
   --st-text-primary: #F8FAFC;
   --st-text-secondary: #CBD5E1;
-  --st-text-muted: #94A3B8;
+  --st-text-muted: #9AA7B8;
 
   /* Semantic Accents (Dark) */
   --st-emerald: #22C55E;
+  --st-emerald-text: #86EFAC;
   --st-emerald-bright: #4ADE80;
   --st-emerald-lip: #15803D;
   --st-emerald-ink: #052E16;
@@ -149,15 +188,32 @@ html.dark,
 
   --bg: var(--st-bg-canvas);
   --bg-main: var(--st-bg-canvas);
+  --bg-page: var(--st-bg-canvas);
   --bg-card: var(--st-bg-surface);
   --bg-surface: var(--st-bg-surface);
   --bg-subtle: var(--st-bg-elevated);
   --bg-elevated: var(--st-bg-elevated);
   --card: var(--st-bg-surface);
   --card-2: var(--st-bg-elevated);
+  --card-bg: var(--st-bg-surface);
+  --card-hover: var(--st-bg-elevated);
+  --modal-bg: var(--st-bg-surface);
+  --header-bg: var(--st-bg-surface);
+  --topbar-bg: var(--st-bg-glass);
+  --bnav-bg: var(--st-bg-glass);
+  --dropdown-bg: var(--st-bg-surface);
+  --dropdown-border: var(--st-border-subtle);
+  --dropdown-hover: var(--st-bg-elevated);
+  --row-hover: var(--st-bg-elevated);
+  --row-selected: var(--st-emerald-soft);
   --ink: var(--st-text-primary);
+  --ink-soft: var(--st-text-secondary);
+  --ink-muted: var(--st-text-muted);
+  --text: var(--st-text-primary);
+  --text-main: var(--st-text-primary);
   --text-primary: var(--st-text-primary);
   --text-secondary: var(--st-text-secondary);
+  --text-muted: var(--st-text-muted);
   --muted: var(--st-text-muted);
   --border: var(--st-border-subtle);
   --border-subtle: var(--st-border-subtle);
@@ -165,7 +221,11 @@ html.dark,
   --accent: var(--st-emerald);
   --accent-dark: var(--st-emerald-bright);
   --border-focus: var(--st-emerald);
+  --focus-ring: var(--st-focus-ring);
   --brand-primary: var(--st-emerald);
+  --brand-primary-hover: var(--st-emerald-bright);
+  --brand-primary-text: var(--st-emerald-ink);
+  --brand-tint: var(--st-emerald-soft);
   --emerald: var(--st-emerald);
   --danger: var(--st-danger);
   --card-shadow: var(--st-shadow-card);
@@ -199,7 +259,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
+.tabular-nums,
+:where(
+  .kpi-value,
+  .stat-value,
+  .price,
+  .tma-stat b,
+  .tma-score,
+  .tma-timer,
+  .tma-xp,
+  .public-plan-price,
+  .pl-card__price b,
+  .lp2-plan__price,
+  .lp2-en-skill strong,
+  .lp2-opt__key,
+  .g-pagination__meta,
+  .g-tab__count,
+  .ref-stats dd
+) {
   font-variant-numeric: tabular-nums;
 }
 
@@ -321,7 +398,7 @@ body {
 .st-pill--emerald {
   background: var(--st-emerald-soft);
   border-color: var(--st-emerald-border);
-  color: var(--st-emerald);
+  color: var(--st-emerald-text);
 }
 
 .st-pill--amber {
@@ -413,9 +490,17 @@ body {
   opacity: 0.85;
 }
 
+@media (max-width: 767.98px) {
+  .st-btn-3d--sm,
+  .st-chip {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .st-card--interactive,
-  .st-btn-3d {
+  .st-btn-3d,
+  .st-chip {
     transition: none;
   }
   .st-card--interactive:hover {

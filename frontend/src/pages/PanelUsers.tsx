@@ -273,6 +273,7 @@ export default function PanelUsers() {
                 key={item.id}
                 type="button"
                 className={`btn ${item.danger ? 'danger' : 'secondary'}`}
+                style={{ minHeight: 44 }}
                 onClick={item.onClick}
               >
                 {item.label}

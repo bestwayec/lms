@@ -242,6 +242,7 @@ export default function Profile() {
                     type="button"
                     onClick={() => setLang(item.code)}
                     style={{
+                      minHeight: 44,
                       padding: '10px 8px',
                       borderRadius: 12,
                       cursor: 'pointer',
@@ -265,12 +266,12 @@ export default function Profile() {
       {/* Subject & Exam Track Settings */}
       <section
         id="subject-settings"
-        className="card"
+        className="st-card"
         style={{
           marginTop: 24,
           padding: 20,
           borderRadius: 16,
-          border: '1px solid var(--border-subtle)',
+          scrollMarginTop: 24,
         }}
       >
         <div style={{ marginBottom: 12 }}>

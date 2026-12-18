@@ -185,13 +185,15 @@ export default function CardPaymentModal({
         style={{
           width: '100%',
           maxWidth: 540,
-          background: 'var(--card-2, #FFFFFF)',
-          color: 'var(--ink, #0F172A)',
-          borderRadius: 28,
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.4)',
-          border: '1.5px solid rgba(245, 158, 11, 0.4)',
+          maxHeight: 'calc(100dvh - 32px)',
+          overflowY: 'auto',
+          background: 'var(--modal-bg, var(--bg-surface))',
+          color: 'var(--text-primary)',
+          borderRadius: 24,
+          boxShadow: 'var(--st-shadow-elevated, var(--card-shadow))',
+          border: '1px solid var(--border-strong)',
           position: 'relative',
-          padding: '28px 24px',
+          padding: '24px 20px',
           animation: 'fadeInScale 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
@@ -201,18 +203,20 @@ export default function CardPaymentModal({
           onClick={onClose}
           style={{
             position: 'absolute',
-            top: 18,
-            right: 18,
-            background: 'rgba(100, 116, 139, 0.1)',
-            border: 'none',
-            color: 'var(--muted, #64748B)',
+            top: 14,
+            right: 14,
+            width: 44,
+            height: 44,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-subtle)',
+            color: 'var(--text-secondary)',
             cursor: 'pointer',
-            padding: 8,
+            padding: 0,
             borderRadius: 12,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            transition: 'background 0.2s',
+            transition: 'background-color 150ms ease, color 150ms ease',
           }}
           aria-label="Yopish"
         >
@@ -304,15 +308,15 @@ export default function CardPaymentModal({
               onClick={onClose}
               style={{
                 width: '100%',
-                padding: '14px 20px',
+                minHeight: 48,
+                padding: '12px 20px',
                 borderRadius: 14,
-                background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                color: '#FFFFFF',
+                background: 'var(--brand-primary)',
+                color: 'var(--brand-primary-text)',
                 fontWeight: 800,
                 fontSize: 15,
                 border: 'none',
                 cursor: 'pointer',
-                boxShadow: '0 8px 20px -4px rgba(245, 158, 11, 0.4)',
               }}
             >
               Tushunarli, rahmat!
@@ -322,7 +326,7 @@ export default function CardPaymentModal({
           /* PAYMENT FORM */
           <div>
             {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20, paddingRight: 40 }}>
               <div
                 style={{
                   width: 48,
@@ -353,12 +357,13 @@ export default function CardPaymentModal({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: 8,
+                gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))',
+                gap: 6,
                 marginBottom: 18,
-                background: 'rgba(100, 116, 139, 0.06)',
-                padding: 6,
-                borderRadius: 16,
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                padding: 5,
+                borderRadius: 14,
               }}
             >
               {(['STARTER', 'PRO', 'PREMIUM'] as const).map((tId) => {
@@ -378,19 +383,20 @@ export default function CardPaymentModal({
                     type="button"
                     onClick={() => setSelectedTariff(tId)}
                     style={{
-                      border: active ? '1.5px solid #F59E0B' : '1px solid transparent',
-                      background: active ? '#FFFFFF' : 'transparent',
-                      color: active ? '#0F172A' : 'var(--muted, #64748B)',
-                      borderRadius: 12,
-                      padding: '10px 8px',
+                      minHeight: 48,
+                      border: active ? '1.5px solid var(--st-gold-border)' : '1px solid transparent',
+                      background: active ? 'var(--bg-surface)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                      borderRadius: 10,
+                      padding: '8px 6px',
                       cursor: 'pointer',
                       textAlign: 'center',
-                      boxShadow: active ? '0 4px 12px rgba(0, 0, 0, 0.08)' : 'none',
-                      transition: 'all 0.15s ease',
+                      boxShadow: active ? 'var(--shadow-sm)' : 'none',
+                      transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
                     }}
                   >
                     <div style={{ fontSize: 13, fontWeight: 800 }}>{item.name}</div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: active ? '#D97706' : 'inherit' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: active ? 'var(--brand-gold)' : 'inherit' }}>
                       {price.toLocaleString()} so&apos;m
                     </div>
                   </button>
@@ -448,13 +454,15 @@ export default function CardPaymentModal({
                 </div>
                 <span
                   style={{
-                    background: 'rgba(245, 158, 11, 0.2)',
-                    color: 'var(--warning-text)',
-                    border: '1px solid rgba(245, 158, 11, 0.4)',
-                    padding: '2px 10px',
-                    borderRadius: 20,
+                    background: 'rgba(242, 207, 145, 0.16)',
+                    color: '#F2CF91',
+                    border: '1px solid rgba(242, 207, 145, 0.42)',
+                    padding: '3px 10px',
+                    borderRadius: 999,
                     fontSize: 11,
                     fontWeight: 800,
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   {selectedTariff}: {currentPrice.toLocaleString()} so&apos;m
@@ -465,23 +473,26 @@ export default function CardPaymentModal({
               <div
                 style={{
                   display: 'flex',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 12,
+                  gap: 10,
                   background: 'rgba(255, 255, 255, 0.08)',
                   padding: '10px 14px',
                   borderRadius: 14,
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
                   marginBottom: 14,
                 }}
               >
                 <span
                   style={{
-                    fontFamily: '"JetBrains Mono", monospace',
-                    fontSize: 18,
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 'clamp(0.95rem, 4.2vw, 1.125rem)',
                     fontWeight: 700,
-                    letterSpacing: '0.12em',
+                    letterSpacing: '0.1em',
+                    fontVariantNumeric: 'tabular-nums',
                     color: '#F8FAFC',
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {cardInfo.card_number}
@@ -532,10 +543,10 @@ export default function CardPaymentModal({
                 </div>
 
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 10, textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700 }}>
+                  <div style={{ fontSize: 10, textTransform: 'uppercase', color: '#CBD5E1', fontWeight: 700 }}>
                     To&apos;lov summasi
                   </div>
-                  <div style={{ fontWeight: 900, color: 'var(--warning-text)', fontSize: 16, marginTop: 2 }}>
+                  <div style={{ fontWeight: 900, color: '#F2CF91', fontSize: 16, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
                     {currentPrice.toLocaleString()} so&apos;m
                   </div>
                 </div>
@@ -660,22 +671,24 @@ export default function CardPaymentModal({
                 disabled={uploading || !currentPrice || card.status !== 'ready'}
                 style={{
                   width: '100%',
-                  padding: '14px 20px',
+                  minHeight: 48,
+                  padding: '12px 20px',
                   borderRadius: 14,
                   background: uploading
-                    ? '#94A3B8'
-                    : 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                  color: '#FFFFFF',
-                  fontWeight: 900,
+                    ? 'var(--disabled-bg)'
+                    : 'var(--brand-gold-gradient)',
+                  color: uploading ? 'var(--disabled-text)' : '#1D241F',
+                  fontWeight: 800,
                   fontSize: 15,
+                  fontVariantNumeric: 'tabular-nums',
                   border: 'none',
                   cursor: uploading ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 8,
-                  boxShadow: uploading ? 'none' : '0 8px 20px -4px rgba(245, 158, 11, 0.4)',
-                  transition: 'all 0.15s ease',
+                  boxShadow: uploading ? 'none' : 'var(--shadow-sm)',
+                  transition: 'filter 150ms ease, opacity 150ms ease',
                 }}
               >
                 {uploading ? (

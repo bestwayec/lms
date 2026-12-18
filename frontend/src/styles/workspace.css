@@ -17,6 +17,10 @@
 }
 .gx-workspace .side-link.active { font-weight: 720; }
 .gx-workspace .content { max-width: var(--gx-content); min-width: 0; }
+.gx-workspace .content > .gx-footer-credit {
+  margin-top: 2rem;
+  border-top: 1px solid var(--border-subtle);
+}
 .gx-workspace .content :where(h1, h2, h3) { text-wrap: pretty; }
 .gx-workspace .content h1 { letter-spacing: -.035em; }
 .gx-workspace .content:focus-visible { outline-offset: -3px; }
@@ -93,9 +97,50 @@
 .subject-switcher-error {
   margin: 0;
   padding: 0 0.25rem;
-  color: var(--text-danger, #b91c1c);
+  color: var(--danger-text);
   font-size: 0.75rem;
   line-height: 1.3;
+}
+
+.subject-switcher-scroll {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.subject-pill-btn {
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.subject-pill-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.subject-pill-btn.is-active {
+  color: var(--text-primary);
+}
+
+.uzc-subjects .btn[aria-current="page"] {
+  background: var(--brand-tint);
+  color: var(--brand-primary);
+  border-color: var(--brand-primary);
+  font-weight: 700;
+}
+
+@media (max-width: 767.98px) {
+  .subject-pill-btn {
+    min-height: var(--gx-control);
+  }
+  .subject-goal-select {
+    min-height: var(--gx-control);
+    height: var(--gx-control);
+  }
+  .gx-workspace .side-ws-btn {
+    min-height: var(--gx-control);
+  }
 }
 
 @media (min-width: 768px) {

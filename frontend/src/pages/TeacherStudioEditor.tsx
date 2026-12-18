@@ -1078,12 +1078,14 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 10,
-              padding: '12px 14px',
-              borderRadius: 12,
+              gap: 12,
+              minHeight: 44,
+              padding: '14px 16px',
+              borderRadius: 'var(--radius-md)',
               background: meta.enable_rash ? 'var(--st-emerald-soft)' : 'var(--st-bg-elevated)',
               border: `1px solid ${meta.enable_rash ? 'var(--st-emerald-border)' : 'var(--st-border-subtle)'}`,
               cursor: locked ? 'not-allowed' : 'pointer',
+              transition: 'background-color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui)',
             }}
           >
             <input
@@ -1093,7 +1095,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
               onChange={(e) => editMeta({ enable_rash: e.target.checked })}
             />
             <div>
-              <strong style={{ display: 'block', fontSize: 13.5 }}>
+              <strong style={{ display: 'block', fontSize: 13.5, color: meta.enable_rash ? 'var(--st-emerald-text)' : 'var(--st-text-primary)' }}>
                 RASH baholashni yoqish (A+, A, B+, B, C+, C)
               </strong>
               <span className="muted small">

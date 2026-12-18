@@ -147,7 +147,7 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
           <span className="rv-type">{t(`rv_type_${q.question_type}`, q.question_type)}</span>
           {q.difficulty_level && (
             <span
-              className={`st-pill ${
+              className={`st-pill tabular-nums ${
                 q.difficulty_level === 'easy'
                   ? 'st-pill--emerald'
                   : q.difficulty_level === 'hard'
@@ -251,11 +251,9 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
                   margin: '10px 0',
                   padding: '14px 18px',
                   borderRadius: '12px',
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  backdropFilter: 'blur(12px)',
-                  WebkitBackdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(200, 146, 42, 0.35)',
-                  boxShadow: '0 4px 20px -2px rgba(200, 146, 42, 0.12)',
+                  background: 'var(--st-bg-elevated)',
+                  border: '1px solid var(--st-gold-border)',
+                  boxShadow: 'var(--st-shadow-card)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>

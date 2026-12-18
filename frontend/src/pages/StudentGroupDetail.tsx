@@ -230,7 +230,8 @@ export default function StudentGroupDetail() {
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: 12,
-                background: 'rgba(255,255,255,0.04)',
+                background: 'var(--st-bg-elevated)',
+                border: '1px solid var(--st-border-subtle)',
                 padding: '8px 14px',
                 borderRadius: 12,
                 marginTop: 6,
@@ -291,11 +292,12 @@ export default function StudentGroupDetail() {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 8,
-                  padding: '9px 16px',
+                  minHeight: 40,
+                  padding: '8px 16px',
                   borderRadius: 10,
-                  background: 'rgba(255,255,255,0.08)',
-                  border: '1px solid rgba(255,255,255,0.15)',
-                  color: 'var(--text-primary)',
+                  background: 'var(--st-bg-elevated)',
+                  border: '1px solid var(--st-border-strong)',
+                  color: 'var(--st-text-primary)',
                   fontSize: 13,
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -399,7 +401,7 @@ export default function StudentGroupDetail() {
                 padding: '30px 20px',
                 textAlign: 'center',
                 color: 'var(--text-muted)',
-                border: '1px solid rgba(255,255,255,0.08)',
+                border: '1px solid var(--st-border-subtle)',
               }}
             >
               <CheckCircle2 size={36} color="#10B981" style={{ marginBottom: 10 }} />
@@ -424,7 +426,7 @@ export default function StudentGroupDetail() {
                       background: 'var(--card-bg)',
                       borderRadius: 16,
                       padding: '18px',
-                      border: '1px solid rgba(255,255,255,0.08)',
+                      border: '1px solid var(--st-border-subtle)',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
@@ -534,15 +536,16 @@ export default function StudentGroupDetail() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 6,
-                          minHeight: 40,
+                          minHeight: 44,
                           padding: '8px 18px',
                           borderRadius: 12,
                           background: isCompleted
-                            ? 'rgba(255,255,255,0.08)'
+                            ? 'var(--st-bg-elevated)'
                             : isInProgress
                             ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
                             : 'var(--brand-gold-gradient)',
-                          color: isCompleted || isInProgress ? '#fff' : '#0F172A',
+                          border: isCompleted ? '1px solid var(--st-border-strong)' : 'none',
+                          color: isCompleted ? 'var(--st-text-primary)' : isInProgress ? '#FFFFFF' : '#0F172A',
                           fontWeight: 800,
                           fontSize: 13,
                           textDecoration: 'none',
@@ -595,7 +598,7 @@ export default function StudentGroupDetail() {
                 textAlign: 'center',
                 color: 'var(--text-muted)',
                 fontSize: 14,
-                border: '1px solid rgba(255,255,255,0.08)',
+                border: '1px solid var(--st-border-subtle)',
               }}
             >
               {t('group_no_one_tested')}
@@ -663,7 +666,7 @@ export default function StudentGroupDetail() {
                           style={{
                             fontSize: 12,
                             fontWeight: 800,
-                            color: top2.is_me ? '#FBBF24' : '#F1F5F9',
+                            color: top2.is_me ? 'var(--st-gold)' : 'var(--st-text-primary)',
                             maxWidth: 100,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -736,7 +739,7 @@ export default function StudentGroupDetail() {
                           style={{
                             fontSize: 13,
                             fontWeight: 900,
-                            color: top1.is_me ? '#FBBF24' : '#FFFFFF',
+                            color: top1.is_me ? 'var(--st-gold)' : 'var(--st-text-primary)',
                             maxWidth: 115,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -809,7 +812,7 @@ export default function StudentGroupDetail() {
                           style={{
                             fontSize: 12,
                             fontWeight: 800,
-                            color: top3.is_me ? '#FBBF24' : '#F1F5F9',
+                            color: top3.is_me ? 'var(--st-gold)' : 'var(--st-text-primary)',
                             maxWidth: 100,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -899,7 +902,7 @@ export default function StudentGroupDetail() {
                   style={{
                     background: 'var(--card-bg)',
                     borderRadius: 18,
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    border: '1px solid var(--st-border-subtle)',
                     overflow: 'hidden',
                     boxShadow: '0 4px 14px rgba(0,0,0,0.1)',
                   }}
@@ -907,8 +910,8 @@ export default function StudentGroupDetail() {
                   <div
                     style={{
                       padding: '12px 18px',
-                      background: 'rgba(255, 255, 255, 0.03)',
-                      borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                      background: 'var(--st-bg-elevated)',
+                      borderBottom: '1px solid var(--st-border-subtle)',
                       fontSize: 12,
                       fontWeight: 700,
                       color: 'var(--text-muted)',

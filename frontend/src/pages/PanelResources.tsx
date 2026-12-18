@@ -189,7 +189,7 @@ export default function PanelResources() {
                 {t('panel_bulk_transfer').replace('{n}', String(selected.length))}
               </button>
             )}
-            <button type="button" className="btn danger sm" onClick={() => setDialog({ kind: 'bulk' })}>
+            <button type="button" className="btn danger sm" style={{ minHeight: 40 }} onClick={() => setDialog({ kind: 'bulk' })}>
               {t('rc_bulk_delete').replace('{n}', String(selected.length))}
             </button>
             <button type="button" className="btn ghost sm" onClick={() => setSelected([])}>
@@ -262,7 +262,7 @@ export default function PanelResources() {
                   <td className="pt-c-title" data-label={t('rc_col_record')}>
                     {row.editor ? <Link className="pt-title" to={row.editor}>{row.title}</Link> : <span className="pt-title">{row.title}</span>}
                     <div className="pt-meta">
-                      <span>#{row.id}</span>
+                      <span className="st-pill st-pill--indigo tabular-nums">#{row.id}</span>
                       {Object.entries(row.fields).filter(([k]) => !['status', 'is_active'].includes(k)).slice(0, 3).map(([k, v]) => (
                         <span key={k}>{formatField(v, 24)}</span>
                       ))}

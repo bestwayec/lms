@@ -730,14 +730,17 @@ export default function SmartTestCreate() {
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 8,
-                padding: '7px 12px',
-                borderRadius: 10,
+                gap: 10,
+                minHeight: 44,
+                padding: '8px 14px',
+                borderRadius: 'var(--radius-md)',
                 background: enableRash ? 'var(--st-emerald-soft)' : 'var(--st-bg-elevated)',
                 border: `1px solid ${enableRash ? 'var(--st-emerald-border)' : 'var(--st-border-subtle)'}`,
+                color: enableRash ? 'var(--st-emerald-text)' : 'var(--st-text-primary)',
                 cursor: 'pointer',
                 fontWeight: 700,
                 fontSize: 13,
+                transition: 'background-color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui)',
               }}
             >
               <input
@@ -745,7 +748,7 @@ export default function SmartTestCreate() {
                 checked={enableRash}
                 onChange={(e) => setEnableRash(e.target.checked)}
               />
-              <Award size={15} color={enableRash ? 'var(--st-emerald)' : 'var(--st-text-muted)'} />
+              <Award size={15} color={enableRash ? 'var(--st-emerald-text)' : 'var(--st-text-muted)'} />
               <span>RASH baholashni yoqish (A+, A, B+, B, C+, C)</span>
             </label>
           </div>
@@ -854,17 +857,26 @@ export default function SmartTestCreate() {
           </div>
         </section>
 
-        {/* Clean 3-Mode Builder Switcher */}
+        {/* Clean 3-Mode Segmented Builder Switcher */}
         <div
           role="tablist"
           aria-label="Test yaratish usuli"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 6,
+            padding: 6,
+            borderRadius: 'var(--radius-lg)',
+            background: 'var(--st-bg-elevated)',
+            border: '1px solid var(--st-border-subtle)',
+          }}
         >
           <button
             type="button"
             role="tab"
             aria-selected={mode === 'fast_paste'}
             className={`st-chip${mode === 'fast_paste' ? ' is-active' : ''}`}
+            style={{ flex: '1 1 180px', justifyContent: 'center', minHeight: 44 }}
             onClick={() => { setMode('fast_paste'); setErrorMsg(null); }}
           >
             <Zap size={14} /> Matn / Fayl (Fast Paste)
@@ -874,6 +886,7 @@ export default function SmartTestCreate() {
             role="tab"
             aria-selected={mode === 'json'}
             className={`st-chip${mode === 'json' ? ' is-active' : ''}`}
+            style={{ flex: '1 1 180px', justifyContent: 'center', minHeight: 44 }}
             onClick={() => { setMode('json'); setErrorMsg(null); }}
           >
             <FileJson size={14} /> JSON orqali kiritish
@@ -883,9 +896,10 @@ export default function SmartTestCreate() {
             role="tab"
             aria-selected={mode === 'manual'}
             className={`st-chip${mode === 'manual' ? ' is-active' : ''}`}
+            style={{ flex: '1 1 180px', justifyContent: 'center', minHeight: 44 }}
             onClick={() => { setMode('manual'); setErrorMsg(null); }}
           >
-            <PenLine size={14} /> Qo‘lda tez yaratish ({manualBuild.validCount}/{manualBuild.totalCount})
+            <PenLine size={14} /> Qo‘lda tez yaratish (<span className="tabular-nums">{manualBuild.validCount}/{manualBuild.totalCount}</span>)
           </button>
         </div>
 
@@ -911,7 +925,7 @@ export default function SmartTestCreate() {
             onPreviewChange={setPreview}
             onConverterHandoff={(res) => navigate(`/teacher/studio/${res.test_id}/edit`)}
             renderActions={({ blocks, hasIssues, hasConflicts }) => (
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%' }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', width: '100%', paddingBottom: 'calc(4px + env(safe-area-inset-bottom, 0px))' }}>
                 <button
                   type="button"
                   className="st-btn-3d st-btn-3d--neutral"
@@ -981,7 +995,10 @@ export default function SmartTestCreate() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>JSON matni</span>
                   {jsonText.trim() && (
-                    <span className={`st-pill ${jsonValidation.valid ? 'st-pill--emerald' : 'st-pill--amber'}`}>
+                    <span
+                      className={`st-pill tabular-nums ${jsonValidation.valid ? 'st-pill--emerald' : 'st-pill--amber'}`}
+                      style={jsonValidation.valid ? { color: 'var(--st-emerald-text)' } : undefined}
+                    >
                       {jsonValidation.valid
                         ? `${jsonValidation.validCount} ta savol tayyor ✓`
                         : `${jsonValidation.validCount}/${jsonValidation.totalCount} tayyor`}
@@ -1072,7 +1089,17 @@ export default function SmartTestCreate() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', borderTop: '1px solid var(--st-border-subtle)', paddingTop: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 10,
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
+                borderTop: '1px solid var(--st-border-subtle)',
+                paddingTop: 14,
+                paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
+              }}
+            >
               <button
                 type="button"
                 className="st-btn-3d st-btn-3d--neutral"
@@ -1208,7 +1235,18 @@ export default function SmartTestCreate() {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--st-border-subtle)', paddingTop: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 10,
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderTop: '1px solid var(--st-border-subtle)',
+                paddingTop: 14,
+                paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
+              }}
+            >
               <button
                 type="button"
                 className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
