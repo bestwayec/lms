@@ -294,13 +294,15 @@ def enterprise_create_center_view(request):
     address = (request.data.get("address") or "").strip()
     branches_count_raw = request.data.get("branches_count", 1)
     try:
-        branches_count = max(1, min(20, int(branches_count_raw)))
+        parsed_branches = int(branches_count_raw) if not isinstance(branches_count_raw, bool) else 1
+        branches_count = max(1, parsed_branches) if user.is_superuser else max(1, min(20, parsed_branches))
     except (ValueError, TypeError):
         branches_count = 1
 
     seat_limit_raw = request.data.get("student_seat_limit", 50)
     try:
-        seat_limit = max(10, min(10000, int(seat_limit_raw)))
+        parsed_seats = int(seat_limit_raw) if not isinstance(seat_limit_raw, bool) else 50
+        seat_limit = max(1, parsed_seats) if user.is_superuser else max(10, min(10000, parsed_seats))
     except (ValueError, TypeError):
         seat_limit = 50
 
@@ -411,10 +413,10 @@ def enterprise_bulk_import_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Check seat limit
+    # Check seat limit (platform superadmin bypasses artificial seat cap)
     current_count = center.total_students_count
     remaining = center.student_seat_limit - current_count
-    if len(rows_to_import) > remaining:
+    if len(rows_to_import) > remaining and not request.user.is_superuser:
         return Response(
             {
                 "error": f"Markazingizdagi bo'sh o'rinlar soni: {remaining} ta. "

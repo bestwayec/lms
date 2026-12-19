@@ -30,6 +30,7 @@ from . import (
     views_classroom,
     views_teacher_english,
     views_resources,
+    views_admin_stage2,
 )
 from apps.organizations import views as views_enterprise
 from apps.tests import (
@@ -485,6 +486,9 @@ urlpatterns = [
         name="panel-user-reassign-resources",
     ),
     path("panel/users/lifecycle/", views_panel.user_lifecycle_view, name="panel-user-lifecycle"),
+    path("panel/users/bulk-delete/", views_admin_stage2.admin_users_bulk_delete_view, name="panel-users-bulk-delete"),
+    path("panel/users/bulk-action/", views_admin_stage2.admin_users_bulk_action_view, name="panel-users-bulk-action"),
+    path("panel/users/<int:user_id>/reset-password/", views_admin_stage2.admin_user_reset_password_view, name="panel-user-reset-password"),
     path("panel/users/<int:user_id>/permanent-delete/", views_panel.user_permanent_delete_view, name="panel-user-permanent-delete"),
     path("panel/users/<int:user_id>/subscription/", views_panel.user_subscription_view, name="panel-user-subscription"),
     path(
@@ -515,6 +519,24 @@ urlpatterns = [
         name="panel-branch-send-reminder",
     ),
     path("panel/groups/", views_panel.panel_groups_view, name="panel-groups"),
+    path("panel/groups/<int:group_id>/", views_admin_stage2.admin_group_detail_view, name="panel-group-detail"),
+    path("panel/results/", views_admin_stage2.admin_results_list_view, name="panel-results-list"),
+    path("panel/results/bulk-delete/", views_admin_stage2.admin_results_bulk_delete_view, name="panel-results-bulk-delete"),
+    path("panel/results/<int:result_id>/", views_admin_stage2.admin_result_detail_view, name="panel-result-detail"),
+    path("panel/results/<int:result_id>/void/", views_admin_stage2.admin_result_void_view, name="panel-result-void"),
+    path("panel/attempts/", views_admin_stage2.admin_attempts_list_view, name="panel-attempts-list"),
+    path("panel/attempts/bulk-delete/", views_admin_stage2.admin_attempts_bulk_delete_view, name="panel-attempts-bulk-delete"),
+    path("panel/attempts/<int:attempt_id>/void/", views_admin_stage2.admin_attempt_void_view, name="panel-attempt-void"),
+    path("panel/subscriptions/", views_admin_stage2.admin_subscriptions_view, name="panel-subscriptions"),
+    path("panel/subscriptions/bulk-delete/", views_admin_stage2.admin_subscriptions_bulk_delete_view, name="panel-subscriptions-bulk-delete"),
+    path("panel/subscriptions/<int:sub_id>/", views_admin_stage2.admin_subscription_detail_view, name="panel-subscription-detail"),
+    path("panel/sponsorships/", views_admin_stage2.admin_sponsorships_view, name="panel-sponsorships"),
+    path("panel/sponsorships/bulk-delete/", views_admin_stage2.admin_sponsorships_bulk_delete_view, name="panel-sponsorships-bulk-delete"),
+    path("panel/sponsorships/<int:sp_id>/", views_admin_stage2.admin_sponsorship_detail_view, name="panel-sponsorship-detail"),
+    path("panel/receipts/bulk-delete/", views_admin_stage2.admin_receipts_bulk_delete_view, name="panel-receipts-bulk-delete"),
+    path("panel/receipts/<int:receipt_id>/", views_admin_stage2.admin_receipt_delete_view, name="panel-receipt-delete"),
+    path("panel/vouchers/bulk-delete/", views_admin_stage2.admin_vouchers_bulk_delete_view, name="panel-vouchers-bulk-delete"),
+    path("panel/vouchers/<int:voucher_id>/", views_admin_stage2.admin_voucher_delete_view, name="panel-voucher-delete"),
     path("panel/teachers/", views_branches.panel_teachers_view, name="panel-teachers"),
     path("panel/teachers/assign/", views_branches.panel_teachers_view, name="panel-teachers-assign"),
     path(

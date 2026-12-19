@@ -114,10 +114,15 @@ class ResourceSpec:
     extra_remedies: tuple[str, ...] = ()
     superuser_only: bool = False
     require_review_token: bool = False
+    manager_name: str = "_default_manager"
 
     @property
     def model(self) -> type[models.Model]:
         return apps.get_model(self.model_label)
+
+    @property
+    def manager(self):
+        return getattr(self.model, self.manager_name)
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +463,7 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
     ResourceSpec(
         "results", "results.Result", "test", ("test__title", "student__email"),
         ("student", "percentage", "grading_status", "calculated_at"), select_related=("test", "student"),
-        editor_route="/panel/tests/{test_id}/attempts", extra_remedies=("void_attempt",),
+        editor_route="/panel/results", extra_remedies=("void_attempt",), manager_name="all_objects",
     ),
     ResourceSpec(
         "certificates", "results.Certificate", "certificate_number", ("certificate_number", "test__title", "student__email"),
@@ -547,6 +552,54 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         ("plan_type", "is_active", "is_public", "price_monthly"),
         archive=ArchiveRule("is_active", False, True, {"is_public": False}),
         editor_route="/panel/billing", guard=_plan_guard,
+    ),
+    ResourceSpec(
+        "subscriptions", "payments.UserSubscription", "user", ("user__email", "plan__name", "payment_reference"),
+        ("user", "plan", "status", "purchase_source", "started_at", "expires_at"),
+        select_related=("user", "plan"), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "subscription_overrides", "payments.SubscriptionOverride", "user", ("user__email", "reason"),
+        ("user", "is_active", "expires_at", "created_at"),
+        select_related=("user",), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "sponsorships", "payments.TeacherSponsorship", "student", ("student__email", "group__name", "note"),
+        ("student", "group", "is_active", "expires_at", "created_at"),
+        select_related=("student", "group"), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "payment_receipts", "payments.PaymentReceipt", "reference_code", ("reference_code", "user__email", "plan"),
+        ("user", "plan", "amount", "status", "source", "created_at"),
+        select_related=("user",), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "payment_requests", "payments.PaymentRequest", "user", ("user__email", "plan__name", "admin_note"),
+        ("user", "plan", "amount", "status", "created_at"),
+        select_related=("user", "plan"), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "payment_history", "payments.PaymentHistory", "payment_id", ("payment_id", "user__email", "payment_method"),
+        ("user", "plan", "amount", "currency", "payment_method", "status", "created_at"),
+        select_related=("user", "plan"), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "vouchers", "payments.PromoVoucher", "code_suffix", ("code_suffix", "batch_id", "plan__name"),
+        ("plan", "duration_days", "batch_id", "status", "expires_at", "redeemed_by"),
+        select_related=("plan", "redeemed_by"), editor_route="/panel/subscriptions",
+        superuser_only=True,
+    ),
+    ResourceSpec(
+        "entitlement_logs", "payments.EntitlementAuditLog", "action", ("action", "student__email"),
+        ("actor", "student", "action", "created_at"),
+        select_related=("actor", "student"), editor_route="/panel/subscriptions",
+        superuser_only=True,
     ),
 )}
 
@@ -679,7 +732,7 @@ def _value(obj, name: str):
 
 
 def _label(obj) -> str:
-    for attr in ("title", "name", "email", "text", "assessment_label", "certificate_number"):
+    for attr in ("title", "name", "email", "text", "assessment_label", "certificate_number", "reference_code", "code_suffix", "payment_id"):
         value = getattr(obj, attr, None)
         if isinstance(value, str) and value:
             return value[:120]
@@ -721,10 +774,9 @@ def catalogue(actor=None) -> list[dict[str, Any]]:
     for key, spec in _available_specs().items():
         if spec.superuser_only and actor is not None and not actor.is_superuser:
             continue
-        model = spec.model
         items.append({
             "key": key,
-            "count": model._default_manager.count(),
+            "count": spec.manager.count(),
             "archivable": spec.archive is not None or key == "tests",
             "transferable": bool(spec.owner_field),
             "creatable": spec.creatable,
@@ -737,7 +789,7 @@ def catalogue(actor=None) -> list[dict[str, Any]]:
 
 
 def list_resources(spec: ResourceSpec, *, search: str = "", state: str = "", page: int = 1, size: int = 25):
-    qs: QuerySet = spec.model._default_manager.select_related(*spec.select_related).order_by("-pk")
+    qs: QuerySet = spec.manager.select_related(*spec.select_related).order_by("-pk")
     search = (search or "").strip()[:100]
     if search:
         query = Q()
@@ -1539,17 +1591,17 @@ def _audit(actor, obj, spec: ResourceSpec, action: str, reason: str, **details):
 
 def lock(spec: ResourceSpec, pk: int):
     if spec.key == "results":
-        attempt_id = spec.model._default_manager.filter(pk=pk).values_list("attempt_id", flat=True).first()
+        attempt_id = spec.manager.filter(pk=pk).values_list("attempt_id", flat=True).first()
         if attempt_id:
             list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk=attempt_id).values_list("pk", flat=True))
     if spec.key == "student_answers":
-        attempt_id = spec.model._default_manager.filter(pk=pk).values_list("attempt_id", flat=True).first()
+        attempt_id = spec.manager.filter(pk=pk).values_list("attempt_id", flat=True).first()
         if attempt_id:
             list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk=attempt_id).values_list("pk", flat=True))
     if spec.key == "certificates":
-        result_id = spec.model._default_manager.filter(pk=pk).values_list("result_id", flat=True).first()
+        result_id = spec.manager.filter(pk=pk).values_list("result_id", flat=True).first()
         list(apps.get_model("results.Result").all_objects.select_for_update().filter(pk=result_id).values_list("pk", flat=True))
-    obj = spec.model._default_manager.select_for_update(of=("self",)).filter(pk=pk).order_by().first()
+    obj = spec.manager.select_for_update(of=("self",)).filter(pk=pk).order_by().first()
     if obj is None:
         raise ResourceError("Resource not found.", code="not_found", status=404)
     return obj
@@ -2061,7 +2113,10 @@ def delete(
     dependency_mode: str = "default",
     reassign_to_id: int | None = None,
     strict_review: bool = False,
+    purge_finance_and_audit: bool = False,
 ) -> dict[str, Any]:
+    if purge_finance_and_audit and not actor.is_superuser:
+        raise ResourceError("Platform superuser required to purge finance and audit records.", status=403, code="superuser_required")
     mode = (dependency_mode or "default").strip().lower()
     if mode not in VALID_DEPENDENCY_MODES:
         raise ResourceError("Unsupported dependency_mode. Use default, detach, reassign, or cascade.", code="invalid_mode")
@@ -2160,18 +2215,35 @@ def delete(
         }
 
     counts = {d["model"]: d["count"] for d in plan["dependencies"]}
-    _audit(
-        actor,
-        obj,
-        spec,
-        "permanent_delete",
-        reason,
-        dependencies=counts,
-        effects=plan.get("effects", {}),
-        dependency_mode=mode,
-        reassign_to_id=reassign_to_id if mode == "reassign" else None,
-        reauthenticated=True,
-    )
+    if spec.key == "payment_receipts" and getattr(obj, "receipt_image", None):
+        from apps.accounts.services.admin_accounts import _safe_delete_field_file
+
+        _safe_delete_field_file(obj.receipt_image)
+
+    if purge_finance_and_audit:
+        from apps.accounts.models import AdministrativeAuditEvent
+        from apps.accounts.services.admin_accounts import _purge_audit_events_by_ids
+
+        audit_ids = list(
+            AdministrativeAuditEvent.objects.filter(
+                action__startswith=f"resource.{spec.key}.",
+                details__resource_id=obj.pk,
+            ).values_list("pk", flat=True)
+        )
+        _purge_audit_events_by_ids(audit_ids)
+    else:
+        _audit(
+            actor,
+            obj,
+            spec,
+            "permanent_delete",
+            reason,
+            dependencies=counts,
+            effects=plan.get("effects", {}),
+            dependency_mode=mode,
+            reassign_to_id=reassign_to_id if mode == "reassign" else None,
+            reauthenticated=True,
+        )
     collector.delete()
     if reconcile_scope is not None:
         from apps.tests.reconciliation import reconcile_academic_change
@@ -2210,7 +2282,7 @@ def bulk_review(
         exam_records = True
     assignments = bool(exam_records and assignments and spec.key in ASSIGNMENT_RESOURCES)
     items = []
-    for obj in spec.model._default_manager.filter(pk__in=ids).order_by("pk"):
+    for obj in spec.manager.filter(pk__in=ids).order_by("pk"):
         _collector, plan = build_deletion_plan(
             spec,
             obj,
@@ -2260,7 +2332,10 @@ def bulk_delete(
     review_tokens=None,
     dependency_mode: str = "default",
     reassign_to_id: int | None = None,
+    purge_finance_and_audit: bool = False,
 ) -> dict[str, Any]:
+    if purge_finance_and_audit and not actor.is_superuser:
+        raise ResourceError("Platform superuser required to purge finance and audit records.", status=403, code="superuser_required")
     mode = (dependency_mode or "default").strip().lower()
     if mode == "cascade":
         if spec.key in ASSESSMENT_RESOURCES:
@@ -2280,7 +2355,7 @@ def bulk_delete(
         normalized_tokens = {str(k): v for k, v in review_tokens.items()}
         if set(normalized_tokens) != set(map(str, ids)):
             raise ResourceError("Review every eligible item before confirming.", code="review_changed", status=409)
-        queryset = spec.model._default_manager.filter(pk__in=ids).order_by("pk")
+        queryset = spec.manager.filter(pk__in=ids).order_by("pk")
         if spec.key == "results":
             attempt_ids = list(queryset.values_list("attempt_id", flat=True))
             list(apps.get_model("tests.TestAttempt").objects.select_for_update().filter(pk__in=attempt_ids).order_by("pk").values_list("pk", flat=True))
@@ -2300,17 +2375,18 @@ def bulk_delete(
                 dependency_mode=mode,
                 reassign_to_id=reassign_to_id,
                 strict_review=True,
+                purge_finance_and_audit=purge_finance_and_audit,
             )
         return {"deleted": len(ids), "deleted_ids": ids, "retained": []}
 
     deleted, retained = [], []
-    for obj in spec.model._default_manager.select_for_update(of=("self",)).filter(pk__in=ids).order_by("pk"):
+    for obj in spec.manager.select_for_update(of=("self",)).filter(pk__in=ids).order_by("pk"):
         if archived_only and _state(spec, obj) != "archived":
             retained.append({"id": obj.pk, "reason": "not_archived"})
             continue
         pk = obj.pk
         try:
-            delete(spec, obj, actor, reason=reason)
+            delete(spec, obj, actor, reason=reason, purge_finance_and_audit=purge_finance_and_audit)
         except ResourceError as exc:
             retained.append({"id": pk, "reason": exc.code})
             continue

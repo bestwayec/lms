@@ -31,7 +31,7 @@ from apps.accounts.services.admin_accounts import (
     verify_account_removal_review_token,
 )
 from apps.essays.models import EssaySubmission, EssayTopic
-from apps.organizations.models import LearningCenter
+from apps.organizations.models import CenterBranch, LearningCenter
 from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentReceipt, PaymentRequest, SubscriptionPlan, UserSubscription
 from apps.tests.admin_test_service import (
     annotate_test_metrics,
@@ -442,7 +442,12 @@ class PermanentDeletionThrottle(UserRateThrottle):
     rate = "5/min"
 
     def allow_request(self, request, view):
-        return request.method == "GET" or super().allow_request(request, view)
+        if request.method == "GET":
+            return True
+        user = getattr(request, "user", None)
+        if user and getattr(user, "is_authenticated", False) and getattr(user, "is_active", False) and getattr(user, "is_superuser", False):
+            return True
+        return super().allow_request(request, view)
 
 
 def _deletion_credentials(request, phrase):
@@ -566,7 +571,18 @@ def test_remove_assignments_view(request, test_id: int):
 def user_permanent_delete_view(request, user_id: int):
     from apps.accounts.services.admin_accounts import force_delete_account
 
-    force = (request.query_params.get("force") == "1" or request.data.get("force") is True) and request.user.is_superuser
+    raw_purge = request.query_params.get("purge_finance_and_audit") if request.method == "GET" else request.data.get("purge_finance_and_audit")
+    purge_finance_and_audit = raw_purge in (True, "1", "true", "True")
+    if purge_finance_and_audit and not request.user.is_superuser:
+        return Response(
+            {"detail": "Only a platform superuser can purge finance and audit records.", "code": "superuser_required"},
+            status=403,
+        )
+    force = (
+        request.query_params.get("force") == "1"
+        or request.data.get("force") is True
+        or purge_finance_and_audit
+    ) and request.user.is_superuser
     if request.method == "GET":
         target = get_object_or_404(User, pk=user_id)
         collector, impact, code = account_removal_review(target, actor=request.user, force=force)
@@ -575,6 +591,7 @@ def user_permanent_delete_view(request, user_id: int):
             "impact": impact,
             "code": code,
             "force": force,
+            "purge_finance_and_audit": purge_finance_and_audit,
             "impact_digest": account_removal_digest(target, impact, code, force=force),
             **account_dependency_report(target, code=code),
         }
@@ -608,7 +625,13 @@ def user_permanent_delete_view(request, user_id: int):
                 status=409,
             )
         if force:
-            force_delete_account(target, actor=actor, reason=reason, impact=impact)
+            force_delete_account(
+                target,
+                actor=actor,
+                reason=reason,
+                impact=impact,
+                purge_finance_and_audit=purge_finance_and_audit,
+            )
         else:
             revoke_account_sessions(target)
             AdministrativeAuditEvent.objects.create(
@@ -1319,12 +1342,74 @@ def users_view(request):
                     is_staff=make_staff or role == User.Role.ADMIN,
                     can_create_test=bool(data.get("can_create_test", role == User.Role.TEACHER)),
                     can_create_essay_topic=bool(data.get("can_create_essay_topic", role == User.Role.TEACHER)),
-                    is_active=True,
+                    is_active=data.get("is_active", True) is not False,
                 )
+            branch_id = data.get("branch_id")
+            if branch_id is not None and not isinstance(branch_id, bool):
+                try:
+                    branch_obj = CenterBranch.objects.get(pk=int(branch_id))
+                    user.branch = branch_obj
+                    if branch_obj.center_id:
+                        user.learning_center_id = branch_obj.center_id
+                    user.save(update_fields=["branch", "learning_center"])
+                except (ValueError, TypeError, CenterBranch.DoesNotExist):
+                    return Response({"detail": "Branch not found."}, status=404)
+            center_id_raw = data.get("learning_center_id")
+            if center_id_raw is not None and not isinstance(center_id_raw, bool) and user.learning_center_id is None:
+                try:
+                    center_obj = LearningCenter.objects.get(pk=int(center_id_raw))
+                    user.learning_center = center_obj
+                    user.save(update_fields=["learning_center"])
+                except (ValueError, TypeError, LearningCenter.DoesNotExist):
+                    return Response({"detail": "Learning center not found."}, status=404)
             if phone:
                 profile, _ = Profile.objects.get_or_create(user=user)
                 profile.phone = phone
                 profile.save(update_fields=["phone"])
+            group_id = data.get("group_id")
+            if group_id is not None and not isinstance(group_id, bool) and role == User.Role.STUDENT:
+                from apps.courses.models import StudentGroup
+
+                try:
+                    grp = StudentGroup.objects.get(pk=int(group_id))
+                    grp.students.add(user)
+                except (ValueError, TypeError, StudentGroup.DoesNotExist):
+                    return Response({"detail": "Group not found."}, status=404)
+            plan_type_raw = str(data.get("plan_type") or "").strip().lower()
+            if plan_type_raw and plan_type_raw != "free":
+                from apps.payments.subscriptions import grant_subscription
+
+                plan_obj = SubscriptionPlan.objects.filter(plan_type=plan_type_raw, is_active=True).first()
+                if not plan_obj:
+                    return Response({"detail": f"'{plan_type_raw}' plan not found."}, status=400)
+                days_raw = data.get("days", 30)
+                if isinstance(days_raw, bool):
+                    return Response({"detail": "Duration must be an integer."}, status=400)
+                try:
+                    days_val = int(days_raw) if days_raw is not None else 30
+                except (TypeError, ValueError):
+                    return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+                if data.get("no_expiry") is True and request.user.is_superuser:
+                    days_val = 3650
+                if not 1 <= days_val <= 3650:
+                    return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+                sub = grant_subscription(
+                    user=user,
+                    plan=plan_obj,
+                    days=days_val,
+                    kind="admin",
+                    source=UserSubscription.Source.ADMIN,
+                    payment_method="admin_grant",
+                    grant_source="admin_panel",
+                    actor=request.user,
+                    reason=reason,
+                )
+                if data.get("no_expiry") is True and request.user.is_superuser:
+                    sub.expires_at = None
+                    sub.save(update_fields=["expires_at"])
+                profile, _ = Profile.objects.get_or_create(user=user)
+                profile.plan = sub.plan.plan_type
+                profile.save(update_fields=["plan"])
             AdministrativeAuditEvent.objects.create(
                 actor_id=request.user.pk,
                 subject_id=user.pk,
@@ -1366,6 +1451,16 @@ def users_view(request):
         qs = qs.filter(is_active=True)
     elif status == "blocked":
         qs = qs.filter(is_active=False)
+    if (request.GET.get("hide_bots") or "") == "1":
+        from apps.arena.services import _get_bot_email
+
+        bot_email = _get_bot_email()
+        qs = qs.exclude(email__iexact=bot_email).exclude(email__icontains="bot@")
+    elif (request.GET.get("only_bots") or "") == "1":
+        from apps.arena.services import _get_bot_email
+
+        bot_email = _get_bot_email()
+        qs = qs.filter(Q(email__iexact=bot_email) | Q(email__icontains="bot@"))
     if joined == "today":
         qs = qs.filter(date_joined__date=timezone.localdate())
     elif joined == "7d":
@@ -1410,20 +1505,104 @@ def user_details_view(request, user_id: int):
     actor, target = lock_account_mutation(request.user.pk, user_id, new_role=new_role)
     fields = ("first_name", "last_name")
     edits = {field: request.data[field] for field in fields if field in request.data}
-    if (not edits and new_role is None) or any(not isinstance(value, str) or len(value.strip()) > 150 for value in edits.values()):
+    if any(not isinstance(value, str) or len(value.strip()) > 150 for value in edits.values()):
         return Response({"detail": "Names must be text and may contain up to 150 characters."}, status=400)
+
+    update_fields = []
     for field, value in edits.items():
         setattr(target, field, value.strip())
-    update_fields = list(edits)
+        update_fields.append(field)
+
+    if actor.is_superuser:
+        if "email" in request.data:
+            new_email = str(request.data.get("email") or "").strip().lower()
+            if not new_email or "@" not in new_email or len(new_email) > 254:
+                return Response({"detail": "Enter a valid email address."}, status=400)
+            if User.objects.filter(email__iexact=new_email).exclude(pk=target.pk).exists():
+                return Response({"detail": "An account with this email already exists."}, status=409)
+            if new_email != target.email:
+                target.email = new_email
+                update_fields.append("email")
+        if "is_active" in request.data:
+            new_active = request.data.get("is_active")
+            if not isinstance(new_active, bool):
+                return Response({"detail": "is_active must be a boolean."}, status=400)
+            if target.pk == actor.pk and not new_active:
+                return Response({"detail": "You cannot deactivate your own account."}, status=400)
+            if target.is_superuser and target.is_active and not new_active:
+                if not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists():
+                    return Response({"detail": "The last active platform superuser must be kept."}, status=400)
+            if new_active != target.is_active:
+                target.is_active = new_active
+                update_fields.append("is_active")
+                if not new_active:
+                    revoke_account_sessions(target)
+                    update_fields.append("session_version")
+        for flag in ("can_create_test", "can_create_essay_topic"):
+            if flag in request.data:
+                if not isinstance(request.data[flag], bool):
+                    return Response({"detail": f"{flag} must be a boolean."}, status=400)
+                setattr(target, flag, request.data[flag])
+                update_fields.append(flag)
+        if "branch_id" in request.data:
+            raw_bid = request.data.get("branch_id")
+            if raw_bid in (None, ""):
+                target.branch = None
+                update_fields.append("branch")
+            elif isinstance(raw_bid, bool):
+                return Response({"detail": "Invalid branch_id."}, status=400)
+            else:
+                try:
+                    branch_obj = CenterBranch.objects.get(pk=int(raw_bid))
+                except (ValueError, TypeError, CenterBranch.DoesNotExist):
+                    return Response({"detail": "Branch not found."}, status=404)
+                target.branch = branch_obj
+                update_fields.append("branch")
+                if branch_obj.center_id:
+                    target.learning_center_id = branch_obj.center_id
+                    update_fields.append("learning_center")
+        if "learning_center_id" in request.data and "branch_id" not in request.data:
+            raw_cid = request.data.get("learning_center_id")
+            if raw_cid in (None, ""):
+                target.learning_center = None
+                update_fields.append("learning_center")
+            elif isinstance(raw_cid, bool):
+                return Response({"detail": "Invalid learning_center_id."}, status=400)
+            else:
+                try:
+                    center_obj = LearningCenter.objects.get(pk=int(raw_cid))
+                except (ValueError, TypeError, LearningCenter.DoesNotExist):
+                    return Response({"detail": "Learning center not found."}, status=404)
+                target.learning_center = center_obj
+                update_fields.append("learning_center")
+        if "password" in request.data and request.data.get("password"):
+            new_pw = str(request.data.get("password"))
+            if len(new_pw) < 8 or len(new_pw) > 4096:
+                return Response({"detail": "Password must be at least 8 characters."}, status=400)
+            target.set_password(new_pw)
+            revoke_account_sessions(target)
+            update_fields.extend(["password", "session_version"])
+
+    phone_updated = False
+    if "phone" in request.data:
+        phone_val = str(request.data.get("phone") or "").strip()[:30]
+        profile, _ = Profile.objects.get_or_create(user=target)
+        profile.phone = phone_val
+        profile.save(update_fields=["phone"])
+        phone_updated = True
+
     if new_role is not None and new_role != target.role:
         record_account_change(actor, target, "account.role_changed", previous=target.role, role=new_role)
         target.role = new_role
         revoke_account_sessions(target)
         update_fields.extend(("role", "session_version"))
+
+    if not update_fields and not phone_updated and new_role is None:
+        return Response({"detail": "No changes provided."}, status=400)
     if update_fields:
-        target.save(update_fields=update_fields)
-    if edits:
-        record_account_change(actor, target, "account.profile_updated", fields=sorted(edits))
+        target.save(update_fields=list(dict.fromkeys(update_fields)))
+    if edits or phone_updated or update_fields:
+        record_account_change(actor, target, "account.profile_updated", fields=sorted(set(update_fields + (["phone"] if phone_updated else []))))
     return Response(UserAdminSerializer(target).data)
 
 
@@ -1558,12 +1737,36 @@ def user_grant_subscription_view(request, user_id: int):
     """
     target = get_object_or_404(User.objects.select_for_update(), id=user_id)
     plan_type = str(request.data.get("plan_type", "pro")).lower().strip()
-    try:
-        days = int(request.data.get("days", 30))
-    except (TypeError, ValueError):
-        return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
-    if not 1 <= days <= 3650:
-        return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+    no_expiry = request.data.get("no_expiry") is True and request.user.is_superuser
+    expires_at_raw = request.data.get("expires_at")
+    custom_expires_at = None
+    if expires_at_raw:
+        from django.utils.dateparse import parse_date, parse_datetime
+
+        parsed_dt = parse_datetime(str(expires_at_raw))
+        if parsed_dt is None:
+            parsed_d = parse_date(str(expires_at_raw))
+            if parsed_d is not None:
+                parsed_dt = timezone.make_aware(timezone.datetime(parsed_d.year, parsed_d.month, parsed_d.day, 23, 59, 59))
+        if parsed_dt is None:
+            return Response({"detail": "Invalid expires_at date/datetime."}, status=400)
+        if timezone.is_naive(parsed_dt):
+            parsed_dt = timezone.make_aware(parsed_dt)
+        custom_expires_at = parsed_dt
+        delta_days = max(1, (parsed_dt - timezone.now()).days + 1)
+        days = min(3650, delta_days)
+    elif no_expiry:
+        days = 3650
+    else:
+        raw_days = request.data.get("days", 30)
+        if isinstance(raw_days, bool):
+            return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+        try:
+            days = int(raw_days)
+        except (TypeError, ValueError):
+            return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
+        if not 1 <= days <= 3650:
+            return Response({"detail": "Duration must be between 1 and 3650 days."}, status=400)
 
     reason = str(request.data.get("reason", "Admin direct grant")).strip()
     if not 1 <= len(reason) <= 500:
@@ -1602,6 +1805,12 @@ def user_grant_subscription_view(request, user_id: int):
         actor=request.user,
         reason=reason,
     )
+    if no_expiry:
+        sub.expires_at = None
+        sub.save(update_fields=["expires_at"])
+    elif custom_expires_at is not None:
+        sub.expires_at = custom_expires_at
+        sub.save(update_fields=["expires_at"])
 
     if hasattr(target, "profile") and target.profile:
         target.profile.plan = sub.plan.plan_type
@@ -1620,7 +1829,8 @@ def user_grant_subscription_view(request, user_id: int):
             "plan_type": sub.plan.plan_type,
             "plan_name": sub.plan.name,
             "days": days,
-            "expires_at": sub.expires_at.strftime("%Y-%m-%d %H:%M"),
+            "expires_at": sub.expires_at.strftime("%Y-%m-%d %H:%M") if sub.expires_at else None,
+            "no_expiry": sub.expires_at is None,
             "is_active": sub.is_active,
             "user": UserAdminSerializer(target).data,
         }
@@ -1699,6 +1909,23 @@ def admin_teacher_create_view(request):
         profile.phone = phone
         profile.save(update_fields=["phone"])
 
+    branch_id = data.get("branch_id")
+    if branch_id is not None and not isinstance(branch_id, bool):
+        branch_obj = CenterBranch.objects.filter(pk=int(branch_id)).first() if str(branch_id).isdigit() else None
+        if branch_obj is not None:
+            teacher.branch = branch_obj
+            if branch_obj.center_id:
+                teacher.learning_center_id = branch_obj.center_id
+            teacher.save(update_fields=["branch", "learning_center"])
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=teacher.pk,
+        action="account.created",
+        reason=str(data.get("reason") or "Teacher created by admin")[:500],
+        details={"role": teacher.role},
+    )
+
     return Response(
         {
             "id": teacher.id,
@@ -1706,6 +1933,7 @@ def admin_teacher_create_view(request):
             "first_name": teacher.first_name,
             "last_name": teacher.last_name,
             "role": teacher.role,
+            "branch_id": teacher.branch_id,
             "can_create_test": teacher.can_create_test,
             "can_create_essay_topic": teacher.can_create_essay_topic,
             "message": "O'qituvchi muvaffaqiyatli yaratildi.",
@@ -1779,14 +2007,17 @@ def panel_groups_view(request):
             status=201,
         )
 
-    # GET
-    groups = (
-        StudentGroup.objects.select_related("teacher")
+    # GET — exclude archived groups by default unless include_archived=1
+    include_archived = request.GET.get("include_archived") == "1"
+    groups_qs = (
+        StudentGroup.objects.select_related("teacher", "branch")
         .prefetch_related("students")
         .order_by("-created_at")
     )
+    if not include_archived:
+        groups_qs = groups_qs.filter(status=StudentGroup.Status.ACTIVE)
     results = []
-    for g in groups:
+    for g in groups_qs:
         results.append(
             {
                 "id": g.id,
@@ -1795,9 +2026,13 @@ def panel_groups_view(request):
                 "subject_display": "Ingliz tili (IELTS & Multi-level)"
                 if g.subject == "english"
                 else "Ona tili va adabiyot",
+                "status": g.status,
+                "is_active": g.is_active,
                 "teacher_id": g.teacher_id,
                 "teacher_name": g.teacher.get_full_name() or g.teacher.email,
                 "teacher_email": g.teacher.email,
+                "branch_id": g.branch_id,
+                "branch_name": g.branch.name if g.branch else None,
                 "student_count": g.students.count(),
                 "invite_code": g.invite_code or f"GR-{g.id:03d}",
                 "monthly_fee": getattr(g, "monthly_fee", 400000),
@@ -1841,7 +2076,8 @@ def panel_attendance_overview_view(request):
     from apps.courses.models import StudentGroup
 
     groups = (
-        StudentGroup.objects.select_related("teacher")
+        StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE)
+        .select_related("teacher")
         .prefetch_related("students")
         .order_by("-created_at")
     )
@@ -1961,7 +2197,8 @@ def panel_attendance_export_view(request):
     )
 
     groups = (
-        StudentGroup.objects.select_related("teacher")
+        StudentGroup.objects.filter(status=StudentGroup.Status.ACTIVE)
+        .select_related("teacher")
         .prefetch_related("students")
         .order_by("name")
     )
