@@ -904,6 +904,11 @@ def publish_test(test: Test, *, actor=None) -> tuple[bool, list[dict[str, Any]]]
                 actor_id=actor.pk, subject_id=package.pk, action="rash.studio_published",
                 reason="Published the reviewed Studio assessment", details={"test_id": test.pk, "mode": package.mode},
             )
+    if test.assigned_group_id:
+        from apps.notifications.tasks_stage3a import _safe_enqueue, notify_test_published_assigned_task
+
+        tid, gid = test.pk, test.assigned_group_id
+        transaction.on_commit(lambda: _safe_enqueue(notify_test_published_assigned_task, tid, gid))
     return True, []
 
 
@@ -1387,6 +1392,11 @@ def assign_test(
             update_fields.append("max_attempts")
     if update_fields:
         test.save(update_fields=update_fields)
+    if group is not None and test.status == Test.Status.PUBLISHED:
+        from apps.notifications.tasks_stage3a import _safe_enqueue, notify_test_published_assigned_task
+
+        tid, gid = test.pk, group.pk
+        transaction.on_commit(lambda: _safe_enqueue(notify_test_published_assigned_task, tid, gid))
 
     return {"assignment": assignment_payload(hw), **share_links(test)}
 

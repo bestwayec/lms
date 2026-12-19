@@ -236,3 +236,36 @@ def test_expiry_reminder_skips_free_revoked_and_deduplicates(settings, student_l
     assert second["notified"] == 0
     assert second["duplicates_skipped"] == 1
     assert NotificationLog.objects.filter(recipient=student_linked, dedup_key__startswith="sub_expiry:").count() == 1
+
+
+@pytest.mark.django_db
+def test_ai_converter_direct_publish_dispatches_group_alert(teacher, student_linked):
+    from apps.tests.ai_converter import save_converted_test
+
+    group = StudentGroup.objects.create(name="SmartPaste Grp", teacher=teacher, status=StudentGroup.Status.ACTIVE)
+    group.students.add(student_linked)
+
+    payload = {
+        "title": "Direct Publish Test",
+        "subject": "uzbek",
+        "time_limit_minutes": 30,
+        "enable_rash": True,
+        "save_as_draft": False,
+        "assigned_group_id": group.pk,
+        "questions": [
+            {
+                "text": "Savol 1?",
+                "options": {"A": "1", "B": "2", "C": "3", "D": "4"},
+                "correct_answer": "A",
+            }
+        ],
+    }
+    with patch("django.db.transaction.on_commit", side_effect=lambda fn: fn()):
+        with patch("apps.notifications.tasks_stage3a._safe_enqueue") as mock_enq:
+            res = save_converted_test(teacher, payload)
+
+    assert res["success"] is True
+    mock_enq.assert_called_once()
+    args = mock_enq.call_args[0]
+    assert args[1] == res["test_id"]
+    assert args[2] == group.pk
