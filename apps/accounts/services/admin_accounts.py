@@ -313,7 +313,40 @@ def account_removal_review(target, *, actor=None, force: bool = False):
     return collector, impact, "eligible"
 
 
-def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) -> None:
+def _purge_audit_events_by_ids(event_ids: list[int]) -> int:
+    """Superuser-only transactional removal of AdministrativeAuditEvent rows (bypasses append-only guard)."""
+    if not event_ids:
+        return 0
+    from django.db import connection
+
+    table = AdministrativeAuditEvent._meta.db_table
+    placeholders = ", ".join(["%s"] * len(event_ids))
+    with connection.cursor() as cursor:
+        cursor.execute(f"DELETE FROM {table} WHERE id IN ({placeholders})", event_ids)
+        return cursor.rowcount
+
+
+def _safe_delete_field_file(field_file) -> None:
+    """Delete a stored FileField/ImageField safely, ignoring missing files on disk."""
+    if not field_file or not getattr(field_file, "name", ""):
+        return
+    try:
+        storage = field_file.storage
+        name = field_file.name
+        if storage.exists(name):
+            storage.delete(name)
+    except (FileNotFoundError, OSError):
+        pass
+
+
+def force_delete_account(
+    target,
+    *,
+    actor,
+    reason: str,
+    impact: dict[str, int],
+    purge_finance_and_audit: bool = False,
+) -> None:
     """Superadmin-only hard delete for an account and its blocking/protected relations inside an atomic tx."""
     from apps.courses.models import ClassroomTelegramMember, Course, Homework, StudentGroup
     from apps.organizations.models import CenterBranch, LearningCenter
@@ -330,6 +363,8 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
 
     if not getattr(actor, "is_superuser", False) or actor.pk == target.pk or is_system_account(target):
         raise PermissionDenied("Only a platform superuser can force-delete other non-system accounts.")
+    if purge_finance_and_audit and not getattr(actor, "is_superuser", False):
+        raise PermissionDenied("Only a platform superuser can purge finance and audit records.")
     if target.is_superuser and not User.objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists():
         raise ValidationError({"detail": "The last active platform superuser must be kept."})
 
@@ -338,6 +373,16 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
     # Preserve centers while detaching/transferring governance to acting superadmin
     LearningCenter.objects.filter(owner=target).update(owner=actor)
     CenterBranch.objects.filter(director=target).update(director=None)
+
+    # Clean up stored media files owned by this account safely (ignore missing files on disk)
+    from apps.essays.models import EssayTopic, TeacherReview
+
+    for review in TeacherReview.objects.filter(submission__student=target).only("id", "voice_feedback"):
+        if review.voice_feedback:
+            _safe_delete_field_file(review.voice_feedback)
+    for topic in EssayTopic.objects.filter(created_by=target).only("id", "stimulus_image"):
+        if topic.stimulus_image:
+            _safe_delete_field_file(topic.stimulus_image)
 
     # Remove group memberships and owned courses/groups/tests + resolve PROTECT links
     target.student_groups.clear()
@@ -374,7 +419,7 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
     ).update(supersedes=None)
     RashExamPackage.objects.filter(test_id__in=owned_test_ids).delete()
 
-    # Delete owned attempts, homeworks, groups, tests, courses cleanly
+    # Delete owned attempts, results, homeworks, groups, tests, courses cleanly
     TestAttempt.objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids)).delete()
     ClassroomTelegramMember.objects.filter(Q(user=target) | Q(group_id__in=owned_group_ids)).delete()
     Homework.objects.filter(
@@ -384,13 +429,50 @@ def force_delete_account(target, *, actor, reason: str, impact: dict[str, int]) 
     StudentGroup.objects.filter(pk__in=owned_group_ids).delete()
     Course.objects.filter(teacher=target).delete()
 
-    AdministrativeAuditEvent.objects.create(
-        actor_id=actor.pk,
-        subject_id=target.pk,
-        action="account.force_delete",
-        reason=reason,
-        details={"role": target.role, "force": True, "reauthenticated": True, **impact},
-    )
+    if purge_finance_and_audit:
+        from apps.payments.models import (
+            EntitlementAuditLog,
+            PaymentHistory,
+            PaymentReceipt,
+            PaymentRequest,
+            PromoVoucher,
+            SubscriptionOverride,
+            TeacherSponsorship,
+            TelegramOrder,
+            UserSubscription,
+        )
+
+        # Safely clean up receipt files on disk before deleting DB rows
+        for receipt in PaymentReceipt.objects.filter(user=target).only("id", "receipt_image"):
+            _safe_delete_field_file(receipt.receipt_image)
+
+        PaymentReceipt.objects.filter(user=target).delete()
+        PaymentReceipt.objects.filter(reviewed_by=target).update(reviewed_by=None)
+        PaymentRequest.objects.filter(user=target).delete()
+        PaymentRequest.objects.filter(reviewed_by=target).update(reviewed_by=None)
+        PaymentHistory.objects.filter(user=target).delete()
+        TelegramOrder.objects.filter(user=target).delete()
+        PromoVoucher.objects.filter(redeemed_by=target).update(redeemed_by=None)
+        PromoVoucher.objects.filter(created_by=target).update(created_by=None)
+        TeacherSponsorship.objects.filter(student=target).delete()
+        TeacherSponsorship.objects.filter(approved_by=target).update(approved_by=None)
+        SubscriptionOverride.objects.filter(user=target).delete()
+        SubscriptionOverride.objects.filter(granted_by=target).update(granted_by=None)
+        UserSubscription.objects.filter(user=target).delete()
+        EntitlementAuditLog.objects.filter(student=target).delete()
+        EntitlementAuditLog.objects.filter(actor=target).update(actor=None)
+        audit_ids = list(
+            AdministrativeAuditEvent.objects.filter(subject_id=target.pk).values_list("pk", flat=True)
+        )
+        _purge_audit_events_by_ids(audit_ids)
+    else:
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk,
+            subject_id=target.pk,
+            action="account.force_delete",
+            reason=reason,
+            details={"role": target.role, "force": True, "reauthenticated": True, **impact},
+        )
     target.delete()
 
 

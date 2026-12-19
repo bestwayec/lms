@@ -72,6 +72,7 @@ export default function ImpactPreviewDeleteModal({
   const [showTerminateBox, setShowTerminateBox] = useState(false);
   const [terminateAttemptId, setTerminateAttemptId] = useState<string>(resource === 'attempts' ? String(row.id) : '');
   const [terminateReason, setTerminateReason] = useState('');
+  const [purgeFinance, setPurgeFinance] = useState(false);
   const [terminateConfirm, setTerminateConfirm] = useState('');
   const [terminatePassword, setTerminatePassword] = useState('');
   const [terminating, setTerminating] = useState(false);
@@ -90,7 +91,7 @@ export default function ImpactPreviewDeleteModal({
     let live = true;
     Resources.deletionPlan(resource, row.id, {
       examRecords: examRecords || dependencyMode === 'cascade',
-      assignments,
+      assignments: assignments || (dependencyMode === 'cascade' && ['tests', 'groups'].includes(resource)),
       dependencyMode,
       reassignToId: dependencyMode === 'reassign' ? parsedReassignId : null,
     })
@@ -186,8 +187,9 @@ export default function ImpactPreviewDeleteModal({
 
   const canSubmit = Boolean(
     plan?.eligible &&
-      Boolean(plan.exam_records) === expectedExamRecords &&
-      Boolean(plan.remove_assignments) === expectedAssignments &&
+      (dependencyMode === 'cascade' ||
+        (Boolean(plan.exam_records) === expectedExamRecords &&
+          Boolean(plan.remove_assignments) === expectedAssignments)) &&
       validation.valid &&
       !busy &&
       !loadingPlan,
@@ -213,6 +215,7 @@ export default function ImpactPreviewDeleteModal({
         dependency_mode: dependencyMode,
         reassign_to_id: dependencyMode === 'reassign' ? parsedReassignId : undefined,
         strict_review: true,
+        purge_finance_and_audit: user?.is_superuser ? purgeFinance : false,
       });
       onDeleted();
     } catch (err: unknown) {
@@ -645,7 +648,35 @@ export default function ImpactPreviewDeleteModal({
           )}
 
           {plan.eligible && (
-            <PanelConfirmationSection
+            <>
+              {user?.is_superuser && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                marginTop: 12,
+                marginBottom: 8,
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--danger, #dc2626)',
+                background: 'rgba(220, 38, 38, 0.06)',
+                cursor: 'pointer',
+                fontSize: 13,
+                minHeight: 44,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={purgeFinance}
+                onChange={(e) => setPurgeFinance(e.target.checked)}
+                disabled={busy}
+                style={{ marginTop: 3 }}
+              />
+              <span>{t('s2_purge_finance_audit')}</span>
+            </label>
+          )}
+          <PanelConfirmationSection
               formId="rc-impact-delete"
               targetLabel={`${row.title} (#${row.id})`}
               phrase={plan.confirmation}
@@ -657,8 +688,9 @@ export default function ImpactPreviewDeleteModal({
               onPasswordChange={setPassword}
               passwordRequired={passwordRequired}
               busy={busy}
-              onSubmit={handleSubmit}
-            />
+                onSubmit={handleSubmit}
+              />
+            </>
           )}
         </>
       )}

@@ -1980,6 +1980,7 @@ type DestructivePayload = {
   dependency_mode?: string;
   reassign_to_id?: number | null;
   strict_review?: boolean;
+  purge_finance_and_audit?: boolean;
 };
 const rcBase = (key: string) => `/api/v1/panel/resources/${encodeURIComponent(key)}`;
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
@@ -2151,6 +2152,8 @@ export const Panel = {
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/restore/`, { method: 'POST' }),
   unpublishTest: (id: number | string) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/unpublish/`, { method: 'POST' }),
+  setTestStatus: (id: number | string, status: string) =>
+    api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/status/`, { method: 'POST', body: JSON.stringify({ status }) }),
   bulkPreviewTests: (testIds: (number | string)[], action: string) =>
     api<{
       action: string;
@@ -2225,17 +2228,18 @@ export const Panel = {
     api<TeacherReassignmentPreview>(`/api/v1/panel/users/${id}/reassign-resources/`),
   reassignTeacherResources: (id: number, payload: { destination_id: number; reason: string }) =>
     api<unknown>(`/api/v1/panel/users/${id}/reassign-resources/`, { method: 'POST', body: JSON.stringify(payload) }),
-  accountDeletionPreview: (id: number, force = false) => api<AccountDeletionPreview & {
+  accountDeletionPreview: (id: number, force = false, purgeFinanceAndAudit = false) => api<AccountDeletionPreview & {
     impact_digest?: string;
     review_token?: string;
     force?: boolean;
+    purge_finance_and_audit?: boolean;
     recent_auth_verified?: boolean;
     reauth_required?: boolean;
     requires_password?: boolean;
-  }>(`/api/v1/panel/users/${id}/permanent-delete/${force ? '?force=1' : ''}`),
+  }>(`/api/v1/panel/users/${id}/permanent-delete/${force || purgeFinanceAndAudit ? `?force=1${purgeFinanceAndAudit ? '&purge_finance_and_audit=1' : ''}` : ''}`),
   accountLifecycle: (payload: { ids: number[]; action: AccountLifecycleAction; reason: string; confirmation: string; password: string }) =>
     api<{ updated: number }>('/api/v1/panel/users/lifecycle/', { method: 'POST', body: JSON.stringify(payload) }),
-  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string; force?: boolean }) =>
+  permanentlyDeleteAccount: (id: number, payload: { reason: string; confirmation: string; password: string; review_token?: string; force?: boolean; purge_finance_and_audit?: boolean }) =>
     api<void>(`/api/v1/panel/users/${id}/permanent-delete/`, { method: 'POST', body: JSON.stringify(payload) }),
   createUser: (payload: {
     email: string;

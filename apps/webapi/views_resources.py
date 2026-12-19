@@ -110,7 +110,7 @@ def resource_transfer_view(request, resource: str, pk: int):
     try:
         spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
-            obj = get_object_or_404(spec.model, pk=pk)
+            obj = get_object_or_404(spec.manager, pk=pk)
             if not spec.owner_field:
                 raise rc.ResourceError("This resource has no owner.", code="not_transferable")
             owners = rc.eligible_owners(spec, obj, (request.query_params.get("q") or "")[:100])[:25]
@@ -151,7 +151,7 @@ def resource_delete_view(request, resource: str, pk: int):
     try:
         spec = rc.get_spec(resource, request.user)
         if request.method == "GET":
-            obj = get_object_or_404(spec.model, pk=pk)
+            obj = get_object_or_404(spec.manager, pk=pk)
             mode = (request.query_params.get("dependency_mode") or "default").strip().lower()
             reassign_to_id = _optional_positive_int(request.query_params.get("reassign_to_id"))
             if mode == "cascade" and not request.user.is_superuser:
@@ -177,6 +177,9 @@ def resource_delete_view(request, resource: str, pk: int):
         reassign_to_id = _optional_positive_int(request.data.get("reassign_to_id"))
         review_token = request.data.get("review_token") if "review_token" in request.data else None
         strict_review = request.data.get("strict_review") is True
+        purge_finance_and_audit = request.data.get("purge_finance_and_audit") is True
+        if purge_finance_and_audit and not request.user.is_superuser:
+            raise rc.ResourceError("Platform superuser required to purge finance and audit records.", status=403, code="superuser_required")
         with transaction.atomic():
             actor = _reauthenticate(request)
             obj = rc.lock(spec, pk)
@@ -191,6 +194,7 @@ def resource_delete_view(request, resource: str, pk: int):
                 dependency_mode=mode,
                 reassign_to_id=reassign_to_id,
                 strict_review=strict_review,
+                purge_finance_and_audit=purge_finance_and_audit,
             )
         return Response({"deleted": True, "plan": plan})
     except rc.ResourceError as exc:
@@ -244,6 +248,9 @@ def resource_bulk_delete_view(request, resource: str):
         archived_only = False if mode == "cascade" else (request.data.get("archived_only", True) is not False)
         select_records = request.data.get("exam_records") is True or (mode == "cascade" and spec.key in rc.ASSESSMENT_RESOURCES)
         assignments = request.data.get("remove_assignments") is True or (mode == "cascade" and spec.key in rc.ASSIGNMENT_RESOURCES)
+        purge_finance_and_audit = request.data.get("purge_finance_and_audit") is True
+        if purge_finance_and_audit and not request.user.is_superuser:
+            raise rc.ResourceError("Platform superuser required to purge finance and audit records.", status=403, code="superuser_required")
         with transaction.atomic():
             actor = _reauthenticate(request)
             outcome = rc.bulk_delete(
@@ -257,6 +264,7 @@ def resource_bulk_delete_view(request, resource: str):
                 assignments=assignments,
                 dependency_mode=mode,
                 reassign_to_id=reassign_to_id,
+                purge_finance_and_audit=purge_finance_and_audit,
             )
         return Response(outcome)
     except rc.ResourceError as exc:

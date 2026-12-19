@@ -20,6 +20,8 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string, string]> = [
   ['/panel/feedback', 'fbi_title', 'Fikr-mulohazalar'],
   ['/panel/tuition', 'tuition_title', "To'lov Cheklari"],
   ['/panel/billing', 'bl_title', 'Obuna va to‘lovlar'],
+  ['/panel/subscriptions', 'nav_panel_subscriptions', 'Obunalar va to‘lovlar'],
+  ['/panel/results', 'nav_panel_results', 'Natijalar va urinishlar'],
   ['/learning', 'lp_title', 'O‘quv yo‘li'],
   ['/panel/users', 'users', 'Foydalanuvchilar'],
   ['/panel/groups', 'groups', 'Guruhlar'],

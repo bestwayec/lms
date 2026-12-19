@@ -73,6 +73,8 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
   ['/panel/billing', 'bl_title'],
+  ['/panel/subscriptions', 'nav_panel_subscriptions'],
+  ['/panel/results', 'nav_panel_results'],
   ['/panel/feedback', 'fbi_title'],
   ['/panel/groups', 'groups'],
   ['/panel', 'tb_admin_panel'],
@@ -285,6 +287,12 @@ export default function Layout() {
               </NavLink>
               <NavLink to="/panel/billing" className={linkClass} onClick={close} title={t('bl_title')}>
                 <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('bl_title')}</span>
+              </NavLink>
+              <NavLink to="/panel/subscriptions" className={linkClass} onClick={close} title={t('nav_panel_subscriptions')}>
+                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('nav_panel_subscriptions')}</span>
+              </NavLink>
+              <NavLink to="/panel/results" className={linkClass} onClick={close} title={t('nav_panel_results')}>
+                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('nav_panel_results')}</span>
               </NavLink>
               <NavLink to="/analytics" className={linkClass} onClick={close} title={t('analytics', 'Hisobotlar')}>
                 <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('analytics', 'Hisobotlar')}</span>

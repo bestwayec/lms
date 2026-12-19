@@ -26,6 +26,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
   const { t } = useLang();
   const { user: actor } = useAuth();
   const [forceMode, setForceMode] = useState(false);
+  const [purgeFinance, setPurgeFinance] = useState(false);
   const [review, setReview] = useState<{
     eligible: boolean; detail?: string; code?: string; impact: Record<string, number>;
     dependencies?: AccountDeletionPreview['dependencies']; actions?: AccountResolution[];
@@ -58,7 +59,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
     let live = true;
     const loader =
       resource === 'account'
-        ? Panel.accountDeletionPreview(target.id, forceMode)
+        ? Panel.accountDeletionPreview(target.id, forceMode || purgeFinance, purgeFinance)
         : Panel.permanentDeletionPreview(target.id, forceMode);
     loader.then((result) => {
       if (!live) return;
@@ -72,7 +73,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
     return () => {
       live = false;
     };
-  }, [target.id, resource, forceMode, reloadNonce, t]);
+  }, [target.id, resource, forceMode, purgeFinance, reloadNonce, t]);
 
   useEffect(() => {
     if (!review?.review_token) return;
@@ -110,7 +111,8 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
           confirmation,
           password,
           review_token: review?.review_token,
-          force: forceMode,
+          force: forceMode || purgeFinance,
+          purge_finance_and_audit: purgeFinance,
         });
       } else {
         await Panel.permanentlyDeleteTest(target.id, {
@@ -218,7 +220,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
           {actor?.is_superuser && !review.eligible && !['system_account', 'last_superadmin'].includes(review.code || '') && actor.id !== target.id && (
             <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <span className="muted small">
-                {t('panel_superadmin_force_hint', "Superadmin sifatida barcha bog'liq yozuvlarni tozalab majburiy o'chirishingiz mumkin.")}
+                {t('panel_superadmin_force_hint', 'Superadmin sifatida barcha bog‘liq yozuvlarni tozalab majburiy o‘chirishingiz mumkin.')}
               </span>
               <button
                 type="button"
@@ -226,9 +228,40 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
                 disabled={busy}
                 onClick={() => setForceMode(true)}
               >
-                {t('panel_force_delete_btn', "Majburiy o'chirish (Force Delete)")}
+                {t('panel_force_delete_btn', 'Majburiy o‘chirish (Force Delete)')}
               </button>
             </div>
+          )}
+
+          {actor?.is_superuser && resource === 'account' && actor.id !== target.id && !['system_account', 'last_superadmin'].includes(review.code || '') && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                marginTop: 12,
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--danger, #dc2626)',
+                background: 'rgba(220, 38, 38, 0.06)',
+                cursor: 'pointer',
+                fontSize: 13,
+                minHeight: 44,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={purgeFinance}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setPurgeFinance(next);
+                  if (next) setForceMode(true);
+                }}
+                disabled={busy}
+                style={{ marginTop: 3 }}
+              />
+              <span>{t('s2_purge_finance_audit')}</span>
+            </label>
           )}
 
           {review.system && (

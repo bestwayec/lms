@@ -123,7 +123,7 @@ export default function PanelTeachers() {
                 ] : []),
                 ...(platformAdmin ? [{ id: 'lifecycle', label: t('next93_account_lifecycle'), onClick: () => navigate(userRoute(teacher)) }] : []),
                 ...(actor?.is_superuser && actor.id !== teacher.id && !teacher.is_system_account
-                  ? [{ id: 'delete', label: t('delete', "O'chirish"), danger: true, onClick: () => setDialog({ kind: 'delete', teacher }) }]
+                  ? [{ id: 'delete', label: t('delete', 'O‘chirish'), danger: true, onClick: () => setDialog({ kind: 'delete', teacher }) }]
                   : []),
               ]} />
           </article>;

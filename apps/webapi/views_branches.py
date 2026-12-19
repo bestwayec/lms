@@ -562,7 +562,7 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
             teacher.branch = None
         elif target_branch is not None and teacher.branch_id != target_branch.id:
             current = target_branch.users.filter(role="teacher", is_active=True).exclude(pk=teacher.pk).count()
-            if current >= target_branch.max_teachers_limit:
+            if current >= target_branch.max_teachers_limit and not request.user.is_superuser:
                 transaction.set_rollback(True)
                 return Response(
                     {"error": f"Filialda ustozlar limiti to'lgan ({target_branch.max_teachers_limit})."},

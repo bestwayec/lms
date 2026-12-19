@@ -5,7 +5,7 @@ import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import PanelConfirmationSection from '../components/panel/PanelConfirmationSection';
 import { useLang } from '../i18n/LangContext';
-import { Panel, type AccountLifecycleAction, type AccountResolution, type PanelUser } from '../lib/api';
+import { Panel, api, type AccountLifecycleAction, type AccountResolution, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
 import { classifyUserProtectionBadges, validateDestructiveConfirmation } from '../lib/panelGovernance';
 import AccountRetentionDialog from './AccountRetentionDialog';
@@ -15,20 +15,34 @@ const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
 type AccountOperation = 'transfer' | 'telegram' | 'quota';
 type Action = {
-  kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | 'retire_service' | 'create' | AccountOperation;
+  kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | 'retire_service' | 'create' | 'reset_password' | 'bulk_delete' | AccountOperation;
   user?: PanelUser;
 };
 type Lifecycle = { action: AccountLifecycleAction; ids: number[]; targetLabel: string };
 
-function displayName(user: PanelUser) {
-  return user.full_name || user.email;
+function isTgPlaceholder(email: string) {
+  return email.startsWith('tg_') && email.endsWith('@telegram.tma');
+}
+
+function displayName(user: PanelUser, tgFallback = 'Telegram foydalanuvchi') {
+  if (user.full_name && user.full_name.trim()) return user.full_name;
+  if (isTgPlaceholder(user.email)) return tgFallback;
+  return user.email;
+}
+
+function displayContact(user: PanelUser, tgFallback = 'Telegram foydalanuvchi') {
+  if (isTgPlaceholder(user.email)) return tgFallback;
+  return user.email;
 }
 
 export default function PanelUsers() {
   const { t } = useLang();
   const { user: actor } = useAuth();
   const [searchParams] = useSearchParams();
-  const [filters, setFilters] = useState({ q: searchParams.get('q') || '', role: searchParams.get('role') || '', status: '', joined: '', plan: '', center: '', subject: '' });
+  const [filters, setFilters] = useState({ q: searchParams.get('q') || '', role: searchParams.get('role') || '', status: '', joined: '', plan: '', center: '', subject: '', hide_bots: '1' });
+  const [resetPw, setResetPw] = useState('');
+  const [bulkPurge, setBulkPurge] = useState(false);
+  const [bulkConfirm, setBulkConfirm] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<UsersPage>();
   const [loading, setLoading] = useState(true);
@@ -87,6 +101,10 @@ export default function PanelUsers() {
   const accountItems = (user: PanelUser) => [
     { id: 'details', label: t('pu_account'), onClick: () => setAction({ kind: 'details', user }) },
     ...(user.is_system_account ? [] : [{ id: 'subscription', label: t('pu_subscription'), onClick: () => setAction({ kind: 'subscription', user }) }]),
+    { id: 'results', label: t('nav_panel_results'), onClick: () => { window.location.assign(`/panel/results?student_id=${user.id}`); } },
+    ...(actor?.is_superuser && !user.is_system_account && actor.id !== user.id
+      ? [{ id: 'reset_pw', label: t('s2_reset_password'), onClick: () => { setResetPw(''); setAction({ kind: 'reset_password', user }); } }]
+      : []),
     ...(user.is_system_account && actor?.is_superuser && actor.id !== user.id
       ? [{ id: 'retire_service', danger: true, label: t('pu_retire_service'), onClick: () => setAction({ kind: 'retire_service', user }) }]
       : []),
@@ -172,6 +190,14 @@ export default function PanelUsers() {
               {options[key].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>)}
+          <button
+            type="button"
+            className="btn secondary sm"
+            style={{ minHeight: 40, alignSelf: 'flex-end' }}
+            onClick={() => changeFilter('hide_bots', filters.hide_bots === '1' ? '' : '1')}
+          >
+            {filters.hide_bots === '1' ? t('s2_show_bots') : t('s2_hide_bots')}
+          </button>
         </div>
       </div>
 
@@ -183,6 +209,15 @@ export default function PanelUsers() {
               {t(`next93_action_${kind}`)}
             </button>
           ))}
+          {actor?.is_superuser && (
+            <button
+              className="btn danger sm"
+              type="button"
+              onClick={() => { setBulkPurge(false); setBulkConfirm(''); setAction({ kind: 'bulk_delete' }); }}
+            >
+              {t('s2_hard_delete')}
+            </button>
+          )}
           <button className="btn secondary sm" type="button" onClick={() => setSelected([])}>{t('next93_clear_selection')}</button>
         </div>
       )}
@@ -211,8 +246,8 @@ export default function PanelUsers() {
                       />
                     )}
                     <div>
-                      <strong>{displayName(user)}</strong>
-                      <small>{user.email}</small>
+                      <strong>{displayName(user, t('s2_tg_user'))}</strong>
+                      <small>{displayContact(user, t('s2_tg_user'))}</small>
                       {badges.length > 0 && (
                         <div className="st-protection-row">
                           {badges.map((b) => (
@@ -290,6 +325,102 @@ export default function PanelUsers() {
           onClose={() => setAction(undefined)}
           onDone={(msg) => changed(msg)}
         />
+      )}
+      {action?.kind === 'reset_password' && action.user && (
+        <Modal
+          open
+          title={t('s2_reset_password')}
+          subtitle={displayName(action.user, t('s2_tg_user'))}
+          onClose={() => !statusBusy && setAction(undefined)}
+          footer={
+            <>
+              <button type="button" className="btn secondary" onClick={() => setAction(undefined)}>{t('pt_cancel')}</button>
+              <button
+                type="button"
+                className="btn primary"
+                style={{ minHeight: 44 }}
+                disabled={statusBusy || resetPw.length < 8}
+                onClick={async () => {
+                  setStatusBusy(true);
+                  try {
+                    await api(`/api/v1/panel/users/${action.user!.id}/reset-password/`, {
+                      method: 'POST',
+                      body: JSON.stringify({ password: resetPw, reason: 'Superadmin password reset' }),
+                    });
+                    changed(t('s2_reset_password'));
+                  } catch (err: unknown) {
+                    setError(err instanceof Error ? err.message : t('error'));
+                  } finally {
+                    setStatusBusy(false);
+                  }
+                }}
+              >
+                {t('s2_reset_password')}
+              </button>
+            </>
+          }
+        >
+          <input
+            type="password"
+            className="input"
+            placeholder="New password (min 8)"
+            value={resetPw}
+            onChange={(e) => setResetPw(e.target.value)}
+            style={{ width: '100%', minHeight: 44 }}
+          />
+        </Modal>
+      )}
+      {action?.kind === 'bulk_delete' && (
+        <Modal
+          open
+          title={t('s2_hard_delete')}
+          subtitle={`${selected.length}`}
+          onClose={() => !statusBusy && setAction(undefined)}
+          footer={
+            <>
+              <button type="button" className="btn secondary" onClick={() => setAction(undefined)}>{t('pt_cancel')}</button>
+              <button
+                type="button"
+                className="btn danger"
+                style={{ minHeight: 44 }}
+                disabled={statusBusy || ((selected.length > 5 || bulkPurge) && bulkConfirm.trim() !== 'OCHIRISH')}
+                onClick={async () => {
+                  setStatusBusy(true);
+                  try {
+                    await api('/api/v1/panel/users/bulk-delete/', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        ids: selected,
+                        purge_finance_and_audit: bulkPurge,
+                        reason: 'Superadmin bulk user delete',
+                      }),
+                    });
+                    changed(t('s2_hard_delete'));
+                  } catch (err: unknown) {
+                    setError(err instanceof Error ? err.message : t('error'));
+                  } finally {
+                    setStatusBusy(false);
+                  }
+                }}
+              >
+                {t('s2_hard_delete')}
+              </button>
+            </>
+          }
+        >
+          {actor?.is_superuser && (
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 12, padding: '10px 12px', borderRadius: 10, border: '1px solid var(--danger, #dc2626)', background: 'rgba(220,38,38,0.06)', minHeight: 44 }}>
+              <input type="checkbox" checked={bulkPurge} onChange={(e) => setBulkPurge(e.target.checked)} style={{ marginTop: 3 }} />
+              <span>{t('s2_purge_finance_audit')}</span>
+            </label>
+          )}
+          {(selected.length > 5 || bulkPurge) && (
+            <>
+              <p><strong>OCHIRISH</strong></p>
+              <input className="input" value={bulkConfirm} onChange={(e) => setBulkConfirm(e.target.value)} placeholder="OCHIRISH" style={{ width: '100%', minHeight: 44 }} />
+            </>
+          )}
+        </Modal>
       )}
 
       {lifecycle && (
