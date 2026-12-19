@@ -327,8 +327,9 @@ test('subject changes only after server confirmation and preserves goal on failu
     return route.fulfill({ json: { ok: true, active_subject: payload.subject, exam_target: 'undecided', target_grade: '', daily_plan_summary: {} } });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/dashboard');
-  const switcher = page.locator('.subject-switcher-scroll:visible').first();
+  await page.goto('/profile');
+  const subjectSettings = page.locator('#subject-settings');
+  const switcher = subjectSettings.locator('.subject-switcher-scroll:visible').first();
   const english = switcher.getByRole('button', { name: /Ingliz/i });
   const biology = switcher.getByRole('button', { name: /Biolog/i });
   await expect(english).toHaveAttribute('aria-pressed', 'true');
@@ -339,7 +340,7 @@ test('subject changes only after server confirmation and preserves goal on failu
   fail = false;
   await biology.click();
   await expect(biology).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Imtihon maqsadi').first()).toHaveValue('undecided');
+  await expect(subjectSettings.getByLabel('Imtihon maqsadi')).toHaveValue('undecided');
 });
 
 for (const width of [375, 1440]) {

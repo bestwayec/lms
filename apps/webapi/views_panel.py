@@ -462,8 +462,21 @@ def _deletion_credentials(request, phrase):
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def test_permanent_delete_view(request, test_id: int):
+    force = (request.query_params.get("force") == "1" or request.data.get("force") is True) and request.user.is_superuser
     if request.method == "GET":
         test = get_object_or_404(Test, pk=test_id)
+        if force:
+            from apps.panel import resource_center as rc
+
+            spec = rc.get_spec("tests", request.user)
+            _collector, plan = rc.build_deletion_plan(spec, test, exam_records=True, assignments=True, dependency_mode="cascade")
+            return Response({
+                "eligible": plan["eligible"],
+                "detail": "",
+                "impact": plan.get("impact_summary", {}),
+                "review_token": plan.get("review_token"),
+                "plan": plan,
+            })
         permitted, message, impact = check_safe_deletion(test, allow_archived=True)
         return Response({"eligible": permitted, "detail": message, "impact": impact})
 
@@ -474,6 +487,24 @@ def test_permanent_delete_view(request, test_id: int):
         if not is_platform_admin(actor) or not actor.check_password(password):
             return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
         test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        if force and actor.is_superuser:
+            from apps.panel import resource_center as rc
+
+            spec = rc.get_spec("tests", actor)
+            try:
+                rc.delete(
+                    spec,
+                    test,
+                    actor,
+                    reason=reason,
+                    exam_records=True,
+                    assignments=True,
+                    review_token=request.data.get("review_token"),
+                    dependency_mode="cascade",
+                )
+            except rc.ResourceError as exc:
+                return Response({"detail": str(exc)}, status=exc.status)
+            return Response(status=204)
         permitted, message, impact = delete_test_content(test, actor, reason=reason, allow_archived=True)
         if not permitted:
             return Response({"detail": message, "impact": impact}, status=409)
@@ -533,18 +564,22 @@ def test_remove_assignments_view(request, test_id: int):
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def user_permanent_delete_view(request, user_id: int):
+    from apps.accounts.services.admin_accounts import force_delete_account
+
+    force = (request.query_params.get("force") == "1" or request.data.get("force") is True) and request.user.is_superuser
     if request.method == "GET":
         target = get_object_or_404(User, pk=user_id)
-        collector, impact, code = account_removal_review(target, actor=request.user)
+        collector, impact, code = account_removal_review(target, actor=request.user, force=force)
         payload = {
             "eligible": collector is not None,
             "impact": impact,
             "code": code,
-            "impact_digest": account_removal_digest(target, impact, code),
+            "force": force,
+            "impact_digest": account_removal_digest(target, impact, code, force=force),
             **account_dependency_report(target, code=code),
         }
         if collector is not None:
-            payload["review_token"] = account_removal_review_token(target, impact, code)
+            payload["review_token"] = account_removal_review_token(target, impact, code, force=force)
         return Response(payload)
 
     reason, password = _deletion_credentials(request, f"DELETE ACCOUNT {user_id}")
@@ -552,7 +587,7 @@ def user_permanent_delete_view(request, user_id: int):
         actor, target = lock_account_mutation(request.user.pk, user_id)
         if not actor.check_password(password):
             return Response({"detail": "Joriy parol bilan tasdiqlash talab qilinadi."}, status=403)
-        collector, impact, code = account_removal_review(target, actor=actor)
+        collector, impact, code = account_removal_review(target, actor=actor, force=force)
         if collector is None:
             return Response({
                 "detail": "Resolve the account dependencies before deleting it.", "code": code, "impact": impact,
@@ -561,22 +596,26 @@ def user_permanent_delete_view(request, user_id: int):
         is_privileged = target.is_superuser or target.is_staff or target.role == User.Role.ADMIN
         must_check_token = (
             is_privileged
+            or force
             or "review_token" in request.data
             or request.data.get("require_review_token") is True
         )
         if must_check_token and not verify_account_removal_review_token(
-            request.data.get("review_token") or "", target, impact, code
+            request.data.get("review_token") or "", target, impact, code, force=force
         ):
             return Response(
                 {"detail": "The account impact preview changed or expired. Review it again.", "code": "review_changed"},
                 status=409,
             )
-        revoke_account_sessions(target)
-        AdministrativeAuditEvent.objects.create(
-            actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
-            details={"role": target.role, "reauthenticated": True, **impact},
-        )
-        collector.delete()
+        if force:
+            force_delete_account(target, actor=actor, reason=reason, impact=impact)
+        else:
+            revoke_account_sessions(target)
+            AdministrativeAuditEvent.objects.create(
+                actor_id=actor.pk, subject_id=target.pk, action="account.permanent_delete", reason=reason,
+                details={"role": target.role, "reauthenticated": True, **impact},
+            )
+            collector.delete()
     return Response(status=204)
 
 

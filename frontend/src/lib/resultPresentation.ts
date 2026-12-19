@@ -30,6 +30,7 @@ export interface RaschAssessmentPayload {
 export interface ResultPresentationInput {
   is_english?: boolean | null;
   is_rash?: boolean | null;
+  enable_rash?: boolean | null;
   result_card_type?: string | null;
   test_subject?: string | null;
   subject?: string | null;
@@ -41,11 +42,21 @@ export interface ResultPresentationInput {
   score?: number | string | null;
   max_score?: number | string | null;
   percentage?: number | string | null;
+  correct_answers?: number | null;
+  wrong_answers?: number | null;
+  unanswered?: number | null;
+  total_questions?: number | null;
   rasch_score?: number | string | null;
   max_rasch_score?: number | string | null;
   rasch_grade?: string | null;
   rash_assessment?: RaschAssessmentPayload | null;
   english_skills?: EnglishSkillsPayload | null;
+  question_details?: Array<{
+    is_correct?: boolean | null;
+    status?: string;
+    difficulty_level?: string | null;
+    accuracy_pct?: number | null;
+  }> | null;
   cefr_summary?: {
     overall?: number | string | { score?: number | string; level?: string } | null;
     level?: string | null;
@@ -354,8 +365,36 @@ function buildEnglishSkills(input: ResultPresentationInput): EnglishSkillsPresen
   return { bandScore, cefrLevel, sections };
 }
 
+function buildRaschMetrics(input: ResultPresentationInput): RaschMetricsPresentation {
+  const scoringState = normalizeScoringState(input);
+  const meta = SCORING_STATE_META[scoringState];
+  const isOfficialEquivalent =
+    scoringState === 'OFFICIAL_EQUIVALENT' && hasExplicitOfficialEquivalence(input);
+
+  const scaledScore = finiteNum(input.rash_assessment?.score ?? input.rasch_score);
+  const maxScaledRaw = finiteNum(input.max_rasch_score);
+  const maxScaledScore = maxScaledRaw && maxScaledRaw > 0 ? maxScaledRaw : scaledScore !== null ? 75 : null;
+  const levelRaw = input.rash_assessment?.level || input.rasch_grade || null;
+
+  return {
+    scoringState,
+    badgeKey: meta.badgeKey,
+    disclaimerKey: meta.disclaimerKey,
+    tone: meta.tone,
+    isOfficialEquivalent,
+    scaledScore,
+    maxScaledScore,
+    level: levelRaw ? String(levelRaw) : null,
+    theta: finiteNum(input.rash_assessment?.theta),
+    personSe: finiteNum(input.rash_assessment?.person_se),
+    objectiveStd: finiteNum(input.rash_assessment?.objective_standardized),
+    essayStd: finiteNum(input.rash_assessment?.essay_standardized),
+  };
+}
+
 export function resolveScoringPresentation(input: ResultPresentationInput): ResultPresentation {
   const isEnglish = detectEnglishResult(input);
+  const enableRash = input.enable_rash === true;
   const isPendingGrading = String(input.grading_status || '').trim() === 'pending_grading';
   const rawScore = finiteNum(input.score);
   const rawMaxScore = finiteNum(input.max_score);
@@ -370,19 +409,9 @@ export function resolveScoringPresentation(input: ResultPresentationInput): Resu
       rawMaxScore,
       percentage,
       english: buildEnglishSkills(input),
-      rasch: null,
+      rasch: enableRash ? buildRaschMetrics(input) : null,
     };
   }
-
-  const scoringState = normalizeScoringState(input);
-  const meta = SCORING_STATE_META[scoringState];
-  const isOfficialEquivalent =
-    scoringState === 'OFFICIAL_EQUIVALENT' && hasExplicitOfficialEquivalence(input);
-
-  const scaledScore = finiteNum(input.rash_assessment?.score ?? input.rasch_score);
-  const maxScaledRaw = finiteNum(input.max_rasch_score);
-  const maxScaledScore = maxScaledRaw && maxScaledRaw > 0 ? maxScaledRaw : scaledScore !== null ? 75 : null;
-  const levelRaw = input.rash_assessment?.level || input.rasch_grade || null;
 
   return {
     cardKind: 'rasch_assessment',
@@ -392,19 +421,6 @@ export function resolveScoringPresentation(input: ResultPresentationInput): Resu
     rawMaxScore,
     percentage,
     english: null,
-    rasch: {
-      scoringState,
-      badgeKey: meta.badgeKey,
-      disclaimerKey: meta.disclaimerKey,
-      tone: meta.tone,
-      isOfficialEquivalent,
-      scaledScore,
-      maxScaledScore,
-      level: levelRaw ? String(levelRaw) : null,
-      theta: finiteNum(input.rash_assessment?.theta),
-      personSe: finiteNum(input.rash_assessment?.person_se),
-      objectiveStd: finiteNum(input.rash_assessment?.objective_standardized),
-      essayStd: finiteNum(input.rash_assessment?.essay_standardized),
-    },
+    rasch: buildRaschMetrics(input),
   };
 }

@@ -145,6 +145,21 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
         <div className="rv-card__head">
           <span className="rv-num">{q.number ?? '·'}</span>
           <span className="rv-type">{t(`rv_type_${q.question_type}`, q.question_type)}</span>
+          {q.difficulty_level && (
+            <span
+              className={`st-pill ${
+                q.difficulty_level === 'easy'
+                  ? 'st-pill--emerald'
+                  : q.difficulty_level === 'hard'
+                    ? 'st-pill--danger'
+                    : 'st-pill--amber'
+              }`}
+              style={{ fontSize: 11, padding: '2px 8px' }}
+            >
+              {q.difficulty_level === 'easy' ? 'Oson' : q.difficulty_level === 'hard' ? 'Qiyin' : 'O‘rta'}
+              {typeof q.accuracy_pct === 'number' ? ` · ${Math.round(q.accuracy_pct)}%` : ''}
+            </span>
+          )}
           <span className={`rv-status rv-status--${status}`}>
             <StatusIcon status={status} />
             {t(`rv_status_${status}`)}

@@ -790,19 +790,34 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             test.assessment_category = resolved_category
         test.available_from = meta.available_from
         test.available_until = meta.available_until
+        if "enable_rash" in payload:
+            raw_rash = payload.get("enable_rash")
+            test.enable_rash = (
+                raw_rash.strip().lower() in ("1", "true", "yes", "ha", "on")
+                if isinstance(raw_rash, str)
+                else bool(raw_rash)
+            )
+            test.scoring_type = Test.ScoringType.RASCH_DYNAMIC if test.enable_rash else Test.ScoringType.STANDARD
         test.status = Test.Status.DRAFT
         test.content_version = (test.content_version or 1) + 1
         test.save()
     else:
         from apps.tests.mock_service import _get_or_create_mock_course
 
+        raw_rash = payload.get("enable_rash", False)
+        enable_rash = (
+            raw_rash.strip().lower() in ("1", "true", "yes", "ha", "on")
+            if isinstance(raw_rash, str)
+            else bool(raw_rash)
+        )
         test = Test.objects.create(
             course=_get_or_create_mock_course(user),
             created_by=user,
             title=meta.title,
             subject=meta.subject,
             exam_type=resolved_exam_type,
-            scoring_type=Test.ScoringType.STANDARD,
+            scoring_type=Test.ScoringType.RASCH_DYNAMIC if enable_rash else Test.ScoringType.STANDARD,
+            enable_rash=enable_rash,
             assessment_category=resolved_category,
             available_from=meta.available_from,
             available_until=meta.available_until,
@@ -1078,6 +1093,7 @@ def summarize_test(test: Test) -> dict[str, Any]:
         "available_from": test.available_from.isoformat() if getattr(test, "available_from", None) else None,
         "available_until": test.available_until.isoformat() if getattr(test, "available_until", None) else None,
         "mock_code": test.mock_code or "",
+        "enable_rash": bool(getattr(test, "enable_rash", False)),
         "access_pin": test.access_pin or "",
         "description": test.description,
         "audience": studio_audience(test),

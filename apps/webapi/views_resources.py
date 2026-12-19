@@ -209,15 +209,19 @@ def resource_bulk_review_view(request, resource: str):
             raise rc.ResourceError("Platform superuser required.", status=403, code="superuser_required")
         select_records = (
             request.user.is_superuser
-            and spec.key in {"attempts", "results", *rc.ASSIGNMENT_RESOURCES}
+            and spec.key in rc.ASSESSMENT_RESOURCES
             and (request.data.get("exam_records") is True or mode == "cascade")
+        )
+        assignments = (
+            request.data.get("remove_assignments") is True
+            or (request.user.is_superuser and mode == "cascade" and spec.key in rc.ASSIGNMENT_RESOURCES)
         )
         return Response(
             rc.bulk_review(
                 spec,
                 rc.validate_ids(request.data.get("ids")),
                 exam_records=select_records,
-                assignments=request.data.get("remove_assignments") is True,
+                assignments=assignments,
                 dependency_mode=mode,
                 reassign_to_id=reassign_to_id,
             )
@@ -235,9 +239,11 @@ def resource_bulk_delete_view(request, resource: str):
         spec = rc.get_spec(resource, request.user)
         ids = rc.validate_ids(request.data.get("ids"))
         reason, _password = _deletion_credentials(request, rc.bulk_phrase(spec, ids))
-        archived_only = request.data.get("archived_only", True) is not False
         mode = str(request.data.get("dependency_mode") or "default").strip().lower()
         reassign_to_id = _optional_positive_int(request.data.get("reassign_to_id"))
+        archived_only = False if mode == "cascade" else (request.data.get("archived_only", True) is not False)
+        select_records = request.data.get("exam_records") is True or (mode == "cascade" and spec.key in rc.ASSESSMENT_RESOURCES)
+        assignments = request.data.get("remove_assignments") is True or (mode == "cascade" and spec.key in rc.ASSIGNMENT_RESOURCES)
         with transaction.atomic():
             actor = _reauthenticate(request)
             outcome = rc.bulk_delete(
@@ -246,9 +252,9 @@ def resource_bulk_delete_view(request, resource: str):
                 actor,
                 reason=reason,
                 archived_only=archived_only,
-                exam_records=request.data.get("exam_records") is True,
+                exam_records=select_records,
                 review_tokens=request.data.get("review_tokens"),
-                assignments=request.data.get("remove_assignments") is True,
+                assignments=assignments,
                 dependency_mode=mode,
                 reassign_to_id=reassign_to_id,
             )

@@ -177,10 +177,17 @@ export default function ImpactPreviewDeleteModal({
     tokenExpired,
   });
 
+  const expectedExamRecords =
+    (examRecords || dependencyMode === 'cascade') &&
+    ['tests', 'groups', 'attempts', 'results'].includes(resource);
+  const expectedAssignments =
+    (assignments || dependencyMode === 'cascade') &&
+    ['tests', 'groups'].includes(resource);
+
   const canSubmit = Boolean(
     plan?.eligible &&
-      Boolean(plan.exam_records) === (examRecords || (dependencyMode === 'cascade' && ['tests', 'groups', 'attempts', 'results'].includes(resource))) &&
-      Boolean(plan.remove_assignments) === assignments &&
+      Boolean(plan.exam_records) === expectedExamRecords &&
+      Boolean(plan.remove_assignments) === expectedAssignments &&
       validation.valid &&
       !busy &&
       !loadingPlan,
@@ -200,8 +207,8 @@ export default function ImpactPreviewDeleteModal({
         reason: reason.trim(),
         confirmation,
         password,
-        exam_records: examRecords || dependencyMode === 'cascade',
-        remove_assignments: assignments,
+        exam_records: expectedExamRecords,
+        remove_assignments: expectedAssignments,
         review_token: plan.review_token,
         dependency_mode: dependencyMode,
         reassign_to_id: dependencyMode === 'reassign' ? parsedReassignId : undefined,
@@ -373,7 +380,10 @@ export default function ImpactPreviewDeleteModal({
                   onClick={() => {
                     setDependencyMode(mode);
                     setConfirmation('');
-                    if (mode === 'cascade') setExamRecords(true);
+                    if (mode === 'cascade') {
+                      setExamRecords(true);
+                      setAssignments(true);
+                    }
                   }}
                 >
                   <strong>

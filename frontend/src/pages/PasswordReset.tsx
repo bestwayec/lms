@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Auth } from '../lib/api';
 import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 
 /** Requests a reset link via the JSON API (POST /api/auth/password-reset/). */
 export default function PasswordReset() {
@@ -66,6 +67,7 @@ export default function PasswordReset() {
             </p>
           </>
         )}
+        <FooterCredit compact />
       </div>
     </main>
   );

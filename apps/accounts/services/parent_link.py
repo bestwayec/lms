@@ -65,7 +65,7 @@ def redeem_parent_invitation(*, student_id: int, token: str, telegram_id: int, p
 def get_parent_deep_link(student_id: int) -> str:
     """Build full Telegram bot deep link URL for student."""
     token = generate_parent_deep_link_token(student_id)
-    bot_username = getattr(settings, "TELEGRAM_BOT_USERNAME", "grandec_bot")
+    bot_username = getattr(settings, "TELEGRAM_BOT_USERNAME", "uz_essaygrader_bot")
     return f"https://t.me/{bot_username}?start=parent_{student_id}_{token}"
 
 

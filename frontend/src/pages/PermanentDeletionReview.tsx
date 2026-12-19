@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { Alert, Modal } from '../components/ui';
 import PanelConfirmationSection from '../components/panel/PanelConfirmationSection';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Panel, type AccountDeletionPreview, type AccountResolution } from '../lib/api';
 import {
@@ -23,6 +24,8 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
   onOpenResourceReview?: () => void;
 }) {
   const { t } = useLang();
+  const { user: actor } = useAuth();
+  const [forceMode, setForceMode] = useState(false);
   const [review, setReview] = useState<{
     eligible: boolean; detail?: string; code?: string; impact: Record<string, number>;
     dependencies?: AccountDeletionPreview['dependencies']; actions?: AccountResolution[];
@@ -53,8 +56,11 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
 
   useEffect(() => {
     let live = true;
-    const load = resource === 'account' ? Panel.accountDeletionPreview : Panel.permanentDeletionPreview;
-    load(target.id).then((result) => {
+    const loader =
+      resource === 'account'
+        ? Panel.accountDeletionPreview(target.id, forceMode)
+        : Panel.permanentDeletionPreview(target.id, forceMode);
+    loader.then((result) => {
       if (!live) return;
       setReview(result);
       setIssuedAt(Date.now());
@@ -66,7 +72,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
     return () => {
       live = false;
     };
-  }, [target.id, resource, reloadNonce, t]);
+  }, [target.id, resource, forceMode, reloadNonce, t]);
 
   useEffect(() => {
     if (!review?.review_token) return;
@@ -104,12 +110,15 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
           confirmation,
           password,
           review_token: review?.review_token,
+          force: forceMode,
         });
       } else {
         await Panel.permanentlyDeleteTest(target.id, {
           reason: reason.trim(),
           confirmation,
           password,
+          review_token: review?.review_token,
+          force: forceMode,
         });
       }
       onDeleted();
@@ -205,6 +214,22 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
               ? (review.eligible ? t('pt_delete_retention') : review.detail)
               : (review.eligible ? t('pu_delete_retention') : t(`pu_delete_${review.code}`, 'This account must be retained.'))}
           </Alert>
+
+          {actor?.is_superuser && !review.eligible && !['system_account', 'last_superadmin'].includes(review.code || '') && actor.id !== target.id && (
+            <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span className="muted small">
+                {t('panel_superadmin_force_hint', "Superadmin sifatida barcha bog'liq yozuvlarni tozalab majburiy o'chirishingiz mumkin.")}
+              </span>
+              <button
+                type="button"
+                className="btn danger sm"
+                disabled={busy}
+                onClick={() => setForceMode(true)}
+              >
+                {t('panel_force_delete_btn', "Majburiy o'chirish (Force Delete)")}
+              </button>
+            </div>
+          )}
 
           {review.system && (
             <div style={{ marginTop: 10 }}>

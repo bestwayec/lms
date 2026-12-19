@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 
 function getErrMsg(err: unknown, fallback: string): string {
   if (err && typeof err === 'object') {
@@ -59,6 +61,7 @@ interface BranchItem {
   students_count: number;
   avg_score: number;
   phone: string;
+  is_active?: boolean;
 }
 
 interface TeacherItem {
@@ -90,6 +93,8 @@ interface DashboardResponse {
 
 export default function EnterpriseDashboard() {
   const { t } = useLang();
+  const { user: actor } = useAuth();
+  const [deleteTarget, setDeleteTarget] = useState<{ resource: 'centers' | 'branches'; id: number; title: string } | null>(null);
   const [center, setCenter] = useState<CenterDetails | null>(null);
   const [centers, setCenters] = useState<CenterDetails[]>([]);
   const [stats, setStats] = useState<CenterStats | null>(null);
@@ -221,9 +226,7 @@ export default function EnterpriseDashboard() {
       if (selectedFile) {
         const formData = new FormData();
         formData.append('file', selectedFile);
-        res = await api.post<{ message: string; manual_setup_required?: number }>('/api/v1/enterprise/students/bulk-import/', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
+        res = await api.post<{ message: string; manual_setup_required?: number }>('/api/v1/enterprise/students/bulk-import/', formData);
       } else if (csvText.trim()) {
         const lines = csvText.trim().split('\n');
         const students = lines.map((line) => {
@@ -739,6 +742,17 @@ export default function EnterpriseDashboard() {
           >
             <UploadIcon size={16} /> O'quvchilarni ommaviy yuklash
           </button>
+
+          {actor?.is_superuser && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget({ resource: 'centers', id: center.id, title: center.name })}
+              className="btn danger"
+              style={{ fontWeight: 700 }}
+            >
+              O'chirish
+            </button>
+          )}
         </div>
       </div>
 
@@ -825,14 +839,30 @@ export default function EnterpriseDashboard() {
                       #{idx + 1}
                     </span>
                     <div>
-                      <strong style={{ display: 'block', fontSize: 14 }}>{b.name}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 14 }}>{b.name}</strong>
+                        {b.is_active === false && (
+                          <span className="badge rose" style={{ fontSize: 10 }}>Faol emas</span>
+                        )}
+                      </div>
                       <span className="muted small">{b.students_count} nafar o'quvchi</span>
                     </div>
                   </div>
 
-                  <div style={{ textAlign: 'right' }}>
-                    <strong style={{ fontSize: 16, color: 'var(--accent)' }}>{b.avg_score}%</strong>
-                    <span className="muted small" style={{ display: 'block', fontSize: 11 }}>o'rtacha ball</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <strong style={{ fontSize: 16, color: 'var(--accent)' }}>{b.avg_score}%</strong>
+                      <span className="muted small" style={{ display: 'block', fontSize: 11 }}>o'rtacha ball</span>
+                    </div>
+                    {actor?.is_superuser && (
+                      <button
+                        type="button"
+                        className="btn danger sm"
+                        onClick={() => setDeleteTarget({ resource: 'branches', id: b.id, title: b.name })}
+                      >
+                        O'chirish
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1067,6 +1097,18 @@ export default function EnterpriseDashboard() {
             </form>
           </div>
         </div>
+      )}
+      {deleteTarget && (
+        <ImpactPreviewDeleteModal
+          resource={deleteTarget.resource}
+          row={{ id: deleteTarget.id, title: deleteTarget.title }}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => {
+            const wasCenter = deleteTarget.resource === 'centers';
+            setDeleteTarget(null);
+            void loadData(wasCenter ? undefined : center?.id);
+          }}
+        />
       )}
     </div>
   );

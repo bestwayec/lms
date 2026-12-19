@@ -318,6 +318,11 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         create_integer_fields=("teacher_id",),
     ),
     ResourceSpec(
+        "enrollments", "courses.Enrollment", "student", ("student__email", "course__title"),
+        ("student", "course", "is_completed", "enrolled_at"),
+        select_related=("student", "course"),
+    ),
+    ResourceSpec(
         "subjects", "courses.Subject", "name", ("name", "slug"), ("is_active", "position", "created_at"),
         archive=ArchiveRule("is_active", False, True), editable=("name", "description", "position"),
         creatable=True, guard=_subject_guard,
@@ -832,7 +837,7 @@ def _supported_modes(spec: ResourceSpec) -> list[str]:
         modes.append("detach")
     if spec.key in REASSIGN_SUPPORTED:
         modes.append("reassign")
-    if spec.key in ASSESSMENT_RESOURCES or spec.key in CASCADE_EXTRA_MODELS:
+    if "cascade" not in modes:
         modes.append("cascade")
     return modes
 
@@ -1012,6 +1017,162 @@ def _apply_detach(spec: ResourceSpec, obj) -> list[tuple[str, type[models.Model]
     return detached
 
 
+def _clear_test_protections(test_ids: list[int]) -> None:
+    if not test_ids:
+        return
+    from apps.results.models import Certificate, RashCertificateHistory, Result
+    from apps.tests.models import (
+        RashCalibration,
+        RashEditorialDecision,
+        RashExamPackage,
+        RashResultRevision,
+        TestAttempt,
+    )
+
+    result_ids = list(Result.all_objects.filter(test_id__in=test_ids).values_list("pk", flat=True))
+    Certificate.objects.filter(
+        Q(result_id__in=result_ids)
+        | Q(rash_revision__result_id__in=result_ids)
+        | Q(rash_revision__calibration__package__test_id__in=test_ids)
+    ).delete()
+    RashCertificateHistory.objects.filter(
+        Q(revision__result_id__in=result_ids)
+        | Q(revision__calibration__package__test_id__in=test_ids)
+    ).delete()
+    RashResultRevision.objects.filter(
+        Q(result_id__in=result_ids)
+        | Q(calibration__package__test_id__in=test_ids)
+    ).delete()
+    RashEditorialDecision.objects.filter(package__test_id__in=test_ids).delete()
+    RashCalibration.objects.filter(package__test_id__in=test_ids).delete()
+    RashExamPackage.objects.filter(
+        Q(test_id__in=test_ids) | Q(supersedes__test_id__in=test_ids)
+    ).update(supersedes=None)
+    RashExamPackage.objects.filter(test_id__in=test_ids).delete()
+    TestAttempt.objects.filter(test_id__in=test_ids, status=TestAttempt.Status.IN_PROGRESS).update(
+        status=TestAttempt.Status.TIMEOUT
+    )
+
+
+def _apply_cascade_prepare(spec: ResourceSpec, obj) -> list[tuple[str, type[models.Model], list[int]]]:
+    """Detach M2M/FK links and clear PROTECT blockers before superuser cascade deletion."""
+    ops: list[tuple[str, type[models.Model], list[int]]] = []
+    if spec.key == "tests":
+        from apps.courses.models import Homework
+
+        _clear_test_protections([obj.pk])
+        if obj.assigned_group_id:
+            gid = obj.assigned_group_id
+            obj.assigned_group = None
+            obj.save(update_fields=["assigned_group"])
+            ops.append(("detached", type(obj), [gid]))
+        hw_ids = list(Homework.objects.filter(test=obj).order_by("pk").values_list("pk", flat=True))
+        if hw_ids:
+            Homework.objects.filter(pk__in=hw_ids).update(test=None)
+            ops.append(("detached", Homework, hw_ids))
+    elif spec.key == "groups":
+        from apps.courses.models import ClassroomTelegramMember, Homework
+        from apps.results.models import Certificate, RashCertificateHistory, Result
+        from apps.tests.models import RashResultRevision, Test, TestAttempt
+        from apps.tests.record_removal import related_attempts
+        from apps.vocabulary.models import VocabularyPack
+
+        attempts = related_attempts("groups", obj)
+        attempt_ids = list(attempts.values_list("pk", flat=True))
+        if attempt_ids:
+            attempts.filter(status=TestAttempt.Status.IN_PROGRESS).update(status=TestAttempt.Status.TIMEOUT)
+            res_ids = list(Result.all_objects.filter(attempt_id__in=attempt_ids).values_list("pk", flat=True))
+            if res_ids:
+                Certificate.objects.filter(Q(result_id__in=res_ids) | Q(rash_revision__result_id__in=res_ids)).delete()
+                RashCertificateHistory.objects.filter(revision__result_id__in=res_ids).delete()
+                RashResultRevision.objects.filter(result_id__in=res_ids).delete()
+        member_ids = list(obj.students.order_by("pk").values_list("pk", flat=True))
+        if member_ids:
+            obj.students.clear()
+            ops.append(("detached", User, member_ids))
+        tg_ids = list(ClassroomTelegramMember.objects.filter(group=obj).order_by("pk").values_list("pk", flat=True))
+        if tg_ids or obj.telegram_chat_id:
+            ClassroomTelegramMember.objects.filter(pk__in=tg_ids).delete()
+            obj.telegram_chat_id = None
+            obj.telegram_chat_title = ""
+            obj.save(update_fields=["telegram_chat_id", "telegram_chat_title"])
+            if tg_ids:
+                ops.append(("detached", ClassroomTelegramMember, tg_ids))
+        t_ids = list(Test.objects.filter(assigned_group=obj).order_by("pk").values_list("pk", flat=True))
+        if t_ids:
+            Test.objects.filter(pk__in=t_ids).update(assigned_group=None)
+            ops.append(("detached", Test, t_ids))
+        vp_ids = list(VocabularyPack.objects.filter(group=obj).order_by("pk").values_list("pk", flat=True))
+        if vp_ids:
+            VocabularyPack.objects.filter(pk__in=vp_ids).update(group=None)
+            ops.append(("detached", VocabularyPack, vp_ids))
+        hw_ids = list(Homework.objects.filter(group=obj).order_by("pk").values_list("pk", flat=True))
+        if hw_ids:
+            ops.append(("selected", Homework, hw_ids))
+    elif spec.key == "attempts":
+        from apps.results.models import Certificate, RashCertificateHistory, Result
+        from apps.tests.models import RashResultRevision, TestAttempt
+
+        if obj.status == TestAttempt.Status.IN_PROGRESS:
+            obj.status = TestAttempt.Status.TIMEOUT
+            obj.save(update_fields=["status"])
+        res_ids = list(Result.all_objects.filter(attempt=obj).values_list("pk", flat=True))
+        if res_ids:
+            Certificate.objects.filter(Q(result_id__in=res_ids) | Q(rash_revision__result_id__in=res_ids)).delete()
+            RashCertificateHistory.objects.filter(revision__result_id__in=res_ids).delete()
+            RashResultRevision.objects.filter(result_id__in=res_ids).delete()
+    elif spec.key == "results":
+        from apps.results.models import Certificate, RashCertificateHistory
+        from apps.tests.models import RashResultRevision
+
+        Certificate.objects.filter(result=obj).delete()
+        RashCertificateHistory.objects.filter(revision__result=obj).delete()
+        RashResultRevision.objects.filter(result=obj).delete()
+    elif spec.key == "branches":
+        from apps.courses.models import StudentGroup
+
+        g_ids = list(StudentGroup.objects.filter(branch=obj).order_by("pk").values_list("pk", flat=True))
+        if g_ids:
+            StudentGroup.objects.filter(pk__in=g_ids).update(branch=None)
+            ops.append(("detached", StudentGroup, g_ids))
+        u_ids = list(User.objects.filter(branch=obj).order_by("pk").values_list("pk", flat=True))
+        if u_ids:
+            User.objects.filter(pk__in=u_ids).update(branch=None)
+            ops.append(("detached", User, u_ids))
+    elif spec.key == "centers":
+        from apps.courses.models import StudentGroup
+        from apps.organizations.models import CenterBranch
+
+        u_center_ids = list(User.objects.filter(learning_center=obj).order_by("pk").values_list("pk", flat=True))
+        if u_center_ids:
+            User.objects.filter(pk__in=u_center_ids).update(learning_center=None)
+            ops.append(("detached", User, u_center_ids))
+        u_branch_ids = list(User.objects.filter(branch__center=obj).order_by("pk").values_list("pk", flat=True))
+        if u_branch_ids:
+            User.objects.filter(pk__in=u_branch_ids).update(branch=None)
+            ops.append(("detached", User, u_branch_ids))
+        g_ids = list(StudentGroup.objects.filter(branch__center=obj).order_by("pk").values_list("pk", flat=True))
+        if g_ids:
+            StudentGroup.objects.filter(pk__in=g_ids).update(branch=None)
+            ops.append(("detached", StudentGroup, g_ids))
+        b_ids = list(CenterBranch.objects.filter(center=obj).order_by("pk").values_list("pk", flat=True))
+        if b_ids:
+            CenterBranch.objects.filter(pk__in=b_ids).delete()
+            ops.append(("selected", CenterBranch, b_ids))
+    elif spec.key == "courses":
+        from apps.courses.models import Homework
+        from apps.tests.models import Test
+
+        t_ids = list(Test.objects.filter(course=obj).values_list("pk", flat=True))
+        _clear_test_protections(t_ids)
+        hw_ids = list(Homework.objects.filter(test_id__in=t_ids).values_list("pk", flat=True)) if t_ids else []
+        if hw_ids:
+            Homework.objects.filter(pk__in=hw_ids).update(test=None)
+    elif spec.key in ("topics", "lessons"):
+        ops.extend(_apply_detach(spec, obj))
+    return ops
+
+
 def _fingerprint(collector, obj, side_effect_rows, extra_ops=()):
     """Hash the exact dependency identities, including links that will be detached or reassigned."""
     digest = sha256(f"{obj._meta.label_lower}:{obj.pk}".encode())
@@ -1168,15 +1329,21 @@ def _collect_plan(
             items = [i for i in instances if not (model._meta.label_lower == root_label and i.pk == obj.pk)]
             label = model._meta.label_lower
             cat = _category(label)
-            # FINANCIAL, AUDIT, IDENTITY are NEVER downgraded to selected, even in cascade mode.
-            if cat not in ("financial", "audit", "identity") and label in selected_models:
+            # FINANCIAL, AUDIT, IDENTITY are NEVER downgraded automatically.
+            # In superuser cascade mode, non-financial/non-audit HISTORY rows
+            # (reports, enrollments, attempts, results, submissions, certificates) become selected.
+            if cat not in ("financial", "audit", "identity") and (
+                label in selected_models or (dependency_mode == "cascade" and cat == "history")
+            ):
                 cat = "selected"
             add(cat, model, len(items), _samples(items))
         for qs in collector.fast_deletes:
             count = qs.count()
             label = qs.model._meta.label_lower
             cat = _category(label)
-            if cat not in ("financial", "audit", "identity") and label in selected_models:
+            if cat not in ("financial", "audit", "identity") and (
+                label in selected_models or (dependency_mode == "cascade" and cat == "history")
+            ):
                 cat = "selected"
             add(cat, qs.model, count, _samples(qs[:5]) if count else ())
         for (fld, _value_), batches in collector.field_updates.items():
@@ -1207,9 +1374,12 @@ def _collect_plan(
             add("detached", type(obj.assigned_group), 1, _samples([obj.assigned_group]))
 
     blockers = [g for g in groups.values() if g["category"] in BLOCKING]
-    guards = _exam_guards(spec, obj, assignments=assignments) if exam_records else (spec.guard(obj) if spec.guard else [])
-    if spec.key == "results" and not exam_records:
-        guards.append({"code": "result_requires_review", "detail": "Select examination records to review the removal and its effects."})
+    if dependency_mode == "cascade":
+        guards = []
+    else:
+        guards = _exam_guards(spec, obj, assignments=assignments) if exam_records else (spec.guard(obj) if spec.guard else [])
+        if spec.key == "results" and not exam_records:
+            guards.append({"code": "result_requires_review", "detail": "Select examination records to review the removal and its effects."})
     for item in guards:
         blockers.append({"category": "guard", "model": root_label, "name": item["code"], "count": 1,
                          "samples": [], "detail": item["detail"]})
@@ -1290,10 +1460,28 @@ def build_deletion_plan(
     mode = (dependency_mode or "default").strip().lower()
     if mode not in VALID_DEPENDENCY_MODES:
         raise ResourceError("Unsupported dependency_mode. Use default, detach, reassign, or cascade.", code="invalid_mode")
-    if mode == "cascade" and spec.key in ASSESSMENT_RESOURCES:
-        exam_records = True
+    if mode == "cascade":
+        if spec.key in ASSESSMENT_RESOURCES:
+            exam_records = True
+        if spec.key in ASSIGNMENT_RESOURCES:
+            assignments = True
     exam_records = bool(exam_records and spec.key in ASSESSMENT_RESOURCES)
     assignments = bool(exam_records and assignments and spec.key in ASSIGNMENT_RESOURCES)
+
+    if mode == "cascade":
+        with transaction.atomic():
+            extra_ops = _apply_cascade_prepare(spec, obj)
+            collector, plan = _collect_plan(
+                spec,
+                obj,
+                exam_records=exam_records,
+                assignments=assignments,
+                dependency_mode=mode,
+                reassign_to_id=None,
+                extra_ops=extra_ops,
+            )
+            transaction.set_rollback(True)
+        return collector, plan
 
     if mode == "reassign":
         target = _validate_reassign_target(spec, obj, reassign_to_id)
@@ -1877,8 +2065,11 @@ def delete(
     mode = (dependency_mode or "default").strip().lower()
     if mode not in VALID_DEPENDENCY_MODES:
         raise ResourceError("Unsupported dependency_mode. Use default, detach, reassign, or cascade.", code="invalid_mode")
-    if mode == "cascade" and spec.key in ASSESSMENT_RESOURCES:
-        exam_records = True
+    if mode == "cascade":
+        if spec.key in ASSESSMENT_RESOURCES:
+            exam_records = True
+        if spec.key in ASSIGNMENT_RESOURCES:
+            assignments = True
     if exam_records and spec.key not in ASSESSMENT_RESOURCES:
         raise ResourceError("Assessment review does not apply to this resource.")
     if (exam_records or mode == "cascade" or spec.key == "certificates") and not actor.is_superuser:
@@ -1912,7 +2103,7 @@ def delete(
     if must_verify:
         _verify_review_token(review_token or "", plan, exam_records=exam_records)
 
-    # Apply reviewed dependency mutation (reassign / detach / exam outcome discard) inside caller's atomic transaction.
+    # Apply reviewed dependency mutation (reassign / detach / cascade prepare / exam outcome discard) inside caller's atomic transaction.
     extra_ops: list[tuple[str, type[models.Model], list[int]]] = []
     if mode == "reassign":
         target = _validate_reassign_target(spec, obj, reassign_to_id)
@@ -1920,6 +2111,8 @@ def delete(
         extra_ops = _apply_reassign(spec, obj, target)
     elif mode == "detach":
         extra_ops = _apply_detach(spec, obj)
+    elif mode == "cascade":
+        extra_ops = _apply_cascade_prepare(spec, obj)
 
     if exam_records:
         from apps.tests.record_removal import discard_derived_outcomes
@@ -1934,8 +2127,8 @@ def delete(
         plan.pop("review_token", None)
         return plan
 
-    # Re-collect on live post-reassign/post-detach state so collector.delete() operates on exact locked rows.
-    if mode in ("reassign", "detach"):
+    # Re-collect on live post-reassign/post-detach/post-cascade state so collector.delete() operates on exact locked rows.
+    if mode in ("reassign", "detach", "cascade"):
         collector, live_plan = _collect_plan(
             spec,
             obj,
@@ -2069,10 +2262,13 @@ def bulk_delete(
     reassign_to_id: int | None = None,
 ) -> dict[str, Any]:
     mode = (dependency_mode or "default").strip().lower()
-    if mode == "cascade" and spec.key in ASSESSMENT_RESOURCES:
-        exam_records = True
+    if mode == "cascade":
+        if spec.key in ASSESSMENT_RESOURCES:
+            exam_records = True
+        if spec.key in ASSIGNMENT_RESOURCES:
+            assignments = True
     strict_batch = bool(exam_records or mode != "default" or spec.require_review_token or review_tokens is not None)
-    if exam_records or (mode == "cascade" and spec.key in CASCADE_EXTRA_MODELS):
+    if exam_records or mode == "cascade":
         if not actor.is_superuser:
             raise ResourceError("Platform superuser required for bulk cascading removal.", status=403)
     if exam_records and spec.key not in {"attempts", "results", *ASSIGNMENT_RESOURCES}:

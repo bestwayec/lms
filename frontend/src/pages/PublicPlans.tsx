@@ -4,6 +4,7 @@ import { Billing, type BillingPlan } from '../lib/api';
 import { useLang } from '../i18n/LangContext';
 import { formatPrice, planLines } from '../lib/planFeatures';
 import SEO from '../components/SEO';
+import FooterCredit from '../components/FooterCredit';
 
 /** Public discovery only. Checkout, receipts and account data stay guarded. */
 export default function PublicPlans() {
@@ -27,5 +28,6 @@ export default function PublicPlans() {
       <ul>{planLines(plan).map((line, i) => <li key={i}>{t(line.key).replace('{n}', String(line.n ?? ''))}</li>)}</ul>
       <Link className="btn primary" to={`/subscribe/${plan.id}`}>{t('login')}</Link>
     </article>)}</div>
+    <FooterCredit />
   </main>;
 }

@@ -66,6 +66,12 @@ class Test(models.Model):
         default=ScoringType.RASCH_DYNAMIC,
         db_index=True,
     )
+    enable_rash = models.BooleanField(
+        _("RASH baholash yoqilgan"),
+        default=False,
+        db_default=False,
+        db_index=True,
+    )
 
     class ExamType(models.TextChoices):
         GENERAL = "general", _("Umumiy test")

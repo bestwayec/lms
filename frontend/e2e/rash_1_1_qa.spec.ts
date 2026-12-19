@@ -65,6 +65,7 @@ async function setupRole(page: Page, role: 'student' | 'teacher' | 'admin', dark
     is_platform_admin: role === 'admin',
     is_active: true,
     active_subject: 'uzbek',
+    enrolled_subjects: role === 'student' ? ['uzbek', 'english'] : [],
     onboarding_completed: true,
     plan: 'PRO',
   };
@@ -357,6 +358,25 @@ async function setupRole(page: Page, role: 'student' | 'teacher' | 'admin', dark
         },
       });
     }
+    if (p === '/api/v1/teacher/studio/tests/' || p === '/api/v1/teacher/studio/rash-library/') {
+      return route.fulfill({ json: [] });
+    }
+    if (p === '/api/v1/essays/teacher/queue/') {
+      return route.fulfill({ json: { student_requested: [], pending: [], reviewed: [] } });
+    }
+    if (p === '/api/v1/panel/tests/') {
+      return route.fulfill({
+        json: {
+          results: [],
+          count: 0,
+          total: 0,
+          total_pages: 1,
+          statuses: [],
+          authors: [],
+          stats: { total_count: 0, published_count: 0, draft_count: 0, archived_count: 0, attempted_count: 0 },
+        },
+      });
+    }
     return route.fulfill({ json: { results: [], count: 0, enabled: false } });
   });
   return errors;
@@ -380,17 +400,16 @@ test('RASH 1.1 Visual QA & interactive workflows across all 6 viewports (360, 39
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);
   await page.screenshot({ path: path.join(QA_DIR, 'builder-2-1-inspector-1366.png'), fullPage: false, animations: 'disabled' });
 
-  // 2. Teacher Workspace 2.0: My RASH Exams + Live Classroom filters + Student×Question Matrix at 1920px & 360px
+  // 2. Teacher Studio redirect from legacy /teacher/rash at 1920px & 360px
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/teacher/rash');
-  await expect(page.getByText(/Mening RASH imtihonlarim/)).toBeVisible();
-  await expect(page.getByText(/O‘quvchi × Savol Matritsasi/)).toBeVisible();
-  await expect(page.getByText('Dilnoza Saidova').first()).toBeVisible();
+  await expect(page).toHaveURL(/\/teacher\/studio$/);
+  await expect(page.getByRole('heading', { name: /Ustoz Studiyasi/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1922);
   await page.screenshot({ path: path.join(QA_DIR, 'teacher-analytics-matrix-1920.png'), fullPage: false, animations: 'disabled' });
 
   await page.setViewportSize({ width: 360, height: 800 });
-  await expect(page.getByRole('heading', { name: /RASH Ustoz Kabineti/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Ustoz Studiyasi/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(362);
   await page.screenshot({ path: path.join(QA_DIR, 'teacher-workspace-360.png'), fullPage: false, animations: 'disabled' });
 
@@ -403,23 +422,22 @@ test('RASH 1.1 Visual QA & interactive workflows across all 6 viewports (360, 39
   await page.screenshot({ path: path.join(QA_DIR, 'essay-studio-2-1-1024.png'), fullPage: false, animations: 'disabled' });
   expect(teacherErrors).toEqual([]);
 
-  // 4. Admin RASH 1.1 Readiness & Telegram Outbox Diagnostics at 1366px (dark)
+  // 4. Admin Test Control Center redirect from legacy /panel/rash at 1366px (dark)
   const adminErrors = await setupRole(page, 'admin', true);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/panel/rash');
-  await expect(page.getByRole('tab', { name: /Telegram Outbox/ })).toBeVisible();
-  await page.getByRole('tab', { name: /Telegram Outbox/ }).click();
-  await expect(page.getByText(/Timeout contacting Telegram API/)).toBeVisible();
+  await expect(page).toHaveURL(/\/panel\/tests$/);
+  await expect(page.getByRole('heading', { name: /Test boshqaruv markazi 4\.0/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);
   await page.screenshot({ path: path.join(QA_DIR, 'admin-outbox-1366-dark.png'), fullPage: false, animations: 'disabled' });
   expect(adminErrors).toEqual([]);
 
-  // 5. Student Uzbek Center 2.0 Library & Mistake Notebook Spaced Review at 768px and 390px
+  // 5. Student Uzbek Center Library & Mistake Notebook Spaced Review at 768px and 390px
   const studentErrors = await setupRole(page, 'student', false);
   for (const width of [768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/uzbek');
-    await expect(page.getByText(/RASH Imtihonlar Kutubxonasi/)).toBeVisible();
+    await expect(page.locator('#uzc-rash-library')).toHaveText(/Testlar/);
     await expect(page.getByText(/Box 2/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Esladim/ })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 2);
@@ -574,7 +592,7 @@ for (const theme of ['light', 'dark'] as const) {
     const studentErrors = await setupRole(studentPage, 'student', isDark);
     await studentPage.setViewportSize({ width: 768, height: 900 });
     await studentPage.goto('/uzbek');
-    await expect(studentPage.getByText(/RASH Imtihonlar Kutubxonasi/)).toBeVisible();
+    await expect(studentPage.locator('#uzc-rash-library')).toHaveText(/Testlar/);
     for (const width of F14_WIDTHS) {
       await studentPage.setViewportSize({ width, height: 900 });
       await assertCleanTopbarGeometry(studentPage, width, true, `student/${theme}`);
@@ -592,13 +610,14 @@ for (const theme of ['light', 'dark'] as const) {
     expect(studentErrors).toEqual([]);
     await studentCtx.close();
 
-    // Teacher workspace (/teacher/rash — context title + workspace badge)
+    // Teacher workspace (/teacher/rash redirects to /teacher/studio — context title + workspace badge)
     const teacherCtx = await browser.newContext();
     const teacherPage = await teacherCtx.newPage();
     const teacherErrors = await setupRole(teacherPage, 'teacher', isDark);
     await teacherPage.setViewportSize({ width: 768, height: 900 });
     await teacherPage.goto('/teacher/rash');
-    await expect(teacherPage.getByRole('heading', { name: /RASH Ustoz Kabineti/ })).toBeVisible();
+    await expect(teacherPage).toHaveURL(/\/teacher\/studio$/);
+    await expect(teacherPage.getByRole('heading', { name: /Ustoz Studiyasi/ })).toBeVisible();
     for (const width of F14_WIDTHS) {
       await teacherPage.setViewportSize({ width, height: 900 });
       await assertCleanTopbarGeometry(teacherPage, width, false, `teacher/${theme}`);
@@ -609,13 +628,14 @@ for (const theme of ['light', 'dark'] as const) {
     expect(teacherErrors).toEqual([]);
     await teacherCtx.close();
 
-    // Admin workspace (/panel/rash — admin context title + workspace badge)
+    // Admin workspace (/panel/rash redirects to /panel/tests — admin context title + workspace badge)
     const adminCtx = await browser.newContext();
     const adminPage = await adminCtx.newPage();
     const adminErrors = await setupRole(adminPage, 'admin', isDark);
     await adminPage.setViewportSize({ width: 768, height: 900 });
     await adminPage.goto('/panel/rash');
-    await expect(adminPage.getByRole('tab', { name: /Telegram Outbox/ })).toBeVisible();
+    await expect(adminPage).toHaveURL(/\/panel\/tests$/);
+    await expect(adminPage.getByRole('heading', { name: /Test boshqaruv markazi 4\.0/ })).toBeVisible();
     for (const width of F14_WIDTHS) {
       await adminPage.setViewportSize({ width, height: 900 });
       await assertCleanTopbarGeometry(adminPage, width, false, `admin/${theme}`);

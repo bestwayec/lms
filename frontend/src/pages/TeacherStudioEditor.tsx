@@ -68,6 +68,7 @@ interface Meta {
   subject: string;
   assessment_category: AssessmentCategory;
   time_limit_minutes: number;
+  enable_rash: boolean;
   available_from?: string | null;
   available_until?: string | null;
   description?: string;
@@ -103,6 +104,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     subject: 'uzbek',
     assessment_category: 'classroom_quiz',
     time_limit_minutes: 30,
+    enable_rash: false,
     available_from: null,
     available_until: null,
     description: '',
@@ -248,6 +250,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
       subject: d.test.subject,
       assessment_category: d.test.assessment_category ?? 'classroom_quiz',
       time_limit_minutes: d.test.time_limit_minutes,
+      enable_rash: Boolean(d.test.enable_rash),
       available_from: d.test.available_from ? d.test.available_from.slice(0, 16) : null,
       available_until: d.test.available_until ? d.test.available_until.slice(0, 16) : null,
       description: d.test.description || '',
@@ -1071,6 +1074,34 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             </p>
           </div>
 
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: meta.enable_rash ? 'var(--st-emerald-soft)' : 'var(--st-bg-elevated)',
+              border: `1px solid ${meta.enable_rash ? 'var(--st-emerald-border)' : 'var(--st-border-subtle)'}`,
+              cursor: locked ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={meta.enable_rash}
+              disabled={locked}
+              onChange={(e) => editMeta({ enable_rash: e.target.checked })}
+            />
+            <div>
+              <strong style={{ display: 'block', fontSize: 13.5 }}>
+                RASH baholashni yoqish (A+, A, B+, B, C+, C)
+              </strong>
+              <span className="muted small">
+                Milliy sertifikat va Multilevel English testlari uchun savol qiyinligi bo‘yicha ball va daraja hisoblaydi.
+              </span>
+            </div>
+          </label>
+
           <label className="studio-field">
             <span style={{ fontWeight: 600 }}>{t('studio_test_title', 'Test nomi')} *</span>
             <input
@@ -1143,7 +1174,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
           )}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-            <label className="studio-field">
+          <label className="studio-field">
               <span style={{ fontWeight: 600 }}>{t('studio_category', 'Kategoriya')}</span>
               <select
                 value={meta.assessment_category}
@@ -1158,7 +1189,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
               </select>
             </label>
 
-            <label className="studio-field">
+          <label className="studio-field">
               <span style={{ fontWeight: 600 }}>{t('studio_audience', 'Kim topshira oladi')}</span>
               <select
                 value={meta.audience}
@@ -1173,7 +1204,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
               </select>
             </label>
 
-            <label className="studio-field">
+          <label className="studio-field">
               <span style={{ fontWeight: 600 }}>{t('studio_minutes', 'Vaqt limiti (daqiqa)')}</span>
               <input
                 type="number"
@@ -1201,7 +1232,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16 }}>
-            <label className="studio-field">
+          <label className="studio-field">
               <span style={{ fontWeight: 600 }}>{t('studio_available_from', 'Boshlanish sanasi (ixtiyoriy)')}</span>
               <input
                 type="datetime-local"
@@ -1210,7 +1241,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
                 onChange={(e) => editMeta({ available_from: e.target.value || null })}
               />
             </label>
-            <label className="studio-field">
+          <label className="studio-field">
               <span style={{ fontWeight: 600 }}>{t('studio_available_until', 'Tugash muddati (ixtiyoriy)')}</span>
               <input
                 type="datetime-local"
@@ -1425,21 +1456,21 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
                                 {t('sb_link_passage_title', 'Savol oralig‘iga yagona matn / kazus biriktirish')}
                               </strong>
                               <div className="studio-grid2">
-                                <label className="studio-field">
+          <label className="studio-field">
                                   <span>{t('sb_passage_from', 'Boshlanish savoli (№)')}</span>
                                   <input type="number" min={1} max={300} value={passageFrom} onChange={(e) => setPassageFrom(Math.max(1, Number(e.target.value) || 1))} />
                                 </label>
-                                <label className="studio-field">
+          <label className="studio-field">
                                   <span>{t('sb_passage_to', 'Tugash savoli (№)')}</span>
                                   <input type="number" min={1} max={300} value={passageTo} onChange={(e) => setPassageTo(Math.max(1, Number(e.target.value) || 1))} />
                                 </label>
                               </div>
                               <div className="studio-grid2">
-                                <label className="studio-field">
+          <label className="studio-field">
                                   <span>{t('studio_block_title', 'Matn sarlavhasi')}</span>
                                   <input value={passageTitle} onChange={(e) => setPassageTitle(e.target.value)} placeholder={t('sb_passage_title_ph', 'Masalan: 1-matn (Q15–Q20)')} />
                                 </label>
-                                <label className="studio-field">
+          <label className="studio-field">
                                   <span>{t('studio_section', 'Bo‘lim')}</span>
                                   <select value={passageSection} onChange={(e) => setPassageSection(e.target.value as SectionCode)}>
                                     <option value="READING">{t('studio_section_reading', 'Reading / Matn')}</option>
@@ -1447,7 +1478,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
                                   </select>
                                 </label>
                               </div>
-                              <label className="studio-field">
+          <label className="studio-field">
                                 <span>{t('studio_passage', 'Umumiy matn yoki kazus')}</span>
                                 <textarea
                                   rows={4}

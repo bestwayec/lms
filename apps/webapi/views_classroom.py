@@ -530,26 +530,31 @@ def teacher_transfer_group_view(request: HttpRequest, group_id: int) -> JsonResp
         return _error_response(exc)
 
 
-@api_view(["POST"])
+@api_view(["POST", "DELETE"])
 @permission_classes([IsAuthenticated])
 def teacher_remove_student_view(request: HttpRequest, group_id: int) -> JsonResponse:
     """Removes a student from a group, preserving all historical results and attendance."""
     from apps.accounts.models import User
     from apps.courses.group_service import remove_student_from_group
+    from apps.courses.teacher_workspace_service import get_teacher_groups
 
     group = StudentGroup.objects.filter(id=group_id).first()
     if not group:
         return JsonResponse({"error": "Guruh topilmadi."}, status=404)
 
     is_admin = is_platform_admin(request.user) or getattr(request.user, "is_superuser", False)
-    if not is_admin and group.teacher_id != request.user.id:
+    if not is_admin and not get_teacher_groups(request.user).filter(id=group.id).exists():
         return JsonResponse({"error": "Ruxsat etilmagan."}, status=403)
 
     payload = _parse_body(request)
-    student_id = payload.get("student_id")
+    raw_student_id = payload.get("student_id") or request.GET.get("student_id")
     reason = payload.get("reason", "teacher_removal")
-    if not student_id:
+    if raw_student_id in (None, "") or isinstance(raw_student_id, bool):
         return JsonResponse({"error": "student_id kiritilmadi."}, status=400)
+    try:
+        student_id = int(raw_student_id)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "student_id butun son bo'lishi kerak."}, status=400)
 
     student = User.objects.filter(id=student_id).first()
     if not student:
@@ -560,10 +565,186 @@ def teacher_remove_student_view(request: HttpRequest, group_id: int) -> JsonResp
         return JsonResponse({
             "status": "success",
             "removed": removed,
-            "message": f"O'quvchi guruhdan chiqarildi (natijalari to'liq saqlab qolindi).",
+            "message": "O'quvchi guruhdan chiqarildi (natijalari to'liq saqlab qolindi).",
         })
     except Exception as exc:
         return _error_response(exc)
+
+
+@api_view(["GET", "POST", "DELETE"])
+@permission_classes([IsAuthenticated])
+def teacher_group_student_subscription_view(
+    request: HttpRequest, group_id: int, student_id: int
+) -> JsonResponse:
+    """GET / POST / DELETE /api/v1/teacher/groups/<group_id>/students/<student_id>/subscription/
+
+    Allows a teacher (for their own group) or platform/center admin to grant,
+    extend, inspect, or revoke a student's subscription with strict role/scope
+    checks and full audit logging.
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    from apps.accounts.models import AdministrativeAuditEvent, User
+    from apps.courses.teacher_workspace_service import get_teacher_groups
+    from apps.payments.models import SubscriptionPlan, TeacherSponsorship, UserSubscription
+    from apps.payments.subscriptions import grant_subscription, revoke_subscription
+
+    actor = request.user
+    is_admin = is_platform_admin(actor)
+    if not is_admin and getattr(actor, "role", None) not in ("teacher", "center_admin"):
+        return JsonResponse({"error": "Faqat ustoz yoki administrator ruxsatga ega."}, status=403)
+
+    group = StudentGroup.objects.filter(id=group_id).first()
+    if not group:
+        return JsonResponse({"error": "Guruh topilmadi."}, status=404)
+
+    if not is_admin and not get_teacher_groups(actor).filter(id=group.id).exists():
+        return JsonResponse({"error": "Siz bu guruh ustozi emassiz."}, status=403)
+
+    student = User.objects.filter(id=student_id).first()
+    if not student:
+        return JsonResponse({"error": "O'quvchi topilmadi."}, status=404)
+
+    if not group.students.filter(id=student.id).exists():
+        return JsonResponse(
+            {"error": "Faqat o'z guruhingizdagi o'quvchi uchun obuna boshqarish mumkin."},
+            status=403,
+        )
+
+    if not is_admin and getattr(student, "role", "student") != "student":
+        return JsonResponse({"error": "Faqat o'quvchi akkauntiga obuna berish mumkin."}, status=403)
+
+    def _serialize_sub():
+        sub = UserSubscription.objects.filter(user=student).select_related("plan").first()
+        active = bool(sub and sub.is_active)
+        return {
+            "student_id": student.id,
+            "plan_type": sub.plan.plan_type if active and sub.plan else "free",
+            "plan_name": sub.plan.name if active and sub.plan else "Free",
+            "status": sub.status if sub else "free",
+            "is_active": active,
+            "expires_at": sub.expires_at.isoformat() if sub and sub.expires_at else None,
+        }
+
+    if request.method == "GET":
+        return JsonResponse(_serialize_sub())
+
+    payload = _parse_body(request) if request.method == "POST" else {}
+    action = str(payload.get("action") or ("revoke" if request.method == "DELETE" else "grant")).strip().lower()
+
+    if action == "revoke":
+        now = timezone.now()
+        with transaction.atomic():
+            if not is_admin:
+                existing_sub = UserSubscription.objects.select_for_update().filter(user=student).first()
+                if existing_sub is not None and existing_sub.is_active:
+                    src = existing_sub.purchase_source or ""
+                    gsrc = existing_sub.grant_source or ""
+                    if src != UserSubscription.Source.TEACHER_SPONSORED or (
+                        gsrc.startswith("teacher_group:") and gsrc != f"teacher_group:{group.id}"
+                    ):
+                        return JsonResponse(
+                            {"error": "Faqat shu guruh orqali berilgan ustoz obunasini bekor qilish mumkin."},
+                            status=403,
+                        )
+            revoked = revoke_subscription(
+                student,
+                actor=actor,
+                reason=f"Ustoz obunani bekor qildi — guruh #{group.id}",
+            )
+            TeacherSponsorship.objects.filter(student=student, group=group, is_active=True).update(
+                is_active=False,
+                revoked_at=now,
+            )
+            if revoked and hasattr(student, "profile"):
+                student.profile.plan = "free"
+                student.profile.save(update_fields=["plan"])
+            AdministrativeAuditEvent.objects.create(
+                actor_id=actor.pk,
+                subject_id=student.pk,
+                action="account.teacher_group_sub_revoked",
+                details={
+                    "group_id": group.id,
+                    "teacher_id": group.teacher_id,
+                    "revoked": revoked,
+                },
+            )
+        return JsonResponse({
+            "status": "success",
+            "revoked": revoked,
+            "message": f"{student.get_full_name() or student.email} obunasi bekor qilindi.",
+            **_serialize_sub(),
+        })
+
+    if action != "grant":
+        return JsonResponse({"error": "Noto'g'ri amal turi."}, status=400)
+
+    plan_type = str(payload.get("plan_type") or "pro").strip().lower()
+    if plan_type not in ("start", "pro", "premium"):
+        return JsonResponse({"error": "Tarif start, pro yoki premium bo'lishi kerak."}, status=400)
+
+    raw_days = payload.get("days") if payload.get("days") is not None else 30
+    if isinstance(raw_days, bool):
+        return JsonResponse({"error": "Kunlar soni noto'g'ri."}, status=400)
+    try:
+        days = int(raw_days)
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Kunlar soni noto'g'ri."}, status=400)
+    if days < 1 or days > 365:
+        return JsonResponse({"error": "Obuna muddati 1 dan 365 kungacha bo'lishi kerak."}, status=400)
+
+    plan_obj = SubscriptionPlan.objects.filter(plan_type=plan_type, is_active=True).first()
+    if plan_obj is None:
+        return JsonResponse({"error": f"'{plan_type}' obuna rejasi topilmadi."}, status=400)
+
+    note = str(payload.get("note") or "")[:500]
+    now = timezone.now()
+    with transaction.atomic():
+        sub = grant_subscription(
+            user=student,
+            plan=plan_obj,
+            days=days,
+            kind="teacher_quota",
+            source=UserSubscription.Source.TEACHER_SPONSORED,
+            payment_method="teacher_group_grant",
+            grant_source=f"teacher_group:{group.id}",
+            actor=actor,
+            reason=f"Ustoz obuna berishi ({plan_type}, {days} kun) — guruh #{group.id}",
+        )
+        if hasattr(student, "profile"):
+            student.profile.plan = sub.plan.plan_type
+            student.profile.save(update_fields=["plan"])
+        TeacherSponsorship.objects.update_or_create(
+            student=student,
+            group=group,
+            defaults={
+                "is_active": True,
+                "approved_at": now,
+                "approved_by": actor,
+                "expires_at": sub.expires_at,
+                "revoked_at": None,
+                "note": note,
+            },
+        )
+        AdministrativeAuditEvent.objects.create(
+            actor_id=actor.pk,
+            subject_id=student.pk,
+            action="account.teacher_group_sub_granted",
+            details={
+                "group_id": group.id,
+                "teacher_id": group.teacher_id,
+                "plan": plan_type,
+                "days": days,
+                "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+            },
+        )
+
+    return JsonResponse({
+        "status": "success",
+        "message": f"{student.get_full_name() or student.email} uchun {days} kunlik {plan_obj.name or plan_type.upper()} obuna berildi.",
+        **_serialize_sub(),
+    })
 
 
 # ---------------------------------------------------------------------------

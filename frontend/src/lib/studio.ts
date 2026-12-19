@@ -113,6 +113,7 @@ export interface StudioTestSummary {
   assessment_category?: AssessmentCategory;
   status: 'draft' | 'published' | 'archived';
   time_limit_minutes: number;
+  enable_rash?: boolean;
   is_timed?: boolean;
   available_from?: string | null;
   available_until?: string | null;
@@ -350,9 +351,13 @@ export interface FileImportResult {
   blocks: StudioBlock[];
   questions_count: number;
   detected_answers: number;
+  title?: string;
+  subject?: string;
+  duration_minutes?: number;
+  enable_rash?: boolean;
   warnings: { row?: number; code: string; question?: number; number?: number; slide?: number }[];
   source?: {
-    kind: 'text' | 'csv' | 'xlsx' | 'docx' | 'pdf' | 'pptx' | 'image';
+    kind: 'text' | 'csv' | 'xlsx' | 'docx' | 'pdf' | 'pptx' | 'image' | 'json';
     filename: string;
     page_count?: number;
     /** PPTX: question number → slide it starts on. */
@@ -377,6 +382,7 @@ export interface TestPayload {
   subject: string;
   assessment_category?: AssessmentCategory;
   time_limit_minutes: number;
+  enable_rash?: boolean;
   is_timed?: boolean;
   available_from?: string | null;
   available_until?: string | null;

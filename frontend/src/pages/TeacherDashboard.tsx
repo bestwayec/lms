@@ -1148,7 +1148,7 @@ export default function TeacherDashboard() {
               </div>
             </div>
             <p className="muted small" style={{ margin: '8px 0 0' }}>
-              💡 O‘quvchilaringiz ushbu kodni saytda yoki Telegram botda (@grandec_bot) kiritib, 1 bosishda testni boshlashlari mumkin!
+              💡 O‘quvchilaringiz ushbu kodni saytda yoki Telegram botda (@uz_essaygrader_bot) kiritib, 1 bosishda testni boshlashlari mumkin!
             </p>
           </div>
         )}
@@ -1479,7 +1479,7 @@ export default function TeacherDashboard() {
                     type="button"
                     onClick={() => {
                       const webUrl = `${window.location.origin}/groups/${g.id}`;
-                      const tmaUrl = `https://t.me/grandec_bot/app?startapp=group_${g.id}`;
+                      const tmaUrl = `https://t.me/uz_essaygrader_bot/app?startapp=group_${g.id}`;
                       setQrModalData({
                         isOpen: true,
                         title: g.name,
@@ -1586,25 +1586,30 @@ export default function TeacherDashboard() {
               </tr>
             </thead>
             <tbody>
-              {students.map((s) => (
+              {students.map((s) => {
+                const studentGroups = groups.filter((g) => (g.students ?? []).some((m) => m.id === s.id));
+                return (
                 <tr key={s.id}>
                   <td><strong>{s.full_name}</strong></td>
                   <td>{s.email}</td>
                   <td>
-                    <span className="badge green" style={{ fontWeight: 600 }}>
-                      {s.pro_status_label ?? '⭐ PRO (Faol)'}
+                    <span className={`badge ${s.has_pro ? 'green' : ''}`} style={{ fontWeight: 600 }}>
+                      {s.has_pro ? `⭐ ${(s.subscription_plan || s.pro_status_label || 'PRO').toUpperCase()}` : (s.pro_status_label || 'Free')}
                     </span>
                   </td>
                   <td>{s.tests_count ?? 0} ta</td>
                   <td>{s.essays_count ?? 0} ta</td>
                   <td>
-                    {groups
-                      .filter((g) => (g.students ?? []).some((m) => m.id === s.id))
-                      .map((g) => g.name)
-                      .join(', ')}
+                    {studentGroups.map((g, idx) => (
+                      <span key={g.id}>
+                        {idx > 0 && ', '}
+                        <Link to={`/groups/manage/${g.id}`}>{g.name}</Link>
+                      </span>
+                    ))}
                   </td>
                 </tr>
-              ))}
+              );
+              })}
             </tbody>
           </table>
         </div>

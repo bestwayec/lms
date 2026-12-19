@@ -104,9 +104,7 @@ const TeacherStudioResults = lazyPage(() => import('./pages/TeacherStudioResults
 const PanelBranches = lazyPage(() => import('./pages/PanelBranches'));
 const PanelResources = lazyPage(() => import('./pages/PanelResources'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
-const PanelRashAdmin = lazyPage(() => import('./pages/PanelRashAdmin'));
 const RashBuilderPage = lazyPage(() => import('./pages/RashBuilderPage'));
-const RashWorkspace = lazyPage(() => import('./pages/RashWorkspace'));
 const StudentGroupDetail = lazyPage(() => import('./pages/StudentGroupDetail'));
 
 const AuthModal = lazyPage(() => import('./components/AuthModal'));
@@ -335,7 +333,7 @@ function AnimatedRoutes() {
             <Route element={<TeacherRoute />}>
               <Route path="/teacher" element={<TeacherDashboard />} />
               <Route path="/teacher/english" element={<TeacherEnglishWorkspace />} />
-              <Route path="/teacher/rash" element={<RashWorkspace />} />
+              <Route path="/teacher/rash" element={<Navigate to="/teacher/studio" replace />} />
               <Route path="/teacher/rash-builder" element={<RashBuilderPage />} />
               <Route path="/teacher/rash-builder/:testId" element={<RashBuilderPage />} />
               <Route path="/teacher/studio" element={<TeacherStudio />} />
@@ -379,7 +377,7 @@ function AnimatedRoutes() {
             {/* Panel */}
             <Route element={<AdminRoute />}>
               <Route path="/panel" element={<PanelDashboard />} />
-              <Route path="/panel/rash" element={<PanelRashAdmin />} />
+              <Route path="/panel/rash" element={<Navigate to="/panel/tests" replace />} />
               {/* Legacy /control-panel/* mount → /panel/* */}
               <Route path="/control-panel" element={<Navigate to="/panel" replace />} />
               <Route path="/control-panel/tests" element={<Navigate to="/panel/tests" replace />} />

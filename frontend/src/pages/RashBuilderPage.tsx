@@ -927,20 +927,19 @@ export default function RashBuilderPage() {
           <p className="muted small" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: 0 }}>
             <Link to="/teacher/studio">← {t('studio_title', 'Ustoz Studiyasi')}</Link>
             <span>·</span>
-            <Link to="/teacher/rash">{t('rash_workspace_title', 'RASH Kabineti')}</Link>
+            <Link to="/analytics">{t('analytics', 'Natijalar va Tahlil')}</Link>
           </p>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
             <span className="st-pill st-pill--indigo">{t(`studio_subject_${subject}`, subject)}</span>
-            <span className="st-pill st-pill--amber">{t('r4_practice_disclaimer', 'Ichki RASH mashq va sinov')}</span>
             {autosaveAt && (
               <span className="muted small" role="status">
                 {t('rash_autosaved_at', 'Lokal avtosaqlash')}: {autosaveAt}
               </span>
             )}
           </div>
-          <h1 className="studio-h1" style={{ margin: '6px 0 4px' }}>{t('rash_builder_title', 'Smart RASH Builder 2.0')}</h1>
+          <h1 className="studio-h1" style={{ margin: '6px 0 4px' }}>RASH Test Konstruktori</h1>
           <p className="muted small" style={{ margin: 0 }}>
-            {t('rash_builder_subtitle', '3 bosqichli RASH mashq va sinov konstruktori.')}
+            Test yaratish, fayl/matn import qilish va guruhlarga biriktirish.
           </p>
         </div>
 

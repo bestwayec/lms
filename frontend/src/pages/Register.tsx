@@ -7,6 +7,7 @@ import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
 import SEO from '../components/SEO';
 import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 import { safeNext } from '../lib/safeNext';
 
 export default function Register() {
@@ -243,6 +244,7 @@ export default function Register() {
         <p className="muted" style={{ marginTop: 16 }}>
           <Link to="/login">{t('login')}</Link>
         </p>
+        <FooterCredit compact />
       </div>
     </main>
   );

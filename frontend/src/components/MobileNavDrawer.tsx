@@ -27,6 +27,8 @@ import {
 
 import type { WorkspaceMode } from '../lib/routeTitle';
 import Brand from './Brand';
+import FooterCredit from './FooterCredit';
+import { openTelegramUrl } from '../pages/tma/telegram';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -240,11 +242,7 @@ export default function MobileNavDrawer({
                   </NavLink>
                   <NavLink to="/teacher/rash-builder" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
-                    <span>{t('nav_rash_quick_builder', 'RASH / Tezkor Test')}</span>
-                  </NavLink>
-                  <NavLink to="/teacher/rash" style={linkStyle} onClick={onClose}>
-                    <FileTextIcon size={18} />
-                    <span>{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+                    <span>RASH Test</span>
                   </NavLink>
                   <NavLink to="/analytics" style={linkStyle} onClick={onClose}>
                     <BarChartIcon size={18} />
@@ -360,6 +358,9 @@ export default function MobileNavDrawer({
                 href="https://t.me/uz_essaygrader_bot"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (openTelegramUrl('https://t.me/uz_essaygrader_bot')) e.preventDefault();
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -378,6 +379,7 @@ export default function MobileNavDrawer({
                 <span>✈️</span>
                 <span>{t('nav_tg_bot')}</span>
               </a>
+              <FooterCredit compact />
             </div>
           </motion.div>
         </div>

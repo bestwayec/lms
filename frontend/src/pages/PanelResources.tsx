@@ -218,10 +218,7 @@ export default function PanelResources() {
         <Alert tone="info">{t('panel_certificates_governance_hint')}</Alert>
       )}
       {resource === 'rash_calibrations' && (
-        <Alert tone="info">
-          {t('panel_rash_calibration_gov_hint')}{' '}
-          <Link to="/panel/rash" style={{ fontWeight: 700 }}>{t('rash_admin_nav')} →</Link>
-        </Alert>
+        <Alert tone="info">{t('panel_rash_calibration_gov_hint')}</Alert>
       )}
 
       {data && rows.length === 0 && (
@@ -848,12 +845,19 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
     tokenExpired,
   });
 
+  const expectedExamRecords =
+    (examRecords || dependencyMode === 'cascade') &&
+    ['attempts', 'results', 'tests', 'groups'].includes(resource);
+  const expectedRemoveAssignments =
+    (removeAssignments || dependencyMode === 'cascade') &&
+    ['tests', 'groups'].includes(resource);
+
   const ready = Boolean(
     review &&
       review.eligible.length > 0 &&
-      Boolean(review.exam_records) === (examRecords || (dependencyMode === 'cascade' && ['attempts', 'results', 'tests', 'groups'].includes(resource))) &&
-      Boolean(review.remove_assignments) === removeAssignments &&
-      (!examRecords || review.eligible.length === ids.length) &&
+      Boolean(review.exam_records) === expectedExamRecords &&
+      Boolean(review.remove_assignments) === expectedRemoveAssignments &&
+      (!expectedExamRecords || review.eligible.length === ids.length) &&
       validation.valid &&
       !busy,
   );
@@ -866,12 +870,12 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
       try {
         const outcome = await Resources.bulkDelete(resource, {
           ids,
-          archived_only: archivedOnly,
+          archived_only: dependencyMode === 'cascade' ? false : archivedOnly,
           reason: reason.trim(),
           confirmation,
           password,
-          exam_records: examRecords || dependencyMode === 'cascade',
-          remove_assignments: removeAssignments,
+          exam_records: expectedExamRecords,
+          remove_assignments: expectedRemoveAssignments,
           review_tokens: review.review_tokens,
           dependency_mode: dependencyMode,
         });
@@ -936,7 +940,10 @@ function BulkDialog({ resource, ids, onClose, onDone }: { resource: string; ids:
               onClick={() => {
                 setDependencyMode(mode);
                 setConfirmation('');
-                if (mode === 'cascade') setExamRecords(true);
+                if (mode === 'cascade') {
+                  setExamRecords(true);
+                  setRemoveAssignments(true);
+                }
               }}
             >
               <strong>{t(`panel_mode_${mode}`)}</strong>

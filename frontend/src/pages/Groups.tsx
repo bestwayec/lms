@@ -4,6 +4,7 @@ import TelegramRoster from '../components/TelegramRoster';
 import TelegramConnectionCheck from '../components/TelegramConnectionCheck';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Dropdown, Modal } from '../components/ui';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import { useLang } from '../i18n/LangContext';
 import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from '../lib/api';
 import { useAuth } from '../auth/authState';
@@ -34,22 +35,10 @@ export default function Groups() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const overview = pathname.startsWith('/panel/') ? '/panel/groups' : '/groups';
-  const activateQuota = async (groupId: number, studentId: number, planType: 'pro' | 'premium') => {
-    setErr(null);
-    setOk(null);
-    try {
-      const res = await api<{ status: string; message: string }>(
-        `/api/v1/courses/groups/${groupId}/students/${studentId}/activate-quota/`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ plan_type: planType }),
-        },
-      );
-      flash(res.message || 'Litsenziya muvaffaqiyatli faollashtirildi!');
-    } catch (quotaErr: unknown) {
-      setErr(errMessage(quotaErr));
-    }
-  };
+  const [subModal, setSubModal] = useState<{ groupId: number; student: GroupMember } | null>(null);
+  const [subPlan, setSubPlan] = useState<'start' | 'pro' | 'premium'>('pro');
+  const [subDays, setSubDays] = useState<number>(30);
+  const [subBusy, setSubBusy] = useState(false);
 
   const { t } = useLang();
   const { user } = useAuth();
@@ -322,6 +311,7 @@ export default function Groups() {
   };
 
   const [depGroup, setDepGroup] = useState<SchoolGroup | null>(null);
+  const [forceDeleteGroup, setForceDeleteGroup] = useState<{ id: number; name: string } | null>(null);
   const [depData, setDepData] = useState<{
     can_delete: boolean;
     reasons: string[];
@@ -817,6 +807,13 @@ export default function Groups() {
                             disabled: isLifecycleBusy,
                             onClick: () => void checkDependencies(g),
                           },
+                          ...(user?.is_superuser ? [{
+                            id: 'force_delete',
+                            label: t('panel_force_delete_btn', "Majburiy o'chirish"),
+                            danger: true,
+                            disabled: isLifecycleBusy,
+                            onClick: () => setForceDeleteGroup({ id: g.id, name: g.name }),
+                          }] : []),
                         ]}
                       />
                     </div>
@@ -1062,28 +1059,24 @@ export default function Groups() {
                                   type="button"
                                   className="btn sm"
                                   style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: 'var(--warning-text)' }}
-                                  onClick={() => activateQuota(g.id, s.id, 'pro')}
-                                  title="Ustoz kvotasidan 30 kunlik PRO berish"
+                                  onClick={() => {
+                                    setSubPlan(s.subscription_plan === 'premium' ? 'premium' : s.subscription_plan === 'start' ? 'start' : 'pro');
+                                    setSubDays(30);
+                                    setSubModal({ groupId: g.id, student: s });
+                                  }}
+                                  title="O'quvchiga obuna berish yoki boshqarish"
                                 >
-                                  ⚡ PRO
+                                  ⭐ {s.has_pro ? (s.subscription_plan || 'pro').toUpperCase() : 'Obuna berish'}
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn sm"
-                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#a855f7', color: '#a855f7' }}
-                                  onClick={() => activateQuota(g.id, s.id, 'premium')}
-                                  title="Ustoz kvotasidan 30 kunlik PREMIUM berish"
-                                >
-                                  👑 VIP
-                                </button>
-                                <button
                                   className="btn sm ghost"
-                                  style={{ marginLeft: 4 }}
+                                  style={{ marginLeft: 4, color: 'var(--danger-text)', fontSize: '0.75rem', padding: '2px 8px' }}
                                   disabled={memberBusy}
                                   onClick={() => removeMember(g.id, s)}
                                   aria-label={`${t('delete')} ${s.full_name}`}
                                 >
-                                  <XIcon size={13} />
+                                  <XIcon size={12} /> Chiqarish
                                 </button>
                               </div>
                             </li>
@@ -1533,12 +1526,130 @@ export default function Groups() {
                       {lifecycleBusyId === depGroup.id ? 'O‘chirilmoqda…' : '🗑 Butunlay o‘chirish'}
                     </button>
                   )}
+                  {user?.is_superuser && !depData.can_delete && (
+                    <button
+                      type="button"
+                      className="btn danger sm"
+                      onClick={() => {
+                        const target = { id: depGroup.id, name: depGroup.name };
+                        setDepGroup(null);
+                        setForceDeleteGroup(target);
+                      }}
+                    >
+                      🛡 Majburiy o‘chirish
+                    </button>
+                  )}
                 </div>
               </div>
             )}
           </>
         )}
       </Modal>
+      {forceDeleteGroup && (
+        <ImpactPreviewDeleteModal
+          resource="groups"
+          row={{ id: forceDeleteGroup.id, title: forceDeleteGroup.name }}
+          onClose={() => setForceDeleteGroup(null)}
+          onDeleted={() => {
+            const deletedId = forceDeleteGroup.id;
+            setForceDeleteGroup(null);
+            flash("Guruh butunlay o'chirildi.");
+            if (Number(managedGroupId) === deletedId) navigate(overview, { replace: true });
+            void load();
+          }}
+        />
+      )}
+      {subModal && (
+        <Modal
+          open
+          title="O'quvchiga obuna berish"
+          subtitle={subModal.student.full_name || subModal.student.email}
+          onClose={() => { if (!subBusy) setSubModal(null); }}
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+              {subModal.student.has_pro ? (
+                <button
+                  type="button"
+                  className="btn sm"
+                  style={{ color: 'var(--danger-text)', borderColor: 'var(--danger-text)' }}
+                  disabled={subBusy}
+                  onClick={async () => {
+                    setSubBusy(true);
+                    setErr(null);
+                    try {
+                      const res = await ClassroomApi.manageStudentSubscription(subModal.groupId, subModal.student.id, { action: 'revoke' });
+                      flash(res.message);
+                      setSubModal(null);
+                      await load();
+                    } catch (e2: unknown) {
+                      setErr(errMessage(e2));
+                    } finally {
+                      setSubBusy(false);
+                    }
+                  }}
+                >
+                  Obunani bekor qilish
+                </button>
+              ) : <span />}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn secondary" disabled={subBusy} onClick={() => setSubModal(null)}>
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={subBusy}
+                  onClick={async () => {
+                    setSubBusy(true);
+                    setErr(null);
+                    try {
+                      const res = await ClassroomApi.manageStudentSubscription(subModal.groupId, subModal.student.id, {
+                        action: 'grant',
+                        plan_type: subPlan,
+                        days: subDays,
+                      });
+                      flash(res.message);
+                      setSubModal(null);
+                      await load();
+                    } catch (e2: unknown) {
+                      setErr(errMessage(e2));
+                    } finally {
+                      setSubBusy(false);
+                    }
+                  }}
+                >
+                  {subBusy ? t('loading') : 'Obunani faollashtirish'}
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div className="pu-form">
+            {subModal.student.has_pro && subModal.student.subscription_expires_at && (
+              <p className="muted small">
+                Joriy tarif: <strong>{(subModal.student.subscription_plan || 'PRO').toUpperCase()}</strong> ({new Date(subModal.student.subscription_expires_at).toLocaleDateString()} gacha)
+              </p>
+            )}
+            <label>
+              <span>Tarif</span>
+              <select value={subPlan} onChange={(e) => setSubPlan(e.target.value as 'start' | 'pro' | 'premium')}>
+                <option value="pro">PRO</option>
+                <option value="premium">PREMIUM</option>
+                <option value="start">START</option>
+              </select>
+            </label>
+            <label>
+              <span>Muddat</span>
+              <select value={subDays} onChange={(e) => setSubDays(Number(e.target.value))}>
+                <option value={7}>7 kun</option>
+                <option value={30}>30 kun (1 oy)</option>
+                <option value={90}>90 kun (3 oy)</option>
+                <option value={365}>365 kun (1 yil)</option>
+              </select>
+            </label>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

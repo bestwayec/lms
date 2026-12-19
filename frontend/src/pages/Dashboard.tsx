@@ -25,6 +25,7 @@ import { Target, KeyRound, Trophy, Settings, Users } from 'lucide-react';
 import { hapticImpact, hapticNotify } from '../lib/haptics';
 import { useToast } from '../context/toastState';
 import ReferralCard from '../components/ReferralCard';
+import { openTelegramUrl } from './tma/telegram';
 
 const GoalModal = lazy(() => import('../components/GoalModal'));
 const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
@@ -861,6 +862,50 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {isStudent && (
+        <section
+          className="bento-card p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-sky-500/30"
+          style={{ background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(59, 130, 246, 0.05))' }}
+          aria-label="Telegram Kursxona"
+        >
+          <div className="min-w-0">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+              ✈️ Telegram Kursxona &amp; Mini App
+            </span>
+            <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 mb-0">
+              {user?.telegram_chat_id
+                ? 'Telegram bot ulangan — testlar, natijalar va guruh bildirishnomalari faol.'
+                : "Yangi testlar va tezkor natijalarni Telegram'da olish uchun botga ulaning."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <a
+              href="https://t.me/uz_essaygrader_bot/app"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                if (openTelegramUrl('https://t.me/uz_essaygrader_bot/app')) e.preventDefault();
+              }}
+              className="bento-btn bento-btn-indigo text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
+            >
+              📱 Mini App
+            </a>
+            <a
+              href={user?.id ? `https://t.me/uz_essaygrader_bot?start=link_${user.id}` : 'https://t.me/uz_essaygrader_bot'}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                const url = user?.id ? `https://t.me/uz_essaygrader_bot?start=link_${user.id}` : 'https://t.me/uz_essaygrader_bot';
+                if (openTelegramUrl(url)) e.preventDefault();
+              }}
+              className="bento-btn bento-btn-gold text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
+            >
+              ✈️ {user?.telegram_chat_id ? 'Telegram Bot' : 'Botga ulanish'}
+            </a>
+          </div>
         </section>
       )}
 

@@ -68,7 +68,7 @@ def _manageable_branches(user: User) -> QuerySet[CenterBranch]:
 
     * global admin  -> all branches
     * center_admin  -> only branches they direct, their own branch, or
-                       branches of a learning center they own
+                       branches of a learning center they own / belong to
     * everyone else -> none
     """
     if _is_global_admin(user):
@@ -77,6 +77,8 @@ def _manageable_branches(user: User) -> QuerySet[CenterBranch]:
         scope = Q(director=user) | Q(center__owner=user)
         if user.branch_id:
             scope |= Q(pk=user.branch_id)
+        if getattr(user, "learning_center_id", None):
+            scope |= Q(center_id=user.learning_center_id)
         return CenterBranch.objects.filter(scope).distinct()
     return CenterBranch.objects.none()
 
@@ -230,9 +232,10 @@ def panel_branches_list_create_view(request):
         )
 
     # GET
-    branches = _branches_with_stats(
-        _manageable_branches(request.user).filter(is_active=True)
-    ).order_by("-created_at")
+    qs = _manageable_branches(request.user)
+    if request.query_params.get("active") == "1":
+        qs = qs.filter(is_active=True)
+    branches = _branches_with_stats(qs).order_by("-is_active", "-created_at")
     return Response([_serialize_branch(b) for b in branches])
 
 
@@ -254,6 +257,23 @@ def panel_branch_detail_view(request, branch_id: int):
     if request.method == "DELETE":
         if not is_global:
             return _forbidden()
+        if request.query_params.get("hard") == "1":
+            if not request.user.is_superuser:
+                return _forbidden()
+            from apps.accounts.models import AdministrativeAuditEvent
+
+            with transaction.atomic():
+                User.objects.filter(branch=branch).update(branch=None)
+                StudentGroup.objects.filter(branch=branch).update(branch=None)
+                AdministrativeAuditEvent.objects.create(
+                    actor_id=request.user.pk,
+                    subject_id=branch.pk,
+                    action="branch.hard_delete",
+                    reason=str(request.data.get("reason") or "Superadmin hard delete branch")[:500],
+                    details={"name": branch.name, "center_id": branch.center_id},
+                )
+                branch.delete()
+            return Response({"success": True, "message": "Filial butunlay o'chirildi."})
         branch.is_active = False
         branch.save(update_fields=["is_active"])
         return Response({"success": True, "message": "Filial faolsizlantirildi."})
@@ -309,6 +329,11 @@ def panel_branch_detail_view(request, branch_id: int):
                 branch.max_teachers_limit = new_teacher_limit
             if new_student_limit is not None:
                 branch.max_students_limit = new_student_limit
+            if is_global and "is_active" in data:
+                branch.is_active = bool(data["is_active"])
+            if is_global and "center_id" in data:
+                cid = data["center_id"]
+                branch.center = LearningCenter.objects.filter(pk=cid).first() if cid else None
             branch.save()
 
         branch = _branches_with_stats(CenterBranch.objects.filter(pk=branch.pk)).get()
@@ -340,9 +365,11 @@ def _serialize_branch(branch: CenterBranch, include_relations: bool = False) -> 
     has_stats = hasattr(branch, "stat_groups")
     data: dict[str, Any] = {
         "id": branch.id,
+        "center_id": branch.center_id,
+        "center_name": branch.center.name if branch.center else None,
         "name": branch.name,
         "slug": branch.slug,
-        "branch_code": branch.branch_code,
+        "branch_code": branch.branch_code or "",
         "region": branch.region,
         "address": branch.address,
         "phone": branch.phone,

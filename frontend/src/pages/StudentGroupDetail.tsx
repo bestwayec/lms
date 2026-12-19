@@ -326,6 +326,26 @@ export default function StudentGroupDetail() {
                 <QrCode size={16} />
                 <span>📱 Katta QR-Kod</span>
               </button>
+
+              <a
+                href={`https://t.me/uz_essaygrader_bot/app?startapp=group_${group.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '9px 16px',
+                  borderRadius: 10,
+                  background: 'linear-gradient(135deg, #0284c7, #0369a1)',
+                  color: '#fff',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                }}
+              >
+                ✈️ Telegram Kursxona
+              </a>
             </div>
 
             {my_rank && (
@@ -1001,7 +1021,7 @@ export default function StudentGroupDetail() {
             title={group.name}
             code={group.invite_code}
             webUrl={`${window.location.origin}/groups/${group.id}`}
-            tmaUrl={`https://t.me/grandec_bot/app?startapp=group_${group.id}`}
+            tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=group_${group.id}`}
             subtitle="Sinfxona proyektorida yoki telefonda o'quvchilarga ko'rsating — guruhga qo'shilish va vazifalarni ochish uchun"
           />
         </Suspense>

@@ -43,9 +43,17 @@ def _text(value, maximum):
     return value
 
 
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "ha", "on")
+    return bool(value)
+
+
 def _options(question, btype, qtype):
     raw_options = question.get("options") or question.get("choices")
-    if len(raw_options) > MAX_OPTIONS:
+    if not isinstance(raw_options, list) or len(raw_options) > MAX_OPTIONS:
         raise StudioError("invalid_exam_json")
     options = [_text(opt.get("text") or opt.get("label") or "", 500) if isinstance(opt, dict) else _text(opt, 500)
                for opt in raw_options]
@@ -218,6 +226,131 @@ def _review_rash_manifest(payload: dict) -> dict:
     }
 
 
+_SIMPLE_SUBJECTS = frozenset({"uzbek", "chemistry", "biology", "law", "english"})
+
+
+def _review_simple_json_test(payload: dict) -> dict:
+    """Validate and convert ultra-easy JSON test schema into Smart Builder blocks."""
+    raw_questions = payload.get("questions")
+    if not isinstance(raw_questions, list) or not raw_questions:
+        raise StudioError(
+            "invalid_exam_json",
+            detail="JSON ichida kamida 1 ta savoldan iborat 'questions' ro'yxati bo'lishi kerak.",
+            issues=["'questions' ro'yxati bo'sh yoki noto'g'ri."],
+        )
+
+    errors: list[str] = []
+    items: list[dict] = []
+    for idx, q in enumerate(raw_questions, start=1):
+        if not isinstance(q, dict):
+            errors.append(f"{idx}-savol obyekt ko'rinishida bo'lishi kerak.")
+            continue
+        q_text = str(q.get("text") or "").strip()
+        if not q_text:
+            errors.append(f"{idx}-savolda 'text' maydoni bo'sh bo'lmasligi kerak.")
+            continue
+        if len(q_text) > 3000:
+            errors.append(f"{idx}-savolda 'text' 3000 belgidan oshmasligi kerak.")
+            continue
+
+        raw_opts = q.get("options")
+        options: list[str] = []
+        allowed_letters: list[str] = []
+        key_to_slot: dict[str, str] = {}
+        if isinstance(raw_opts, dict):
+            ordered_keys = sorted(
+                raw_opts.keys(),
+                key=lambda k: (LETTERS.index(str(k).strip().upper()) if str(k).strip().upper() in LETTERS else 99, str(k)),
+            )
+            for k in ordered_keys:
+                key_u = str(k).strip().upper()
+                val = str(raw_opts[k] if raw_opts[k] is not None else "").strip()
+                if key_u in LETTERS[:MAX_OPTIONS] and val:
+                    slot = LETTERS[len(options)]
+                    allowed_letters.append(key_u)
+                    key_to_slot[key_u] = slot
+                    options.append(val[:500])
+        elif isinstance(raw_opts, list):
+            for opt in raw_opts[:MAX_OPTIONS]:
+                val = str(opt.get("text") or opt.get("label") or "" if isinstance(opt, dict) else (opt or "")).strip()
+                if val:
+                    slot = LETTERS[len(options)]
+                    allowed_letters.append(slot)
+                    key_to_slot[slot] = slot
+                    options.append(val[:500])
+        else:
+            errors.append(f"{idx}-savolda 'options' {{A, B, C, D}} yoki ro'yxat bo'lishi kerak.")
+            continue
+
+        if len(options) < 2:
+            errors.append(f"{idx}-savolda kamida 2 ta bo'sh bo'lmagan variant bo'lishi kerak.")
+            continue
+
+        raw_correct_val = q.get("correct")
+        if raw_correct_val is None or raw_correct_val == "":
+            raw_correct_val = q.get("answer")
+        if raw_correct_val is None or raw_correct_val == "":
+            raw_correct_val = q.get("correct_answer")
+        raw_correct = raw_correct_val.strip().strip(".)").upper() if isinstance(raw_correct_val, str) else ""
+        expected_str = "/".join(allowed_letters)
+        if not raw_correct or raw_correct not in key_to_slot:
+            errors.append(f"{idx}-savolda 'correct' maydoni {expected_str} bo'lishi kerak.")
+            continue
+        mapped_correct = key_to_slot[raw_correct]
+
+        raw_points = q.get("points", 1)
+        if type(raw_points) is not int or not 1 <= raw_points <= 100:
+            errors.append(f"{idx}-savolda 'points' 1 dan 100 gacha butun son bo'lishi kerak.")
+            continue
+
+        explanation = str(q.get("explanation") or "").strip()[:3000]
+        num = q.get("number")
+        if type(num) is not int or not 1 <= num <= 999:
+            num = idx
+        items.append({
+            "number": num,
+            "source_number": num,
+            "text": q_text,
+            "points": raw_points,
+            "explanation": explanation,
+            "options": options,
+            "answer": mapped_correct,
+        })
+
+    if errors:
+        raise StudioError("invalid_exam_json", detail=errors[0], issues=errors[:20])
+
+    title = str(payload.get("title") or "").strip()[:255] or "JSON Test"
+    subj_raw = str(payload.get("subject") or "uzbek").strip().lower()
+    subject = subj_raw if subj_raw in _SIMPLE_SUBJECTS else "uzbek"
+    raw_duration = payload.get("duration_minutes")
+    if raw_duration is None or raw_duration == "":
+        raw_duration = payload.get("time_limit_minutes")
+    try:
+        duration_minutes = max(0, min(600, int(raw_duration))) if raw_duration is not None and raw_duration != "" and not isinstance(raw_duration, bool) else 30
+    except (TypeError, ValueError):
+        duration_minutes = 30
+    enable_rash = _as_bool(payload.get("enable_rash", False))
+
+    blocks = [{
+        "type": "mcq",
+        "section": "GENERAL",
+        "title": "",
+        "instructions": "",
+        "passage": str(payload.get("passage") or "").strip()[:30000],
+        "options": [],
+        "questions": items,
+    }]
+    return {
+        "title": title,
+        "subject": subject,
+        "duration_minutes": duration_minutes,
+        "enable_rash": enable_rash,
+        "blocks": normalize_blocks(blocks),
+        "warnings": [],
+    }
+
+
 def review_exam_json(data):
     if len(data) > MAX_PACKAGE_BYTES:
         raise StudioError("package_too_large")
@@ -225,11 +358,13 @@ def review_exam_json(data):
         payload = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
         if isinstance(payload, dict) and payload.get("schema_version") == "rash-manifest-1.0":
             return _review_rash_manifest(payload)
+        if isinstance(payload, dict) and "questions" in payload and "sections" not in payload:
+            return _review_simple_json_test(payload)
         validation = validate_exam_package(payload, allow_keyless=True)
     except StudioError:
         raise
     except (TypeError, ValueError, RecursionError):
-        raise StudioError("invalid_exam_json") from None
+        raise StudioError("invalid_exam_json", detail="JSON formati noto'g'ri. Qavs va vergullarni tekshiring.") from None
     if not validation["valid"]:
         raise StudioError("invalid_exam_json", issues=validation["errors"])
 

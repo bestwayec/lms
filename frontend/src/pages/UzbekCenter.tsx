@@ -11,14 +11,6 @@ import type { Subject } from '../lib/useSubject';
 type TestCard = { id: number; title: string; questions: number; time_limit_minutes: number; attempted: boolean };
 type RashLibraryCard = TestCard & { mode: string; is_assigned: boolean; is_pro: boolean };
 type ActiveAttemptRow = { attempt_id: number; test_id: number; title: string; started_at: string | null };
-type PendingReviewRow = {
-  result_id: number;
-  attempt_id: number | null;
-  title: string;
-  state: string;
-  objective_raw: number | null;
-  created_at: string | null;
-};
 type StudentCertRow = {
   id: number;
   certificate_number: string;
@@ -60,7 +52,6 @@ type Center = {
   practice_exams?: RashLibraryCard[];
   full_mock_exams?: RashLibraryCard[];
   active_attempts?: ActiveAttemptRow[];
-  pending_reviews?: PendingReviewRow[];
   certificates?: StudentCertRow[];
   essays: {
     graded_count: number;
@@ -77,8 +68,6 @@ type Center = {
   profiles: Record<string, { version: string; status: string; tasks: number; minutes: number }>;
 };
 
-type LibraryTab = 'assigned' | 'pro' | 'practice' | 'full_mock' | 'active' | 'pending' | 'certificates';
-
 const TOOLS = [
   { key: 'essay', to: '/essays/studio' },
   { key: 'omr', to: '/tests/scan-omr' },
@@ -94,8 +83,7 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
   const [data, setData] = useState<Center>();
   const [error, setError] = useState('');
 
-  // Student RASH Library 2.0 state
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>('assigned');
+  // Student library search & retry state
   const [librarySearch, setLibrarySearch] = useState('');
   const [retryBusy, setRetryBusy] = useState(false);
 
@@ -120,9 +108,6 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
       .then((r) => {
         if (!current) return;
         setData(r);
-        if ((r.assigned_exams?.length ?? 0) === 0 && (r.practice_exams?.length ?? 0) > 0) {
-          setLibraryTab('practice');
-        }
       })
       .catch((e: unknown) => {
         if (current) setError(e instanceof Error ? e.message : t('error'));
@@ -139,8 +124,21 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
   const rawHistory = data?.raw_practice_history ?? data?.history ?? [];
 
   const qLower = librarySearch.trim().toLowerCase();
-  const filterCards = (cards?: RashLibraryCard[]) =>
-    (cards ?? []).filter((c) => !qLower || c.title.toLowerCase().includes(qLower));
+  const combinedExams: RashLibraryCard[] = (() => {
+    const seen = new Set<number>();
+    const merged: RashLibraryCard[] = [];
+    for (const group of [data?.assigned_exams, data?.practice_exams, data?.full_mock_exams, data?.pro_exams]) {
+      for (const item of group ?? []) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        if (!qLower || item.title.toLowerCase().includes(qLower)) {
+          merged.push(item);
+        }
+      }
+    }
+    return merged;
+  })();
+  const nonEmptyTracks = (data?.tracks ?? []).filter((tr) => tr.tests.length > 0);
 
   return (
     <div className="uzc-page">
@@ -163,10 +161,26 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
       {!data && !error && <p role="status">{t('loading')}</p>}
 
       {data && <>
-        {/* Student RASH 2.0 Separated Library & Status Center */}
+        {/* Focused Student Exam Feed (No cluttered 7-pill tabs or empty cards) */}
+        {(data.active_attempts?.length ?? 0) > 0 && (
+          <section className="card" style={{ marginBottom: 16 }}>
+            <h2 style={{ marginTop: 0 }}>{t('rash_lib_tab_active', 'Davom etayotgan urinishlar')}</h2>
+            <ul className="uzc-tests">
+              {data.active_attempts!.map((attRow) => (
+                <li key={attRow.attempt_id}>
+                  <Link to={`/take/${attRow.attempt_id}`}><strong>{attRow.title}</strong></Link>
+                  <Link className="btn sm primary" to={`/take/${attRow.attempt_id}`}>
+                    {t('rash_resume_exam', 'Davom ettirish')} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="card" style={{ marginBottom: 16 }} aria-labelledby="uzc-rash-library">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-            <h2 id="uzc-rash-library">{t('rash_student_library', 'RASH Imtihonlar Kutubxonasi')}</h2>
+            <h2 id="uzc-rash-library">{t('tests', 'Testlar')}</h2>
             <input
               type="search"
               value={librarySearch}
@@ -175,130 +189,62 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
               style={{ minWidth: 210 }}
             />
           </div>
-          <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-            {(
-              [
-                ['assigned', data.assigned_exams?.length ?? 0, 'Biriktirilgan'],
-                ['pro', data.pro_exams?.length ?? 0, 'PRO'],
-                ['practice', data.practice_exams?.length ?? 0, 'RASH Mashq'],
-                ['full_mock', data.full_mock_exams?.length ?? 0, 'To‘liq RASH Sinov'],
-                ['active', data.active_attempts?.length ?? 0, 'Faol urinishlar'],
-                ['pending', data.pending_reviews?.length ?? 0, 'Tekshiruv kutilmoqda'],
-                ['certificates', data.certificates?.length ?? 0, 'Sertifikatlar'],
-              ] as [LibraryTab, number, string][]
-            ).map(([key, count, fallback]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={libraryTab === key}
-                className={`btn sm ${libraryTab === key ? 'primary' : 'secondary'}`}
-                onClick={() => setLibraryTab(key)}
-              >
-                {t(`rash_lib_tab_${key}`, fallback)} ({count})
-              </button>
-            ))}
-          </div>
-
-          {(libraryTab === 'assigned' || libraryTab === 'pro' || libraryTab === 'practice' || libraryTab === 'full_mock') && (() => {
-            const list =
-              libraryTab === 'assigned'
-                ? filterCards(data.assigned_exams)
-                : libraryTab === 'pro'
-                  ? filterCards(data.pro_exams)
-                  : libraryTab === 'practice'
-                    ? filterCards(data.practice_exams)
-                    : filterCards(data.full_mock_exams);
-            return list.length === 0 ? (
-              <p className="muted small">{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
-            ) : (
-              <ul className="uzc-tests">
-                {list.map((exam) => (
-                  <li key={exam.id}>
-                    <Link to={`/tests/${exam.id}`}>{exam.title}</Link>
-                    <span className="muted small">
-                      {exam.mode === 'full' ? t('rash_mode_full', 'To‘liq RASH') : t('rash_mode_practice', 'RASH Mashq')}
-                      {' · '}{exam.questions} {t('questions', 'savol')}
-                      {exam.time_limit_minutes > 0 && ` · ${exam.time_limit_minutes} ${t('minutes_short', 'min')}`}
-                      {exam.attempted && ` · ${t('uzc_attempted', 'taken')}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            );
-          })()}
-
-          {libraryTab === 'active' && (
-            (data.active_attempts?.length ?? 0) === 0 ? (
-              <p className="muted small">{t('rash_no_active_attempts', 'Hozircha davom etayotgan urinishlar yo‘q.')}</p>
-            ) : (
-              <ul className="uzc-tests">
-                {data.active_attempts!.map((attRow) => (
-                  <li key={attRow.attempt_id}>
-                    <Link to={`/take/${attRow.attempt_id}`}><strong>{attRow.title}</strong></Link>
-                    <Link className="btn sm primary" to={`/take/${attRow.attempt_id}`}>
-                      {t('rash_resume_exam', 'Davom ettirish')} →
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-
-          {libraryTab === 'pending' && (
-            (data.pending_reviews?.length ?? 0) === 0 ? (
-              <p className="muted small">{t('rash_no_pending_reviews', 'Tekshirilishini kutayotgan natijalar yo‘q.')}</p>
-            ) : (
-              <ul className="uzc-tests">
-                {data.pending_reviews!.map((pr) => (
-                  <li key={pr.result_id}>
-                    <Link to={`/results/${pr.result_id}`}>{pr.title}</Link>
-                    <span className="muted small">
-                      {pr.state} {pr.objective_raw !== null ? `· ${pr.objective_raw}/49` : ''}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )
-          )}
-
-          {libraryTab === 'certificates' && (
-            (data.certificates?.length ?? 0) === 0 ? (
-              <p className="muted small">{t('rash_certs_empty', 'Hozircha tasdiqlangan GRANDEC mock sertifikatlari mavjud emas.')}</p>
-            ) : (
-              <ul className="uzc-tests">
-                {data.certificates!.map((c) => (
-                  <li key={c.id}>
-                    <div>
-                      <strong>{c.test_title}</strong> · <code>{c.certificate_number}</code> ({c.score ?? '—'} {c.level})
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <Link className="btn sm secondary" to={c.verify_url}>{t('verify', 'Tekshirish')}</Link>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )
+          {combinedExams.length === 0 ? (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <p className="muted small" style={{ margin: 0 }}>{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
+              <Link className="btn sm secondary" to={`/tests?subject=${subject}`}>
+                {t('uzc_open_catalogue', 'Open catalogue')} →
+              </Link>
+            </div>
+          ) : (
+            <ul className="uzc-tests">
+              {combinedExams.map((exam) => (
+                <li key={exam.id}>
+                  <Link to={`/tests/${exam.id}`}>{exam.title}</Link>
+                  <span className="muted small">
+                    {exam.is_assigned ? t('rash_lib_tab_assigned', 'Biriktirilgan') : (exam.mode === 'full' ? t('rash_mode_full', 'To‘liq RASH') : t('rash_mode_practice', 'RASH Mashq'))}
+                    {' · '}{exam.questions} {t('questions', 'savol')}
+                    {exam.time_limit_minutes > 0 && ` · ${exam.time_limit_minutes} ${t('minutes_short', 'min')}`}
+                    {exam.attempted && ` · ${t('uzc_attempted', 'taken')}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
 
-        <section className="uzc-tracks" aria-label={t('uzc_tracks', 'Exam tracks')}>
-          {data.tracks.map((track) => (
-            <article key={track.key} className="card uzc-track">
-              <header>
-                <h2>{subject === 'law' && track.key === 'national_certificate'
-                  ? t('rash2_law_practice') : t(`uzc_track_${track.key}`, track.key)}</h2>
-                <span className="muted small">{t('uzc_n_tests', '{n} tests').replace('{n}', String(track.count))}</span>
-              </header>
-              {track.key === 'national_certificate' && ms && (
-                <p className="small muted">{t('uzc_profile_ms', 'Official layout: {n} tasks, {m} minutes').replace('{n}', String(ms.tasks)).replace('{m}', String(ms.minutes))}</p>
-              )}
-              {track.key === 'attestation' && att && (
-                <p className="small muted">{t('uzc_profile_att', 'Practice approximation: {n} tasks, {m} minutes').replace('{n}', String(att.tasks)).replace('{m}', String(att.minutes))}</p>
-              )}
-              {track.tests.length === 0
-                ? <p className="small muted">{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
-                : <ul className="uzc-tests">
+        {(data.certificates?.length ?? 0) > 0 && (
+          <section className="card" style={{ marginBottom: 16 }}>
+            <h2 style={{ marginTop: 0 }}>{t('rash_lib_tab_certificates', 'Sertifikatlar')}</h2>
+            <ul className="uzc-tests">
+              {data.certificates!.map((c) => (
+                <li key={c.id}>
+                  <div>
+                    <strong>{c.test_title}</strong> · <code>{c.certificate_number}</code> ({c.score ?? '—'} {c.level})
+                  </div>
+                  <Link className="btn sm secondary" to={c.verify_url}>{t('verify', 'Tekshirish')}</Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {nonEmptyTracks.length > 0 && (
+          <section className="uzc-tracks" aria-label={t('uzc_tracks', 'Exam tracks')}>
+            {nonEmptyTracks.map((track) => (
+              <article key={track.key} className="card uzc-track">
+                <header>
+                  <h2>{subject === 'law' && track.key === 'national_certificate'
+                    ? t('rash2_law_practice') : t(`uzc_track_${track.key}`, track.key)}</h2>
+                  <span className="muted small">{t('uzc_n_tests', '{n} tests').replace('{n}', String(track.count))}</span>
+                </header>
+                {track.key === 'national_certificate' && ms && (
+                  <p className="small muted">{t('uzc_profile_ms', 'Official layout: {n} tasks, {m} minutes').replace('{n}', String(ms.tasks)).replace('{m}', String(ms.minutes))}</p>
+                )}
+                {track.key === 'attestation' && att && (
+                  <p className="small muted">{t('uzc_profile_att', 'Practice approximation: {n} tasks, {m} minutes').replace('{n}', String(att.tasks)).replace('{m}', String(att.minutes))}</p>
+                )}
+                <ul className="uzc-tests">
                   {track.tests.map((test) => (
                     <li key={test.id}>
                       <Link to={`/tests/${test.id}`}>{test.title}</Link>
@@ -309,11 +255,12 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
                       </span>
                     </li>
                   ))}
-                </ul>}
-              <Link className="btn sm" to={`/tests?subject=${subject}`}>{t('uzc_open_catalogue', 'Open catalogue')}</Link>
-            </article>
-          ))}
-        </section>
+                </ul>
+                <Link className="btn sm" to={`/tests?subject=${subject}`}>{t('uzc_open_catalogue', 'Open catalogue')}</Link>
+              </article>
+            ))}
+          </section>
+        )}
 
         <div className="uzc-grid">
           <section className="card uzc-section" aria-labelledby="uzc-areas">

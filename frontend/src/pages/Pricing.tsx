@@ -1,10 +1,11 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { FormEvent, DragEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { PaymentsApi } from '../lib/api';
 import { CreditCardIcon, CheckIcon, CopyIcon, ZapIcon } from '../components/icons';
 import CardPaymentModal from '../components/CardPaymentModal';
+import FooterCredit from '../components/FooterCredit';
 import SafeBoldText from '../components/SafeBoldText';
 import { useCardInfo } from '../lib/useCardInfo';
 
@@ -34,9 +35,16 @@ export default function Pricing() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   const handleCopy = (text: string) => {
     const raw = (text).replace(/\s+/g, '');
-    navigator.clipboard.writeText(raw);
+    if (!raw) return;
+    void navigator.clipboard?.writeText(raw).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -426,6 +434,7 @@ export default function Pricing() {
         onClose={() => setPaymentModalOpen(false)}
         onSuccess={() => setPaymentModalOpen(false)}
       />
+      <FooterCredit />
     </div>
   );
 }

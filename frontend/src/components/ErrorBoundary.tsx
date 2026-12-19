@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useLang } from '../i18n/LangContext';
+import FooterCredit from './FooterCredit';
 
 interface Props {
   children: ReactNode;
@@ -98,6 +99,7 @@ function ErrorFallback({
             {t(backKey)}
           </button>
         </div>
+        <FooterCredit compact />
       </div>
     </div>
   );

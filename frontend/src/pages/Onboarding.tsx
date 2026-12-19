@@ -4,6 +4,7 @@ import confetti from 'canvas-confetti';
 import { useAuth } from '../context/AuthContext';
 import { Auth } from '../lib/api';
 import { useLang } from '../i18n/LangContext';
+import FooterCredit from '../components/FooterCredit';
 
 export interface OnboardingProps {
   isModal?: boolean;
@@ -632,6 +633,7 @@ export default function Onboarding({ isModal = false, onClose, onSuccess }: Onbo
             : saveError ? t('retry') : '🎉 Tayyor! LMS Dashboardga o‘tish'}
         </button>
       </footer>
+      {!isModal && <FooterCredit compact />}
     </div>
   );
 }

@@ -23,7 +23,7 @@ export interface PlanLine {
 
 function quota(unlimited: boolean | undefined, limit: number | null | undefined, keys: [string, string, string]): PlanLine | null {
   const [unlimitedKey, countKey, noneKey] = keys;
-  if (unlimited) return { key: unlimitedKey };
+  if (unlimited || (typeof limit === 'number' && limit >= 100)) return { key: unlimitedKey };
   if (typeof limit !== 'number') return null; // not configured: say nothing rather than guess
   if (limit <= 0) return { key: noneKey };
   return { key: countKey, n: limit };

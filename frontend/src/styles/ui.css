@@ -309,6 +309,45 @@ html.dark .fb-card__avatar { color: #0A0E17; }
 .qi-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qi-sent { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 700; color: var(--emerald); }
 
+/* ── Author footer credit (Instagram link) ─────────── */
+.gx-footer-credit {
+  text-align: center;
+  padding: 16px 12px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted, var(--muted, #475569));
+}
+.gx-footer-credit.is-compact { padding: 10px 12px; font-size: 0.78rem; }
+.gx-footer-credit__link {
+  display: inline-block;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: currentColor;
+  border-radius: 6px;
+  padding: 2px 4px;
+  transition: color 0.16s ease, opacity 0.16s ease, background-color 0.16s ease;
+}
+.gx-footer-credit__link:hover {
+  color: var(--accent, var(--brand-primary, #c8922a));
+  text-decoration-thickness: 1.5px;
+}
+.gx-footer-credit__link:focus-visible {
+  outline: 2px solid var(--accent, var(--brand-primary, #c8922a));
+  outline-offset: 2px;
+  color: var(--ink, var(--text-primary, inherit));
+}
+html.dark .gx-footer-credit,
+[data-theme='dark'] .gx-footer-credit {
+  color: var(--text-muted, #94a3b8);
+}
+html.dark .gx-footer-credit__link:hover,
+[data-theme='dark'] .gx-footer-credit__link:hover {
+  color: var(--accent, #fbbf24);
+}
+
 /* ── Plan badge (header chip, sidebar card) ─────────── */
 .plan-chip { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .plan-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card-2); color: var(--muted); font-size: 12px; font-weight: 600; }

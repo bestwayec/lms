@@ -340,6 +340,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
     days_until_expiration = serializers.SerializerMethodField()
     is_expiring_soon = serializers.SerializerMethodField()
     primary_group_id = serializers.SerializerMethodField()
+    enrolled_subjects = serializers.SerializerMethodField()
 
     def get_primary_group_id(self, obj) -> int | None:
         try:
@@ -347,6 +348,18 @@ class UserProfileSerializer(serializers.ModelSerializer):
             return grp.id if grp else None
         except Exception:
             return None
+
+    def get_enrolled_subjects(self, obj) -> list[str]:
+        try:
+            return sorted(
+                {
+                    s
+                    for s in obj.student_groups.filter(status="active").values_list("subject", flat=True)
+                    if s
+                }
+            )
+        except Exception:
+            return []
 
     class Meta:
         model = User
@@ -394,6 +407,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "days_until_expiration",
             "is_expiring_soon",
             "primary_group_id",
+            "enrolled_subjects",
         ]
         read_only_fields = fields  # Hammasi read-only
 

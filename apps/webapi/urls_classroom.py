@@ -35,6 +35,7 @@ urlpatterns = [
     path("groups/<int:group_id>/safe-delete/", views_classroom.teacher_delete_group_view, name="group-safe-delete-alias"),
     path("teacher/groups/<int:group_id>/transfer/", views_classroom.teacher_transfer_group_view, name="teacher-group-transfer"),
     path("teacher/groups/<int:group_id>/remove-student/", views_classroom.teacher_remove_student_view, name="teacher-group-remove-student"),
+    path("teacher/groups/<int:group_id>/students/<int:student_id>/subscription/", views_classroom.teacher_group_student_subscription_view, name="teacher-group-student-subscription"),
 
     # -- Leaderboards: Group vs Platform --------------------------
     path("groups/<int:group_id>/leaderboard/", views_classroom.classroom_group_leaderboard_view, name="group-leaderboard"),

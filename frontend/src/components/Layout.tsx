@@ -8,7 +8,7 @@ import {
   type StreakInfoResponse,
 } from '../lib/api';
 import PlanBadge from './PlanBadge';
-import { useSubject } from '../lib/useSubject';
+import { resolveStudentAllowedSubjects, useSubject } from '../lib/useSubject';
 import { formatDisplayName, initialsOf } from '../lib/displayName';
 import {
   getAvailableWorkspaces,
@@ -19,6 +19,7 @@ import {
 } from '../lib/routeTitle';
 import BottomNav from './BottomNav';
 import Navbar from './Navbar';
+import FooterCredit from './FooterCredit';
 import MobileNavDrawer from './MobileNavDrawer';
 import MobileProfileDrawer from './MobileProfileDrawer';
 import SubjectSwitcher from './SubjectSwitcher';
@@ -74,7 +75,6 @@ const PAGE_TITLES: [string, string][] = [
   ['/panel/billing', 'bl_title'],
   ['/panel/feedback', 'fbi_title'],
   ['/panel/groups', 'groups'],
-  ['/panel/rash', 'rash_admin_title'],
   ['/panel', 'tb_admin_panel'],
   ['/enterprise', 'enterprise_title'],
   ['/dashboard', 'tb_title_home'],
@@ -96,8 +96,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/my-subscription', 'pay_current_sub'],
   ['/certificates', 'certificates'],
   ['/games', 'games'],
-  ['/teacher/rash-builder', 'rash_builder_open'],
-  ['/teacher/rash', 'rash_workspace_open'],
+  ['/teacher/rash-builder', 'rash_builder_simple_title'],
   ['/teacher/studio', 'studio_title'],
   ['/teacher/ai-converter', 'nav_converter'],
   ['/teacher/essays', 'teacher_queue'],
@@ -173,7 +172,11 @@ export default function Layout() {
   const pageTitle = titleKey ? t(titleKey) : 'GRANDEC';
 
   const isAdmin = isPlatformAdmin(user);
-  const showSubjectSwitcher = shouldShowSubjectSwitcher(workspace, pathname);
+  const { locked: studentTrackLocked, allowedSubjects: studentAllowedSubjects } =
+    resolveStudentAllowedSubjects(user, activeSubject);
+  const showSubjectSwitcher =
+    shouldShowSubjectSwitcher(workspace, pathname) &&
+    !(workspace === 'student' && studentTrackLocked && studentAllowedSubjects.length <= 1);
 
   useEffect(() => {
     if (!user || isAdmin) return;
@@ -269,9 +272,6 @@ export default function Layout() {
               <NavLink to="/panel/tests" className={linkClass} onClick={close} title={t('all_tests_control', 'Barcha Testlar')}>
                 <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('all_tests_control', 'Barcha Testlar')}</span>
               </NavLink>
-              <NavLink to="/panel/rash" className={linkClass} onClick={close} title={t('rash_admin_title', 'RASH Reliz va Kalibratsiya')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('rash_admin_nav', 'RASH 1.0 Nazorat')}</span>
-              </NavLink>
               <NavLink to="/panel/topics" className={linkClass} onClick={close} title={t('essay_topics', 'Esse Mavzulari')}>
                 <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('essay_topics', 'Esse Mavzulari')}</span>
               </NavLink>
@@ -310,11 +310,8 @@ export default function Layout() {
               <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Ustoz Studiyasi')}>
                 <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Ustoz Studiyasi')}</span>
               </NavLink>
-              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title={t('nav_rash_quick_builder', 'RASH / Tezkor Test')}>
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_rash_quick_builder', 'RASH / Tezkor Test')}</span>
-              </NavLink>
-              <NavLink to="/teacher/rash" className={linkClass} onClick={close} title={t('rash_workspace_open', 'RASH Kabineti')}>
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('rash_workspace_nav', 'RASH Kabineti')}</span>
+              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title="RASH Test Yaratish">
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">RASH Test</span>
               </NavLink>
               <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('teacher_queue', 'Esse Tekshiruvi')}>
                 <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('teacher_queue', 'Esse Tekshiruvi')}</span>
@@ -418,6 +415,7 @@ export default function Layout() {
         )}
         <main id="main-content" className="content" tabIndex={-1}>
           <Outlet />
+          <FooterCredit />
         </main>
       </div>
 

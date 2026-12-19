@@ -2266,9 +2266,9 @@ class SubmitAttemptService:
             )
         from apps.tests.score_converter import raw_to_ielts_band, raw_to_cefr_multilevel
 
-        # -- Rasch 1PL continuous evaluation (English excluded) ------------
+        # -- Rasch 1PL continuous evaluation (English excluded unless enable_rash toggled)
         from apps.tests.rasch_engine import RaschEngine
-        if english_assessment:
+        if english_assessment and not getattr(test, "enable_rash", False):
             rasch_score, max_rasch_score, rasch_grade, rasch_explanation = Decimal("0.00"), Decimal("0.00"), "", ""
             rasch_mode = ""
         else:
