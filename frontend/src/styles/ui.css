@@ -312,40 +312,54 @@ html.dark .fb-card__avatar { color: #0A0E17; }
 /* ── Author footer credit (Instagram link) ─────────── */
 .gx-footer-credit {
   text-align: center;
-  padding: 16px 12px;
-  font-size: 0.82rem;
+  padding: 18px 16px max(18px, env(safe-area-inset-bottom, 0px));
+  font-size: 0.8125rem;
   line-height: 1.45;
-  color: var(--text-muted, var(--muted, #475569));
+  color: var(--text-muted, var(--muted, #526071));
+  letter-spacing: -0.005em;
 }
-.gx-footer-credit.is-compact { padding: 10px 12px; font-size: 0.78rem; }
+.gx-footer-credit.is-compact {
+  padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px));
+  font-size: 0.78rem;
+}
 .gx-footer-credit__link {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: inherit;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  text-decoration-color: currentColor;
-  border-radius: 6px;
-  padding: 2px 4px;
-  transition: color 0.16s ease, opacity 0.16s ease, background-color 0.16s ease;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  transition: color 160ms ease, opacity 160ms ease, background-color 160ms ease;
 }
 .gx-footer-credit__link:hover {
-  color: var(--accent, var(--brand-primary, #c8922a));
+  color: var(--brand-primary, var(--accent));
+  text-decoration-color: currentColor;
   text-decoration-thickness: 1.5px;
+  background-color: var(--brand-tint, transparent);
 }
 .gx-footer-credit__link:focus-visible {
-  outline: 2px solid var(--accent, var(--brand-primary, #c8922a));
+  outline: 2px solid var(--brand-primary, var(--accent));
   outline-offset: 2px;
-  color: var(--ink, var(--text-primary, inherit));
+  color: var(--text-primary, var(--ink, inherit));
+}
+@media (max-width: 767.98px) {
+  .gx-footer-credit__link {
+    min-height: var(--tap);
+    padding: 8px 12px;
+  }
 }
 html.dark .gx-footer-credit,
 [data-theme='dark'] .gx-footer-credit {
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted, #9aa7b8);
 }
 html.dark .gx-footer-credit__link:hover,
 [data-theme='dark'] .gx-footer-credit__link:hover {
-  color: var(--accent, #fbbf24);
+  color: var(--brand-primary, #22c55e);
 }
 
 /* ── Plan badge (header chip, sidebar card) ─────────── */
@@ -643,8 +657,8 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
   filter: saturate(0.4);
 }
 .g-btn:disabled { background: var(--disabled-bg); color: var(--disabled-text); border-color: var(--border-subtle); }
-.g-btn--primary { background: var(--brand-gold-gradient); border-color: transparent; color: #0F172A; }
-.g-btn--primary:hover:not(:disabled) { filter: brightness(1.04); background: var(--brand-gold-gradient); }
+.g-btn--primary { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--brand-primary-text); }
+.g-btn--primary:hover:not(:disabled) { background: var(--brand-primary-hover); border-color: var(--brand-primary-hover); filter: none; }
 .g-btn--secondary { background: var(--bg-elevated); border-color: var(--border-subtle); color: var(--text-primary); }
 .g-btn--danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
 .g-btn--ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
@@ -655,6 +669,10 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
 .g-btn--block { width: 100%; }
 @media (max-width: 767.98px) {
   .g-btn--sm { min-height: 44px; }
+  .g-icon-btn { min-width: 44px; min-height: 44px; }
+  .g-tab { min-height: 44px; }
+  .g-choice { min-height: 44px; }
+  .ui-seg button { min-height: 44px; }
 }
 
 .g-field { display: grid; gap: 6px; min-width: 0; }
@@ -749,6 +767,7 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
   cursor: pointer;
 }
 .g-icon-btn:hover { background: var(--row-hover); border-color: var(--border-subtle); }
+.g-icon-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
 
 .g-modal-backdrop {
   position: fixed;
@@ -937,7 +956,7 @@ html.dark .lp-foot-link--accent { color: var(--accent); }
   gap: 12px;
   margin-top: 16px;
 }
-.g-pagination__meta { font-size: 0.82rem; color: var(--text-muted); }
+.g-pagination__meta { font-size: 0.82rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .g-pagination__actions { display: flex; gap: 8px; }
 
 /* ── Smart Test Create responsive editor/preview split ── */

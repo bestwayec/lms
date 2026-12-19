@@ -822,7 +822,7 @@ export default function Groups() {
 
                 {/* Detail — Tabs for Members, History, Attendance and Analytics */}
                 {open && !isEditing && (
-                  <div style={{ marginTop: 14, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 12 }}>
+                  <div style={{ marginTop: 14, borderTop: '1px solid var(--st-border-subtle)', paddingTop: 12 }}>
                     <div className="group-workspace__tabs st-chip-row">
                       <button
                         type="button"
@@ -888,9 +888,9 @@ export default function Groups() {
                           <div style={{ display: 'grid', gap: 12 }}>
                             {/* Summary stats */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
-                              <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '8px 10px', borderRadius: '6px' }}>
+                              <div style={{ background: 'var(--bg-elevated)', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
                                 <span className="muted small">Testlar:</span>
-                                <strong style={{ display: 'block', fontSize: '1.05rem' }}>{analytics.summary.total_tests_taken}</strong>
+                                <strong className="tabular-nums" style={{ display: 'block', fontSize: '1.05rem' }}>{analytics.summary.total_tests_taken}</strong>
                               </div>
                               <div style={{ background: 'var(--bg-elevated)', padding: '8px 10px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
                                 <span className="muted small">Esselar:</span>
@@ -1045,11 +1045,11 @@ export default function Groups() {
                                 <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.full_name}</span>{' '}
                                 <span className="muted" style={{ fontSize: '0.8rem' }}>({s.email})</span>
                               </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                 <button
                                   type="button"
                                   className="btn sm ghost"
-                                  style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                                  style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.78rem' }}
                                   onClick={() => void openStudentResults(g.id, s.id)}
                                   title="Guruh testlari natijalarini ko'rish"
                                 >
@@ -1057,8 +1057,8 @@ export default function Groups() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn sm"
-                                  style={{ padding: '2px 8px', fontSize: '0.75rem', borderColor: '#f59e0b', color: 'var(--warning-text)' }}
+                                  className="btn sm secondary"
+                                  style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.78rem', borderColor: 'var(--st-gold-border)', color: 'var(--st-gold)' }}
                                   onClick={() => {
                                     setSubPlan(s.subscription_plan === 'premium' ? 'premium' : s.subscription_plan === 'start' ? 'start' : 'pro');
                                     setSubDays(30);
@@ -1070,8 +1070,8 @@ export default function Groups() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="btn sm ghost"
-                                  style={{ marginLeft: 4, color: 'var(--danger-text)', fontSize: '0.75rem', padding: '2px 8px' }}
+                                  className="btn danger sm"
+                                  style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.78rem' }}
                                   disabled={memberBusy}
                                   onClick={() => removeMember(g.id, s)}
                                   aria-label={`${t('delete')} ${s.full_name}`}
@@ -1172,7 +1172,7 @@ export default function Groups() {
                               </thead>
                               <tbody>
                                 {historyData[g.id].map((h) => (
-                                  <tr key={h.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                                  <tr key={h.id} style={{ borderBottom: '1px solid var(--st-border-subtle)' }}>
                                     <td style={{ padding: '6px 8px' }}>
                                       <span style={{ fontWeight: 600 }}>{h.student_name}</span>
                                       <br />
@@ -1566,12 +1566,12 @@ export default function Groups() {
           subtitle={subModal.student.full_name || subModal.student.email}
           onClose={() => { if (!subBusy) setSubModal(null); }}
           footer={
-            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {subModal.student.has_pro ? (
                 <button
                   type="button"
-                  className="btn sm"
-                  style={{ color: 'var(--danger-text)', borderColor: 'var(--danger-text)' }}
+                  className="btn danger"
+                  style={{ minHeight: 44 }}
                   disabled={subBusy}
                   onClick={async () => {
                     setSubBusy(true);
@@ -1591,13 +1591,14 @@ export default function Groups() {
                   Obunani bekor qilish
                 </button>
               ) : <span />}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn secondary" disabled={subBusy} onClick={() => setSubModal(null)}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn secondary" style={{ minHeight: 44 }} disabled={subBusy} onClick={() => setSubModal(null)}>
                   {t('cancel')}
                 </button>
                 <button
                   type="button"
                   className="btn primary"
+                  style={{ minHeight: 44 }}
                   disabled={subBusy}
                   onClick={async () => {
                     setSubBusy(true);

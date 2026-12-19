@@ -227,7 +227,7 @@ export default function TeacherStudio() {
               />
             </div>
             <select
-              style={{ height: 38, borderRadius: 10, border: '1px solid var(--st-border-strong)', padding: '0 10px', fontSize: '0.9rem' }}
+              style={{ height: 40, borderRadius: 10, border: '1px solid var(--st-border-strong)', background: 'var(--st-bg-surface)', color: 'var(--st-text-primary)', padding: '0 10px', fontSize: '0.9rem' }}
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
               aria-label={t('filter_by_subject', 'Fan bo‘yicha filter')}
@@ -240,7 +240,7 @@ export default function TeacherStudio() {
               ))}
             </select>
             <select
-              style={{ height: 38, borderRadius: 10, border: '1px solid var(--st-border-strong)', padding: '0 10px', fontSize: '0.9rem' }}
+              style={{ height: 40, borderRadius: 10, border: '1px solid var(--st-border-strong)', background: 'var(--st-bg-surface)', color: 'var(--st-text-primary)', padding: '0 10px', fontSize: '0.9rem' }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               aria-label={t('filter_by_category', 'Kategoriya bo‘yicha filter')}
@@ -414,7 +414,7 @@ export default function TeacherStudio() {
                       {caps.canImpactDelete && (
                         <button
                           type="button"
-                          className="btn sm is-danger"
+                          className="btn danger sm"
                           disabled={busyId === test.id}
                           onClick={() => setImpactDeleteTarget({ id: test.id, title: test.title })}
                         >
@@ -424,7 +424,7 @@ export default function TeacherStudio() {
                       {caps.canDirectDelete && (
                         <button
                           type="button"
-                          className="btn sm is-danger"
+                          className="btn danger sm"
                           disabled={busyId === test.id}
                           title={t('delete', 'O‘chirish')}
                           onClick={() => void handleDelete(test.id, test.title)}

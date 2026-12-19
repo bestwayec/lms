@@ -90,7 +90,7 @@ export default function RashResult() {
               }}
             />
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 8 }}>
               <TmaSiteLink
                 to={`/learning?subject=${encodeURIComponent(result.test_subject || result.subject || 'all')}#mistakes`}
                 className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
@@ -107,7 +107,7 @@ export default function RashResult() {
 
             {!result.is_english && result.rash_assessment?.objective_steps?.length === 2 && (
               <div className="tma-card">
-                <p style={{ margin: 0, fontSize: 13.5 }}>
+                <p style={{ margin: 0, fontSize: 13.5, fontVariantNumeric: 'tabular-nums' }}>
                   {t('rash_pcm_objective_steps')}{' '}
                   <strong>{result.rash_assessment.objective_steps.join('/')}</strong>
                 </p>

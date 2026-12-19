@@ -108,9 +108,9 @@ export default function Pricing() {
   const currentPrice = PLAN_PRICES[selectedPlan];
 
   return (
-    <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 16px 60px' }}>
+    <div style={{ maxWidth: 960, margin: '0 auto', padding: '24px 16px calc(48px + env(safe-area-inset-bottom, 0px))' }}>
       <p style={{ marginBottom: 16 }}>
-        <Link to="/plans" className="muted" style={{ textDecoration: 'none' }}>
+        <Link to="/plans" className="muted" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
           ← {t('pay_back_to_plans')}
         </Link>
       </p>
@@ -158,8 +158,8 @@ export default function Pricing() {
             {selectedPlan === 'starter' && <span className="badge" style={{ background: '#38bdf8', color: '#000' }}>{t('sub_plan_selected')}</span>}
           </div>
           <strong style={{ fontSize: 20 }}>STARTER</strong>
-          <p style={{ fontSize: 24, fontWeight: 700, margin: '8px 0 16px', color: 'var(--ink)' }}>
-            7 000 <span style={{ fontSize: 14, color: 'var(--muted)' }}>{t('pricing_per_month')}</span>
+          <p style={{ fontSize: 24, fontWeight: 800, margin: '8px 0 16px', color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+            7 000 <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }}>{t('pricing_per_month')}</span>
           </p>
           <ul className="muted small" style={{ paddingLeft: 18, lineHeight: 1.7, margin: '0 0 16px' }}>
             <li>{t('pricing_starter_tests')}</li>
@@ -171,11 +171,12 @@ export default function Pricing() {
             className="btn sm"
             style={{
               width: '100%',
+              minHeight: 44,
               justifyContent: 'center',
-              fontWeight: 600,
-              background: selectedPlan === 'starter' ? '#38bdf8' : 'rgba(56, 189, 248, 0.1)',
-              color: selectedPlan === 'starter' ? '#000' : '#38bdf8',
-              border: '1px solid rgba(56, 189, 248, 0.4)',
+              fontWeight: 700,
+              background: selectedPlan === 'starter' ? 'var(--telegram-solid)' : 'var(--brand-telegram-bg)',
+              color: selectedPlan === 'starter' ? '#FFFFFF' : 'var(--info-text)',
+              border: '1px solid var(--info-border)',
             }}
             onClick={(e) => {
               e.stopPropagation();
@@ -195,12 +196,14 @@ export default function Pricing() {
             cursor: 'pointer',
             padding: 24,
             borderRadius: 16,
-            border: selectedPlan === 'pro' ? '2px solid #fbbf24' : '1px solid var(--border)',
-            background: selectedPlan === 'pro' ? 'rgba(245, 158, 11, 0.05)' : 'var(--card)',
+            border: selectedPlan === 'pro' ? '2px solid var(--st-gold-bright)' : '1px solid var(--st-gold-border)',
+            borderTop: '3px solid var(--st-gold-bright)',
+            background: selectedPlan === 'pro' ? 'var(--st-gold-soft)' : 'var(--bg-surface)',
+            boxShadow: selectedPlan === 'pro' ? 'var(--card-shadow)' : 'none',
             position: 'relative',
           }}
         >
-          <span style={{ position: 'absolute', top: -10, right: 16, background: '#f59e0b', color: '#000', fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 10 }}>
+          <span style={{ position: 'absolute', top: -11, right: 16, background: 'var(--brand-gold-strong)', color: '#1D241F', fontSize: 11, fontWeight: 800, padding: '2px 10px', borderRadius: 999 }}>
             {t('pricing_recommended')}
           </span>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -208,8 +211,8 @@ export default function Pricing() {
             {selectedPlan === 'pro' && <span className="badge yellow">{t('sub_plan_selected')}</span>}
           </div>
           <strong style={{ fontSize: 20 }}>PRO</strong>
-          <p style={{ fontSize: 24, fontWeight: 700, margin: '8px 0 16px', color: 'var(--ink)' }}>
-            15 000 <span style={{ fontSize: 14, color: 'var(--muted)' }}>{t('pricing_per_month')}</span>
+          <p style={{ fontSize: 24, fontWeight: 800, margin: '8px 0 16px', color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+            15 000 <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }}>{t('pricing_per_month')}</span>
           </p>
           <ul className="muted small" style={{ paddingLeft: 18, lineHeight: 1.7, margin: '0 0 16px' }}>
             <li>{t('pricing_pro_essays')}</li>
@@ -221,11 +224,12 @@ export default function Pricing() {
             className="btn sm"
             style={{
               width: '100%',
+              minHeight: 44,
               justifyContent: 'center',
-              fontWeight: 700,
-              background: selectedPlan === 'pro' ? '#f59e0b' : 'rgba(245, 158, 11, 0.1)',
-              color: selectedPlan === 'pro' ? '#000' : '#fbbf24',
-              border: '1px solid rgba(245, 158, 11, 0.4)',
+              fontWeight: 800,
+              background: selectedPlan === 'pro' ? 'var(--brand-gold-gradient)' : 'var(--warning-bg)',
+              color: selectedPlan === 'pro' ? '#1D241F' : 'var(--warning-text)',
+              border: '1px solid var(--st-gold-border)',
             }}
             onClick={(e) => {
               e.stopPropagation();
@@ -254,8 +258,8 @@ export default function Pricing() {
             {selectedPlan === 'premium' && <span className="badge green">{t('sub_plan_selected')}</span>}
           </div>
           <strong style={{ fontSize: 20 }}>PREMIUM</strong>
-          <p style={{ fontSize: 24, fontWeight: 700, margin: '8px 0 16px', color: 'var(--ink)' }}>
-            27 000 <span style={{ fontSize: 14, color: 'var(--muted)' }}>{t('pricing_per_month')}</span>
+          <p style={{ fontSize: 24, fontWeight: 800, margin: '8px 0 16px', color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+            27 000 <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }}>{t('pricing_per_month')}</span>
           </p>
           <ul className="muted small" style={{ paddingLeft: 18, lineHeight: 1.7, margin: '0 0 16px' }}>
             <li>{t('pricing_unlimited_essays')}</li>
@@ -267,11 +271,12 @@ export default function Pricing() {
             className="btn sm"
             style={{
               width: '100%',
+              minHeight: 44,
               justifyContent: 'center',
-              fontWeight: 600,
-              background: selectedPlan === 'premium' ? '#10b981' : 'rgba(16, 185, 129, 0.1)',
-              color: selectedPlan === 'premium' ? '#000' : '#34d399',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
+              fontWeight: 700,
+              background: selectedPlan === 'premium' ? 'var(--brand-primary)' : 'var(--brand-tint)',
+              color: selectedPlan === 'premium' ? 'var(--brand-primary-text)' : 'var(--st-emerald-text)',
+              border: '1px solid var(--st-emerald-border)',
             }}
             onClick={(e) => {
               e.stopPropagation();
@@ -290,11 +295,11 @@ export default function Pricing() {
           <span style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: 1.5, color: '#94a3b8' }}>
             Uzcard / Humo / Click / Payme
           </span>
-          <span style={{ fontSize: 13, color: 'var(--info-text)', fontWeight: 600 }}>GRAND EDUCATION</span>
+          <span style={{ fontSize: 13, color: '#9FCBEA', fontWeight: 700 }}>GRAND EDUCATION</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 24, fontFamily: '"JetBrains Mono", monospace', letterSpacing: 2, fontWeight: 700 }}>
+          <span style={{ fontSize: 'clamp(1.05rem, 4.5vw, 1.45rem)', fontFamily: 'var(--font-mono)', letterSpacing: '0.1em', fontWeight: 700, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
             {cardInfo.card_number}
           </span>
           <button
@@ -302,8 +307,9 @@ export default function Pricing() {
             className="btn sm"
             onClick={() => handleCopy(cardInfo.card_number)}
             style={{
-              background: copied ? '#10b981' : 'rgba(255, 255, 255, 0.1)',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
+              minHeight: 44,
+              background: copied ? '#15803D' : 'rgba(255, 255, 255, 0.12)',
+              border: '1px solid rgba(255, 255, 255, 0.24)',
               color: '#fff',
             }}
           >
@@ -311,14 +317,14 @@ export default function Pricing() {
           </button>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 12, marginBottom: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 12, marginBottom: 16 }}>
           <div>
-            <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_card_holder')}:</span>
+            <span style={{ fontSize: 11, color: '#CBD5E1', display: 'block', textTransform: 'uppercase' }}>{t('sub_card_holder')}:</span>
             <strong>{cardInfo.card_holder}</strong>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}:</span>
-            <strong style={{ color: 'var(--warning-text)', fontSize: 16 }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
+            <span style={{ fontSize: 11, color: '#CBD5E1', display: 'block', textTransform: 'uppercase' }}>{t('sub_transfer_amount')}:</span>
+            <strong style={{ color: '#F2CF91', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{currentPrice.toLocaleString()} {t('sub_per_month').split('/')[0].trim()}</strong>
           </div>
         </div>
 
@@ -360,9 +366,9 @@ export default function Pricing() {
             style={{
               padding: '14px 18px',
               borderRadius: 10,
-              background: isBanned ? 'rgba(239, 68, 68, 0.2)' : 'rgba(245, 158, 11, 0.15)',
-              border: isBanned ? '2px solid #ef4444' : '1px solid rgba(245, 158, 11, 0.4)',
-              color: isBanned ? '#f87171' : '#fbbf24',
+              background: isBanned ? 'var(--danger-bg)' : 'var(--warning-bg)',
+              border: isBanned ? '2px solid var(--danger-border)' : '1px solid var(--warning-border)',
+              color: isBanned ? 'var(--danger-text)' : 'var(--warning-text)',
               marginBottom: 16,
               fontSize: 14,
             }}

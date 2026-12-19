@@ -249,13 +249,18 @@ html.dark .dsh-skeleton {
 .dsh-empty-row p { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Public catalogue shares the app's surfaces and works without an account. */
-.public-plans { max-width: 1120px; margin: 0 auto; padding: 32px 16px; color: var(--ink); }
-.public-plans header { margin-bottom: 32px; }
-.public-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px; }
-.public-plan-grid .card { min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
-.public-plan-grid ul { padding-inline-start: 20px; flex: 1; line-height: 1.7; }
-.public-plan-price { font-size: 1.5rem; font-weight: 800; }
-.onb-root button:focus-visible, .public-plans a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.public-plans { max-width: 1120px; margin: 0 auto; padding: clamp(24px, 4vw, 40px) 16px calc(32px + env(safe-area-inset-bottom, 0px)); color: var(--text-primary, var(--ink)); }
+.public-plans header { display: grid; gap: 10px; justify-items: start; margin-bottom: 28px; }
+.public-plans header h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.5rem); letter-spacing: -0.03em; }
+.public-plans header p { margin: 0; max-width: 56ch; }
+.public-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.public-plan-grid .card { min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-lg); background: var(--bg-surface); transition: border-color 160ms ease, box-shadow 160ms ease; }
+.public-plan-grid .card.is-pro { border-color: var(--st-gold-border); border-top: 3px solid var(--st-gold-bright); box-shadow: 0 0 0 1px var(--st-gold-border), var(--card-shadow); }
+.public-plan-grid .card h2 { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 1.15rem; }
+.public-plan-grid ul { padding-inline-start: 18px; margin: 0; flex: 1; line-height: 1.65; color: var(--text-secondary); }
+.public-plan-price { margin: 0; font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.public-plan-grid .btn { min-height: 44px; justify-content: center; }
+.onb-root button:focus-visible, .public-plans a:focus-visible, .public-plans button:focus-visible { outline: 2px solid var(--brand-primary, var(--accent)); outline-offset: 2px; }
 .onb-root button:disabled { cursor: wait; opacity: .65; }
 @media (prefers-reduced-motion: reduce) {
   .onb-root *, .dsh * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

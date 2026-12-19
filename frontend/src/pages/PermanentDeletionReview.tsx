@@ -156,7 +156,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
             </button>
           )}
           {review?.eligible && (
-            <button className="btn danger" type="submit" form={formId} disabled={busy || !ready}>
+            <button className="btn danger" style={{ minHeight: 44 }} type="submit" form={formId} disabled={busy || !ready}>
               {busy ? t('pt_processing') : t('pt_delete_permanently')}
             </button>
           )}
@@ -191,7 +191,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
             </div>
           )}
 
-          <dl className="pt-preview">
+          <dl className="pt-preview tabular-nums">
             {resource === 'test' ? (
               <>
                 <dt>{t('pt_col_questions')}</dt><dd>{review.impact.questions_count}</dd>

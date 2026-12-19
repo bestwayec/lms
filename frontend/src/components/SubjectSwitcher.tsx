@@ -153,8 +153,8 @@ export default function SubjectSwitcher({
           aria-label={t('subject_label', 'Fan tanlash')}
           className={`subject-switcher-scroll ${
             isSeg
-              ? 'subject-seg flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-3 bg-slate-100/90 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-              : 'subject-switcher-container overflow-x-auto no-scrollbar bg-slate-100/90 border border-slate-200 text-slate-700 dark:bg-slate-900/80 dark:border-slate-800 dark:text-slate-300'
+              ? 'subject-seg flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-3'
+              : 'subject-switcher-container overflow-x-auto no-scrollbar'
           } scroll-smooth transition-all duration-200 ${className}`}
           style={{
             display: 'flex',
@@ -183,8 +183,8 @@ export default function SubjectSwitcher({
                 onClick={() => handleSelect(s.id)}
                 className={`subject-pill-btn transition-all duration-200 ${
                   isActive
-                    ? 'is-active shadow-sm text-slate-900 dark:text-white'
-                    : 'bg-white/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                    ? 'is-active shadow-sm'
+                    : ''
                 }`}
                 style={{
                   whiteSpace: 'nowrap',

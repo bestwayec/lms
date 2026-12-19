@@ -378,8 +378,8 @@ export default function TeacherDashboard() {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  background: 'var(--bg-surface, rgba(15, 23, 42, 0.6))',
-                  border: '1px solid var(--border-subtle, rgba(255, 255, 255, 0.08))',
+                  background: 'var(--st-bg-surface)',
+                  border: '1px solid var(--st-border-subtle)',
                   borderRadius: 14,
                   padding: '12px 18px',
                   flexWrap: 'wrap',
@@ -402,8 +402,10 @@ export default function TeacherDashboard() {
                     disabled={reviewingId === req.id}
                     onClick={() => void handleReviewJoin(req.id, true)}
                     style={{
+                      minHeight: 40,
                       background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
                       borderColor: '#10B981',
+                      color: '#FFFFFF',
                       fontWeight: 800,
                       padding: '6px 16px',
                       borderRadius: 10,
@@ -413,13 +415,11 @@ export default function TeacherDashboard() {
                   </button>
                   <button
                     type="button"
-                    className="btn sm"
+                    className="btn danger sm"
                     disabled={reviewingId === req.id}
                     onClick={() => void handleReviewJoin(req.id, false)}
                     style={{
-                      background: 'rgba(239, 68, 68, 0.15)',
-                      color: 'var(--danger-text)',
-                      borderColor: 'rgba(239, 68, 68, 0.3)',
+                      minHeight: 40,
                       fontWeight: 800,
                       padding: '6px 14px',
                       borderRadius: 10,
@@ -1403,9 +1403,9 @@ export default function TeacherDashboard() {
                             fontSize: 11,
                             padding: '2px 8px',
                             borderRadius: 6,
-                            background: 'rgba(255, 255, 255, 0.06)',
-                            color: 'var(--ink-soft)',
-                            border: '1px solid var(--border)',
+                            background: 'var(--st-bg-elevated)',
+                            color: 'var(--st-text-secondary)',
+                            border: '1px solid var(--st-border-subtle)',
                           }}
                         >
                           {s.full_name.split(' ')[0]}

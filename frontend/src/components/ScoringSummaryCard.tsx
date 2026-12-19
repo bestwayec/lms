@@ -120,22 +120,22 @@ function RaschHighlightBlock({
         }}
       >
         {rasch.level && (
-          <div style={{ padding: 12, borderRadius: 14, background: 'var(--st-emerald-soft)', border: '1px solid var(--st-emerald-border)' }}>
-            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase' }}>
+          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--st-emerald-soft)', border: '1px solid var(--st-emerald-border)' }}>
+            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               RASH Daraja
             </span>
-            <strong className="st-font-mono" style={{ fontSize: compact ? 20 : 24, color: 'var(--st-emerald)' }}>
+            <strong className="st-font-mono tabular-nums" style={{ fontSize: compact ? 22 : 28, lineHeight: 1.15, color: 'var(--st-emerald-text)' }}>
               {rasch.level}
             </strong>
           </div>
         )}
 
         {rasch.scaledScore !== null && (
-          <div style={{ padding: 12, borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
-            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase' }}>
+          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
+            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               {t('rash_metric_scaled')}
             </span>
-            <strong className="st-font-mono" style={{ fontSize: compact ? 16 : 20, color: 'var(--st-emerald)' }}>
+            <strong className="st-font-mono tabular-nums" style={{ fontSize: compact ? 18 : 22, lineHeight: 1.2, color: 'var(--st-emerald-text)' }}>
               {rasch.scaledScore.toFixed(1)}
               {rasch.maxScaledScore ? ` / ${rasch.maxScaledScore}` : ''}
             </strong>
@@ -143,11 +143,11 @@ function RaschHighlightBlock({
         )}
 
         {(pres.rawMaxScore !== null || accuracyPct !== null) && (
-          <div style={{ padding: 12, borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
-            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase' }}>
+          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
+            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               To‘g‘ri javoblar
             </span>
-            <strong className="st-font-mono" style={{ fontSize: compact ? 16 : 20, color: 'var(--st-text-primary)' }}>
+            <strong className="st-font-mono tabular-nums" style={{ fontSize: compact ? 16 : 20, lineHeight: 1.2, color: 'var(--st-text-primary)' }}>
               {data.correct_answers !== undefined && data.total_questions !== undefined
                 ? `${data.correct_answers}/${data.total_questions}`
                 : `${pres.rawScore ?? 0}/${pres.rawMaxScore ?? 0}`}
@@ -157,16 +157,38 @@ function RaschHighlightBlock({
         )}
 
         {rasch.theta !== null && (
-          <div style={{ padding: 12, borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
-            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase' }}>
+          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
+            <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               {t('rash_metric_theta')}
             </span>
-            <strong className="st-font-mono" style={{ fontSize: compact ? 16 : 20, color: 'var(--st-text-primary)' }}>
+            <strong className="st-font-mono tabular-nums" style={{ fontSize: compact ? 16 : 20, lineHeight: 1.2, color: 'var(--st-text-primary)' }}>
               {rasch.theta >= 0 ? `+${rasch.theta.toFixed(2)}` : rasch.theta.toFixed(2)}
             </strong>
           </div>
         )}
       </div>
+
+      {accuracyPct !== null && (
+        <div style={{ display: 'grid', gap: 5 }} aria-label={`${accuracyPct}%`}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+            <span style={{ color: 'var(--st-text-muted)', fontWeight: 600 }}>Aniqlik</span>
+            <strong className="st-font-mono tabular-nums" style={{ color: 'var(--st-text-primary)' }}>
+              {Math.max(0, Math.min(100, accuracyPct))}%
+            </strong>
+          </div>
+          <div style={{ height: 7, borderRadius: 999, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)', overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${Math.max(0, Math.min(100, accuracyPct))}%`,
+                height: '100%',
+                borderRadius: 999,
+                background: accuracyPct >= 75 ? 'var(--st-emerald)' : accuracyPct >= 50 ? 'var(--st-streak)' : 'var(--st-danger)',
+                transition: 'width 260ms var(--ease-ui)',
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {!compact && (breakdown.hasLevels || breakdown.missedCount > 0) && (
         <div

@@ -277,27 +277,14 @@ export default function PanelBranches() {
               O‘quv Markazlari va Filiallar (Kursxonalar)
             </h1>
           </div>
-          <p style={{ margin: '6px 0 0', color: 'var(--text-secondary, #64748B)', fontSize: 14 }}>
+          <p style={{ margin: '6px 0 0', color: 'var(--st-text-secondary)', fontSize: 14 }}>
             Viloyat va tuman filiallarini, ustozlar kvotasini hamda guruhlar tarmog‘ini markazlashgan holda boshqaring.
           </p>
         </div>
 
         <button
           onClick={openCreateModal}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '12px 22px',
-            borderRadius: 12,
-            background: 'var(--brand-primary)',
-            color: '#fff',
-            fontWeight: 600,
-            fontSize: 14,
-            border: 'none',
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(200,146,42,0.3)',
-          }}
+          className="st-btn-3d st-btn-3d--emerald"
         >
           <Plus size={18} />
           Yangi Filial Qo‘shish
@@ -308,17 +295,16 @@ export default function PanelBranches() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
           gap: 16,
           marginBottom: 28,
         }}
       >
         <div
+          className="st-card"
           style={{
-            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
-            border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -328,9 +314,10 @@ export default function PanelBranches() {
             style={{
               width: 44,
               height: 44,
+              flexShrink: 0,
               borderRadius: 12,
-              background: 'rgba(59, 130, 246, 0.15)',
-              color: 'var(--info-text)',
+              background: 'var(--st-indigo-soft)',
+              color: 'var(--st-indigo)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -339,19 +326,18 @@ export default function PanelBranches() {
             <Building2 size={22} />
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary, #94A3B8)' }}>Faol Filiallar</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary, #F8FAFC)' }}>
+            <div style={{ fontSize: 13, color: 'var(--st-text-secondary)' }}>Faol Filiallar</div>
+            <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, color: 'var(--st-text-primary)' }}>
               {branches.length} ta
             </div>
           </div>
         </div>
 
         <div
+          className="st-card"
           style={{
-            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
-            border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -361,9 +347,10 @@ export default function PanelBranches() {
             style={{
               width: 44,
               height: 44,
+              flexShrink: 0,
               borderRadius: 12,
-              background: 'rgba(16, 185, 129, 0.15)',
-              color: 'var(--success-text)',
+              background: 'var(--st-emerald-soft)',
+              color: 'var(--st-emerald-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -372,19 +359,18 @@ export default function PanelBranches() {
             <GraduationCap size={22} />
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary, #94A3B8)' }}>Biriktirilgan Ustozlar</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary, #F8FAFC)' }}>
+            <div style={{ fontSize: 13, color: 'var(--st-text-secondary)' }}>Biriktirilgan Ustozlar</div>
+            <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, color: 'var(--st-text-primary)' }}>
               {totalTeachers} nafar
             </div>
           </div>
         </div>
 
         <div
+          className="st-card"
           style={{
-            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
-            border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -394,9 +380,10 @@ export default function PanelBranches() {
             style={{
               width: 44,
               height: 44,
+              flexShrink: 0,
               borderRadius: 12,
-              background: 'rgba(245, 158, 11, 0.15)',
-              color: 'var(--warning-text)',
+              background: 'var(--st-gold-soft)',
+              color: 'var(--st-gold)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -405,19 +392,18 @@ export default function PanelBranches() {
             <BookOpen size={22} />
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary, #94A3B8)' }}>Ochilgan Guruhlar</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary, #F8FAFC)' }}>
+            <div style={{ fontSize: 13, color: 'var(--st-text-secondary)' }}>Ochilgan Guruhlar</div>
+            <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, color: 'var(--st-text-primary)' }}>
               {totalGroups} ta
             </div>
           </div>
         </div>
 
         <div
+          className="st-card"
           style={{
-            background: 'var(--card-bg)',
             borderRadius: 16,
             padding: '18px 20px',
-            border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -427,9 +413,10 @@ export default function PanelBranches() {
             style={{
               width: 44,
               height: 44,
+              flexShrink: 0,
               borderRadius: 12,
-              background: 'rgba(139, 92, 246, 0.15)',
-              color: '#8B5CF6',
+              background: 'var(--st-violet-soft)',
+              color: 'var(--st-violet)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -438,8 +425,8 @@ export default function PanelBranches() {
             <Users size={22} />
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary, #94A3B8)' }}>Jami O‘quvchilar</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary, #F8FAFC)' }}>
+            <div style={{ fontSize: 13, color: 'var(--st-text-secondary)' }}>Jami O‘quvchilar</div>
+            <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, color: 'var(--st-text-primary)' }}>
               {totalStudents} nafar
             </div>
           </div>
@@ -448,18 +435,17 @@ export default function PanelBranches() {
 
       {/* Search Bar */}
       <div
+        className="st-card"
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          background: 'var(--card-bg)',
           borderRadius: 14,
           padding: '10px 16px',
-          border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
           marginBottom: 20,
         }}
       >
-        <Search size={18} color="var(--text-secondary, #94A3B8)" />
+        <Search size={18} color="var(--st-text-muted)" />
         <input
           type="text"
           placeholder="Filial nomi, kodi (masalan SAM-01) yoki viloyat bo‘yicha qidirish..."
@@ -467,10 +453,11 @@ export default function PanelBranches() {
           onChange={(e) => setSearch(e.target.value)}
           style={{
             flex: 1,
+            minWidth: 0,
             background: 'transparent',
             border: 'none',
             outline: 'none',
-            color: 'var(--text-primary, #F8FAFC)',
+            color: 'var(--st-text-primary)',
             fontSize: 14,
           }}
         />
@@ -498,9 +485,10 @@ export default function PanelBranches() {
                   gap: 10,
                   padding: '8px 12px',
                   borderRadius: 12,
-                  background: 'var(--card-bg)',
-                  border: '1px solid var(--border-color, rgba(255,255,255,0.1))',
+                  background: 'var(--st-bg-surface)',
+                  border: '1px solid var(--st-border-subtle)',
                   fontSize: 13,
+                  flexWrap: 'wrap',
                 }}
               >
                 <strong>{c.name}</strong>
@@ -531,12 +519,12 @@ export default function PanelBranches() {
           style={{
             textAlign: 'center',
             padding: '60px 20px',
-            background: 'var(--card-bg)',
+            background: 'var(--st-bg-surface)',
             borderRadius: 18,
-            border: '1px dashed var(--border-color, rgba(255,255,255,0.15))',
+            border: '1px dashed var(--st-border-strong)',
           }}
         >
-          <Building2 size={48} color="#64748B" style={{ marginBottom: 12 }} />
+          <Building2 size={48} color="var(--st-text-muted)" style={{ marginBottom: 12 }} />
           <h3 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 8px' }}>Filial topilmadi</h3>
           <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px' }}>
             Hozircha hech qanday filial kiritilmagan yoki qidiruvga mos kelmadi.
@@ -557,28 +545,26 @@ export default function PanelBranches() {
           </button>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
-            gap: 20,
-          }}
-        >
-          {filteredBranches.map((b) => (
-            <div
-              key={b.id}
-              style={{
-                background: 'var(--card-bg)',
-                borderRadius: 18,
-                padding: '22px',
-                border: '1px solid var(--border-color, rgba(255,255,255,0.08))',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: 16,
-                boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-              }}
-            >
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
+              gap: 20,
+            }}
+          >
+            {filteredBranches.map((b) => (
+              <div
+                key={b.id}
+                className="st-card"
+                style={{
+                  borderRadius: 18,
+                  padding: '22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 16,
+                }}
+              >
               <div>
                 {/* Card Top */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
@@ -607,24 +593,16 @@ export default function PanelBranches() {
                         <span className="badge rose" style={{ fontSize: 11 }}>Faol emas</span>
                       )}
                     </div>
-                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0, color: 'var(--text-primary, #F8FAFC)' }}>
+                    <h3 style={{ fontSize: 17, fontWeight: 700, margin: 0, color: 'var(--st-text-primary)' }}>
                       {b.name}
                     </h3>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <button
                       type="button"
+                      className="btn secondary sm"
                       onClick={() => openEditModal(b)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: 8,
-                        background: 'rgba(255,255,255,0.06)',
-                        border: '1px solid rgba(255,255,255,0.1)',
-                        color: 'var(--text-primary, #F8FAFC)',
-                        fontSize: 12,
-                        cursor: 'pointer',
-                      }}
                     >
                       Tahrirlash
                     </button>
@@ -672,10 +650,11 @@ export default function PanelBranches() {
                         style={{
                           padding: '3px 8px',
                           borderRadius: 6,
-                          background: 'rgba(255,255,255,0.05)',
+                          background: 'var(--st-bg-elevated)',
+                          border: '1px solid var(--st-border-subtle)',
                           fontSize: 11,
                           fontWeight: 500,
-                          color: 'var(--text-secondary)',
+                          color: 'var(--st-text-secondary)',
                         }}
                       >
                         {match ? match.label : sub}
@@ -687,11 +666,12 @@ export default function PanelBranches() {
 
               {/* Bottom Metrics */}
               <div
+                className="tabular-nums"
                 style={{
                   paddingTop: 14,
-                  borderTop: '1px solid rgba(255,255,255,0.08)',
+                  borderTop: '1px solid var(--st-border-subtle)',
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(70px, 1fr))',
                   gap: 8,
                   textAlign: 'center',
                 }}

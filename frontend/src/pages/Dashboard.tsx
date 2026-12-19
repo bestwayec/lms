@@ -889,7 +889,7 @@ export default function Dashboard() {
               onClick={(e) => {
                 if (openTelegramUrl('https://t.me/uz_essaygrader_bot/app')) e.preventDefault();
               }}
-              className="bento-btn bento-btn-indigo text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
+              className="bento-btn bento-btn-indigo text-xs font-bold px-3.5 min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center no-underline"
             >
               📱 Mini App
             </a>
@@ -901,7 +901,7 @@ export default function Dashboard() {
                 const url = user?.id ? `https://t.me/uz_essaygrader_bot?start=link_${user.id}` : 'https://t.me/uz_essaygrader_bot';
                 if (openTelegramUrl(url)) e.preventDefault();
               }}
-              className="bento-btn bento-btn-gold text-xs font-bold px-3.5 h-9 inline-flex items-center justify-center no-underline"
+              className="bento-btn bento-btn-gold text-xs font-bold px-3.5 min-h-[40px] sm:min-h-[36px] inline-flex items-center justify-center no-underline"
             >
               ✈️ {user?.telegram_chat_id ? 'Telegram Bot' : 'Botga ulanish'}
             </a>

@@ -307,6 +307,7 @@ export default function ImpactPreviewDeleteModal({
               type="submit"
               form="rc-impact-delete"
               className="btn danger"
+              style={{ minHeight: 44 }}
               disabled={!canSubmit}
             >
               {busy ? t('pt_processing') : t('pt_delete_permanently')}
@@ -455,7 +456,7 @@ export default function ImpactPreviewDeleteModal({
           )}
 
           {breakdown && (
-            <div className="st-impact-grid" aria-label={t('panel_impact_breakdown')}>
+            <div className="st-impact-grid tabular-nums" aria-label={t('panel_impact_breakdown')}>
               <div className="st-impact-tile is-danger">
                 <span className="st-impact-tile__label">{t('panel_impact_removed')}</span>
                 <span className="st-impact-tile__value">{breakdown.removedCount}</span>
@@ -485,7 +486,7 @@ export default function ImpactPreviewDeleteModal({
                   <span className="rc-dep__name">
                     {d.links ? t('rc_model_links') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}
                   </span>
-                  <b>{d.count}</b>
+                  <b className="tabular-nums">{d.count}</b>
                   {d.samples.length > 0 && (
                     <span className="rc-dep__samples muted small">
                       {d.samples.map((s) => s.label).join(', ')}
@@ -497,7 +498,7 @@ export default function ImpactPreviewDeleteModal({
                 <li className="rc-dep is-detached" key={effect}>
                   <span className="rc-dep__cat">{t('next10_effect')}</span>
                   <span className="rc-dep__name">{t(`next10_effect_${effect}`, effect.replaceAll('_', ' '))}</span>
-                  <b>{count}</b>
+                  <b className="tabular-nums">{count}</b>
                 </li>
               ))}
               {plan.blockers

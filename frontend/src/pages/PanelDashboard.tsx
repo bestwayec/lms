@@ -198,7 +198,9 @@ export default function PanelDashboard() {
         </div>
       </div>
 
-      <h2>{t('panel_quick_actions')}</h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
+          <h2 style={{ margin: 0 }}>{t('panel_quick_actions')}</h2>
+        </div>
       <div className="gx-operation-links">
         <Link className="card stat admin-action" to="/panel/tests/new">
           <span className="stat-label"><FileTextIcon size={15} className="ico" /> {t('panel_action_new_test')}</span>
@@ -425,7 +427,7 @@ export default function PanelDashboard() {
                           </button>
                         </td>
                         <td>
-                          <span style={{ fontWeight: 700 }}>{g.student_count}</span>
+                          <span className="tabular-nums" style={{ fontWeight: 700 }}>{g.student_count}</span>
                         </td>
                         <td>
                           {att ? (
@@ -440,7 +442,7 @@ export default function PanelDashboard() {
                                   }}
                                 />
                               </div>
-                              <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{att.attendance_rate}%</span>
+                              <span className="tabular-nums" style={{ fontWeight: 800, fontSize: '0.85rem' }}>{att.attendance_rate}%</span>
                             </div>
                           ) : (
                             <span className="muted small">—</span>

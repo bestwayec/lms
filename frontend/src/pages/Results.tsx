@@ -216,7 +216,7 @@ export default function Results() {
         </div>
 
         {detailLoading && (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--st-text-muted)' }}>
+          <div className="st-card" style={{ padding: 40, textAlign: 'center', color: 'var(--st-text-muted)' }}>
             {t('result_loading')}
           </div>
         )}

@@ -190,9 +190,12 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
             />
           </div>
           {combinedExams.length === 0 ? (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <p className="muted small" style={{ margin: 0 }}>{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
-              <Link className="btn sm secondary" to={`/tests?subject=${subject}`}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '18px 16px', borderRadius: 12, background: 'var(--st-bg-elevated)', border: '1px solid var(--st-border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span aria-hidden="true" style={{ fontSize: 22 }}>📚</span>
+                <p className="muted small" style={{ margin: 0 }}>{t('uzc_track_empty', 'No published tests in this track yet.')}</p>
+              </div>
+              <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to={`/tests?subject=${subject}`}>
                 {t('uzc_open_catalogue', 'Open catalogue')} →
               </Link>
             </div>
@@ -298,7 +301,7 @@ export default function UzbekCenter({ subject = 'uzbek' }: { subject?: Exclude<S
 
           <section className="card uzc-section" aria-labelledby="uzc-revision">
             <h2 id="uzc-revision">{t('uzc_revision', 'Smart Revision')}</h2>
-            <dl className="pt-preview">
+            <dl className="pt-preview tabular-nums">
               <dt>{t('lp_review_due', 'Due for review')}</dt><dd>{data.learning.review_due}</dd>
               <dt>{t('uzc_saved_questions', 'Saved and missed questions')}</dt><dd>{data.bookmarks}</dd>
               <dt>{t('lp_avg_30d', '30-day average')}</dt><dd>{data.learning.progress.average_30d !== null ? `${data.learning.progress.average_30d}%` : '—'}</dd>

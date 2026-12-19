@@ -136,7 +136,8 @@ export default function Register() {
               justifyContent: 'center',
               gap: 10,
               width: '100%',
-              background: 'linear-gradient(135deg, #229ED9 0%, #0284c7 100%)',
+              minHeight: 48,
+              background: 'var(--telegram-solid)',
               border: 'none',
               color: '#ffffff',
               fontWeight: 800,
@@ -144,7 +145,7 @@ export default function Register() {
               padding: '13px 18px',
               borderRadius: 12,
               textDecoration: 'none',
-              boxShadow: '0 4px 16px rgba(34, 158, 217, 0.35)',
+              boxShadow: 'var(--shadow-sm)',
             }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -168,9 +169,10 @@ export default function Register() {
                 justifyContent: 'center',
                 gap: 10,
                 width: '100%',
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                color: '#f8fafc',
+                minHeight: 44,
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-strong)',
+                color: 'var(--text-primary)',
                 fontWeight: 700,
                 cursor: googleBusy ? 'wait' : 'pointer',
                 opacity: googleBusy ? 0.7 : 1,
@@ -189,8 +191,8 @@ export default function Register() {
         </div>
 
         <div style={{ position: 'relative', textAlign: 'center', margin: '14px 0' }}>
-          <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'rgba(148, 163, 184, 0.12)' }} />
-          <span style={{ position: 'relative', background: 'var(--card)', padding: '0 10px', fontSize: 12, color: 'var(--muted)' }}>
+          <div style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, background: 'var(--border-subtle)' }} />
+          <span style={{ position: 'relative', background: 'var(--bg-surface)', padding: '0 10px', fontSize: 12, color: 'var(--text-muted)' }}>
             yoki email orqali
           </span>
         </div>
@@ -237,7 +239,7 @@ export default function Register() {
             <label htmlFor="reg-pw2">{t('password_confirm')}</label>
           </div>
           {error && <p className="error">{error}</p>}
-          <button className="btn primary btn-glow" disabled={busy}>
+          <button className="btn primary btn-glow" disabled={busy} style={{ minHeight: 48, width: '100%' }}>
             {busy ? '…' : t('register')}
           </button>
         </form>

@@ -1,7 +1,7 @@
 .join-page {
   width: min(100%, 42rem);
   margin-inline: auto;
-  padding: clamp(1.25rem, 5vw, 3rem) 1rem 2rem;
+  padding: clamp(1.25rem, 5vw, 3rem) 1rem calc(2rem + env(safe-area-inset-bottom, 0px));
   color: var(--text-primary);
 }
 .join-page__header { margin-bottom: 1.5rem; }
@@ -41,7 +41,8 @@
   align-items: center;
   gap: .4rem;
 }
-.join-page__rankings { margin-top: 1rem; }
+.join-page__rankings { margin-top: 1rem; min-height: 44px; font-weight: 600; }
+.join-page .btn.sm { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 @media (max-width: 420px) {
   .join-page__form { grid-template-columns: minmax(0, 1fr); }
 }
