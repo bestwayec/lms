@@ -467,6 +467,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "notifications.send_parent_weekly_digest",
         "schedule": crontab(minute=0, hour=18, day_of_week=0),  # Sunday 18:00
     },
+    # Stage 3A Kursxona: Sunday 19:00 weekly top-5 leaderboard per active group
+    "stage3a-weekly-group-leaderboard": {
+        "task": "notifications.stage3a_send_weekly_group_leaderboard",
+        "schedule": crontab(minute=0, hour=19, day_of_week=0),  # Sunday 19:00
+    },
     # Tuition Billing reminders: daily 09:30 alert for due date & 2-days before
     "tuition-due-alerts-daily": {
         "task": "notifications.send_tuition_due_alerts",

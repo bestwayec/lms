@@ -568,6 +568,13 @@ def save_converted_test(
                 position=c_idx,
             )
 
+    if not save_as_draft and assigned_group is not None:
+        from django.db import transaction
+        from apps.notifications.tasks_stage3a import _safe_enqueue, notify_test_published_assigned_task
+
+        tid, gid = test.pk, assigned_group.pk
+        transaction.on_commit(lambda: _safe_enqueue(notify_test_published_assigned_task, tid, gid))
+
     return {
         "success": True,
         "test_id": test.id,
