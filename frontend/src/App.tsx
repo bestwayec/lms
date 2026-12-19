@@ -103,6 +103,8 @@ const TeacherStudioEditor = lazyPage(() => import('./pages/TeacherStudioEditor')
 const TeacherStudioResults = lazyPage(() => import('./pages/TeacherStudioResults'));
 const PanelBranches = lazyPage(() => import('./pages/PanelBranches'));
 const PanelResources = lazyPage(() => import('./pages/PanelResources'));
+const PanelSubscriptions = lazyPage(() => import('./pages/PanelSubscriptions'));
+const PanelResults = lazyPage(() => import('./pages/PanelResults'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
 const RashBuilderPage = lazyPage(() => import('./pages/RashBuilderPage'));
 const StudentGroupDetail = lazyPage(() => import('./pages/StudentGroupDetail'));
@@ -404,6 +406,8 @@ function AnimatedRoutes() {
               <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />
               <Route path="/panel/tuition" element={<PanelTuition />} />
               <Route path="/panel/billing" element={<PanelBilling />} />
+              <Route path="/panel/subscriptions" element={<PanelSubscriptions />} />
+              <Route path="/panel/results" element={<PanelResults />} />
               <Route path="/panel/users" element={<PanelUsers />} />
             </Route>
           </Route>

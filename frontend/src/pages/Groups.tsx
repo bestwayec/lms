@@ -48,6 +48,7 @@ export default function Groups() {
   const [ok, setOk] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
+  const [showCreateForm, setShowCreateForm] = useState(false);
 
   // White-Label B2B Branding Modal State
   const [brandingOpen, setBrandingOpen] = useState(false);
@@ -559,10 +560,26 @@ export default function Groups() {
         </div>
       )}
 
-      {/* Primary Group Create + Optional Join Code Form */}
-      {!managedGroupId && <div style={{ display: 'grid', gridTemplateColumns: showJoinForm ? 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' : '1fr', gap: 16 }}>
-        <form onSubmit={create} className="card form" style={{ maxWidth: '100%', margin: 0 }}>
-          <h2>{t('gf_new_short')}</h2>
+      {/* Primary Group Create + Optional Join Code Form (toggled cleanly above the fold) */}
+      {!managedGroupId && (
+        <div style={{ marginBottom: 14 }}>
+          {!showCreateForm && (
+            <button
+              type="button"
+              className="btn primary"
+              style={{ minHeight: 44 }}
+              onClick={() => setShowCreateForm(true)}
+            >
+              + {t('gf_new_short')}
+            </button>
+          )}
+          {showCreateForm && (
+            <div style={{ display: 'grid', gridTemplateColumns: showJoinForm ? 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' : '1fr', gap: 16 }}>
+              <form onSubmit={create} className="card form" style={{ maxWidth: '100%', margin: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <h2 style={{ margin: 0 }}>{t('gf_new_short')}</h2>
+                  <button type="button" className="btn secondary sm" onClick={() => setShowCreateForm(false)}>{t('pt_cancel')}</button>
+                </div>
           <div className="row">
             <label>
               {t('gf_name_label')}
@@ -613,9 +630,12 @@ export default function Groups() {
             <button type="submit" className="btn primary sm" disabled={joinBusy || !joinCode.trim()} style={{ alignSelf: 'flex-start' }}>
               {joinBusy ? 'Qo‘shilmoqda…' : '🚀 Guruhga qo‘shilish'}
             </button>
-          </form>
+            </form>
+          )}
+        </div>
         )}
-      </div>}
+      </div>
+      )}
       {!managedGroupId && groups.length > 0 && <div className="group-workspace__filters">
         <input type="search" placeholder={t('group_list_search', 'Search groups')} aria-label={t('group_list_search', 'Search groups')}
           value={groupQuery} onChange={(event) => setGroupQuery(event.target.value)} />

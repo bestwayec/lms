@@ -201,6 +201,16 @@ export default function PanelTests() {
     }
   };
 
+  const publishSingle = async (id: number) => {
+    try {
+      await Panel.setTestStatus(id, 'published');
+      setSuccessMsg(t('s2_publish_now'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
   const restoreSingle = async (id: number) => {
     try {
       await Panel.restoreTest(id);
@@ -540,11 +550,11 @@ export default function PanelTests() {
                   { id: 'results', label: t('pt_results_history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
                   { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
                   x.status === 'archived'
-                    ? { id: 'restore', label: t('panel_restore_test'), onClick: () => void restoreSingle(x.id) }
+                    ? { id: 'restore', label: t('s2_unarchive'), onClick: () => void restoreSingle(x.id) }
                     : { id: 'archive', label: t('panel_archive_test'), onClick: () => void archiveSingle(x.id) },
-                  ...(x.status === 'published'
-                    ? [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]
-                    : []),
+                  ...(x.status !== 'published'
+                    ? [{ id: 'publish', label: t('s2_publish_now'), onClick: () => void publishSingle(x.id) }]
+                    : [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]),
                   ...(!isPlatformAdmin(user) && x.status !== 'archived'
                     ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
                     : []),
@@ -601,6 +611,16 @@ export default function PanelTests() {
                         <Link className="btn sm secondary" to={`/panel/tests/${x.id}/questions`}>
                           {t('pt_questions_btn')}
                         </Link>
+                        {x.status !== 'published' && (
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            style={{ minHeight: 36 }}
+                            onClick={() => void (x.status === 'archived' ? restoreSingle(x.id) : publishSingle(x.id))}
+                          >
+                            {x.status === 'archived' ? t('s2_unarchive') : t('s2_publish_now')}
+                          </button>
+                        )}
                         <Dropdown
                           trigger={
                             <span className="btn sm secondary pt-more" aria-label={`${t('pt_more_actions')}: ${x.title}`}>

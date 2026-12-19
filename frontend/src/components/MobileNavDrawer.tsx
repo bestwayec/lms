@@ -215,6 +215,12 @@ export default function MobileNavDrawer({
                   <NavLink to="/panel/billing" style={linkStyle} onClick={onClose}>
                     <CreditCardIcon size={18} /> <span>{t('bl_title')}</span>
                   </NavLink>
+                  <NavLink to="/panel/subscriptions" style={linkStyle} onClick={onClose}>
+                    <CreditCardIcon size={18} /> <span>{t('nav_panel_subscriptions')}</span>
+                  </NavLink>
+                  <NavLink to="/panel/results" style={linkStyle} onClick={onClose}>
+                    <PenLineIcon size={18} /> <span>{t('nav_panel_results')}</span>
+                  </NavLink>
                   <NavLink to="/panel/resources" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} /> <span>{t('rc_title', 'Resource Center')}</span>
                   </NavLink>
