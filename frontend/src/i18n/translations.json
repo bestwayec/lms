@@ -5518,7 +5518,12 @@
     "rc_res_payment_receipts": "To‘lov cheklari",
     "rc_res_payment_requests": "To‘lov so‘rovlari",
     "rc_res_vouchers": "Vaucherlar",
-    "s2_empty": "Ma‘lumot topilmadi"
+    "s2_empty": "Ma‘lumot topilmadi",
+    "s3b_weak_topics_title": "Eng zaif mavzular",
+    "s3b_practice_mistakes_cta": "Xatolar ustida ishlash",
+    "s3b_no_mistakes": "Tabriklaymiz! Bu testda xato savol topilmadi.",
+    "s3b_starter_uzbek": "Tayyor namunadan boshlash (Ona tili)",
+    "s3b_starter_english": "Tayyor namunadan boshlash (English)"
   },
   "ru": {
     "next10_highlight": "Выделить",
@@ -11039,7 +11044,12 @@
     "rc_res_payment_receipts": "Чеки оплат",
     "rc_res_payment_requests": "Запросы на оплату",
     "rc_res_vouchers": "Ваучеры",
-    "s2_empty": "Данных не найдено"
+    "s2_empty": "Данных не найдено",
+    "s3b_weak_topics_title": "Самые слабые темы",
+    "s3b_practice_mistakes_cta": "Работа над ошибками",
+    "s3b_no_mistakes": "Отлично! В этом тесте ошибок не найдено.",
+    "s3b_starter_uzbek": "Начать с шаблона (Ona tili)",
+    "s3b_starter_english": "Начать с шаблона (English)"
   },
   "en": {
     "next10_highlight": "Highlight",
@@ -16560,6 +16570,11 @@
     "rc_res_payment_receipts": "Payment receipts",
     "rc_res_payment_requests": "Payment requests",
     "rc_res_vouchers": "Vouchers",
-    "s2_empty": "No data found"
+    "s2_empty": "No data found",
+    "s3b_weak_topics_title": "Weakest topics",
+    "s3b_practice_mistakes_cta": "Practice mistakes",
+    "s3b_no_mistakes": "Great job! No missed questions on this test.",
+    "s3b_starter_uzbek": "Start from template (Ona tili)",
+    "s3b_starter_english": "Start from template (English)"
   }
 }

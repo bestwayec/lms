@@ -280,6 +280,16 @@ urlpatterns = [
         name="webapi-tests-mistake-vault-record-review",
     ),
     path(
+        "results/<int:result_id>/weak-topics/",
+        views_mistakes.ResultWeakTopicsView.as_view(),
+        name="webapi-results-weak-topics",
+    ),
+    path(
+        "results/<int:result_id>/practice-mistakes/",
+        views_mistakes.ResultPracticeMistakesView.as_view(),
+        name="webapi-results-practice-mistakes",
+    ),
+    path(
         "rash/teacher/workspace/",
         views_rash_admin.rash_teacher_workspace_view,
         name="rash-teacher-workspace",

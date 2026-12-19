@@ -80,6 +80,99 @@ export const SIMPLE_JSON_TEMPLATE = {
 
 export const SIMPLE_JSON_TEMPLATE_STRING = JSON.stringify(SIMPLE_JSON_TEMPLATE, null, 2);
 
+export const STARTER_UZBEK_RASH_TEMPLATE = {
+  title: 'Ona tili va adabiyot — Milliy sertifikat namunasi',
+  subject: 'uzbek',
+  duration_minutes: 60,
+  enable_rash: true,
+  questions: [
+    {
+      text: 'Qaysi qatorda imlo xatosi mavjud?',
+      options: {
+        A: 'tasavvur',
+        B: 'mas’uliyat',
+        C: 'taasurot',
+        D: 'muvaffaqiyat',
+      },
+      correct: 'C',
+      explanation: 'To‘g‘ri yozilishi: “taassurot”.',
+      points: 1,
+    },
+    {
+      text: '“O‘tkan kunlar” romani muallifi kim?',
+      options: {
+        A: 'Abdulla Qodiriy',
+        B: 'Cho‘lpon',
+        C: 'Oybek',
+        D: 'G‘afur G‘ulom',
+      },
+      correct: 'A',
+      explanation: '“O‘tkan kunlar” — o‘zbek adabiyotidagi ilk roman (A. Qodiriy).',
+      points: 1,
+    },
+    {
+      text: 'Qaysi gapda sifatdosh qatnashgan?',
+      options: {
+        A: 'Kitobni tez o‘qib chiqdim.',
+        B: 'O‘qigan bola ko‘p narsani biladi.',
+        C: 'Dars soat to‘qqizda boshlanadi.',
+        D: 'Ular kutubxonaga borishdi.',
+      },
+      correct: 'B',
+      explanation: '“O‘qigan” so‘zi -gan qo‘shimchali sifatdosh.',
+      points: 1,
+    },
+  ],
+};
+
+export const STARTER_ENGLISH_RASH_TEMPLATE = {
+  title: 'English Multilevel — Practice Sample',
+  subject: 'english',
+  duration_minutes: 45,
+  enable_rash: true,
+  questions: [
+    {
+      text: 'Choose the best option: She ___ in Tashkent since 2021.',
+      options: {
+        A: 'lives',
+        B: 'lived',
+        C: 'has lived',
+        D: 'is living',
+      },
+      correct: 'C',
+      explanation: 'Present Perfect is used with “since” for actions continuing into the present.',
+      points: 1,
+    },
+    {
+      text: 'If I ___ more time, I would learn another language.',
+      options: {
+        A: 'have',
+        B: 'had',
+        C: 'will have',
+        D: 'am having',
+      },
+      correct: 'B',
+      explanation: 'Second conditional structure: If + Past Simple, would + base verb.',
+      points: 1,
+    },
+    {
+      text: 'The synonym of “crucial” is:',
+      options: {
+        A: 'optional',
+        B: 'essential',
+        C: 'ordinary',
+        D: 'unclear',
+      },
+      correct: 'B',
+      explanation: '“Crucial” means extremely important or essential.',
+      points: 1,
+    },
+  ],
+};
+
+export const STARTER_UZBEK_RASH_TEMPLATE_STRING = JSON.stringify(STARTER_UZBEK_RASH_TEMPLATE, null, 2);
+export const STARTER_ENGLISH_RASH_TEMPLATE_STRING = JSON.stringify(STARTER_ENGLISH_RASH_TEMPLATE, null, 2);
+
 const ALLOWED_SUBJECTS = new Set(['uzbek', 'chemistry', 'biology', 'law', 'english']);
 
 export function parseAndValidateSimpleJson(raw: string): SimpleJsonValidationResult {
