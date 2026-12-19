@@ -27,6 +27,8 @@ import { api, type ApiError } from '../lib/api';
 import {
   parseAndValidateSimpleJson,
   SIMPLE_JSON_TEMPLATE_STRING,
+  STARTER_ENGLISH_RASH_TEMPLATE_STRING,
+  STARTER_UZBEK_RASH_TEMPLATE_STRING,
 } from '../lib/simpleJsonImport';
 import {
   newKey,
@@ -383,10 +385,10 @@ export default function SmartTestCreate() {
     }
   };
 
-  const handleLoadJsonSample = () => {
-    setJsonText(SIMPLE_JSON_TEMPLATE_STRING);
+  const handleLoadJsonSample = (templateStr: string = SIMPLE_JSON_TEMPLATE_STRING) => {
+    setJsonText(templateStr);
     setJsonServerError(null);
-    const parsed = parseAndValidateSimpleJson(SIMPLE_JSON_TEMPLATE_STRING);
+    const parsed = parseAndValidateSimpleJson(templateStr);
     syncMetaFromJson(parsed.meta);
   };
 
@@ -970,9 +972,23 @@ export default function SmartTestCreate() {
                 <button
                   type="button"
                   className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm"
-                  onClick={handleLoadJsonSample}
+                  onClick={() => handleLoadJsonSample(SIMPLE_JSON_TEMPLATE_STRING)}
                 >
                   <Sparkles size={14} /> Namuna yuklash
+                </button>
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                  onClick={() => handleLoadJsonSample(STARTER_UZBEK_RASH_TEMPLATE_STRING)}
+                >
+                  <Sparkles size={14} /> {t('s3b_starter_uzbek')}
+                </button>
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                  onClick={() => handleLoadJsonSample(STARTER_ENGLISH_RASH_TEMPLATE_STRING)}
+                >
+                  <Sparkles size={14} /> {t('s3b_starter_english')}
                 </button>
                 <label className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" style={{ cursor: 'pointer' }}>
                   <Upload size={14} /> {jsonFileUploading ? 'Yuklanmoqda...' : '.json fayl yuklash'}
