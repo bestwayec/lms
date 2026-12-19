@@ -554,12 +554,6 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         editor_route="/panel/billing", guard=_plan_guard,
     ),
     ResourceSpec(
-        "subscriptions", "payments.UserSubscription", "user", ("user__email", "plan__name", "payment_reference"),
-        ("user", "plan", "status", "purchase_source", "started_at", "expires_at"),
-        select_related=("user", "plan"), editor_route="/panel/subscriptions",
-        superuser_only=True,
-    ),
-    ResourceSpec(
         "subscription_overrides", "payments.SubscriptionOverride", "user", ("user__email", "reason"),
         ("user", "is_active", "expires_at", "created_at"),
         select_related=("user",), editor_route="/panel/subscriptions",
@@ -584,21 +578,9 @@ REGISTRY: dict[str, ResourceSpec] = {spec.key: spec for spec in (
         superuser_only=True,
     ),
     ResourceSpec(
-        "payment_history", "payments.PaymentHistory", "payment_id", ("payment_id", "user__email", "payment_method"),
-        ("user", "plan", "amount", "currency", "payment_method", "status", "created_at"),
-        select_related=("user", "plan"), editor_route="/panel/subscriptions",
-        superuser_only=True,
-    ),
-    ResourceSpec(
         "vouchers", "payments.PromoVoucher", "code_suffix", ("code_suffix", "batch_id", "plan__name"),
         ("plan", "duration_days", "batch_id", "status", "expires_at", "redeemed_by"),
         select_related=("plan", "redeemed_by"), editor_route="/panel/subscriptions",
-        superuser_only=True,
-    ),
-    ResourceSpec(
-        "entitlement_logs", "payments.EntitlementAuditLog", "action", ("action", "student__email"),
-        ("actor", "student", "action", "created_at"),
-        select_related=("actor", "student"), editor_route="/panel/subscriptions",
         superuser_only=True,
     ),
 )}
