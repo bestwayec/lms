@@ -692,6 +692,12 @@ def test_status_view(request, test_id: int):
         return Response({"detail": "Invalid status."}, status=400)
     test.status = new_status
     test.save()  # keeps is_active in sync (same as HTML view)
+    if new_status == Test.Status.PUBLISHED and test.assigned_group_id:
+        from apps.notifications.tasks_stage3a import _safe_enqueue, notify_test_published_assigned_task
+
+        tid = test.pk
+        gid = test.assigned_group_id
+        transaction.on_commit(lambda: _safe_enqueue(notify_test_published_assigned_task, tid, gid))
     return Response(TestAdminSerializer(test).data)
 
 
