@@ -338,7 +338,11 @@ export function computeServerRemainingSeconds(payload: {
   remaining_seconds?: number | null;
   deadline?: string | null;
   server_time?: string | null;
+  time_limit_minutes?: number | null;
 }): number | null {
+  if (payload.time_limit_minutes === 0 && !payload.deadline) {
+    return null;
+  }
   if (typeof payload.remaining_seconds === 'number' && Number.isFinite(payload.remaining_seconds)) {
     return Math.max(0, Math.floor(payload.remaining_seconds));
   }

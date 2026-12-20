@@ -550,9 +550,9 @@ class RetryMistakesView(APIView):
         topic_filter = str(request.data.get("topic") or "").strip().lower()
         bookmarked_only = bool(request.data.get("bookmarked_only", False))
         raw_qids = request.data.get("question_ids")
-        allowed_qids = {int(x) for x in raw_qids if isinstance(x, int)} if isinstance(raw_qids, list) else None
+        allowed_qids = {x for x in raw_qids if type(x) is int} if isinstance(raw_qids, list) else None
         raw_test_id = request.data.get("test_id")
-        test_id_filter = int(raw_test_id) if isinstance(raw_test_id, int) else None
+        test_id_filter = raw_test_id if type(raw_test_id) is int else None
 
         released_attempts = TestAttempt.objects.filter(
             student=student,
@@ -673,3 +673,139 @@ class RetryMistakesView(APIView):
             media_state={"mistake_notebook_retry": True, "source_question_ids": [q.pk for q, _ in selected]},
         )
         return _practice_response(revision_attempt, weak_topics, status.HTTP_201_CREATED)
+
+
+def _compute_result_weak_topics(result) -> tuple[list[dict[str, Any]], list[Any]]:
+    """Aggregate weak topics/sections and return (top_3_weak_topics, missed_questions)."""
+    attempt = result.attempt
+    if attempt is None:
+        return [], []
+    subject = assessment_subject(result.test)
+    answers_by_qid = {
+        a.question_id: a
+        for a in StudentAnswer.objects.filter(attempt=attempt).select_related("question")
+    }
+    stats: dict[str, dict[str, int]] = {}
+    missed_questions: list[Any] = []
+    questions = (
+        result.test.questions.select_related("section")
+        .prefetch_related("choices")
+        .order_by("position", "pk")
+    )
+    for q in questions:
+        topic_name = _topic(q, subject) or "Umumiy"
+        bucket = stats.setdefault(topic_name, {"total": 0, "correct": 0, "missed": 0})
+        bucket["total"] += 1
+        ans = answers_by_qid.get(q.pk)
+        if ans is not None and ans.is_correct:
+            bucket["correct"] += 1
+        else:
+            bucket["missed"] += 1
+            missed_questions.append(q)
+
+    weak_rows: list[dict[str, Any]] = []
+    for topic_name, counts in stats.items():
+        if counts["missed"] <= 0:
+            continue
+        total = counts["total"]
+        acc = round((counts["correct"] / total) * 100.0, 1) if total > 0 else 0.0
+        weak_rows.append(
+            {
+                "topic": topic_name,
+                "total": total,
+                "correct": counts["correct"],
+                "missed": counts["missed"],
+                "accuracy_pct": acc,
+            }
+        )
+    weak_rows.sort(key=lambda row: (row["accuracy_pct"], -row["missed"], row["topic"]))
+    return weak_rows[:3], missed_questions
+
+
+class ResultWeakTopicsView(APIView):
+    """GET /api/v1/results/<result_id>/weak-topics/ — top 3 weakest topics for a student's own result."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request: Request, result_id: int) -> Response:
+        from apps.results.models import Result
+
+        result = (
+            Result.objects.select_related("student", "test", "attempt")
+            .filter(pk=result_id)
+            .first()
+        )
+        if result is None:
+            return Response({"detail": "Result not found."}, status=status.HTTP_404_NOT_FOUND)
+        if result.student_id != request.user.pk and not getattr(request.user, "is_superuser", False):
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        weak_topics, missed = _compute_result_weak_topics(result)
+        return Response(
+            {
+                "result_id": result.pk,
+                "weak_topics": weak_topics,
+                "missed_count": len(missed),
+                "has_mistakes": len(missed) > 0,
+            }
+        )
+
+
+class ResultPracticeMistakesView(APIView):
+    """POST /api/v1/results/<result_id>/practice-mistakes/ — student-scoped 1-click mistakes practice payload."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request: Request, result_id: int) -> Response:
+        from apps.results.models import Result
+
+        result = (
+            Result.objects.select_related("student", "test", "attempt")
+            .filter(pk=result_id)
+            .first()
+        )
+        if result is None:
+            return Response({"detail": "Result not found."}, status=status.HTTP_404_NOT_FOUND)
+        if result.student_id != request.user.pk and not getattr(request.user, "is_superuser", False):
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        weak_topics, missed = _compute_result_weak_topics(result)
+        if not missed:
+            return Response(
+                {
+                    "has_mistakes": False,
+                    "result_id": result.pk,
+                    "message": "Tabriklaymiz! Bu testda xato yoki tashlab ketilgan savol yo‘q.",
+                    "weak_topics": [],
+                    "questions": [],
+                }
+            )
+
+        subject = assessment_subject(result.test)
+        payload_questions = []
+        for q in missed:
+            choices = [
+                {"id": c.pk, "text": c.text, "is_correct": bool(c.is_correct)}
+                for c in q.choices.all()
+            ]
+            payload_questions.append(
+                {
+                    "id": q.pk,
+                    "text": q.text,
+                    "question_type": q.question_type,
+                    "explanation": q.explanation or "",
+                    "topic": _topic(q, subject) or "Umumiy",
+                    "choices": choices,
+                }
+            )
+
+        return Response(
+            {
+                "has_mistakes": True,
+                "result_id": result.pk,
+                "test_title": result.test.title,
+                "total_mistakes": len(payload_questions),
+                "weak_topics": weak_topics,
+                "questions": payload_questions,
+            }
+        )

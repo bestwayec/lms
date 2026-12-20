@@ -6,6 +6,7 @@ import TestAddictiveResults, {
   type SubjectAnalysisData,
 } from '../components/TestAddictiveResults';
 import ScoringSummaryCard from '../components/ScoringSummaryCard';
+import WeakTopicsPracticeCard from '../components/WeakTopicsPracticeCard';
 import CefrResultSummary, { type CefrSummary } from './tests/CefrResultSummary';
 import QuestionReview from '../components/QuestionReview';
 import QuestionIssueButton from '../components/QuestionIssueButton';
@@ -463,6 +464,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
     return (
       <div className="cefr-result-detail" style={{ display: 'grid', gap: 16 }}>
         <ScoringSummaryCard data={detail} />
+
+      <WeakTopicsPracticeCard resultId={detail.id} />
         {pending && (
           <div className="st-card" style={{ borderColor: 'var(--st-streak-border)', textAlign: 'center' }}>
             <h3 style={{ margin: '0 0 6px' }}>{t('take_pending_title')}</h3>
@@ -484,6 +487,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <ScoringSummaryCard data={detail} />
+
+      <WeakTopicsPracticeCard resultId={detail.id} />
 
       {pending && (
         <div className="st-card" style={{ borderColor: 'var(--st-streak-border)', textAlign: 'center' }}>
