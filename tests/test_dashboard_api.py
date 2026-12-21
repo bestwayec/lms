@@ -250,7 +250,7 @@ def test_dashboard_exposes_rash_best_and_mistake_notebook_counters(db):
     now = timezone.now()
     ReviewCard.objects.create(student=student, question=q1, subject="chemistry", due_at=now - timedelta(hours=1))
     ReviewCard.objects.create(student=student, question=q2, subject="chemistry", due_at=now + timedelta(days=2))
-    resolved = ReviewCard.objects.create(student=student, question=q3, subject="chemistry", due_at=now - timedelta(days=1), is_resolved=True)
+    ReviewCard.objects.create(student=student, question=q3, subject="chemistry", due_at=now - timedelta(days=1), is_resolved=True)
 
     api = client(student)
     chem = api.get(URL, {"subject": "chemistry"}).json()

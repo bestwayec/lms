@@ -79,34 +79,27 @@ def ensure_unicode_fonts() -> tuple[str, str]:
         return _FONT_REGULAR, _FONT_BOLD
     _UNICODE_FONTS_READY = True
     try:
-        from pathlib import Path
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
 
-        candidates = [
-            (
-                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-                Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-            ),
-            (
-                Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
-                Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
-            ),
-        ]
-        for reg_path, bold_path in candidates:
-            if reg_path.exists() and bold_path.exists():
-                pdfmetrics.registerFont(TTFont("GrandecSans", str(reg_path)))
-                pdfmetrics.registerFont(TTFont("GrandecSans-Bold", str(bold_path)))
-                pdfmetrics.registerFontFamily(
-                    "GrandecSans",
-                    normal="GrandecSans",
-                    bold="GrandecSans-Bold",
-                    italic="GrandecSans",
-                    boldItalic="GrandecSans-Bold",
-                )
-                _FONT_REGULAR = "GrandecSans"
-                _FONT_BOLD = "GrandecSans-Bold"
-                break
+        # Same search order as printable exams (system fonts-dejavu-core, bundled
+        # static/fonts/dejavu, Windows/macOS fonts, optional GRANDEC_FONT_DIR override).
+        from apps.tests.print_service import _font_path
+
+        reg_path = _font_path("DejaVuSans")
+        bold_path = _font_path("DejaVuSans-Bold")
+        if reg_path is not None and bold_path is not None:
+            pdfmetrics.registerFont(TTFont("GrandecSans", str(reg_path)))
+            pdfmetrics.registerFont(TTFont("GrandecSans-Bold", str(bold_path)))
+            pdfmetrics.registerFontFamily(
+                "GrandecSans",
+                normal="GrandecSans",
+                bold="GrandecSans-Bold",
+                italic="GrandecSans",
+                boldItalic="GrandecSans-Bold",
+            )
+            _FONT_REGULAR = "GrandecSans"
+            _FONT_BOLD = "GrandecSans-Bold"
     except Exception:
         _FONT_REGULAR = "Helvetica"
         _FONT_BOLD = "Helvetica-Bold"

@@ -355,6 +355,14 @@ export default function TakeTest() {
   const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const saveTail = useRef<Promise<void>>(Promise.resolve());
   const acknowledgedAnswers = useRef<Answers>({});
+  // Wall-clock deadline for the countdown: every server-provided remaining value re-anchors it and
+  // the tick recomputes from Date.now(), so throttled background tabs cannot slow the exam clock.
+  const deadlineRef = useRef<number | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const applyRemaining = useCallback((seconds: number | null) => {
+    deadlineRef.current = seconds === null ? null : Date.now() + Math.max(0, seconds) * 1000;
+    setRemaining(seconds);
+  }, []);
 
   // Track which questions the candidate has actually opened (for 4-state palette).
   useEffect(() => {
@@ -447,7 +455,7 @@ export default function TakeTest() {
           }
         }
         const serverRem = computeServerRemainingSeconds(a);
-        setRemaining(serverRem !== null ? serverRem : a.remaining_seconds);
+        applyRemaining(serverRem !== null ? serverRem : a.remaining_seconds ?? null);
         if (typeof a.violation_count === 'number') {
           setViolationCount(a.violation_count);
         }
@@ -533,12 +541,12 @@ export default function TakeTest() {
     const cached = await getCachedExamData<AttemptDetail>(attemptId);
     if (cached) {
       setAttempt(cached);
-      setRemaining(cached.remaining_seconds);
+      applyRemaining(cached.remaining_seconds ?? null);
       setLoadError(null);
       return;
     }
     setLoadError(lastErr instanceof Error ? lastErr.message : t('err_retry_js'));
-  }, [attemptId, t]);
+  }, [attemptId, t, applyRemaining]);
 
   useEffect(() => {
     load();
@@ -580,12 +588,39 @@ export default function TakeTest() {
   );
 
   // Countdown — backend auto-timeouts on expiry (AttemptDetailView +
-  // SaveAnswerService), so at zero we auto-submit once.
+  // SaveAnswerService), so at zero we auto-submit once. Recomputing from the
+  // absolute deadline keeps the clock accurate even when the tab is throttled.
+  const hasCountdown = remaining !== null;
   useEffect(() => {
-    if (remaining === null || remaining <= 0) return;
-    const id = setInterval(() => setRemaining((r) => (r !== null ? r - 1 : r)), 1000);
-    return () => clearInterval(id);
-  }, [remaining]);
+    if (!hasCountdown) return;
+    const tick = () => {
+      const deadline = deadlineRef.current;
+      if (deadline === null) return;
+      const next = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemaining((prev) => (prev === next ? prev : next));
+    };
+    const id = setInterval(tick, 500);
+    const onVisible = () => {
+      if (!document.hidden) tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', tick);
+    };
+  }, [hasCountdown]);
+
+  // The finish-confirmation card renders inline below the exam; bring it into view when opened
+  // from the bottom bar so "Finish" never looks like a no-op on mobile.
+  useEffect(() => {
+    if (!confirmOpen) return;
+    const raf = requestAnimationFrame(() => {
+      confirmDialogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [confirmOpen]);
 
   const doSubmit = useCallback(
     async (auto = false) => {
@@ -762,7 +797,7 @@ export default function TakeTest() {
             });
             const serverRem = computeServerRemainingSeconds(res || {});
             if (serverRem !== null) {
-              setRemaining(serverRem);
+              applyRemaining(serverRem);
             }
             return; // Success!
           } catch (e) {
@@ -787,7 +822,7 @@ export default function TakeTest() {
       saveTail.current = request;
       await request;
     },
-    [answers, attempt, attemptId, t, handleReliabilityFailure],
+    [answers, attempt, attemptId, t, handleReliabilityFailure, applyRemaining],
   );
 
   const saveDebounced = useCallback(
@@ -998,7 +1033,7 @@ export default function TakeTest() {
         if (!active) return;
         const serverRem = computeServerRemainingSeconds(hb);
         if (serverRem !== null) {
-          setRemaining(serverRem);
+          applyRemaining(serverRem);
         }
         if (Array.isArray(hb.confirmed_question_ids) || typeof hb.attempt_last_revision === 'number') {
           setSyncTracker((prev) =>
@@ -1031,7 +1066,7 @@ export default function TakeTest() {
       clearInterval(timerId);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, [inProgress, takeoverModalOpen, expiredNotice, attemptId, handleReliabilityFailure]);
+  }, [inProgress, takeoverModalOpen, expiredNotice, attemptId, handleReliabilityFailure, applyRemaining]);
 
   const handleTakeoverSession = async () => {
     setTakeoverBusy(true);
@@ -1044,7 +1079,7 @@ export default function TakeTest() {
         /* ignore */
       }
       const serverRem = computeServerRemainingSeconds(res);
-      if (serverRem !== null) setRemaining(serverRem);
+      if (serverRem !== null) applyRemaining(serverRem);
       setSyncTracker((prev) =>
         reconcileServerAck(
           { ...prev, state: prev.pendingIds.length ? 'pending' : 'confirmed' },
@@ -2416,23 +2451,7 @@ export default function TakeTest() {
             {t('take_answered_stat') || 'ta belgilandi'} ·{' '}
             <span style={{ color: 'var(--danger-text)', fontWeight: 700 }}>{unanswered}</span>{' '}
             {t('take_left_stat') || 'ta qoldi'}
-            {submitSummary.pendingCount > 0 && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: 'rgba(245, 158, 11, 0.12)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                color: 'var(--warning-text)',
-                marginBottom: 14,
-                fontSize: '0.88rem',
-              }}
-            >
-              ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
-            </div>
-          )}
-
-          {flaggedCount > 0 && (
+            {flaggedCount > 0 && (
               <>
                 {' '}·{' '}
                 <span style={{ color: 'var(--warning-text)', fontWeight: 700 }}>🚩 {flaggedCount}</span>{' '}
@@ -2441,6 +2460,22 @@ export default function TakeTest() {
             )}
           </span>
         </div>
+        {submitSummary.pendingCount > 0 && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: 'var(--warning-text)',
+              marginBottom: 10,
+              fontSize: '0.88rem',
+            }}
+          >
+            ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
+          </div>
+        )}
         <div className="q-palette-grid">
           {attempt.questions.map((q, i) => {
             const a = answers[q.id];
@@ -2571,6 +2606,7 @@ export default function TakeTest() {
 
       {confirmOpen && !result && (
         <div
+          ref={confirmDialogRef}
           className="card"
           role="dialog"
           aria-modal="true"
@@ -3149,23 +3185,7 @@ export default function TakeTest() {
             <span style={{ color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
               Palitra ☰
             </span>
-            {submitSummary.pendingCount > 0 && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: 'rgba(245, 158, 11, 0.12)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                color: 'var(--warning-text)',
-                marginBottom: 14,
-                fontSize: '0.88rem',
-              }}
-            >
-              ⏳ {t('cbt_pending_submit_warn')} ({submitSummary.pendingCount})
-            </div>
-          )}
-
-          {flaggedCount > 0 && (
+            {flaggedCount > 0 && (
               <span
                 style={{
                   background: 'rgba(245, 158, 11, 0.25)',
