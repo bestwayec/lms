@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import ClassroomQrModal from '../components/ClassroomQrModal';
 import TeacherHomeworkWizard from '../components/TeacherHomeworkWizard';
+import TeacherTestWizard from '../components/teacher/TeacherTestWizard';
 import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
 import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
 import AssignDialog from '../components/studio/AssignDialog';
@@ -89,14 +90,15 @@ export default function TeacherDashboard() {
     });
   };
 
-  // Quick Mock Creator state
-  const [mockTitle, setMockTitle] = useState('');
-  const [mockKeys, setMockKeys] = useState('');
-  const [mockTime, setMockTime] = useState(60);
-  const [mockBusy, setMockBusy] = useState(false);
+  // One "+ Yangi test" entry → wizard with 3 modes (Tez JSON/Oddiy test, RASH Mock, AI Konverter).
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardGroupId, setWizardGroupId] = useState<number | null>(null);
+  const openWizard = (groupId?: number) => {
+    setWizardGroupId(groupId ?? null);
+    setWizardOpen(true);
+  };
+  // Latest quick mock created inside the wizard (drives the live QR / leaderboard buttons).
   const [mockCreated, setMockCreated] = useState<MockTestCreateResponse | null>(null);
-  const [mockErr, setMockErr] = useState<string | null>(null);
-  const [copiedMock, setCopiedMock] = useState(false);
 
   // Quick Mock Leaderboard View
   const [activeMockId, setActiveMockId] = useState<number | null>(null);
@@ -114,28 +116,6 @@ export default function TeacherDashboard() {
     subtitle?: string;
   } | null>(null);
 
-  const createQuickMock = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mockKeys.trim()) return;
-    setMockBusy(true);
-    setMockErr(null);
-    setMockCreated(null);
-    try {
-      const res = await MockTests.create({
-        title: mockTitle.trim() || undefined,
-        keys: mockKeys.trim(),
-        time_limit: mockTime,
-      });
-      setMockCreated(res);
-      setMockKeys('');
-      setMockTitle('');
-    } catch (e2) {
-      setMockErr(e2 instanceof Error ? e2.message : 'Mock test yaratishda xatolik yuz berdi.');
-    } finally {
-      setMockBusy(false);
-    }
-  };
-
   const viewMockLeaderboard = async (testId: number) => {
     setActiveMockId(testId);
     setLeaderboardLoading(true);
@@ -148,12 +128,6 @@ export default function TeacherDashboard() {
     } finally {
       setLeaderboardLoading(false);
     }
-  };
-
-  const copyMockCode = (code: string) => {
-    void navigator.clipboard.writeText(code);
-    setCopiedMock(true);
-    setTimeout(() => setCopiedMock(false), 2500);
   };
 
   // Stage 4: Teacher Workspace 3.0 — Homework Wizard Modal state
@@ -311,8 +285,14 @@ export default function TeacherDashboard() {
         </div>
         <div className="gx-page-actions">
           <Link className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" to="/groups"><UsersIcon size={16} /> {t('my_classrooms')}</Link>
-          <Link className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm" to="/tests/create">⚡ {t('fp_quick_nav_btn')}</Link>
-          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/teacher/studio/new"><PlusCircle size={16} /> {t('create_smart_test')}</Link>
+          <button
+            type="button"
+            className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+            onClick={() => openWizard()}
+            data-testid="teacher-new-test"
+          >
+            <PlusCircle size={16} /> {t('tw_title', '+ Yangi test')}
+          </button>
         </div>
       </header>
       {err && <p className="error" role="alert">{err}</p>}
@@ -873,19 +853,17 @@ export default function TeacherDashboard() {
               <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{t('td_focus_create_title', 'Yangi Test Yaratish')}</h2>
             </div>
             <p className="muted small" style={{ margin: '0 0 16px', lineHeight: 1.5 }}>
-              {t('td_focus_create_desc', 'Qog‘oz/PDF dan AI bilan tez o‘tkazing, Word/Telegram matnini joylang yoki Smart Builder 3.0 da tuzing.')}
+              {t('td_focus_create_desc_v2', 'Bitta "+ Yangi test" tugmasi — 3 rejim: Tez JSON/Oddiy test, RASH Mock (1PL) yoki AI Konverter.')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Link to="/tests/create" className="st-btn-3d st-btn-3d--amber st-btn-3d--sm">
-              ⚡ {t('fp_quick_nav_btn')}
-            </Link>
-            <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
-              ✨ {t('studio_ai_btn')}
-            </Link>
-            <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
-              🛠 {t('studio_new_test')}
-            </Link>
+            <button
+              type="button"
+              className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+              onClick={() => openWizard()}
+            >
+              <PlusCircle size={16} /> {t('tw_title', '+ Yangi test')} →
+            </button>
           </div>
         </div>
 
@@ -1009,153 +987,9 @@ export default function TeacherDashboard() {
         </div>
       )}
 
-      {/* 🚀 Tezkor Mock Test Yaratish & BMB Reyting */}
-      <div
-        className="card"
-        style={{
-          marginTop: 18,
-          background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.05) 0%, rgba(16, 185, 129, 0.05) 100%)',
-          border: '1px solid rgba(59, 130, 246, 0.25)',
-          borderRadius: '14px',
-          padding: '20px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <div>
-            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span>🚀</span> Tezkor Mock Test & Vision AI Konvertor
-            </h2>
-            <p className="muted small" style={{ margin: '4px 0 0' }}>
-              Qog‘ozdagi yoki PDF test kalitlarini kiritishingiz yoki fotosurat/PDF yuklab AI orqali 1-soniyada test yasashingiz mumkin!
-            </p>
-          </div>
-          <Link
-            to="/teacher/ai-converter"
-            className="btn primary sm"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
-          >
-            <span>✨</span> Qog'oz/PDF dan AI Konvertor
-          </Link>
-        </div>
-
-        <form onSubmit={createQuickMock} style={{ marginTop: 16 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 12 }}>
-            <label className="small">
-              Mock Test Nomi (ixtiyoriy):
-              <input
-                value={mockTitle}
-                onChange={(e) => setMockTitle(e.target.value)}
-                placeholder="Milliy Sertifikat Mock Test #1"
-              />
-            </label>
-            <label className="small">
-              Vaqt chegarasi (daqiqa):
-              <input
-                type="number"
-                min="5"
-                max="300"
-                value={mockTime}
-                onChange={(e) => setMockTime(Number(e.target.value))}
-              />
-            </label>
-          </div>
-
-          <label className="small" style={{ marginTop: 10, display: 'block' }}>
-            To‘g‘ri javoblar kaliti:
-            <textarea
-              rows={2}
-              value={mockKeys}
-              onChange={(e) => setMockKeys(e.target.value)}
-              placeholder="Masalan: 1a2b3c4d5a...40b yoki 1:A, 2:B, 3:C... yoki ABCDABCD..."
-              required
-              style={{ fontFamily: 'monospace', fontSize: '0.9rem', marginTop: 4 }}
-            />
-          </label>
-
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
-            <button className="btn primary sm" disabled={mockBusy}>
-              {mockBusy ? 'Yaratilmoqda…' : '⚡ 1-soniyada Mock Test Yaratish'}
-            </button>
-            {mockErr && <span className="error small">{mockErr}</span>}
-          </div>
-        </form>
-
-        {/* Mock Created Success Banner */}
-        {mockCreated && (
-          <div
-            style={{
-              marginTop: 16,
-              background: 'rgba(16, 185, 129, 0.08)',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              borderRadius: '10px',
-              padding: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <strong style={{ color: 'var(--success-text)', display: 'block', fontSize: '1rem' }}>
-                  🎉 Mock Test Muvaffaqiyatli Yaratildi!
-                </strong>
-                <p style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
-                  {mockCreated.title} · {mockCreated.questions_count} ta savol · {mockCreated.time_limit} daqiqa
-                </p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    padding: '4px 12px',
-                    borderRadius: '6px',
-                    background: 'rgba(16, 185, 129, 0.2)',
-                    color: 'var(--success-text)',
-                    fontWeight: 800,
-                    fontSize: '1.05rem',
-                    letterSpacing: '0.5px',
-                  }}
-                >
-                  {mockCreated.mock_code}
-                </span>
-                <button
-                  type="button"
-                  className="btn sm"
-                  onClick={() => copyMockCode(mockCreated.mock_code)}
-                >
-                  {copiedMock ? '✓ Nusxalandi' : '📋 Kodni nusxalash'}
-                </button>
-                <button
-                  type="button"
-                  className="btn sm"
-                  style={{
-                    background: 'rgba(245, 158, 11, 0.15)',
-                    border: '1px solid rgba(245, 158, 11, 0.4)',
-                    color: 'var(--warning-text)',
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                  onClick={() => openClassroomModal(mockCreated)}
-                >
-                  <QrCode size={14} />
-                  <span>📱 Katta QR-Kod</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  onClick={() => viewMockLeaderboard(mockCreated.test_id)}
-                >
-                  🏆 Reytingni ko‘rish
-                </button>
-              </div>
-            </div>
-            <p className="muted small" style={{ margin: '8px 0 0' }}>
-              💡 O‘quvchilaringiz ushbu kodni saytda yoki Telegram botda (@uz_essaygrader_bot) kiritib, 1 bosishda testni boshlashlari mumkin!
-            </p>
-          </div>
-        )}
-
-        {/* Mock Leaderboard Modal/Panel */}
-        {activeMockId && (
-          <div style={{ marginTop: 18, borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: 14 }}>
+      {/* Mock Leaderboard panel — opened from the "+ Yangi test" wizard quick mock */}
+      {activeMockId && (
+        <div className="card" style={{ marginTop: 18, borderRadius: 14, padding: 20 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>
                 🏆 Guruh Mock Reytingi & BMB Darajalari
@@ -1237,7 +1071,6 @@ export default function TeacherDashboard() {
             )}
           </div>
         )}
-      </div>
 
       {/* Analytics quick link — mirrors the legacy detailed-analytics banner. */}
       <Link to="/analytics" className="card" style={{ display: 'block', marginTop: 16 }}>
@@ -1308,8 +1141,9 @@ export default function TeacherDashboard() {
           <UsersIcon size={20} className="ico" />
           <span>{t('groups')} ({groups.length})</span>
         </h2>
-        <Link
-          to="/tests/create"
+        <button
+          type="button"
+          onClick={() => openWizard()}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -1320,13 +1154,14 @@ export default function TeacherDashboard() {
             color: '#0F172A',
             fontWeight: 800,
             fontSize: 13,
-            textDecoration: 'none',
+            border: 0,
+            cursor: 'pointer',
             boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
           }}
         >
           <PlusCircle size={15} />
-          <span>+ Yangi Test Yaratish</span>
-        </Link>
+          <span>{t('tw_title', '+ Yangi test')}</span>
+        </button>
       </div>
 
       {groups.length === 0 ? (
@@ -1430,9 +1265,10 @@ export default function TeacherDashboard() {
                     borderTop: '1px solid var(--border)',
                   }}
                 >
-                  {/* 1. Vazifa Yuklash */}
-                  <Link
-                    to={`/tests/create?groupId=${g.id}`}
+                  {/* 1. Vazifa Yuklash — opens the same "+ Yangi test" wizard with this group preselected */}
+                  <button
+                    type="button"
+                    onClick={() => openWizard(g.id)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1445,12 +1281,12 @@ export default function TeacherDashboard() {
                       color: 'var(--warning-text)',
                       fontSize: 12,
                       fontWeight: 800,
-                      textDecoration: 'none',
+                      cursor: 'pointer',
                     }}
                     title="Ushbu guruhga yangi test yoki vazifa biriktirish"
                   >
                     <span>📢 Vazifa yuklash</span>
-                  </Link>
+                  </button>
 
                   {/* 2. Natijalar / Vedomost */}
                   <Link
@@ -1731,6 +1567,19 @@ export default function TeacherDashboard() {
           }}
         />
       )}
+
+      {/* Single "+ Yangi test" entry: 3 modes — Tez JSON/Oddiy test, RASH Mock, AI Konverter */}
+      <TeacherTestWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        groupId={wizardGroupId}
+        onQuickMockCreated={(mock) => {
+          setMockCreated(mock);
+          refreshOverview();
+        }}
+        onOpenClassroom={(mock) => openClassroomModal(mock)}
+        onViewLeaderboard={(testId) => void viewMockLeaderboard(testId)}
+      />
     </div>
   );
 }
