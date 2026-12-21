@@ -4224,6 +4224,8 @@ export interface EnglishCenterTestCard {
 
 export interface EnglishCenterData {
   track: 'ielts_academic' | 'ielts_general' | 'cefr_multilevel' | 'general_english';
+  /** Mirrors `track`: "ielts" for IELTS tracks, "multilevel" for CEFR / General English. */
+  exam_target?: 'ielts' | 'multilevel' | string;
   target_band: number | null;
   target_cefr_level: string;
   tracks: EnglishTrackInfo[];
@@ -4324,6 +4326,7 @@ export const EnglishCenterApi = {
     api<{
       active_subject: string;
       english_track: string;
+      exam_target?: string;
       target_band: number | null;
       target_cefr_level: string;
     }>('/api/v1/english/center/', {

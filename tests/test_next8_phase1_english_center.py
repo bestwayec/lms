@@ -196,3 +196,61 @@ def test_english_center_requires_auth_and_separates_subjects_and_tracks():
     assert res_cefr.status_code == 200
     assert res_cefr.data["track"] == "cefr_multilevel"
     assert any(t["id"] == cefr_test.id for t in res_cefr.data["reading_tests"])
+
+@pytest.mark.django_db
+def test_english_track_and_exam_target_stay_in_sync():
+    """EnglishCenter: english_track and exam_target are mirrored on every PATCH and persisted."""
+    user = User.objects.create_user(email="eng-sync@example.test", password="pw", role="student")
+    client = APIClient()
+    client.force_authenticate(user)
+
+    # Choosing the English subject with IELTS Academic pairs it with exam_target "ielts".
+    start = client.patch(
+        "/api/v1/english/center/",
+        {"english_track": "ielts_academic", "set_active_subject": True},
+        format="json",
+    )
+    assert start.status_code == 200
+    assert start.data["exam_target"] == "ielts"
+    res = client.get("/api/v1/english/center/")
+    assert res.status_code == 200
+    assert res.data["track"] == "ielts_academic"
+    assert res.data["exam_target"] == "ielts"
+
+    # A bare target_band update keeps the IELTS target.
+    band = client.patch("/api/v1/english/center/", {"target_band": 7.5}, format="json")
+    assert band.status_code == 200
+    assert band.data["exam_target"] == "ielts"
+
+    # Switching to CEFR Multilevel mirrors exam_target -> "multilevel" everywhere.
+    cefr = client.patch(
+        "/api/v1/english/center/",
+        {"english_track": "cefr_multilevel", "target_cefr_level": "C1", "set_active_subject": True},
+        format="json",
+    )
+    assert cefr.status_code == 200
+    assert cefr.data["english_track"] == "cefr_multilevel"
+    assert cefr.data["exam_target"] == "multilevel"
+    profile = Profile.objects.get(user=user)
+    assert profile.exam_target == "multilevel"
+    assert profile.subject_study_preferences["english"]["exam_target"] == "multilevel"
+    assert profile.subject_study_preferences["english"]["track"] == "cefr_multilevel"
+
+    # Every track maps deterministically: IELTS General -> ielts, General English -> multilevel.
+    general_ielts = client.patch("/api/v1/english/center/", {"english_track": "ielts_general"}, format="json")
+    assert general_ielts.data["exam_target"] == "ielts"
+    general_eng = client.patch("/api/v1/english/center/", {"english_track": "general_english"}, format="json")
+    assert general_eng.data["exam_target"] == "multilevel"
+
+    # GET always returns the persisted, synced pair.
+    after = client.get("/api/v1/english/center/")
+    assert after.data["track"] == "general_english"
+    assert after.data["exam_target"] == "multilevel"
+
+    # A bare target_band update mirrors "ielts"; a bare target_cefr_level update mirrors "multilevel".
+    band2 = client.patch("/api/v1/english/center/", {"target_band": 6.5}, format="json")
+    assert band2.data["exam_target"] == "ielts"
+    lvl = client.patch("/api/v1/english/center/", {"target_cefr_level": "B2"}, format="json")
+    assert lvl.data["exam_target"] == "multilevel"
+    profile.refresh_from_db()
+    assert profile.exam_target == "multilevel"

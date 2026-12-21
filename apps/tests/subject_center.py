@@ -1,9 +1,13 @@
-"""Ona tili va adabiyot subject center (student view).
+"""Rasch subject center for all four RASH subjects (uzbek, chemistry, biology, law).
 
 Everything comes from the student's own records: released answers and graded
 results (``learning_service``), graded essay criteria, active classroom essay
 assignments and the published catalogue visible to the student. Nothing is
 estimated or filled in when there is no data.
+
+All four subjects share one shape (``subject_center(student, subject)``):
+history + calibrated history + weak_topics + recommendations + areas. Only the
+area taxonomy and the optional essay block differ per subject.
 """
 
 from __future__ import annotations
@@ -21,6 +25,13 @@ from apps.tests.studio_service import TOPIC_AREAS, TOPICS_BY_SUBJECT
 
 SUBJECT = "uzbek"
 AREAS = ("grammar", "spelling", "literature", "reading", "writing", "mixed", "other")
+# Mirrors apps.tests.studio_service.TOPIC_AREAS roll-ups per subject (equal depth for all 4 RASH subjects).
+SUBJECT_AREAS: dict[str, tuple[str, ...]] = {
+    "uzbek": AREAS,
+    "chemistry": ("general", "inorganic", "organic", "calculation", "physical", "mixed", "other"),
+    "biology": ("cell", "genetics", "botany", "zoology", "human", "ecology", "evolution", "mixed", "other"),
+    "law": ("public", "civil", "criminal", "theory", "mixed", "other"),
+}
 TRACKS = (
     ("national_cert", "national_certificate"),
     ("attestation", "attestation"),
@@ -34,7 +45,7 @@ def _area(topic: str) -> str:
     return TOPIC_AREAS.get(topic, "other")
 
 
-def area_progress(topics: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def area_progress(topics: list[dict[str, Any]], subject: str = SUBJECT) -> list[dict[str, Any]]:
     totals: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for row in topics:
         bucket = totals[_area(row["topic"])]
@@ -42,7 +53,7 @@ def area_progress(topics: list[dict[str, Any]]) -> list[dict[str, Any]]:
         bucket[1] += row["answered"]
     return [
         {"area": area, "correct": c, "answered": n, "accuracy": round(100 * c / n)}
-        for area in AREAS
+        for area in SUBJECT_AREAS.get((subject or SUBJECT).strip().lower(), AREAS)
         for c, n in [totals.get(area, [0, 0])]
         if n
     ]
@@ -292,7 +303,7 @@ def subject_center(student, subject: str = SUBJECT) -> dict[str, Any]:
     return {
         "subject": subj,
         "learning": learning,
-        "areas": area_progress(learning["topics"]),
+        "areas": area_progress(learning["topics"], subj),
         "topics": list(TOPICS_BY_SUBJECT.get(subj, [])),
         "tracks": catalogue(student, subject=subj),
         **sections,

@@ -77,12 +77,23 @@ export default function EnglishCenter() {
     };
   }, [t]);
 
+  // Track and exam_target are always written together by the backend (ielts <-> ielts_academic/ielts_general,
+  // multilevel <-> cefr_multilevel/general_english); mirror the server response into local state.
   const handleTrackChange = async (trackCode: string) => {
     if (saving || data?.track === trackCode) return;
     setSaving(true);
     try {
-      await EnglishCenterApi.updateSettings({ english_track: trackCode, set_active_subject: true });
+      const res = await EnglishCenterApi.updateSettings({ english_track: trackCode, set_active_subject: true });
       await refreshUser().catch(() => undefined);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              track: trackCode as EnglishCenterData['track'],
+              exam_target: res.exam_target ?? prev.exam_target,
+            }
+          : prev,
+      );
       load(trackCode, searchQuery.trim() || undefined);
       toast.success(t('eng_track_saved', "Yo'nalish saqlandi"));
     } catch (err: unknown) {
@@ -96,9 +107,17 @@ export default function EnglishCenter() {
     const parsed = bandVal ? Number(bandVal) : null;
     setSaving(true);
     try {
-      await EnglishCenterApi.updateSettings({ target_band: parsed });
+      const res = await EnglishCenterApi.updateSettings({ target_band: parsed });
       await refreshUser().catch(() => undefined);
-      setData((prev) => (prev ? { ...prev, target_band: parsed } : prev));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              target_band: parsed,
+              exam_target: res.exam_target ?? (parsed != null ? 'ielts' : prev.exam_target),
+            }
+          : prev,
+      );
       toast.success(t('eng_target_saved', 'Maqsad saqlandi'));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : t('error_generic', 'Saqlanmadi'));
@@ -110,9 +129,17 @@ export default function EnglishCenter() {
   const handleTargetCefr = async (cefrVal: string) => {
     setSaving(true);
     try {
-      await EnglishCenterApi.updateSettings({ target_cefr_level: cefrVal });
+      const res = await EnglishCenterApi.updateSettings({ target_cefr_level: cefrVal });
       await refreshUser().catch(() => undefined);
-      setData((prev) => (prev ? { ...prev, target_cefr_level: cefrVal } : prev));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              target_cefr_level: cefrVal,
+              exam_target: res.exam_target ?? (cefrVal ? 'multilevel' : prev.exam_target),
+            }
+          : prev,
+      );
       toast.success(t('eng_target_saved', 'Maqsad saqlandi'));
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : t('error_generic', 'Saqlanmadi'));
@@ -123,6 +150,17 @@ export default function EnglishCenter() {
 
   const activeTrackInfo = data?.tracks.find((tr) => tr.code === data.track) || data?.tracks[0];
   const isIeltsTrack = data?.track === 'ielts_academic' || data?.track === 'ielts_general';
+  const examTargetLabel =
+    data?.exam_target === 'ielts'
+      ? 'IELTS'
+      : data?.exam_target === 'multilevel'
+      ? 'CEFR Multi-level'
+      : '';
+  const targetSummary = isIeltsTrack
+    ? data?.target_band != null
+      ? `Band ${Number(data.target_band).toFixed(1)}`
+      : ''
+    : data?.target_cefr_level || '';
 
   const renderTestList = (items: EnglishCenterTestCard[], emptyText: string, fallbackHref: string) => {
     if (items.length === 0) {
@@ -180,6 +218,12 @@ export default function EnglishCenter() {
             {activeTrackInfo && (
               <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-2xl">
                 {activeTrackInfo.description}
+              </p>
+            )}
+            {examTargetLabel && (
+              <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 mt-1.5" data-testid="english-target-sync">
+                {t('eng_sync_line', 'Yo‘nalish va imtihon maqsadi sinxron')}: {examTargetLabel}
+                {targetSummary ? ` · ${t('eng_target_label', 'Maqsad')}: ${targetSummary}` : ''}
               </p>
             )}
           </div>

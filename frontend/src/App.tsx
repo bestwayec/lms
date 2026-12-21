@@ -87,7 +87,8 @@ const SpeakingTopics = lazyPage(() => import('./pages/SpeakingTopics'));
 const SpeakingPractice = lazyPage(() => import('./pages/SpeakingPractice'));
 const SpeakingResult = lazyPage(() => import('./pages/SpeakingResult'));
 const EnglishCenter = lazyPage(() => import('./pages/EnglishCenter'));
-const UzbekCenter = lazy(() => import('./pages/UzbekCenter'));
+// Unified 1PL RASH subject hub (uzbek, chemistry, biology, law) — config lives in lib/subjectConfig.ts.
+const SubjectHub = lazy(() => import('./pages/SubjectHub'));
 const TeacherEnglishWorkspace = lazyPage(() => import('./pages/TeacherEnglishWorkspace'));
 const VocabularyStudio = lazyPage(() => import('./pages/VocabularyStudio'));
 const GrammarStudio = lazyPage(() => import('./pages/GrammarStudio'));
@@ -248,9 +249,9 @@ function AnimatedRoutes() {
             <Route path="/certificates" element={<MyCertificates />} />
             {/* AI Speaking Simulator & English Learning Center */}
             <Route path="/english" element={<EnglishCenter />} />
-            <Route path="/uzbek" element={<UzbekCenter />} />
+            <Route path="/uzbek" element={<SubjectHub />} />
             {(['chemistry', 'biology', 'law'] as const).map((subject) => (
-              <Route key={subject} path={`/${subject}`} element={<UzbekCenter key={subject} subject={subject} />} />
+              <Route key={subject} path={`/${subject}`} element={<SubjectHub key={subject} subject={subject} />} />
             ))}
             <Route path="/vocabulary" element={<VocabularyStudio />} />
             <Route path="/grammar" element={<GrammarStudio />} />

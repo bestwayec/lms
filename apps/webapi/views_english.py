@@ -69,6 +69,13 @@ TRACK_CATALOG = (
 )
 
 TRACK_CODES = {t["code"] for t in TRACK_CATALOG}
+# english_track -> exam_target mirror (kept in sync on every settings PATCH).
+TRACK_TO_EXAM_TARGET = {
+    Profile.EnglishTrack.IELTS_ACADEMIC: Profile.ExamTarget.IELTS,
+    Profile.EnglishTrack.IELTS_GENERAL: Profile.ExamTarget.IELTS,
+    Profile.EnglishTrack.CEFR_MULTILEVEL: Profile.ExamTarget.MULTILEVEL,
+    Profile.EnglishTrack.GENERAL_ENGLISH: Profile.ExamTarget.MULTILEVEL,
+}
 FINISHED_ATTEMPT_STATUSES = (
     TestAttempt.Status.COMPLETED,
     TestAttempt.Status.PENDING_GRADING,
@@ -264,6 +271,22 @@ class EnglishCenterView(APIView):
 
     def get(self, request: Request) -> Response:
         profile, _ = Profile.objects.get_or_create(user=request.user)
+        # Self-heal legacy rows: an English learner's exam_target always mirrors english_track.
+        expected_target = TRACK_TO_EXAM_TARGET.get(profile.english_track)
+        english_family = (Profile.ExamTarget.IELTS, Profile.ExamTarget.MULTILEVEL)
+        if (
+            expected_target
+            and profile.exam_target != expected_target
+            and (profile.active_subject == Profile.SubjectChoice.ENGLISH or profile.exam_target in english_family)
+        ):
+            profile.exam_target = expected_target
+            prefs = dict(profile.subject_study_preferences or {})
+            eng = dict(prefs.get("english") or {})
+            eng["track"] = profile.english_track
+            eng["exam_target"] = profile.exam_target
+            prefs["english"] = eng
+            profile.subject_study_preferences = prefs
+            profile.save(update_fields=["exam_target", "subject_study_preferences"])
         requested_track = (request.query_params.get("track") or "").strip()
         track = requested_track if requested_track in TRACK_CODES else (profile.english_track or Profile.EnglishTrack.IELTS_ACADEMIC)
         exam_types = _track_exam_types(track)
@@ -373,6 +396,7 @@ class EnglishCenterView(APIView):
         return Response(
             {
                 "track": track,
+                "exam_target": profile.exam_target,
                 "target_band": float(profile.target_band) if profile.target_band is not None else None,
                 "target_cefr_level": profile.target_cefr_level or "",
                 "tracks": list(TRACK_CATALOG),
@@ -484,22 +508,34 @@ class EnglishCenterView(APIView):
                 )
             profile.target_cefr_level = lvl
 
+        # Keep exam_target and english_track perfectly in sync: the track decides the exam
+        # family (IELTS Academic/General -> "ielts", CEFR Multilevel/General English ->
+        # "multilevel"); a bare target_band / target_cefr_level update mirrors it too.
+        if "english_track" in data:
+            profile.exam_target = TRACK_TO_EXAM_TARGET[profile.english_track]
+        elif "target_band" in data and profile.target_band is not None:
+            profile.exam_target = Profile.ExamTarget.IELTS
+        elif "target_cefr_level" in data and profile.target_cefr_level:
+            profile.exam_target = Profile.ExamTarget.MULTILEVEL
+
         if data.get("set_active_subject") is True:
             profile.active_subject = Profile.SubjectChoice.ENGLISH
 
         prefs = dict(profile.subject_study_preferences or {})
         eng = dict(prefs.get("english") or {})
         eng["track"] = profile.english_track
+        eng["exam_target"] = profile.exam_target
         eng["target_band"] = str(profile.target_band) if profile.target_band is not None else None
         eng["target_cefr_level"] = profile.target_cefr_level
         prefs["english"] = eng
         profile.subject_study_preferences = prefs
-        profile.save()
+        profile.save(update_fields=["english_track", "target_band", "target_cefr_level", "exam_target", "active_subject", "subject_study_preferences"])
 
         return Response(
             {
                 "active_subject": profile.active_subject,
                 "english_track": profile.english_track,
+                "exam_target": profile.exam_target,
                 "target_band": float(profile.target_band) if profile.target_band is not None else None,
                 "target_cefr_level": profile.target_cefr_level,
             },
