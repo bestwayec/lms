@@ -694,6 +694,21 @@ GROQ_AI_MODEL = env("GROQ_AI_MODEL", default="llama-3.3-70b-versatile")
 OPENROUTER_FALLBACK_MODELS = [AI_EVALUATION_MODEL]
 GROQ_FALLBACK_MODEL = env("GROQ_FALLBACK_MODEL", default="")
 
+# Dinamik Esse rubrika baholash (OpenRouter, Prompt Caching optimizatsiyasi bilan)
+ESSAY_DYNAMIC_AI_MODEL = env(
+    "ESSAY_DYNAMIC_AI_MODEL",
+    default="deepseek/deepseek-v4.1-flash-1214",
+)
+ESSAY_DYNAMIC_AI_FALLBACK_MODELS = [
+    m.strip()
+    for m in env("ESSAY_DYNAMIC_AI_FALLBACK_MODELS", default=AI_EVALUATION_MODEL).split(
+        ","
+    )
+    if m.strip()
+]
+ESSAY_DYNAMIC_AI_TIMEOUT = float(env("ESSAY_DYNAMIC_AI_TIMEOUT", default="45"))
+ESSAY_DYNAMIC_AI_MAX_RETRIES = int(env("ESSAY_DYNAMIC_AI_MAX_RETRIES", default="2"))
+
 # Provider endpoints (OpenAI-compatible)
 OPENROUTER_BASE_URL = env(
     "OPENROUTER_BASE_URL",

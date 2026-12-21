@@ -13,6 +13,7 @@ from . import (
     views_reports,
     views_tuition,
     views_essays,
+    views_essay_rubrics,
     views_games,
     views_panel,
     views_parents,
@@ -1140,6 +1141,37 @@ urlpatterns = [
         "essays/<int:submission_id>/request-review/",
         views_essays.student_request_review_view,
         name="essays-student-request-review",
+    ),
+    # -- Dynamic Essay Rubrics (Admin CRUD + Prompt Preview + AI Grading) --
+    path(
+        "panel/essay-rubrics/",
+        views_essay_rubrics.panel_essay_rubrics_view,
+        name="panel-essay-rubrics",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/",
+        views_essay_rubrics.panel_essay_rubric_detail_view,
+        name="panel-essay-rubric-detail",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/preview-prompt/",
+        views_essay_rubrics.panel_essay_rubric_preview_prompt_view,
+        name="panel-essay-rubric-preview-prompt",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/test-grade/",
+        views_essay_rubrics.panel_essay_rubric_test_grade_view,
+        name="panel-essay-rubric-test-grade",
+    ),
+    path(
+        "essays/rubrics/",
+        views_essay_rubrics.essay_rubrics_list_view,
+        name="essays-rubrics-list",
+    ),
+    path(
+        "essays/rubrics/<int:rubric_id>/grade/",
+        views_essay_rubrics.essay_rubric_grade_view,
+        name="essays-rubric-grade",
     ),
     # -- 👨‍👩‍👧 Ota-onalar nazorati (Parent Monitoring) -------------------------
     path(

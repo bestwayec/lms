@@ -158,6 +158,17 @@ class EssayTopic(models.Model):
         ),
     )
     is_active = models.BooleanField(_("faolmi"), default=True)
+    dynamic_rubric = models.ForeignKey(
+        "EssayRubric",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="topics",
+        verbose_name=_("dinamik baholash rubrikasi"),
+        help_text=_(
+            "Ixtiyoriy: dinamik mezonlar va few-shot namunalar bilan AI baholash qoidasi."
+        ),
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -1429,4 +1440,262 @@ class EssayCriterionScore(models.Model):
         if self.score not in self.VALID_SCORES or self.score > max_s:
             raise ValidationError(
                 f"Ball {self.score} yaroqsiz (maksimal: {max_s}). Ruxsat etilgan ballar: {self.VALID_SCORES}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Essay Rubrics (Admin/Website configurable AI grading rules)
+# ---------------------------------------------------------------------------
+
+
+def default_rubric_scale_descriptors() -> list[dict]:
+    """Default 3-band grading scale descriptor (0-3, 4-7, 8-10)."""
+    return [
+        {"min": 0, "max": 3, "label": "Past", "description": "Mezon talablari bajarilmagan yoki jiddiy xatolar ko'p."},
+        {"min": 4, "max": 7, "label": "O'rta", "description": "Mezon qisman bajarilgan, ayrim kamchiliklar mavjud."},
+        {"min": 8, "max": 10, "label": "Yuqori", "description": "Mezon to'liq va sifatli bajarilgan."},
+    ]
+
+
+class EssayRubric(models.Model):
+    """Dynamic, admin-configurable essay grading rubric with few-shot examples."""
+
+    class Subject(models.TextChoices):
+        UZBEK = "uzbek", _("Ona tili va adabiyot")
+        ENGLISH = "english", _("Ingliz tili")
+        GENERAL = "general", _("Umumiy")
+
+    class Language(models.TextChoices):
+        UZ = "uz", _("O'zbekcha")
+        EN = "en", _("English")
+        RU = "ru", _("Русский")
+
+    name = models.CharField(_("rubrika nomi"), max_length=150)
+    slug = models.SlugField(_("kalit (slug)"), max_length=80, unique=True)
+    subject = models.CharField(
+        _("fan / yo'nalish"),
+        max_length=20,
+        choices=Subject.choices,
+        default=Subject.UZBEK,
+        db_index=True,
+    )
+    description = models.TextField(_("tavsif"), blank=True, default="")
+    system_instructions = models.TextField(
+        _("qo'shimcha AI ko'rsatmalari"),
+        blank=True,
+        default="",
+        help_text=_(
+            "System prompt ichidagi rubrikaga oid qo'shimcha qoidalar "
+            "(Prompt Caching uchun o'zgarmas qism)."
+        ),
+    )
+    language = models.CharField(
+        _("izoh tili"),
+        max_length=10,
+        choices=Language.choices,
+        default=Language.UZ,
+    )
+    include_corrected_essay_default = models.BooleanField(
+        _("tahrirlangan esseni sukut bo'yicha qaytarish"),
+        default=False,
+        help_text=_(
+            "Yoqilganda — foydalanuvchi tarifi tekshirilmagan hollarda ham "
+            "corrected_essay qaytariladi."
+        ),
+    )
+    version = models.PositiveIntegerField(_("versiya"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True, db_index=True)
+    is_default = models.BooleanField(_("asosiy rubrikami"), default=False, db_index=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_essay_rubrics",
+        verbose_name=_("yaratgan admin"),
+    )
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Dinamik esse rubrikasi")
+        verbose_name_plural = _("Dinamik esse rubrikalari")
+        ordering = ["-is_default", "-updated_at"]
+        indexes = [
+            models.Index(
+                fields=["subject", "is_active", "is_default"],
+                name="idx_rubric_subj_act_def",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} (v{self.version})"
+
+    @property
+    def max_total_score(self) -> Decimal:
+        """Sum of active criteria maximum scores."""
+        total = Decimal("0")
+        for c in self.criteria.filter(is_active=True):
+            total += c.max_score
+        return total
+
+    def bump_version(self, *, save: bool = True) -> int:
+        """Increment rubric version for cache tracking and auditing."""
+        self.version = (self.version or 0) + 1
+        if save:
+            self.save(update_fields=["version", "updated_at"])
+        return self.version
+
+
+class EssayRubricCriterion(models.Model):
+    """Single dynamic grading criterion belonging to an EssayRubric."""
+
+    rubric = models.ForeignKey(
+        EssayRubric,
+        on_delete=models.CASCADE,
+        related_name="criteria",
+        verbose_name=_("rubrika"),
+    )
+    code = models.SlugField(
+        _("mezon kodi"),
+        max_length=40,
+        help_text=_("JSON javobidagi barqaror kalit, masalan: topic_coverage, grammar."),
+    )
+    name = models.CharField(_("mezon nomi"), max_length=150)
+    description = models.TextField(_("tavsif / ko'rsatma"), blank=True, default="")
+    max_score = models.DecimalField(
+        _("maksimal ball"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("10.00"),
+        validators=[MinValueValidator(Decimal("0.50")), MaxValueValidator(Decimal("100.00"))],
+    )
+    scale_descriptors = models.JSONField(
+        _("baholash shkalasi (0–3, 4–7, 8–10)"),
+        default=default_rubric_scale_descriptors,
+        blank=True,
+        help_text=_(
+            'JSON ro\'yxat: [{"min": 0, "max": 3, "label": "Past", "description": "..."}, ...]'
+        ),
+    )
+    order = models.PositiveSmallIntegerField(_("tartib"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True)
+
+    class Meta:
+        verbose_name = _("Rubrika mezoni")
+        verbose_name_plural = _("Rubrika mezonlari")
+        ordering = ["order", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rubric", "code"],
+                name="uniq_rubric_criterion_code",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.rubric.slug}.{self.code} ({self.name}, max {self.max_score})"
+
+    def clean(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if not self.scale_descriptors:
+            return
+        if not isinstance(self.scale_descriptors, list):
+            raise ValidationError(
+                {"scale_descriptors": _("Baholash shkalasi JSON ro'yxat bo'lishi kerak.")}
+            )
+        max_val = float(self.max_score) if self.max_score is not None else 100.0
+        for idx, band in enumerate(self.scale_descriptors):
+            if not isinstance(band, dict):
+                raise ValidationError(
+                    {"scale_descriptors": _(f"{idx + 1}-band obyekt (dict) bo'lishi kerak.")}
+                )
+            if "min" not in band or "max" not in band:
+                raise ValidationError(
+                    {"scale_descriptors": _(f"{idx + 1}-bandda 'min' va 'max' bo'lishi shart.")}
+                )
+            bmin = band["min"]
+            bmax = band["max"]
+            if (
+                isinstance(bmin, bool)
+                or isinstance(bmax, bool)
+                or not isinstance(bmin, (int, float))
+                or not isinstance(bmax, (int, float))
+            ):
+                raise ValidationError(
+                    {"scale_descriptors": _(f"{idx + 1}-bandda 'min' va 'max' son bo'lishi kerak.")}
+                )
+            if bmin < 0 or bmax < bmin or bmax > max_val:
+                raise ValidationError(
+                    {
+                        "scale_descriptors": _(
+                            f"{idx + 1}-band oralig'i noto'g'ri ({bmin}–{bmax}); "
+                            f"0 dan {max_val} gacha bo'lishi kerak."
+                        )
+                    }
+                )
+
+
+class EssayRubricSample(models.Model):
+    """Few-shot sample essay used to calibrate AI grading for a rubric."""
+
+    class ScoreLevel(models.TextChoices):
+        LOW = "low", _("Past (0–3)")
+        MID = "mid", _("O'rta (4–7)")
+        HIGH = "high", _("Yuqori (8–10)")
+
+    MAX_ESSAY_CHARS = 12000
+
+    rubric = models.ForeignKey(
+        EssayRubric,
+        on_delete=models.CASCADE,
+        related_name="samples",
+        verbose_name=_("rubrika"),
+    )
+    title = models.CharField(_("namuna sarlavhasi"), max_length=150)
+    score_level = models.CharField(
+        _("daraja"),
+        max_length=20,
+        choices=ScoreLevel.choices,
+        default=ScoreLevel.HIGH,
+    )
+    essay_text = models.TextField(_("namuna esse matni"))
+    expected_scores = models.JSONField(
+        _("kutilgan ballar (JSON)"),
+        default=dict,
+        blank=True,
+        help_text=_('Masalan: {"topic_coverage": 9, "grammar": 8}'),
+    )
+    expected_feedback = models.TextField(
+        _("kutilgan izoh"),
+        blank=True,
+        default="",
+    )
+    order = models.PositiveSmallIntegerField(_("tartib"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True)
+
+    class Meta:
+        verbose_name = _("Namuna esse (few-shot)")
+        verbose_name_plural = _("Namuna esselar (few-shot)")
+        ordering = ["order", "pk"]
+
+    def __str__(self) -> str:
+        return f"{self.rubric.slug} — {self.title} ({self.get_score_level_display()})"
+
+    def clean(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if len(self.essay_text or "") > self.MAX_ESSAY_CHARS:
+            raise ValidationError(
+                {
+                    "essay_text": _(
+                        f"Namuna esse matni juda uzun (maksimal {self.MAX_ESSAY_CHARS} belgi)."
+                    )
+                }
+            )
+        if self.expected_scores and not isinstance(self.expected_scores, dict):
+            raise ValidationError(
+                {"expected_scores": _("Kutilgan ballar JSON obyekt (dict) bo'lishi kerak.")}
             )

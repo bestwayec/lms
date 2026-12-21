@@ -11,6 +11,9 @@ from .models import (
     TeacherReview,
     EssayCriterionScore,
     EssayGradingCache,
+    EssayRubric,
+    EssayRubricCriterion,
+    EssayRubricSample,
 )
 
 
@@ -52,6 +55,7 @@ class EssayTopicAdmin(admin.ModelAdmin):
         "title",
         "description",
         "category",
+        "dynamic_rubric",
         "word_limit_min",
         "word_limit_max",
         "time_limit_minutes",
@@ -59,6 +63,7 @@ class EssayTopicAdmin(admin.ModelAdmin):
         "is_active",
         "created_by",
     ]
+    raw_id_fields = ["dynamic_rubric"]
 
     def has_password(self, obj: EssayTopic) -> bool:
         return bool(obj.password)
@@ -332,3 +337,134 @@ class EssayGradingCacheAdmin(admin.ModelAdmin):
             f"{deleted} ta eskirgan kesh yozuvi o'chirildi.",
             level=messages.SUCCESS,
         )
+
+
+# ---------------------------------------------------------------------------
+# Dynamic Essay Rubrics Admin (criteria + grading scale + few-shot samples)
+# ---------------------------------------------------------------------------
+
+
+class EssayRubricCriterionInline(admin.StackedInline):
+    model = EssayRubricCriterion
+    extra = 1
+    fields = [
+        ("code", "name", "order"),
+        ("max_score", "is_active"),
+        "description",
+        "scale_descriptors",
+    ]
+    ordering = ["order", "pk"]
+
+
+class EssayRubricSampleInline(admin.StackedInline):
+    model = EssayRubricSample
+    extra = 1
+    max_num = 5
+    fields = [
+        ("title", "score_level", "order", "is_active"),
+        "essay_text",
+        "expected_scores",
+        "expected_feedback",
+    ]
+    ordering = ["order", "pk"]
+
+
+@admin.register(EssayRubric)
+class EssayRubricAdmin(admin.ModelAdmin):
+    list_display = [
+        "name",
+        "slug",
+        "subject",
+        "language",
+        "criteria_count",
+        "sample_count",
+        "max_total_display",
+        "version",
+        "is_active",
+        "is_default",
+        "updated_at",
+    ]
+    list_filter = ["subject", "language", "is_active", "is_default"]
+    search_fields = ["name", "slug", "description"]
+    prepopulated_fields = {"slug": ("name",)}
+    readonly_fields = ["version", "created_by", "created_at", "updated_at", "prompt_preview"]
+    inlines = [EssayRubricCriterionInline, EssayRubricSampleInline]
+    fieldsets = (
+        (
+            "Asosiy ma'lumotlar",
+            {
+                "fields": (
+                    ("name", "slug"),
+                    ("subject", "language"),
+                    "description",
+                    ("is_active", "is_default", "include_corrected_essay_default"),
+                )
+            },
+        ),
+        (
+            "AI System Prompt & Caching",
+            {
+                "fields": (
+                    "system_instructions",
+                    "prompt_preview",
+                )
+            },
+        ),
+        (
+            "Audit",
+            {
+                "fields": (("version", "created_by"), ("created_at", "updated_at")),
+                "classes": ("collapse",),
+            },
+        ),
+    )
+
+    @admin.display(description="Mezonlar")
+    def criteria_count(self, obj: EssayRubric) -> int:
+        return obj.criteria.filter(is_active=True).count()
+
+    @admin.display(description="Namunalar")
+    def sample_count(self, obj: EssayRubric) -> int:
+        return obj.samples.filter(is_active=True).count()
+
+    @admin.display(description="Jami max ball")
+    def max_total_display(self, obj: EssayRubric) -> str:
+        return f"{obj.max_total_score:g}"
+
+    @admin.display(description="System prompt ko'rinishi (Prompt Caching)")
+    def prompt_preview(self, obj: EssayRubric) -> str:
+        if not obj or not obj.pk:
+            return "Saqlagandan so'ng system prompt ko'rinishi shu yerda chiqadi."
+        from .rubric_grader import build_rubric_system_prompt, compute_rubric_version_hash
+
+        prompt = build_rubric_system_prompt(obj)
+        rhash = compute_rubric_version_hash(obj)
+        return f"[cache_hash={rhash}, ~{len(prompt) // 4} tokens]\n\n{prompt}"
+
+    def save_model(self, request, obj: EssayRubric, form, change) -> None:
+        if not change and not obj.created_by_id:
+            obj.created_by = request.user
+        elif change:
+            obj.version = (obj.version or 1) + 1
+        super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change) -> None:
+        super().save_related(request, form, formsets, change)
+        if change and any(fs.has_changed() for fs in formsets):
+            form.instance.bump_version(save=True)
+
+
+@admin.register(EssayRubricCriterion)
+class EssayRubricCriterionAdmin(admin.ModelAdmin):
+    list_display = ["rubric", "order", "code", "name", "max_score", "is_active"]
+    list_filter = ["is_active", "rubric__subject"]
+    search_fields = ["code", "name", "rubric__name"]
+    raw_id_fields = ["rubric"]
+
+
+@admin.register(EssayRubricSample)
+class EssayRubricSampleAdmin(admin.ModelAdmin):
+    list_display = ["rubric", "order", "title", "score_level", "is_active"]
+    list_filter = ["score_level", "is_active", "rubric__subject"]
+    search_fields = ["title", "rubric__name", "essay_text"]
+    raw_id_fields = ["rubric"]

@@ -9,6 +9,23 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.9. Dynamic Essay Rubrics & DeepSeek v4.1 Flash Integration (`feat/essay-ai-rules`, 2026-12-20)
+- **Maqsad:** Website/Admin orqali dinamik esse tekshirish qoidalari (rubrika, baholash shkalasi `0–3`, `4–7`, `8–10`, 1–2 few-shot namuna) va `deepseek/deepseek-v4.1-flash-1214` (OpenRouter, Prompt Caching tartibida) integratsiyasini yengil va barqaror tarzda qurish.
+- **Bajarildi:**
+  - `config/settings/base.py`: Mavjud `AI_EVALUATION_MODEL` (`deepseek/deepseek-r1-0528`) ni buzmasdan, `ESSAY_DYNAMIC_AI_MODEL` (`deepseek/deepseek-v4.1-flash-1214`), `ESSAY_DYNAMIC_AI_FALLBACK_MODELS`, `ESSAY_DYNAMIC_AI_TIMEOUT` va `ESSAY_DYNAMIC_AI_MAX_RETRIES` qo'shildi.
+  - `apps/essays/models.py` + `migrations/0027_essayrubric_essaytopic_dynamic_rubric_and_more.py`: `EssayRubric`, `EssayRubricCriterion` (kod, nom, `max_score`, `scale_descriptors` validatsiyasi), `EssayRubricSample` (few-shot namunalar, max 12 000 belgi) va `EssayTopic.dynamic_rubric` (nullable FK) qo'shildi.
+  - `apps/essays/admin.py`: `EssayRubricAdmin` (`EssayRubricCriterionInline`, `EssayRubricSampleInline`, jonli `prompt_preview`, versiya oshirish), `EssayRubricCriterionAdmin`, `EssayRubricSampleAdmin` va `EssayTopicAdmin.dynamic_rubric`.
+  - `apps/essays/rubric_grader.py`: Prompt Caching uchun qulay statik→dinamik tartibli system prompt (`cache_control: ephemeral`), `<<BEGIN ESSAY>>` in'yeksiya himoyasi, qat'iy JSON (`criteria_scores`, `corrections`, tarifga bog'liq `corrected_essay`, `overall_feedback`), Django backend'da `Decimal` asosida yakuniy/o'rtacha/foiz ball hisoblash, timeout/noto'g'ri JSON/API xatolarida retry + `json_object` fallback + model fallback + qulamaydigan `grade_essay_with_rubric_safe()`.
+  - `apps/webapi/views_essay_rubrics.py` + `apps/webapi/urls.py`: Admin CRUD (`/api/v1/panel/essay-rubrics/`), `preview-prompt/`, `test-grade/`, teacher ro'yxati (`/api/v1/essays/rubrics/`), foydalanuvchi baholash (`/api/v1/essays/rubrics/<id>/grade/` — `corrected_essay` server-side tarif nazorati).
+  - `tests/test_essay_dynamic_rubrics.py`: 23 ta offline/mocked unit va API RBAC testi.
+  - Tekshiruvlar: `ruff check .` (`All checks passed!`), `manage.py check` (`0` muammo), `makemigrations --check --dry-run` (`No changes detected`), `pytest` — `221 passed, 0 failed` (`103` + `118`).
+- **Jarayonda:**
+  - Yo'q.
+- **Keyingi qadamlar:**
+  - O'zgarishlarni ko'rib chiqish, commit qilish va PR orqali `main` ga birlashtirish; xohlansa React Admin Panel UI'ni `/api/v1/panel/essay-rubrics/` ga ulash.
+- **Muhim qarorlar:**
+  - Mavjud `AI_EVALUATION_MODEL` (`deepseek/deepseek-r1-0528`) o'zgartirilmadi (eski testlar 100% saqlanib qoldi); yangi og'ir kutubxona qo'shilmadi; oldingi `fix/security-code-scanning` WIP o'zgarishlari `git stash` da xavfsiz saqlangan.
+
 ### 4.8. Phase 5 — Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (2026-12-08) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
 - **Maqsad:** `feat/rash-2-0-production-excellence` tarmog‘ini kod, xavfsizlik, RBAC, Rasch matematika, Ingliz tili izolyatsiyasi, Telegram maxfiyligi, barcha 202 ta pytest fayli va jonli Playwright (`1440x900`, `1366x768`, `390x844`) bo‘yicha to‘liq auditdan o‘tkazish, topilgan haqiqiy nuqsonlarni tuzatish, `_stitch_ref/` papkasini tozalash va PR reliz hisobotini tayyorlash.
 - **Bajarildi (6 ta haqiqiy nuqson aniqlandi va tuzatildi, 0 DB migratsiyasi):**
