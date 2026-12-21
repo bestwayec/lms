@@ -220,3 +220,51 @@ def test_daily_question_count_is_subject_scoped_and_excludes_preview(world):
     c = client(world["student"])
     assert c.get(URL, {"subject": "english"}).json()["daily_goal"]["completed_questions"] == 2
     assert c.get(URL, {"subject": "uzbek"}).json()["daily_goal"]["completed_questions"] == 3
+
+@pytest.mark.django_db
+def test_dashboard_exposes_rash_best_and_mistake_notebook_counters(db):
+    """Target Card data: calibrated RASH level/T-score and Leitner mistake counters, scoped per subject."""
+    from datetime import timedelta
+    from django.utils import timezone
+    from apps.tests.models import RashResultRevision, ReviewCard
+
+    student = make_user("home-card@example.test")
+    teacher = make_user("home-card-t@example.test", role="teacher")
+    course = Course.objects.create(title="Home Chem", slug="home-chem", teacher=teacher)
+    test = Test.objects.create(title="Kimyo RASH", course=course, subject="chemistry", status=Test.Status.PUBLISHED)
+    q1 = Question.objects.create(test=test, position=1, text="Q1", question_type=Question.QuestionType.SINGLE_CHOICE)
+    q2 = Question.objects.create(test=test, position=2, text="Q2", question_type=Question.QuestionType.SINGLE_CHOICE)
+    q3 = Question.objects.create(test=test, position=3, text="Q3", question_type=Question.QuestionType.SINGLE_CHOICE)
+
+    attempt = TestAttempt.objects.create(test=test, student=student, status=TestAttempt.Status.COMPLETED)
+    result = Result.objects.create(
+        attempt=attempt, student=student, test=test, course=course, total_questions=2,
+        correct_answers=1, wrong_answers=1, score=Decimal("1"), max_score=Decimal("2"),
+        percentage=Decimal("50"), is_passed=True, scoring_version="rash:1pl-test",
+    )
+    revision = RashResultRevision.objects.create(
+        result=result, number=1, state=RashResultRevision.State.FINAL, score=Decimal("57.5"), level="B",
+        objective_raw=1,
+    )
+
+    now = timezone.now()
+    ReviewCard.objects.create(student=student, question=q1, subject="chemistry", due_at=now - timedelta(hours=1))
+    ReviewCard.objects.create(student=student, question=q2, subject="chemistry", due_at=now + timedelta(days=2))
+    resolved = ReviewCard.objects.create(student=student, question=q3, subject="chemistry", due_at=now - timedelta(days=1), is_resolved=True)
+
+    api = client(student)
+    chem = api.get(URL, {"subject": "chemistry"}).json()
+    assert chem["rash_best"]["result_id"] == result.pk
+    assert chem["rash_best"]["score"] == 57.5
+    assert chem["rash_best"]["level"] == "B"
+    assert chem["rash_best"]["state"] == "final"
+    assert chem["mistakes"] == {"due": 1, "total": 3, "resolved": 1}
+
+    # Other subjects never see chemistry's RASH result or mistake cards.
+    english = api.get(URL, {"subject": "english"}).json()
+    assert english["rash_best"] is None
+    assert english["mistakes"] == {"due": 0, "total": 0, "resolved": 0}
+    law = api.get(URL, {"subject": "law"}).json()
+    assert law["rash_best"] is None
+    assert law["mistakes"]["total"] == 0
+    assert revision.pk

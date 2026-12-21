@@ -1,10 +1,12 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Home, ListChecks, Menu, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Sun, Timer, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, type StreakInfoResponse } from '../lib/api';
 import { initialsOf } from '../lib/displayName';
+import { useSubject } from '../lib/useSubject';
 import { useTier } from '../lib/useTier';
+import { workspaceLanding } from '../lib/routeTitle';
 import { ShieldCheckIcon } from './icons';
 import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
@@ -43,13 +45,28 @@ export default function Navbar({
   const { user } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const isAdmin = isPlatformAdmin(user);
   const tier = useTier();
   const { resolvedTheme, setTheme } = useTheme();
+  const activeSubject = useSubject();
 
   const isRootOrDashboard = pathname === '/' || pathname === '/dashboard' || pathname === '/panel';
   const streakDays = streakData?.current_streak ?? 1;
+
+  // Student top bar: 5 clean destinations (Bugun, Mashqlar, Xatolar, Mock, Profil).
+  // The subject switcher stays in the rail below; Arena/Games/Certificates live in the secondary sidebar group.
+  const showPrimaryStudentNav = workspace === 'student';
+  const inlineSwitcher = showSubjectSwitcher && !showPrimaryStudentNav;
+  const mockView = pathname.startsWith('/tests') && search.includes('category=full_mock');
+  const studentLanding = user ? workspaceLanding('student', user) : '/dashboard';
+  const studentNav = [
+    { to: studentLanding, label: t('bnav_today', 'Bugun'), Icon: Home, active: pathname === studentLanding || pathname === '/dashboard' },
+    { to: '/tests', label: t('bnav_practice', 'Mashqlar'), Icon: ListChecks, active: pathname.startsWith('/tests') && !mockView },
+    { to: `/learning?subject=${activeSubject}#mistakes`, label: t('bnav_mistakes', 'Xatolar'), Icon: NotebookPen, active: pathname.startsWith('/learning') },
+    { to: `/tests?subject=${activeSubject}&category=full_mock`, label: t('bnav_mock', 'Mock'), Icon: Timer, active: mockView },
+    { to: '/profile', label: t('bnav_profile', 'Profil'), Icon: UserIcon, active: pathname.startsWith('/profile') },
+  ];
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
@@ -77,7 +94,7 @@ export default function Navbar({
         {/* Left: Sidebar collapse (desktop) + mobile menu/brand + tablet/context title.
             Keeps flex-1 min-w-0 whenever the inline SubjectSwitcher is not active so long
             titles truncate cleanly instead of colliding with right-hand controls. */}
-        <div className={`flex items-center gap-2 min-w-0 gx-topbar-left ${showSubjectSwitcher ? 'gx-topbar-left--with-switcher' : 'flex-1'}`}>
+        <div className={`flex items-center gap-2 min-w-0 gx-topbar-left ${inlineSwitcher ? 'gx-topbar-left--with-switcher' : 'flex-1'}`}>
           {onToggleSidebar && (
             <button
               type="button"
@@ -126,8 +143,8 @@ export default function Navbar({
 
           {/* Desktop/tablet context title: always visible on md+ when SubjectSwitcher is hidden,
               and shown on 768..1279px tablets while SubjectSwitcher lives in the rail below */}
-          <div className={`gx-topbar-context ${showSubjectSwitcher ? 'gx-topbar-context--tablet' : 'gx-topbar-context--always'} items-center gap-2.5 min-w-0`}>
-            {!showSubjectSwitcher && (
+          <div className={`gx-topbar-context ${inlineSwitcher ? 'gx-topbar-context--tablet' : 'gx-topbar-context--always'} items-center gap-2.5 min-w-0`}>
+            {!inlineSwitcher && (
               <span className="gx-topbar-ws-badge shrink-0 whitespace-nowrap g-badge g-badge--info">
                 {WORKSPACE_LABELS[workspace]}
               </span>
@@ -138,12 +155,26 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Center: Student Subject Switcher inline only on wide desktop (>=1280px), where sidebar + controls leave sufficient room */}
-        {showSubjectSwitcher && (
+        {/* Center: students get the 5 clean primary destinations; other workspaces keep the inline subject switcher */}
+        {showPrimaryStudentNav ? (
+          <nav className="gx-topbar-primary" aria-label={t('bnav_label', 'Asosiy navigatsiya')}>
+            {studentNav.map(({ to, label, Icon, active }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={`gx-topbar-primary__item${active ? ' is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon size={15} strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        ) : inlineSwitcher ? (
           <div className="gx-topbar-switcher items-center justify-center flex-1 min-w-0 mx-auto">
             <SubjectSwitcher size="sm" variant="pill" />
           </div>
-        )}
+        ) : null}
 
         {/* Right Section: Streak (Student), Theme Toggle, PRO Badge (Non-Admin), Panel Pill (Admin), Avatar */}
         <div className="flex items-center gap-2 md:gap-2.5 shrink-0">

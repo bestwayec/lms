@@ -418,6 +418,53 @@ def _recommended_practice(subject: str) -> list[dict[str, Any]]:
     ]
 
 
+def _rash_best(user, subject: str) -> dict[str, Any] | None:
+    """Latest calibrated 1PL RASH revision (T-score + level) for this subject, if any."""
+    if subject == "english":
+        return None
+    from apps.tests.models import RashResultRevision
+    from apps.tests.rash_architecture import assessment_subject_filter
+
+    rev = (
+        RashResultRevision.objects.filter(
+            assessment_subject_filter(subject, "result__test__"),
+            result__student=user,
+            result__attempt__is_preview=False,
+            result__attempt__voided_at__isnull=True,
+            state=RashResultRevision.State.FINAL,
+            score__isnull=False,
+        )
+        .exclude(result__attempt__access_source="revision")
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if rev is None:
+        return None
+    return {
+        "result_id": rev.result_id,
+        "score": float(rev.score),
+        "level": rev.level or "",
+        "state": rev.state,
+        "calculated_at": rev.created_at.isoformat() if rev.created_at else None,
+    }
+
+
+def _mistakes_summary(user, subject: str) -> dict[str, int]:
+    """Leitner mistake notebook state for the subject (due now vs total cards)."""
+    from apps.tests.models import ReviewCard
+    from apps.tests.rash_architecture import assessment_subject_filter
+
+    now = timezone.now()
+    cards = ReviewCard.objects.filter(
+        assessment_subject_filter(subject, "question__test__"), student=user,
+    )
+    return {
+        "due": cards.filter(due_at__lte=now, is_resolved=False).count(),
+        "total": cards.count(),
+        "resolved": cards.filter(is_resolved=True).count(),
+    }
+
+
 def _resume(user, subject: str) -> dict[str, Any] | None:
     attempt = (
         TestAttempt.objects.filter(student=user, status=TestAttempt.Status.IN_PROGRESS, test__subject=subject, is_preview=False)
@@ -523,6 +570,8 @@ class StudentDashboardView(APIView):
                 "weak_parts": weaks,
                 "recommended_practice": _recommended_practice(subject) if not weaks else [],
                 "goal": goal_for(profile, subject, real) if profile else None,
+                "rash_best": _rash_best(user, subject),
+                "mistakes": _mistakes_summary(user, subject),
             }
         )
 

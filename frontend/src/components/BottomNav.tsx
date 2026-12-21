@@ -1,10 +1,11 @@
 import { workspaceLanding } from '../lib/routeTitle';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, FileText, Home, Route, ShieldCheck, User, Users } from 'lucide-react';
+import { BarChart3, FileText, Home, ListChecks, NotebookPen, ShieldCheck, Timer, User, Users } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { hapticSelect } from '../lib/haptics';
+import { useSubject } from '../lib/useSubject';
 import type { WorkspaceMode } from '../lib/routeTitle';
 
 interface BottomNavProps {
@@ -15,7 +16,8 @@ interface BottomNavProps {
 export default function BottomNav({ onOpenProfile, workspace = 'student' }: BottomNavProps) {
   const { user, openAuthModal } = useAuth();
   const { t } = useLang();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const activeSubject = useSubject();
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
 
   useEffect(() => {
@@ -151,39 +153,45 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
             isActive: pathname.startsWith('/profile'),
           },
         ]
-      : [
-          {
-            to: user ? workspaceLanding('student', user) : '/',
-            label: t('bnav_home', 'Bosh sahifa'),
-            Icon: Home,
-            isActive: pathname === '/' || pathname === workspaceLanding('student', user),
-          },
-          {
-            to: '/tests',
-            label: t('bnav_tests', 'Testlar'),
-            Icon: FileText,
-            isActive: pathname.startsWith('/tests'),
-          },
-          {
-            to: '/groups',
-            label: t('bnav_groups', 'Guruhim'),
-            Icon: Users,
-            isActive: pathname.startsWith('/groups') || pathname.startsWith('/join'),
-          },
-          {
-            to: '/learning',
-            label: t('lp_title'),
-            Icon: Route,
-            isActive: pathname.startsWith('/learning'),
-          },
-          {
-            to: '/profile',
-            label: t('bnav_profile', 'Profil'),
-            Icon: User,
-            onClick: handleProfileClick,
-            isActive: pathname.startsWith('/profile'),
-          },
-        ];
+      : (() => {
+          // Student primary navigation: exactly 5 clean destinations.
+          // Arena / Games / Certificates / Groups live in the secondary "More" section (sidebar + profile).
+          const studentLanding = user ? workspaceLanding('student', user) : '/';
+          const mockView = pathname.startsWith('/tests') && search.includes('category=full_mock');
+          return [
+            {
+              to: studentLanding,
+              label: t('bnav_today', 'Bugun'),
+              Icon: Home,
+              isActive: pathname === '/' || pathname === studentLanding || pathname === '/dashboard',
+            },
+            {
+              to: '/tests',
+              label: t('bnav_practice', 'Mashqlar'),
+              Icon: ListChecks,
+              isActive: pathname.startsWith('/tests') && !mockView,
+            },
+            {
+              to: `/learning?subject=${activeSubject}#mistakes`,
+              label: t('bnav_mistakes', 'Xatolar'),
+              Icon: NotebookPen,
+              isActive: pathname.startsWith('/learning'),
+            },
+            {
+              to: `/tests?subject=${activeSubject}&category=full_mock`,
+              label: t('bnav_mock', 'Mock'),
+              Icon: Timer,
+              isActive: mockView,
+            },
+            {
+              to: '/profile',
+              label: t('bnav_profile', 'Profil'),
+              Icon: User,
+              onClick: handleProfileClick,
+              isActive: pathname.startsWith('/profile'),
+            },
+          ];
+        })();
 
   return (
     <nav className="bnav gx-bottom-nav" aria-label={t('bnav_label', 'Asosiy navigatsiya')}>

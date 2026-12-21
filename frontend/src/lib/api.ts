@@ -4194,6 +4194,10 @@ export interface DashboardData {
   weak_parts: DashboardWeakPart[];
   recommended_practice?: DashboardWeakPart[];
   goal: { exam_target: string; target: string; months: number; current: string | null; reached: boolean | null } | null;
+  /** Latest calibrated 1PL RASH result (T-score + A+..C level) for RASH subjects. */
+  rash_best?: { result_id: number; score: number; level: string; state: string; calculated_at: string | null } | null;
+  /** Leitner mistake notebook counters for the active subject. */
+  mistakes?: { due: number; total: number; resolved: number };
 }
 
 export const DashboardApi = {

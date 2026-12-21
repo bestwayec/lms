@@ -158,7 +158,13 @@ export default function Tests() {
   const loading = !current;
   const err = current?.error ?? null;
   const [resume, setResume] = useState<{ title: string; route: string } | null>(null);
-  const [category, setCategory] = useState<Category>('all');
+  // Deep links from BottomNav/Navbar (e.g. /tests?category=full_mock for "Mock") preselect the category filter.
+  const categoryParam = searchParams.get('category');
+  const [category, setCategory] = useState<Category>(() =>
+    categoryParam && (CATEGORIES[subjectFilter] as readonly string[]).includes(categoryParam)
+      ? (categoryParam as Category)
+      : 'all',
+  );
   const [query, setQuery] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
