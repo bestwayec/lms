@@ -1,6 +1,9 @@
 """
 Fast Mock Test Service — Ustoz uchun 1 soniyada kalitlar orqali Mock sessiya yaratish
 va o'quvchilarning #MOCK-XXX kodi orqali testga ulanishi.
+
+All 5 subjects are first-class citizens:
+  uzbek, chemistry, biology, law (1PL RASH optional via ``enable_rash=True``), english.
 """
 
 from __future__ import annotations
@@ -17,6 +20,80 @@ from apps.tests.bmb_grading import calculate_bmb_grade
 from apps.tests.models import Choice, Question, Test
 
 logger = logging.getLogger(__name__)
+
+# Canonical subjects accepted by /newmock and create_quick_mock (mirrors Profile.SubjectChoice).
+MOCK_SUBJECTS = ("uzbek", "chemistry", "biology", "law", "english")
+# Only these four use the 1PL Rasch (T = 50 + 10θ, A+..C) engine; English uses IELTS/CEFR.
+RASH_SUBJECTS = ("uzbek", "chemistry", "biology", "law")
+MOCK_SUBJECT_LABELS = {
+    "uzbek": "Ona tili",
+    "chemistry": "Kimyo",
+    "biology": "Biologiya",
+    "law": "Huquq",
+    "english": "Ingliz tili",
+}
+# Short aliases accepted in `/newmock <subject> [rash] <keys>`.
+SUBJECT_ALIASES = {
+    "uzbek": "uzbek",
+    "ona": "uzbek",
+    "ona_tili": "uzbek",
+    "onatili": "uzbek",
+    "ona-tili": "uzbek",
+    "chemistry": "chemistry",
+    "kimyo": "chemistry",
+    "biology": "biology",
+    "biologiya": "biology",
+    "law": "law",
+    "huquq": "law",
+    "huquqshunoslik": "law",
+    "english": "english",
+    "ingliz": "english",
+    "ingliz_tili": "english",
+    "ingliztili": "english",
+    "ingliz-tili": "english",
+}
+RASH_FLAGS = {"rash", "rasch", "1pl", "enable_rash", "enable-rash"}
+
+
+def normalize_mock_subject(subject: str | None) -> str:
+    """Return a canonical subject slug or raise ValueError for unknown values."""
+    raw = (subject or "uzbek").strip().lower()
+    norm = SUBJECT_ALIASES.get(raw, raw)
+    if norm not in MOCK_SUBJECTS:
+        raise ValueError(
+            f"Noma'lum fan: '{subject}'. Ruxsat etilgan fanlar: {', '.join(MOCK_SUBJECTS)}."
+        )
+    return norm
+
+
+def mock_subject_label(subject: str | None) -> str:
+    return MOCK_SUBJECT_LABELS.get((subject or "").strip().lower(), "Ona tili")
+
+
+def parse_newmock_args(text: str) -> tuple[str, bool, str]:
+    """Parse ``[subject] [rash] <keys>`` for the /newmock command.
+
+    Backward compatible: without a leading subject (or ``rash``) token the whole text is
+    treated as the answer key for Ona tili. Returns ``(subject, enable_rash, key_string)``.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return "uzbek", False, ""
+    tokens = raw.split()
+    subject = "uzbek"
+    enable_rash = False
+    idx = 0
+    if tokens[0].lower() in SUBJECT_ALIASES:
+        subject = SUBJECT_ALIASES[tokens[0].lower()]
+        idx = 1
+    if idx < len(tokens) and tokens[idx].lower() in RASH_FLAGS:
+        enable_rash = True
+        idx += 1
+    key_string = " ".join(tokens[idx:]).strip()
+    # English is graded with IELTS/CEFR bands; the RASH toggle only applies to the 4 RASH subjects.
+    if subject not in RASH_SUBJECTS:
+        enable_rash = False
+    return subject, enable_rash, key_string
 
 
 def parse_mock_keys(key_string: str) -> dict[int, str]:
@@ -61,11 +138,35 @@ def parse_mock_keys(key_string: str) -> dict[int, str]:
     return {}
 
 
-def _get_or_create_mock_course(teacher) -> Course:
-    """Mock testlar uchun o'qituvchining maxsus kursini olish yoki yaratish."""
-    course = Course.objects.filter(teacher=teacher, title__icontains="Mock").first()
+def looks_like_mock_keys(text: str | None) -> bool:
+    """True when the text looks like an answer key (not a menu button or free-form sentence)."""
+    raw = (text or "").strip()
+    if not raw or len(raw) > 4000:
+        return False
+    # Format 1: numbered pairs like "1a 2b", "1:A, 2.B", "1-a"
+    if re.search(r"\d+\s*[:.\-)?]?\s*[a-eA-E](?![A-Za-z])", raw):
+        return True
+    # Format 2: whitespace/comma separated single letters: "A B C D" / "a, b, c"
+    parts = [p for p in re.split(r"[,\s;]+", raw) if p]
+    if len(parts) >= 2 and all(len(p) == 1 and p.upper() in "ABCDE" for p in parts):
+        return True
+    # Format 3: one continuous run of A-E letters: "ABCDABCD..."
+    return len(raw) >= 2 and re.fullmatch(r"[a-eA-E]+", raw) is not None
+
+
+def _get_or_create_mock_course(teacher, subject: str = "uzbek") -> Course:
+    """Mock testlar uchun o'qituvchining fan bo'yicha maxsus kursini olish yoki yaratish.
+
+    Har bir fan (uzbek, chemistry, biology, law, english) uchun alohida kurs:
+    nomi, tavsifi va slug'i tanlangan fanga mos bo'ladi.
+    """
+    norm_subject = normalize_mock_subject(subject)
+    label = mock_subject_label(norm_subject)
+    course = Course.objects.filter(
+        teacher=teacher, subject=norm_subject, title__icontains="Mock"
+    ).first()
     if not course:
-        base_slug = f"mock-tests-{teacher.id}"
+        base_slug = f"mock-{norm_subject}-{teacher.id}"
         slug = base_slug
         count = 1
         while Course.objects.filter(slug=slug).exists():
@@ -74,9 +175,10 @@ def _get_or_create_mock_course(teacher) -> Course:
 
         course = Course.objects.create(
             teacher=teacher,
-            title="Milliy Sertifikat — Mock Testlar",
+            subject=norm_subject,
+            title=f"{label} — Mock Testlar",
             slug=slug,
-            description="Ona tili va adabiyotidan tezkor mock imtihonlar to'plami.",
+            description=f"{label} fanidan tezkor mock imtihonlar to'plami.",
             status=Course.Status.PUBLISHED,
         )
     return course
@@ -105,11 +207,20 @@ def create_quick_mock(
     custom_code: str | None = None,
     is_strict_mode: bool = False,
     subject: str = "uzbek",
+    enable_rash: bool = False,
 ) -> dict[str, Any]:
     """
     Bitta qatorli kalitlar orqali 1 soniyada Mock Test sessiya yaratadi.
     Masalan: "1a2b3c4d5a...40b" -> 40 ta savolli Test va #MOCK-401 kodi.
+
+    ``subject`` — uzbek | chemistry | biology | law | english.
+    ``enable_rash`` — faqat 4 RASH fanida (uzbek, chemistry, biology, law) 1PL RASH
+    baholashni yoqadi (scoring_type=rasch_dynamic, enable_rash=True).
     """
+    norm_subject = normalize_mock_subject(subject)
+    rash_enabled = bool(enable_rash) and norm_subject in RASH_SUBJECTS
+    label = mock_subject_label(norm_subject)
+
     keys = parse_mock_keys(key_string)
     if not keys:
         raise ValueError(
@@ -129,25 +240,29 @@ def create_quick_mock(
     else:
         mock_code = generate_unique_mock_code()
 
-    # Kursni aniqlash
+    # Kursni aniqlash (fan bo'yicha mock kurs)
     if course_id:
         course = Course.objects.filter(id=course_id, teacher=teacher).first()
         if not course:
-            course = _get_or_create_mock_course(teacher)
+            course = _get_or_create_mock_course(teacher, norm_subject)
     else:
-        course = _get_or_create_mock_course(teacher)
+        course = _get_or_create_mock_course(teacher, norm_subject)
 
     total_q = len(keys)
-    test_title = (
-        title.strip() if title.strip() else f"Milliy Sertifikat Mock Test ({mock_code})"
+    default_title = (
+        f"{label} RASH Mock ({mock_code})" if rash_enabled else f"{label} Mock Test ({mock_code})"
     )
-    norm_subject = subject if subject in ("uzbek", "english") else "uzbek"
+    test_title = title.strip() if title.strip() else default_title
 
     test = Test.objects.create(
         course=course,
         subject=norm_subject,
+        created_by=teacher,
         title=test_title,
-        description=f"Tezkor kalitlar asosida yaratilgan {total_q} ta savolli Mock test. Kod: {mock_code}",
+        description=(
+            f"Tezkor kalitlar asosida yaratilgan {total_q} ta savolli {label} mock testi. "
+            f"Kod: {mock_code}" + (" · 1PL RASH yoqilgan." if rash_enabled else "")
+        ),
         mock_code=mock_code,
         time_limit_minutes=time_limit_minutes,
         pass_percentage=46,  # BMB minimal sertifikat bo'sag'asi
@@ -156,6 +271,15 @@ def create_quick_mock(
         status=Test.Status.PUBLISHED,
         is_active=True,
         is_strict_mode=bool(is_strict_mode),
+        enable_rash=rash_enabled,
+        scoring_type=(
+            Test.ScoringType.RASCH_DYNAMIC if rash_enabled else Test.ScoringType.STANDARD
+        ),
+        assessment_category=(
+            Test.AssessmentCategory.FULL_MOCK
+            if rash_enabled
+            else Test.AssessmentCategory.CLASSROOM_QUIZ
+        ),
         show_results_immediately=True,
         shuffle_questions=False,
         shuffle_choices=False,
@@ -167,7 +291,7 @@ def create_quick_mock(
     for pos, correct_letter in keys.items():
         q = Question.objects.create(
             test=test,
-            text=f"{pos}-savol (Milliy Sertifikat Mock Test)",
+            text=f"{pos}-savol ({label} mock testi)",
             question_type=Question.QuestionType.SINGLE_CHOICE,
             points=1,
             position=pos,
@@ -195,6 +319,9 @@ def create_quick_mock(
         "mock_code": mock_code,
         "title": test.title,
         "subject": test.subject,
+        "subject_label": label,
+        "enable_rash": test.enable_rash,
+        "scoring_type": test.scoring_type,
         "is_strict_mode": test.is_strict_mode,
         "total_questions": total_q,
         "time_limit_minutes": test.time_limit_minutes,

@@ -1035,7 +1035,14 @@ export interface MockLeaderboardResponse {
 }
 
 export const MockTests = {
-  create: (payload: { title?: string; keys: string; time_limit?: number; passing_score?: number }) =>
+  create: (payload: {
+    title?: string;
+    keys: string;
+    time_limit?: number;
+    passing_score?: number;
+    subject?: string;
+    enable_rash?: boolean;
+  }) =>
     api<MockTestCreateResponse>('/api/tests/mock/create/', {
       method: 'POST',
       body: JSON.stringify(payload),

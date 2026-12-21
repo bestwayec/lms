@@ -677,8 +677,80 @@ def build_group_extended_analytics(
     }
 
 
+def _group_test_result_rows(group: StudentGroup) -> tuple[list[str], list[list[Any]]]:
+    """Per-test result rows for every group member (any subject/test).
+
+    Canonical columns shared with the per-test teacher report export:
+    F.I.Sh., Fan, Test, Rejim (Exam/Practice), To'g'ri javoblar, Foiz (%),
+    RASH ball (calibrated_score), Daraja (rash_level / Band), Sana.
+    """
+    from apps.tests.exam_analytics import (
+        RESULT_EXPORT_HEADERS,
+        _band_level,
+        _fmt_export_date,
+        _rash_export_cells,
+        export_subject_label,
+        result_mode_label,
+    )
+    from apps.tests.rash_architecture import assessment_subject
+
+    student_ids = list(group.students.values_list("id", flat=True))
+    rows: list[list[Any]] = []
+    if not student_ids:
+        return list(RESULT_EXPORT_HEADERS), rows
+
+    results = (
+        Result.objects.filter(
+            student_id__in=student_ids,
+            grading_status="graded",
+            attempt__is_preview=False,
+            attempt__voided_at__isnull=True,
+        )
+        .exclude(attempt__access_source="revision")
+        .select_related("student", "test", "attempt")
+        .prefetch_related("rash_revisions")
+        .order_by(
+            "student__last_name",
+            "student__first_name",
+            "student__email",
+            "test__title",
+            "-calculated_at",
+            "-pk",
+        )
+    )
+    for res in results:
+        test = res.test
+        attempt = res.attempt
+        calibrated, level = _rash_export_cells(res)
+        if not level:
+            level = _band_level(attempt)
+        rows.append(
+            [
+                res.student.get_full_name() or res.student.email,
+                export_subject_label(assessment_subject(test)),
+                test.title,
+                result_mode_label(test),
+                int(res.correct_answers or 0),
+                round(float(res.percentage or 0), 2),
+                calibrated,
+                level,
+                _fmt_export_date(
+                    attempt.completed_at
+                    if attempt is not None and attempt.completed_at
+                    else res.calculated_at
+                ),
+            ]
+        )
+    return list(RESULT_EXPORT_HEADERS), rows
+
+
 def export_group_to_excel(group: StudentGroup) -> bytes:
-    """Guruh monitoringini zamonaviy Excel (.xlsx) fayliga eksport qiladi."""
+    """Guruh monitoringini zamonaviy Excel (.xlsx) fayliga eksport qiladi.
+
+    Ikki varaq:
+      • "Guruh Monitoringi" — o'quvchilar bo'yicha umumiy monitoring;
+      • "Test natijalari" — har bir fan/test uchun yagona ustunlar (RASH ball, Daraja/Band).
+    """
     import openpyxl
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
@@ -826,6 +898,44 @@ def export_group_to_excel(group: StudentGroup) -> bytes:
         max_len = max(len(str(cell.value or "")) for cell in col)
         col_letter = get_column_letter(col[0].column)
         ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+
+    # 6. "Test natijalari" varag'i — har qanday fan va test uchun yagona RASH/Band ustunlari
+    result_headers, result_rows = _group_test_result_rows(group)
+    ws_res = wb.create_sheet("Test natijalari")
+    ws_res.views.sheetView[0].showGridLines = True
+    ws_res.merge_cells("A1:I1")
+    ws_res["A1"] = f"GRAND EDUCATION — {group.name.upper()} GURUHI TEST NATIJALARI"
+    ws_res["A1"].font = FONT_TITLE
+    ws_res["A1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws_res.row_dimensions[1].height = 30
+    ws_res.row_dimensions[2].height = 26
+    for col_idx, header in enumerate(result_headers, start=1):
+        cell = ws_res.cell(row=2, column=col_idx, value=header)
+        cell.fill = HEADER_BG
+        cell.font = FONT_HEADER
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = THIN_BORDER
+    if not result_rows:
+        empty_cell = ws_res.cell(
+            row=3, column=1, value="Hozircha yakunlangan test natijalari yo'q."
+        )
+        empty_cell.font = FONT_SUBTITLE
+    for r_idx, row in enumerate(result_rows, start=3):
+        ws_res.row_dimensions[r_idx].height = 22
+        for col_idx, val in enumerate(row, start=1):
+            cell = ws_res.cell(row=r_idx, column=col_idx, value=safe_cell(val))
+            cell.font = FONT_REGULAR
+            cell.border = THIN_BORDER
+            if r_idx % 2 == 0:
+                cell.fill = ROW_ALT_BG
+            cell.alignment = Alignment(
+                horizontal="center" if col_idx in (4, 5, 6, 7, 8, 9) else "left",
+                vertical="center",
+            )
+    for col in ws_res.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col)
+        col_letter = get_column_letter(col[0].column)
+        ws_res.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
     buf = io.BytesIO()
     wb.save(buf)

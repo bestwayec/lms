@@ -206,6 +206,7 @@ def completion(
             "raw_score": float(res.score) if res is not None else (
                 float(attempt.score) if attempt and state in ("completed", "expired") else None
             ),
+            "correct_answers": int(res.correct_answers) if res is not None else None,
             "max_score": float(res.max_score) if res is not None else None,
             "time_spent_seconds": _attempt_time_spent(attempt, res),
             "scoring_state": _attempt_scoring_state(test, attempt, res, rev),
@@ -749,6 +750,8 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
     scoring_states = [r["scoring_state"] for r in status["students"] if r.get("scoring_state")]
 
     base["subject"] = subject
+    base["test_title"] = test.title
+    base["mode_label"] = result_mode_label(test)
     base["is_english"] = english
     base["scoring_mode"] = "english_skill" if english else ("rasch" if pkg is not None else "standard")
     base["scoring_state"] = None if english else (scoring_states[0] if len(set(scoring_states)) == 1 else (
@@ -777,6 +780,135 @@ def exam_report(test: Test, group=None, *, teacher=None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Exports
 # ---------------------------------------------------------------------------
+# Canonical .xlsx result columns — identical for every subject and every test.
+RESULT_EXPORT_HEADERS = [
+    "F.I.Sh.",
+    "Fan",
+    "Test",
+    "Rejim (Exam/Practice)",
+    "To'g'ri javoblar",
+    "Foiz (%)",
+    "RASH ball",
+    "Daraja",
+    "Sana",
+]
+EXPORT_SUBJECT_LABELS = {
+    "uzbek": "Ona tili",
+    "chemistry": "Kimyo",
+    "biology": "Biologiya",
+    "law": "Huquq",
+    "english": "Ingliz tili",
+}
+
+
+def export_subject_label(subject: str | None) -> str:
+    raw = (subject or "").strip().lower()
+    if not raw:
+        return "—"
+    return EXPORT_SUBJECT_LABELS.get(raw, raw.title())
+
+
+def result_mode_label(test) -> str:
+    """'Exam' for full mocks / exam-family tests (incl. RASH full packages), else 'Practice'."""
+    if test is None:
+        return ""
+    from apps.tests.rash_policy import package_for
+
+    pkg = None if is_english_assessment(test) else package_for(test)
+    if pkg is not None:
+        return "Exam" if pkg.mode == pkg.Mode.FULL else "Practice"
+    if test.assessment_category == Test.AssessmentCategory.FULL_MOCK:
+        return "Exam"
+    if test.exam_type in (
+        Test.ExamType.IELTS_ACADEMIC,
+        Test.ExamType.IELTS_GENERAL,
+        Test.ExamType.CEFR_MULTILEVEL,
+    ):
+        return "Exam"
+    if test.mock_code and str(test.mock_code).upper().startswith("#MOCK"):
+        return "Exam"
+    return "Practice"
+
+
+def _fmt_export_date(value) -> str:
+    return value.strftime("%Y-%m-%d %H:%M") if value else ""
+
+
+def _rash_export_cells(result) -> tuple[str, str]:
+    """(calibrated_score, rash_level) from the latest authoritative RASH revision, else blanks."""
+    if result is None:
+        return "", ""
+    rev = _latest_revision(result)
+    if rev is None or rev.state != "final" or rev.score is None:
+        return "", ""
+    return str(rev.score), rev.level or ""
+
+
+def _band_level(attempt) -> str:
+    """IELTS Band / CEFR level label for English attempts."""
+    if attempt is None:
+        return ""
+    band = attempt.band_score
+    cefr = attempt.cefr_level or ""
+    if band is not None and cefr:
+        return f"{float(band):.1f} ({cefr})"
+    if band is not None:
+        return f"{float(band):.1f}"
+    return cefr
+
+
+def unified_result_rows(
+    report: dict[str, Any], title: str
+) -> tuple[list[str], list[list[Any]]]:
+    """Canonical 9-column result rows for ANY subject/test (one row per assigned student)."""
+    subject_label = export_subject_label(report.get("subject"))
+    test_title = report.get("test_title") or title
+    mode = report.get("mode_label") or ""
+    rows: list[list[Any]] = []
+    for s in report.get("completion", {}).get("students", []):
+        state = s.get("state")
+        finished = state in ("completed", "expired")
+        rash = s.get("rash") or {}
+        if rash:
+            calibrated = rash.get("calibrated_score", "") if finished else ""
+            level = (
+                (rash.get("level") or "")
+                if finished and calibrated not in ("", None)
+                else ""
+            )
+        else:
+            calibrated = ""
+            level = _band_level_from_payload(s.get("english_skills")) if finished else ""
+        percentage = s.get("percentage")
+        correct = s.get("correct_answers")
+        rows.append(
+            [
+                s.get("student", ""),
+                subject_label,
+                test_title,
+                mode,
+                correct if finished and correct is not None else "",
+                round(float(percentage), 2) if finished and percentage is not None else "",
+                calibrated,
+                level,
+                _fmt_export_date(s.get("completed_at")),
+            ]
+        )
+    return list(RESULT_EXPORT_HEADERS), rows
+
+
+def _band_level_from_payload(payload: dict[str, Any] | None) -> str:
+    if not payload:
+        return ""
+    band = payload.get("band_score")
+    cefr = payload.get("cefr_level") or ""
+    if band is not None and cefr:
+        return f"{float(band):.1f} ({cefr})"
+    if band is not None:
+        return f"{float(band):.1f}"
+    return str(cefr)
+
+
 def _group_rows(report: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
     if report.get("is_english"):
         header = ["Student", "Status", "Percentage", "IELTS Band", "CEFR", "Started", "Completed"]
@@ -830,10 +962,18 @@ def _student_rows(review: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
 
 
 def export(kind: str, fmt: str, title: str, data: dict[str, Any]) -> tuple[bytes, str, str]:
-    """Return (content, content type, file extension)."""
+    """Return (content, content type, file extension).
+
+    The group .xlsx "Report" sheet always uses the canonical 9-column layout
+    (F.I.Sh., Fan, Test, Rejim, To'g'ri javoblar, Foiz %, RASH ball, Daraja, Sana)
+    so RASH and IELTS/CEFR results export identically for every subject.
+    """
     from apps.core.spreadsheet import safe_row
 
-    header, rows = _group_rows(data) if kind == "group" else _student_rows(data)
+    if fmt == "xlsx" and kind == "group":
+        header, rows = unified_result_rows(data, title)
+    else:
+        header, rows = _group_rows(data) if kind == "group" else _student_rows(data)
     if fmt == "csv":
         buffer = io.StringIO()
         writer = csv.writer(buffer)

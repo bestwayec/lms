@@ -1366,6 +1366,60 @@ async def auth_conversation_handler(
 
     raw_text = canonical_menu_text((getattr(update.message, "text", "") or "").strip())
 
+    # --- Teacher /newmock wizard: answer keys sent after choosing subject (+RASH) via buttons ---
+    if context.user_data.get("awaiting_newmock_keys"):
+        from apps.tests.mock_service import (
+            create_quick_mock,
+            looks_like_mock_keys,
+        )
+
+        if raw_text.lower() in ("/cancel", "bekor qilish", "cancel", "/bekor"):
+            for key in ("awaiting_newmock_keys", "newmock_subject", "newmock_rash"):
+                context.user_data.pop(key, None)
+            await update.message.reply_text(
+                "❌ Mock yaratish bekor qilindi. Qaytadan boshlash uchun /newmock yuboring."
+            )
+            return
+        if not raw_text.startswith("/"):
+            user = await _get_or_create_user_async(update)
+            role = _get_user_role(
+                user, update.effective_user.id if update.effective_user else None
+            )
+            if role not in ("teacher", "admin"):
+                for key in ("awaiting_newmock_keys", "newmock_subject", "newmock_rash"):
+                    context.user_data.pop(key, None)
+                await update.message.reply_text(
+                    "⛔️ Bu buyruq faqat o'qituvchilar uchun!",
+                    reply_markup=_persistent_menu_keyboard(role),
+                )
+                return
+            if not looks_like_mock_keys(raw_text):
+                await update.message.reply_text(
+                    "⚠️ Bu javoblar kalitiga o'xshamadi. Kalitni yuboring:\n"
+                    "`1a2b3c4d5a...40b` yoki `1:A, 2:B, 3:C...`\n\n"
+                    "Bekor qilish: /cancel",
+                    parse_mode="Markdown",
+                )
+                return
+            subject = context.user_data.get("newmock_subject", "uzbek")
+            enable_rash = bool(context.user_data.get("newmock_rash"))
+            for key in ("awaiting_newmock_keys", "newmock_subject", "newmock_rash"):
+                context.user_data.pop(key, None)
+            try:
+                res = await _run_db(
+                    create_quick_mock,
+                    user,
+                    raw_text,
+                    subject=subject,
+                    enable_rash=enable_rash,
+                )
+                await update.message.reply_text(
+                    _newmock_created_text(res), parse_mode="Markdown"
+                )
+            except Exception as e:
+                await update.message.reply_text(f"⚠️ Mock test yaratishda xatolik: {e}")
+            return
+
     # --- Classroom, homework and ranking shortcuts (all roles) ---
     if raw_text == "🏆 Reyting":
         from .group_assistant import unified_leaderboard_handler
@@ -1864,28 +1918,26 @@ async def auth_conversation_handler(
             return
 
         parts = raw_text.split(maxsplit=1)
-        if len(parts) < 2:
-            await update.message.reply_text(
-                "Ustoz, kalitlarni quyidagi formatda yuboring:\n"
-                "`/newmock 1a2b3c4d5a...40b`\n\n"
-                "Masalan: 40 ta savol uchun `1a2b3c4d...`",
-                parse_mode="Markdown",
-            )
+        from apps.tests.mock_service import create_quick_mock, parse_newmock_args
+
+        subject, enable_rash, key_str = parse_newmock_args(
+            parts[1] if len(parts) > 1 else ""
+        )
+        if not key_str:
+            # No keys yet → interactive wizard: subject → (RASH toggle) → keys.
+            await new_test_smart_paste_prompt(update, context)
             return
-        key_str = parts[1].strip()
-        from apps.tests.mock_service import create_quick_mock
 
         try:
-            res = await _run_db(create_quick_mock, user, key_str)
-            code = res["mock_code"]
+            res = await _run_db(
+                create_quick_mock,
+                user,
+                key_str,
+                subject=subject,
+                enable_rash=enable_rash,
+            )
             await update.message.reply_text(
-                f"✅ *Mock sessiya muvaffaqiyatli yaratildi!*\n\n"
-                f"📌 Test kodi: `{code}`\n"
-                f"🔢 Savollar: *{res['total_questions']} ta*\n"
-                f"⏱ Vaqt: *{res['time_limit_minutes']} daqiqa*\n\n"
-                f"O'quvchilaringizga ushbu kodni yuboring:\n"
-                f"👉 O'quvchi botga `{code}` deb yozsa, darhol test boshlanadi!",
-                parse_mode="Markdown",
+                _newmock_created_text(res), parse_mode="Markdown"
             )
         except Exception as e:
             await update.message.reply_text(f"Xatolik: {e}")
@@ -4192,9 +4244,12 @@ async def cancel_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         ("awaiting_create_group", "guruh yaratish"),
         ("awaiting_teacher_contact", "ustozni bog'lash"),
         ("awaiting_parent_code", "ota-onani bog'lash"),
+        ("awaiting_newmock_keys", "yangi mock"),
     ):
         if context.user_data.pop(key, None):
             cleared.append(label)
+    context.user_data.pop("newmock_subject", None)
+    context.user_data.pop("newmock_rash", None)
     if context.user_data.get("auth_state"):
         _clear_auth_state(context)
         cleared.append("kirish")
@@ -5338,6 +5393,10 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if data == "menu_main":
             # Leaving the code-entry screen must not treat the next message as a code.
             context.user_data.pop("awaiting_mock_code", None)
+            # Same for the /newmock wizard (subject chosen, waiting for answer keys).
+            context.user_data.pop("awaiting_newmock_keys", None)
+            context.user_data.pop("newmock_subject", None)
+            context.user_data.pop("newmock_rash", None)
             user = await _get_or_create_user_async(update)
             role = _get_user_role(
                 user, update.effective_user.id if update.effective_user else None
@@ -5454,6 +5513,15 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                 )
         elif data == "menu_teacher_newmock":
             await newmock_handler(update, context)
+        elif data.startswith("nm_subj_"):
+            # /newmock wizard step 1: subject chooser (5 subjects)
+            await newmock_subject_callback(update, context, data[len("nm_subj_"):])
+        elif data.startswith("nm_mode_"):
+            # /newmock wizard step 2: RASH (enable_rash=True) vs plain mock for RASH subjects
+            _nm_subject, _, _nm_mode = data[len("nm_mode_"):].partition("_")
+            await newmock_mode_callback(
+                update, context, _nm_subject, _nm_mode or "plain"
+            )
         elif data == "menu_omr_scan":
             await omr_scan_prompt_handler(update, context)
         elif data == "menu_web_cabinet":
@@ -7454,26 +7522,120 @@ async def _send_group_card(update: Update, context, user, group) -> None:
     await edit_or_reply(update, text, parse_mode="Markdown", reply_markup=keyboard)
 
 
+NEWMOCK_SUBJECT_ICONS = {
+    "uzbek": "🇺🇿",
+    "chemistry": "🧪",
+    "biology": "🧬",
+    "law": "⚖️",
+    "english": "🇬🇧",
+}
+
+
+def _newmock_subject_keyboard() -> InlineKeyboardMarkup:
+    """Subject chooser for the /newmock wizard — all 5 subjects are equal choices."""
+    from apps.tests.mock_service import MOCK_SUBJECT_LABELS, MOCK_SUBJECTS
+
+    buttons: list[list[InlineKeyboardButton]] = []
+    row: list[InlineKeyboardButton] = []
+    for subj in MOCK_SUBJECTS:
+        icon = NEWMOCK_SUBJECT_ICONS.get(subj, "📘")
+        row.append(
+            InlineKeyboardButton(
+                f"{icon} {MOCK_SUBJECT_LABELS[subj]}", callback_data=f"nm_subj_{subj}"
+            )
+        )
+        if len(row) == 3:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    buttons.append([InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def _newmock_mode_keyboard(subject: str) -> InlineKeyboardMarkup:
+    """RASH toggle step for the 4 RASH subjects (uzbek, chemistry, biology, law)."""
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "⚡ 1PL RASH (T = 50 + 10θ · A+…C)",
+                    callback_data=f"nm_mode_{subject}_rash",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "📝 Oddiy mock (xom foiz)",
+                    callback_data=f"nm_mode_{subject}_plain",
+                )
+            ],
+            [InlineKeyboardButton("🔙 Fan tanlash", callback_data="nm_subj_back")],
+        ]
+    )
+
+
+def _newmock_mode_label(subject: str, enable_rash: bool) -> str:
+    if subject == "english":
+        return "IELTS / CEFR mock"
+    if enable_rash:
+        return "1PL RASH (T = 50 + 10θ · A+…C)"
+    return "Oddiy mock (xom foiz)"
+
+
+def _newmock_keys_prompt(subject: str, enable_rash: bool) -> str:
+    from apps.tests.mock_service import mock_subject_label
+
+    label = mock_subject_label(subject)
+    return (
+        f"✅ Fan: *{label}*\n"
+        f"🎯 Rejim: *{_newmock_mode_label(subject, enable_rash)}*\n\n"
+        "Endi javoblar kalitini yuboring:\n"
+        "`1a2b3c4d5a...40b` yoki `1:A, 2:B, 3:C...` yoki `ABCDABCD...`\n\n"
+        "Bekor qilish: /cancel"
+    )
+
+
+def _newmock_created_text(res: dict) -> str:
+    from apps.tests.mock_service import mock_subject_label
+
+    subject = res.get("subject", "uzbek")
+    label = mock_subject_label(subject)
+    enable_rash = bool(res.get("enable_rash"))
+    code = res["mock_code"]
+    return (
+        f"✅ *Mock sessiya muvaffaqiyatli yaratildi!*\n\n"
+        f"📚 Fan: *{label}*\n"
+        f"🎯 Rejim: *{_newmock_mode_label(subject, enable_rash)}*\n"
+        f"📌 Test kodi: `{code}`\n"
+        f"🔢 Savollar: *{res['total_questions']} ta*\n"
+        f"⏱ Vaqt: *{res['time_limit_minutes']} daqiqa*\n\n"
+        f"O'quvchilaringizga ushbu kodni yuboring:\n"
+        f"👉 O'quvchi botga `{code}` deb yozsa, darhol test boshlanadi!"
+    )
+
+
 async def new_test_smart_paste_prompt(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Prompt teacher to create tests via Smart Paste (WebApp) or /newmock in bot."""
+    """Prompt teacher to create tests via Smart Paste (WebApp) or /newmock (5 subjects + RASH)."""
     from django.conf import settings as _settings
 
     _site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
     text = (
-        "📝 *YANGI TEST YARATISH (SMART PASTE & MOCK)*\n\n"
-        "Ustoz, testlarni 2 xil usulda tezkor yaratishingiz mumkin:\n\n"
-        "1️⃣ *⚡️ Smart Paste orqali (Tavsiya etiladi)*\n"
-        "Word yoki matndan savollarni nusxalab tashlang — sun'iy intellekt "
-        "barcha savol va variantlarni 1 soniyada ajratib beradi!\n\n"
-        "2️⃣ *⌨️ Kalitlar orqali tezkor Mock yaratish*\n"
-        "Botga quyidagi formatda yuboring:\n"
-        "`/newmock 1a2b3c4d5a...40b`\n\n"
-        "Quyidagi tugma orqali Web-kabinetda Smart Paste oynasini ochishingiz mumkin 👇"
+        "📝 *YANGI MOCK TEST — /newmock (5 FAN)*\n\n"
+        "1️⃣ *Fanни tanlang* — quyidagi tugmalardan biri:\n"
+        "• 🇺🇿 Ona tili, 🧪 Kimyo, 🧬 Biologiya, ⚖️ Huquq — *1PL RASH* yoki oddiy mock\n"
+        "• 🇬🇧 Ingliz tili — IELTS / CEFR mock\n\n"
+        "2️⃣ *Javoblar kalitini yuboring:*\n"
+        "`/newmock 1a2b3c4d5a...40b` — Ona tili (odatiy)\n"
+        "`/newmock kimyo 1a2b3c4d...` — Kimyo\n"
+        "`/newmock kimyo rash 1a2b3c4d...` — Kimyo · 1PL RASH\n"
+        "`/newmock english 1a2b3c4d...` — Ingliz tili\n\n"
+        "Yoki Web-kabinetda Smart Paste orqali test yarating 👇"
     )
     buttons = InlineKeyboardMarkup(
         [
+            *_newmock_subject_keyboard().inline_keyboard[:-1],
             [
                 InlineKeyboardButton(
                     "⚡️ Web-kabinetda test yaratish (Smart Paste)",
@@ -7489,6 +7651,87 @@ async def new_test_smart_paste_prompt(
         ]
     )
     await send_reply(update, text, parse_mode="Markdown", reply_markup=buttons)
+
+
+@require_role("TEACHER")
+async def newmock_subject_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, subject: str = ""
+) -> None:
+    """Step 1 of /newmock: pick the subject (5 subjects); RASH subjects ask for the RASH toggle next."""
+    from apps.tests.mock_service import (
+        MOCK_SUBJECTS,
+        RASH_SUBJECTS,
+        mock_subject_label,
+    )
+
+    subject = (subject or "").strip().lower()
+    if subject in ("", "back"):
+        for key in ("awaiting_newmock_keys", "newmock_subject", "newmock_rash"):
+            context.user_data.pop(key, None)
+        await send_reply(
+            update,
+            "📝 *YANGI MOCK TEST — /newmock*\n\nQaysi fan uchun mock test yaratamiz?",
+            parse_mode="Markdown",
+            reply_markup=_newmock_subject_keyboard(),
+        )
+        return
+    if subject not in MOCK_SUBJECTS:
+        await send_reply(
+            update,
+            "⚠️ Noma'lum fan tanlandi. Qaytadan tanlang.",
+            reply_markup=_newmock_subject_keyboard(),
+        )
+        return
+
+    label = mock_subject_label(subject)
+    if subject in RASH_SUBJECTS:
+        # Step 2: choose between 1PL RASH (enable_rash=True) and a plain mock.
+        context.user_data.pop("awaiting_newmock_keys", None)
+        await send_reply(
+            update,
+            f"📚 Fan: *{label}*\n\nBaholash rejimini tanlang:",
+            parse_mode="Markdown",
+            reply_markup=_newmock_mode_keyboard(subject),
+        )
+        return
+
+    # English: graded with IELTS/CEFR bands — no RASH toggle; ask for the key right away.
+    context.user_data["awaiting_newmock_keys"] = True
+    context.user_data["newmock_subject"] = subject
+    context.user_data["newmock_rash"] = False
+    await send_reply(
+        update, _newmock_keys_prompt(subject, False), parse_mode="Markdown"
+    )
+
+
+@require_role("TEACHER")
+async def newmock_mode_callback(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    subject: str = "",
+    mode: str = "plain",
+) -> None:
+    """Step 2 of /newmock: choose RASH (enable_rash=True) or plain mock, then wait for keys."""
+    from apps.tests.mock_service import RASH_SUBJECTS, mock_subject_label
+
+    subject = (subject or "").strip().lower()
+    if subject not in RASH_SUBJECTS:
+        await send_reply(
+            update,
+            "⚠️ RASH rejimi faqat Ona tili, Kimyo, Biologiya va Huquq fanlari uchun mavjud.",
+            reply_markup=_newmock_subject_keyboard(),
+        )
+        return
+    enable_rash = (mode or "").strip().lower() == "rash"
+    context.user_data["awaiting_newmock_keys"] = True
+    context.user_data["newmock_subject"] = subject
+    context.user_data["newmock_rash"] = enable_rash
+    await send_reply(
+        update,
+        f"📚 Fan: *{mock_subject_label(subject)}*\n\n"
+        + _newmock_keys_prompt(subject, enable_rash),
+        parse_mode="Markdown",
+    )
 
 
 async def web_cabinet_handler(
@@ -7527,34 +7770,47 @@ async def web_cabinet_handler(
 
 @require_role("TEACHER")
 async def newmock_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Create a new mock test session from answer keys or show smart paste prompt."""
+    """Create a mock test from answer keys or open the 5-subject /newmock wizard.
+
+    Command shapes:
+      /newmock                          → interactive wizard (subject → RASH toggle → keys)
+      /newmock 1a2b3c4d...              → Ona tili, plain mock (backward compatible)
+      /newmock kimyo 1a2b3c4d...        → Kimyo, plain mock
+      /newmock kimyo rash 1a2b3c4d...   → Kimyo, 1PL RASH (enable_rash=True)
+      /newmock english 1a2b3c4d...      → Ingliz tili (IELTS/CEFR) mock
+    """
     try:
-        args = context.args or []
+        args = getattr(context, "args", None) or []
         if not args:
+            # No keys yet → interactive wizard: subject → (RASH toggle) → keys.
             await new_test_smart_paste_prompt(update, context)
             return
 
-        key_str = args[0].strip()
-        user = await _get_or_create_user_async(update)
-        from apps.tests.mock_service import create_quick_mock
+        from apps.tests.mock_service import create_quick_mock, parse_newmock_args
 
-        res = await _run_db(create_quick_mock, user, key_str)
-        code = res["mock_code"]
-        text = (
-            f"✅ *Mock sessiya muvaffaqiyatli yaratildi!*\n\n"
-            f"📌 Test kodi: `{code}`\n"
-            f"🔢 Savollar: *{res['total_questions']} ta*\n"
-            f"⏱ Vaqt: *{res['time_limit_minutes']} daqiqa*\n\n"
-            f"O'quvchilaringizga ushbu kodni yuboring:\n"
-            f"👉 O'quvchi botga `{code}` deb yozsa, darhol test boshlanadi!"
+        subject, enable_rash, key_str = parse_newmock_args(
+            " ".join(str(a) for a in args)
         )
-        await send_reply(update, text, parse_mode="Markdown")
+        if not key_str:
+            await new_test_smart_paste_prompt(update, context)
+            return
+
+        user = await _get_or_create_user_async(update)
+        res = await _run_db(
+            create_quick_mock,
+            user,
+            key_str,
+            subject=subject,
+            enable_rash=enable_rash,
+        )
+        await send_reply(update, _newmock_created_text(res), parse_mode="Markdown")
     except Exception as e:
         logger.exception("Error in newmock_handler: %s", e)
         await send_reply(
             update,
             f"⚠️ Mock test yaratishda xatolik: {e}\n\n"
-            "Kalitlarni to'g'ri formatda yuboring, masalan:\n`/newmock 1a2b3c4d...`",
+            "Format: `/newmock [fan] [rash] <kalitlar>`\n"
+            "Masalan: `/newmock kimyo rash 1a2b3c4d...` yoki `/newmock 1a2b3c4d...`",
             parse_mode="Markdown",
         )
 

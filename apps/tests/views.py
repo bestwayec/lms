@@ -1747,12 +1747,15 @@ class QuickMockCreateView(APIView):
 
         keys_str = request.data.get("keys", "")
         title = request.data.get("title", "")
-        time_limit = request.data.get("time_limit_minutes", 120)
+        # Accept both shapes: legacy `time_limit` (web wizard) and `time_limit_minutes` (API clients).
+        time_limit = request.data.get("time_limit_minutes", request.data.get("time_limit", 120))
         custom_code = request.data.get("custom_code")
         is_strict_mode = bool(request.data.get("is_strict_mode", False))
+        # All 5 subjects are accepted (uzbek, chemistry, biology, law, english); create_quick_mock
+        # normalizes aliases and rejects unknown values with a 400.
         subject = str(request.data.get("subject", "uzbek") or "uzbek").strip().lower()
-        if subject not in ("uzbek", "english"):
-            subject = "uzbek"
+        raw_rash = request.data.get("enable_rash", False)
+        enable_rash = raw_rash is True or str(raw_rash).strip().lower() in ("1", "true", "yes", "on")
 
         try:
             time_limit = int(time_limit)
@@ -1770,6 +1773,7 @@ class QuickMockCreateView(APIView):
                 custom_code=custom_code,
                 is_strict_mode=is_strict_mode,
                 subject=subject,
+                enable_rash=enable_rash,
             )
             return Response(res, status=status.HTTP_201_CREATED)
         except ValueError as err:

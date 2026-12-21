@@ -7,6 +7,10 @@ import { useLang } from '../../i18n/LangContext';
 
 export type TeacherTestWizardMode = 'quick' | 'rash' | 'ai';
 
+// Quick answer-key mock: all 5 subjects; the 1PL RASH toggle is offered for the 4 RASH subjects.
+const QUICK_MOCK_SUBJECTS = ['uzbek', 'chemistry', 'biology', 'law', 'english'] as const;
+const QUICK_RASH_SUBJECTS = ['uzbek', 'chemistry', 'biology', 'law'] as const;
+
 interface TeacherTestWizardProps {
   open: boolean;
   onClose: () => void;
@@ -38,10 +42,14 @@ export default function TeacherTestWizard({
   const [mockTitle, setMockTitle] = useState('');
   const [mockKeys, setMockKeys] = useState('');
   const [mockTime, setMockTime] = useState(60);
+  // 5-subject parity: any subject can use the quick mock; RASH subjects can toggle 1PL RASH.
+  const [mockSubject, setMockSubject] = useState<(typeof QUICK_MOCK_SUBJECTS)[number]>('uzbek');
+  const [mockRash, setMockRash] = useState(false);
   const [mockBusy, setMockBusy] = useState(false);
   const [mockErr, setMockErr] = useState<string | null>(null);
   const [mockCreated, setMockCreated] = useState<MockTestCreateResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const mockSubjectSupportsRash = (QUICK_RASH_SUBJECTS as readonly string[]).includes(mockSubject);
 
   useEffect(() => {
     if (open) return;
@@ -62,6 +70,8 @@ export default function TeacherTestWizard({
         title: mockTitle.trim() || undefined,
         keys: mockKeys.trim(),
         time_limit: mockTime,
+        subject: mockSubject,
+        enable_rash: mockSubjectSupportsRash ? mockRash : false,
       });
       setMockCreated(res);
       setMockKeys('');
@@ -210,12 +220,22 @@ export default function TeacherTestWizard({
                   </p>
                   <div className="ttw-grid-2">
                     <label className="small">
-                      {t('tw_mock_title_label', 'Mock nomi (ixtiyoriy)')}
-                      <input
-                        value={mockTitle}
-                        onChange={(e) => setMockTitle(e.target.value)}
-                        placeholder={t('tw_mock_title_ph', 'Milliy Sertifikat Mock #1')}
-                      />
+                      {t('tw_mock_subject_label', 'Fan')}
+                      <select
+                        value={mockSubject}
+                        onChange={(e) => {
+                          const next = e.target.value as (typeof QUICK_MOCK_SUBJECTS)[number];
+                          setMockSubject(next);
+                          if (!(QUICK_RASH_SUBJECTS as readonly string[]).includes(next)) setMockRash(false);
+                        }}
+                        data-testid="quick-mock-subject"
+                      >
+                        {QUICK_MOCK_SUBJECTS.map((subj) => (
+                          <option key={subj} value={subj}>
+                            {t(`subject_${subj}`, subj)}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label className="small">
                       {t('tw_mock_time_label', 'Vaqt (daqiqa)')}
@@ -227,7 +247,44 @@ export default function TeacherTestWizard({
                         onChange={(e) => setMockTime(Number(e.target.value))}
                       />
                     </label>
+                    <label className="small">
+                      {t('tw_mock_title_label', 'Mock nomi (ixtiyoriy)')}
+                      <input
+                        value={mockTitle}
+                        onChange={(e) => setMockTitle(e.target.value)}
+                        placeholder={t('tw_mock_title_ph', 'Milliy Sertifikat Mock #1')}
+                      />
+                    </label>
                   </div>
+                  {mockSubjectSupportsRash ? (
+                    <label
+                      className="small"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginTop: 8,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        border: `1px solid ${mockRash ? 'rgba(16, 185, 129, 0.5)' : 'var(--border-subtle, var(--border))'}`,
+                        background: mockRash ? 'rgba(16, 185, 129, 0.1)' : 'transparent',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={mockRash}
+                        onChange={(e) => setMockRash(e.target.checked)}
+                        data-testid="quick-mock-rash"
+                      />
+                      <span>{t('tw_mock_rash_label', '1PL RASH baholashni yoqish (T = 50 + 10θ · A+…C)')}</span>
+                    </label>
+                  ) : (
+                    <p className="muted small" style={{ margin: '8px 0 0' }}>
+                      {t('tw_mock_english_note', 'Ingliz tili mocklari IELTS/CEFR band bilan baholanadi (1PL RASH emas).')}
+                    </p>
+                  )}
                   <label className="small" style={{ display: 'block', marginTop: 8 }}>
                     {t('tw_mock_keys_label', 'To‘g‘ri javoblar kaliti')}
                     <textarea

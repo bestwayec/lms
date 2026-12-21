@@ -1,5 +1,8 @@
 {
   "uz": {
+    "tw_mock_subject_label": "Fan",
+    "tw_mock_rash_label": "1PL RASH baholashni yoqish (T = 50 + 10θ · A+…C)",
+    "tw_mock_english_note": "Ingliz tili mocklari IELTS/CEFR band bilan baholanadi (1PL RASH emas).",
     "tw_title": "+ Yangi test",
     "tw_subtitle": "3 ta rejimdan birini tanlang — test, RASH mock yoki AI konverter.",
     "tw_change_mode": "Rejimni almashtirish",
@@ -5685,6 +5688,9 @@
     "s3b_starter_english": "Tayyor namunadan boshlash (English)"
   },
   "ru": {
+    "tw_mock_subject_label": "Предмет",
+    "tw_mock_rash_label": "Включить оценку 1PL RASH (T = 50 + 10θ · A+…C)",
+    "tw_mock_english_note": "Mock-тесты по английскому оцениваются по IELTS/CEFR band (не 1PL RASH).",
     "tw_title": "+ Новый тест",
     "tw_subtitle": "Выберите один из 3 режимов — быстрый тест, RASH mock или AI-конвертер.",
     "tw_change_mode": "Сменить режим",
@@ -11370,6 +11376,9 @@
     "s3b_starter_english": "Начать с шаблона (English)"
   },
   "en": {
+    "tw_mock_subject_label": "Subject",
+    "tw_mock_rash_label": "Enable 1PL RASH scoring (T = 50 + 10θ · A+…C)",
+    "tw_mock_english_note": "English mocks are graded with IELTS/CEFR bands (not 1PL RASH).",
     "tw_title": "+ New test",
     "tw_subtitle": "Pick one of 3 modes — quick test, RASH mock or AI converter.",
     "tw_change_mode": "Change mode",
