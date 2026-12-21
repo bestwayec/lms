@@ -120,7 +120,11 @@ def dashboard_view(request):
     payments = PaymentRequest.objects.aggregate(
         pending=Count("id", filter=Q(status=PaymentRequest.Status.PENDING)),
     )
-    recent_tests = Test.objects.select_related("course").order_by("-created_at")[:5]
+    recent_tests = (
+        Test.objects.select_related("course")
+        .annotate(q_count=Count("questions", distinct=True))
+        .order_by("-created_at")[:5]
+    )
     recent_topics = EssayTopic.objects.order_by("-created_at")[:5]
 
     # -- Cohort & Audience Segmentation (Smart Onboarding analytics) -----------
@@ -171,6 +175,8 @@ def dashboard_view(request):
         },
     }
 
+    subject_breakdown = _dashboard_subject_breakdown()
+
     return Response(
         {
             "tests": tests,
@@ -189,11 +195,47 @@ def dashboard_view(request):
                 {"key": key, "count": role_counts.get(key, 0)}
                 for key in ("student", "teacher", "parent", "admin")
             ],
+            "subject_breakdown": subject_breakdown,
             "recent_tests": TestAdminSerializer(recent_tests, many=True).data,
             "recent_topics": EssayTopicSerializer(recent_topics, many=True).data,
             "cohort_analytics": cohort_analytics,
         }
     )
+
+
+DASHBOARD_SUBJECTS = ("uzbek", "chemistry", "biology", "law", "english")
+
+
+def _dashboard_subject_breakdown() -> list[dict]:
+    """Per-subject slice (all 5 subjects are equal): learners, exam targets, groups, tests, attempts."""
+    from apps.courses.models import StudentGroup
+    from apps.tests.rash_architecture import assessment_subject_filter
+
+    exam_target_keys = [key for key, _ in Profile.ExamTarget.choices]
+    all_attempts = TestAttempt.objects.filter(is_preview=False, voided_at__isnull=True)
+    rows: list[dict] = []
+    for subj in DASHBOARD_SUBJECTS:
+        profiles = Profile.objects.filter(active_subject=subj)
+        target_counts = dict(
+            profiles.values_list("exam_target").annotate(c=Count("id")).values_list("exam_target", "c")
+        )
+        tests_qs = Test.objects.filter(assessment_subject_filter(subj))
+        groups_qs = StudentGroup.objects.filter(subject=subj, status=StudentGroup.Status.ACTIVE)
+        rows.append(
+            {
+                "subject": subj,
+                "students": profiles.count(),
+                "onboarded": profiles.filter(onboarding_completed=True).count(),
+                "exam_targets": [
+                    {"key": key, "count": target_counts.get(key, 0)} for key in exam_target_keys
+                ],
+                "groups": groups_qs.count(),
+                "tests": tests_qs.count(),
+                "published_tests": tests_qs.filter(status=Test.Status.PUBLISHED).count(),
+                "attempts": all_attempts.filter(assessment_subject_filter(subj, "test__")).count(),
+            }
+        )
+    return rows
 
 
 @api_view(["GET"])

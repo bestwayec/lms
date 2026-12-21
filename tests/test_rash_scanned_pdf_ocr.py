@@ -27,6 +27,14 @@ _FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    # Bundled fallback so the fixture renders real glyphs on Windows/macOS dev machines too.
+    str(Path(__file__).resolve().parents[1] / "static" / "fonts" / "dejavu" / "DejaVuSans.ttf"),
+)
+
+# Real OCR needs the external Tesseract binary + traineddata; CI/Docker images provide it.
+requires_tesseract = pytest.mark.skipif(
+    not ocr_mod.TesseractProvider().is_available(),
+    reason="Tesseract OCR engine (uzb/rus/eng traineddata) is not installed on this machine",
 )
 
 
@@ -153,6 +161,7 @@ def test_key_reconciliation_sorts_labels_numerically():
     assert rec["conflicts"] == ["1", "2", "10", "11", "40a", "40b"]
 
 
+@requires_tesseract
 @pytest.mark.django_db
 def test_scanned_pdf_real_ocr_multipage_and_two_column_extracts_questions_and_sorts_keys(settings):
     """A 10-page (>8-page) image-only RASH PDF with a blank cover + 2-column pages extracts via real Tesseract OCR."""
@@ -217,6 +226,7 @@ def test_scanned_pdf_real_ocr_multipage_and_two_column_extracts_questions_and_so
     assert unmatched.index("19") < unmatched.index("36") < unmatched.index("40a") < unmatched.index("40b")
 
 
+@requires_tesseract
 @pytest.mark.django_db
 def test_scanned_pdf_auto_mode_vision_failure_falls_back_to_local_tesseract(settings):
     """When OpenRouter Vision fails in auto mode, RASH preview automatically falls back to local Tesseract."""
@@ -305,6 +315,7 @@ def test_scanned_pdf_both_vision_and_tesseract_unavailable_flags_ocr_required(se
     assert any("ocr" in issue.lower() for issue in resp.data["manifest"]["editorial_issues"])
 
 
+@requires_tesseract
 @pytest.mark.django_db
 def test_mixed_digital_and_scanned_pdf_auto_ocrs_scanned_pages(settings):
     """In auto mode, a mixed PDF with digital page 1 and scanned image page 2 extracts questions from BOTH pages."""

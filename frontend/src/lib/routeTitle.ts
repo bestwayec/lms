@@ -14,6 +14,8 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string, string]> = [
   ['/panel/tests/smart-create', 'x_smart_create', 'Smart Test Yaratish'],
   ['/panel/tests/new', 'panel_new_test', 'Yangi Test Yaratish'],
   ['/panel/tests', 'panel_test_control_center', 'Testlar Nazorati'],
+  ['/panel/rash-admin', 'panel_nav_rash_admin', 'RASH Admin'],
+  ['/panel/resources', 'rc_title', 'Resurslar markazi'],
   ['/panel/teachers', 'manage_teachers', "O'qituvchilarni Boshqarish"],
   ['/panel/branches', 'branches', 'Filiallar'],
   ['/panel/topics', 'essay_topics', 'Esse Mavzulari'],

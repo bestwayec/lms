@@ -106,6 +106,8 @@ const PanelResources = lazyPage(() => import('./pages/PanelResources'));
 const PanelSubscriptions = lazyPage(() => import('./pages/PanelSubscriptions'));
 const PanelResults = lazyPage(() => import('./pages/PanelResults'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
+const PanelRashAdmin = lazyPage(() => import('./pages/PanelRashAdmin'));
+const AdminCommandShell = lazyPage(() => import('./components/panel/AdminCommandShell'));
 const RashBuilderPage = lazyPage(() => import('./pages/RashBuilderPage'));
 const StudentGroupDetail = lazyPage(() => import('./pages/StudentGroupDetail'));
 
@@ -352,8 +354,6 @@ function AnimatedRoutes() {
               {/* Legacy /teacher/analytics/ */}
               <Route path="/teacher/analytics" element={<Navigate to="/analytics" replace />} />
               <Route path="/teacher/groups" element={<Groups />} />
-              <Route path="/panel/groups" element={<Groups />} />
-              <Route path="/panel/groups/manage/:managedGroupId" element={<Groups />} />
               {/* Legacy group CRUD pages → Groups hub (modal states) */}
               <Route path="/groups/create" element={<Navigate to="/groups" replace />} />
               <Route path="/groups/:groupId/edit" element={<Navigate to="/groups" replace />} />
@@ -378,37 +378,44 @@ function AnimatedRoutes() {
             <Route path="/manage-teachers" element={<Navigate to="/panel/teachers" replace />} />
             {/* Panel */}
             <Route element={<AdminRoute />}>
-              <Route path="/panel" element={<PanelDashboard />} />
-              <Route path="/panel/rash" element={<Navigate to="/panel/tests" replace />} />
-              {/* Legacy /control-panel/* mount → /panel/* */}
-              <Route path="/control-panel" element={<Navigate to="/panel" replace />} />
-              <Route path="/control-panel/tests" element={<Navigate to="/panel/tests" replace />} />
-              <Route path="/control-panel/tests/create" element={<Navigate to="/panel/tests/new" replace />} />
-              <Route path="/control-panel/tests/:id/edit" element={<PanelTestEditRedirect />} />
-              <Route path="/control-panel/tests/:id/questions" element={<PanelQuestionsRedirect />} />
-              <Route path="/control-panel/essay-topics" element={<Navigate to="/panel/topics" replace />} />
-              <Route path="/control-panel/essay-topics/create" element={<Navigate to="/panel/topics" replace />} />
-              <Route path="/control-panel/essay-topics/:id/edit" element={<Navigate to="/panel/topics" replace />} />
-              <Route path="/control-panel/users" element={<Navigate to="/panel/users" replace />} />
-              <Route path="/control-panel/tuition" element={<Navigate to="/panel/tuition" replace />} />
-              <Route path="/panel/tests" element={<PanelTests />} />
-              <Route path="/panel/tests/new" element={<PanelTestForm />} />
-              <Route path="/panel/tests/smart-create" element={<SmartTestCreate />} />
-              <Route path="/panel/tests/:id/edit" element={<PanelTestForm />} />
-              <Route path="/panel/tests/:id/questions" element={<PanelQuestions />} />
-              <Route path="/panel/tests/:id/attempts" element={<PanelTestAttempts />} />
-              <Route path="/panel/topics" element={<PanelTopics />} />
-              <Route path="/panel/feedback" element={<PanelFeedback />} />
-              <Route path="/panel/branches" element={<PanelBranches />} />
-              <Route path="/panel/resources" element={<PanelResources />} />
-              <Route path="/panel/teachers" element={<PanelTeachers />} />
-              <Route path="/control-panel/branches" element={<Navigate to="/panel/branches" replace />} />
-              <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />
-              <Route path="/panel/tuition" element={<PanelTuition />} />
-              <Route path="/panel/billing" element={<PanelBilling />} />
-              <Route path="/panel/subscriptions" element={<PanelSubscriptions />} />
-              <Route path="/panel/results" element={<PanelResults />} />
-              <Route path="/panel/users" element={<PanelUsers />} />
+              {/* Every /panel/* page renders inside the single Admin Command Center shell
+                  (one left sidebar + top command header). */}
+              <Route element={<AdminCommandShell />}>
+                <Route path="/panel" element={<PanelDashboard />} />
+                <Route path="/panel/rash" element={<Navigate to="/panel/rash-admin" replace />} />
+                <Route path="/panel/rash-admin" element={<PanelRashAdmin />} />
+                {/* Legacy /control-panel/* mount → /panel/* */}
+                <Route path="/control-panel" element={<Navigate to="/panel" replace />} />
+                <Route path="/control-panel/tests" element={<Navigate to="/panel/tests" replace />} />
+                <Route path="/control-panel/tests/create" element={<Navigate to="/panel/tests/new" replace />} />
+                <Route path="/control-panel/tests/:id/edit" element={<PanelTestEditRedirect />} />
+                <Route path="/control-panel/tests/:id/questions" element={<PanelQuestionsRedirect />} />
+                <Route path="/control-panel/essay-topics" element={<Navigate to="/panel/topics" replace />} />
+                <Route path="/control-panel/essay-topics/create" element={<Navigate to="/panel/topics" replace />} />
+                <Route path="/control-panel/essay-topics/:id/edit" element={<Navigate to="/panel/topics" replace />} />
+                <Route path="/control-panel/users" element={<Navigate to="/panel/users" replace />} />
+                <Route path="/control-panel/tuition" element={<Navigate to="/panel/tuition" replace />} />
+                <Route path="/control-panel/branches" element={<Navigate to="/panel/branches" replace />} />
+                <Route path="/control-panel/teachers" element={<Navigate to="/panel/teachers" replace />} />
+                <Route path="/panel/tests" element={<PanelTests />} />
+                <Route path="/panel/tests/new" element={<PanelTestForm />} />
+                <Route path="/panel/tests/smart-create" element={<SmartTestCreate />} />
+                <Route path="/panel/tests/:id/edit" element={<PanelTestForm />} />
+                <Route path="/panel/tests/:id/questions" element={<PanelQuestions />} />
+                <Route path="/panel/tests/:id/attempts" element={<PanelTestAttempts />} />
+                <Route path="/panel/topics" element={<PanelTopics />} />
+                <Route path="/panel/feedback" element={<PanelFeedback />} />
+                <Route path="/panel/branches" element={<PanelBranches />} />
+                <Route path="/panel/resources" element={<PanelResources />} />
+                <Route path="/panel/teachers" element={<PanelTeachers />} />
+                <Route path="/panel/groups" element={<Groups />} />
+                <Route path="/panel/groups/manage/:managedGroupId" element={<Groups />} />
+                <Route path="/panel/tuition" element={<PanelTuition />} />
+                <Route path="/panel/billing" element={<PanelBilling />} />
+                <Route path="/panel/subscriptions" element={<PanelSubscriptions />} />
+                <Route path="/panel/results" element={<PanelResults />} />
+                <Route path="/panel/users" element={<PanelUsers />} />
+              </Route>
             </Route>
           </Route>
         </Route>

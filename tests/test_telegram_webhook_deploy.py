@@ -1,5 +1,6 @@
 """Automatic Telegram webhook configuration for deployments (mocked Telegram API)."""
 
+import shutil
 import subprocess
 from io import StringIO
 from pathlib import Path
@@ -14,6 +15,22 @@ TOKEN = "123456:SECRET-BOT-TOKEN"
 SECRET = "webhook-secret-value"
 DOMAIN = "grandec.example"
 REPO = Path(__file__).resolve().parents[1]
+
+
+def _bash_bin() -> str:
+    """Resolve bash on Linux CI and on Windows dev machines (Git Bash is not always on PATH)."""
+    found = shutil.which("bash")
+    if found:
+        return found
+    for candidate in (
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+        "/bin/bash",
+        "/usr/bin/bash",
+    ):
+        if Path(candidate).exists():
+            return candidate
+    return "bash"
 
 
 def cfg(**extra):
@@ -147,7 +164,7 @@ def test_management_command_exit_codes(monkeypatch, settings):
 @pytest.mark.parametrize("status,code", [("configured", 0), ("already_correct", 0), ("skipped_disabled", 0),
                                          ("skipped_polling", 0), ("failed", 1), ("unknown", 1), ("", 1)])
 def test_deployment_gate_reports_failure_separately(status, code):
-    result = subprocess.run(["bash", str(REPO / "deploy/scripts/telegram_webhook_gate.sh"), status],
+    result = subprocess.run([_bash_bin(), str(REPO / "deploy/scripts/telegram_webhook_gate.sh"), status],
                             capture_output=True, text=True)
     assert result.returncode == code
     if code:

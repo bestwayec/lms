@@ -1722,9 +1722,21 @@ export interface PanelDashboardResponse {
   pending_payments: number;
   active_subscriptions: number;
   role_breakdown: { key: string; count: number }[];
+  subject_breakdown?: PanelSubjectBreakdownItem[];
   recent_tests: Record<string, unknown>[];
   recent_topics: Record<string, unknown>[];
   cohort_analytics?: CohortAnalyticsResponse;
+}
+
+export interface PanelSubjectBreakdownItem {
+  subject: string;
+  students: number;
+  onboarded: number;
+  exam_targets: { key: string; count: number }[];
+  groups: number;
+  tests: number;
+  published_tests: number;
+  attempts: number;
 }
 
 export interface PlacementQuestion {

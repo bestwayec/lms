@@ -20,19 +20,32 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 from pathlib import Path
 from typing import Any
 
 FONT_NAME = "DejaVuSans"
 FONT_BOLD = "DejaVuSans-Bold"
-FONT_DIRS = ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu")
+# Bundled copy (static/fonts/dejavu) keeps printable exams working on Windows/macOS
+# developer machines where the Linux fonts-dejavu-core package is absent.
+BUNDLED_FONT_DIR = str(Path(__file__).resolve().parents[2] / "static" / "fonts" / "dejavu")
+FONT_DIRS = (
+    "/usr/share/fonts/truetype/dejavu",
+    "/usr/share/fonts/dejavu",
+    BUNDLED_FONT_DIR,
+    "C:/Windows/Fonts",
+    "/Library/Fonts",
+    "/System/Library/Fonts",
+)
 LETTERS = "ABCDEFGHIJ"
 CHOICE_TYPES = {"single", "multiple", "MULTIPLE_CHOICE", "TRUE_FALSE_NOT_GIVEN", "MATCHING", "matching",
                 "HEADING_MATCHING", "MAP_LABELING"}
 
 
 def _font_path(name: str) -> Path | None:
-    for folder in FONT_DIRS:
+    override = os.environ.get("GRANDEC_FONT_DIR", "").strip()
+    folders = ((override,) if override else ()) + FONT_DIRS
+    for folder in folders:
         candidate = Path(folder) / f"{name}.ttf"
         if candidate.is_file():
             return candidate

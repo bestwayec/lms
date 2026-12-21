@@ -201,6 +201,13 @@ export default function Layout() {
   };
 
   const close = () => setOpen(false);
+  // Admin Command Center (/panel/*) renders its own unified sidebar + command header
+  // via AdminCommandShell, so the generic workspace chrome is skipped here.
+  const adminPanelRoute = pathname === '/panel' || pathname.startsWith('/panel/') || pathname === '/control-panel' || pathname.startsWith('/control-panel/');
+  if (adminPanelRoute) {
+    return <Outlet />;
+  }
+
   const examFocus = /^\/take\/\d+/.test(pathname);
   if (examFocus) {
     return (

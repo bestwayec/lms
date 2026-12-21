@@ -87,7 +87,7 @@ def _uzbek_only_reply_sites() -> int:
     for path in pathlib.Path(__file__).resolve().parents[1].joinpath("apps/notifications/bot").glob("*.py"):
         if path.name in ("bot_i18n.py", "menu_i18n.py"):
             continue
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in names:
                 if any(isinstance(s, ast.Constant) and isinstance(s.value, str) and marker.search(s.value)
                        for s in ast.walk(node)):

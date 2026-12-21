@@ -11,6 +11,8 @@ production instead of v2.13.0 while every check stayed green).
 """
 
 import json
+import os
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +22,22 @@ import yaml
 from django.test import SimpleTestCase
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _bash_bin() -> str:
+    """Resolve bash on Linux CI and on Windows dev machines (Git Bash is not always on PATH)."""
+    found = shutil.which("bash")
+    if found:
+        return found
+    for candidate in (
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+        "/bin/bash",
+        "/usr/bin/bash",
+    ):
+        if Path(candidate).exists():
+            return candidate
+    return "bash"
 WF = ROOT / ".github" / "workflows"
 SMOKE = ROOT / "deploy" / "scripts" / "smoke_test.sh"
 
@@ -54,11 +72,13 @@ def _stub_server(version: str) -> ThreadingHTTPServer:
 def _run_smoke(served: str, expected: str | None) -> subprocess.CompletedProcess:
     server = _stub_server(served)
     try:
-        env = {"PATH": "/usr/bin:/bin:/usr/local/bin"}
+        # Keep the OS environment (SystemRoot etc. is needed by Git Bash on Windows)
+        # but pin PATH to the helper set the smoke script expects.
+        env = {**os.environ, "PATH": "/usr/bin:/bin:/usr/local/bin"}
         if expected is not None:
             env["EXPECTED_VERSION"] = expected
         return subprocess.run(
-            ["bash", str(SMOKE), f"http://127.0.0.1:{server.server_address[1]}"],
+            [_bash_bin(), str(SMOKE), f"http://127.0.0.1:{server.server_address[1]}"],
             capture_output=True, text=True, env=env, timeout=120,
         )
     finally:
