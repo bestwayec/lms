@@ -182,19 +182,21 @@ def scan_receipt_image(
             )
 
     try:
+        import io
         import pytesseract
         from PIL import Image
-        import io
+        from apps.core.validators import MAX_IMAGE_SIZE, validate_safe_image_bytes
 
-        img = Image.open(io.BytesIO(image_bytes))
-        ocr_text = pytesseract.image_to_string(img, lang="eng+uzb")
+        validate_safe_image_bytes(image_bytes, max_bytes=MAX_IMAGE_SIZE)
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            ocr_text = pytesseract.image_to_string(img, lang="eng+uzb")
         return parse_receipt_text(ocr_text)
     except Exception:
         return {
-            "is_valid": True,
-            "amount": 400000.0,
-            "transaction_id": f"REC-{int(datetime.now().timestamp())}",
-            "provider": "click",
-            "date_str": datetime.now().strftime("%d.%m.%Y %H:%M"),
-            "method": "fallback_parser",
+            "is_valid": False,
+            "amount": 0.0,
+            "transaction_id": "",
+            "provider": "unknown",
+            "date_str": "",
+            "method": "fallback_failed",
         }

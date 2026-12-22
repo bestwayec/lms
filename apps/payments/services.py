@@ -64,6 +64,13 @@ def validate_and_hash_receipt_image(file_or_bytes: Any) -> tuple[str, bytes]:
     # PNG: starts with \x89PNG\r\n\x1a\n
     # WEBP: starts with RIFF and WEBP at bytes 8..12
     # PDF: starts with %PDF-
+    from apps.core.validators import MAX_IMAGE_PIXELS, configure_pillow_safety
+
+    if raw_bytes[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+        raise ValueError(
+            "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."
+        )
+
     is_jpeg = raw_bytes[:3] == b"\xff\xd8\xff"
     is_png = raw_bytes[:8] == b"\x89PNG\r\n\x1a\n"
     is_webp = (
@@ -72,14 +79,25 @@ def validate_and_hash_receipt_image(file_or_bytes: Any) -> tuple[str, bytes]:
     is_pdf = raw_bytes[:5] == b"%PDF-"
 
     if not (is_jpeg or is_png or is_webp or is_pdf):
-        # Also try opening with Pillow as verification
+        raise ValueError(
+            "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."
+        )
+
+    if not is_pdf:
+        configure_pillow_safety(MAX_IMAGE_PIXELS)
         try:
             with Image.open(BytesIO(raw_bytes)) as img:
                 fmt = (img.format or "").upper()
+                width, height = img.size
                 if fmt not in ("JPEG", "JPG", "PNG", "WEBP"):
                     raise ValueError(
                         "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."
                     )
+                if width * height > MAX_IMAGE_PIXELS:
+                    raise ValueError("Rasm o'lchami ruxsat etilgan maksimal pikseldan oshib ketdi.")
+                img.verify()
+        except ValueError:
+            raise
         except Exception:
             raise ValueError(
                 "Faqat JPG, PNG, WEBP yoki PDF formatidagi cheklar qabul qilinadi."

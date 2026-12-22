@@ -88,16 +88,24 @@ def validate_image(image_file) -> tuple[bytes, str]:
             _("Rasm hajmi %(mb)s MB dan oshmasligi kerak.") % {"mb": max_bytes // (1024 * 1024)},
         )
 
+    from apps.core.validators import MAX_IMAGE_PIXELS, configure_pillow_safety, has_safe_raster_magic
+
+    if not has_safe_raster_magic(data):
+        raise OmrError("bad_format", _("Faqat JPG, PNG yoki WEBP rasm yuklang."))
+
+    configure_pillow_safety(MAX_IMAGE_PIXELS)
     try:
         probe = Image.open(io.BytesIO(data))
         fmt = probe.format
         probe.verify()
         img = Image.open(io.BytesIO(data))
         img.load()
-    except (UnidentifiedImageError, OSError, SyntaxError):
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError):
         raise OmrError("bad_format", _("Faqat JPG, PNG yoki WEBP rasm yuklang."))
     if fmt not in ALLOWED_FORMATS:
         raise OmrError("bad_format", _("Faqat JPG, PNG yoki WEBP rasm yuklang."))
+    if img.size[0] * img.size[1] > MAX_IMAGE_PIXELS:
+        raise OmrError("file_too_large", _("Rasm o'lchami juda katta."))
 
     w, h = img.size
     short, long_ = sorted((w, h))

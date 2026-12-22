@@ -402,6 +402,7 @@ def student_my_groups_view(request: HttpRequest) -> JsonResponse:
 
 
 @api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def test_access_check_view(request: HttpRequest, test_id: int) -> JsonResponse:
     """Pre-flight access check for UI / Mini App / Bot."""
     test = Test.objects.filter(id=test_id).first()

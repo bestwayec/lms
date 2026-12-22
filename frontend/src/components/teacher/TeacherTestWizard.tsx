@@ -324,7 +324,7 @@ export default function TeacherTestWizard({
                       {copied ? t('tw_copied', 'Nusxalandi') : t('tw_copy_code', 'Kodni nusxalash')}
                     </button>
                     {onOpenClassroom && (
-                      <button type="button" className="btn sm secondary" onClick={() => onOpenClassroom(mockCreated)}>
+                      <button type="button" className="btn sm secondary" onClick={() => { onOpenClassroom(mockCreated); onClose(); }}>
                         <QrCode size={14} /> QR
                       </button>
                     )}

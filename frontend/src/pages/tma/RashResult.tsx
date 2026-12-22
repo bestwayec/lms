@@ -115,6 +115,7 @@ export default function RashResult() {
             )}
 
             {!result.is_english &&
+              (result.test_subject || result.subject || 'uzbek') === 'uzbek' &&
               result.scoring_version?.startsWith('rash:') &&
               result.rash_assessment?.state !== 'practice' && (
                 <RashEssayReview key={result.attempt_id} attemptId={result.attempt_id} />

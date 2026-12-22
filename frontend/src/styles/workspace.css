@@ -168,7 +168,7 @@
 }
 
 @media (min-width: 1280px) {
-  .gx-subject-rail {
+  .gx-workspace:not([data-workspace="student"]) .gx-subject-rail {
     display: none;
   }
   .gx-topbar-left--with-switcher {

@@ -2009,7 +2009,7 @@ def panel_groups_view(request):
             return Response({"error": "Guruh nomi kiritilishi shart."}, status=400)
 
         subject = str(data.get("subject") or "uzbek").strip().lower()
-        if subject not in ("uzbek", "english"):
+        if subject not in ("uzbek", "english", "biology", "chemistry", "law"):
             subject = "uzbek"
 
         teacher_id = data.get("teacher_id")
@@ -2040,9 +2040,7 @@ def panel_groups_view(request):
                 "id": group.id,
                 "name": group.name,
                 "subject": group.subject,
-                "subject_display": "Ingliz tili (IELTS & Multi-level)"
-                if group.subject == "english"
-                else "Ona tili va adabiyot",
+                "subject_display": group.get_subject_display(),
                 "teacher_id": teacher.id,
                 "teacher_name": teacher.get_full_name() or teacher.email,
                 "teacher_email": teacher.email,
@@ -2071,9 +2069,7 @@ def panel_groups_view(request):
                 "id": g.id,
                 "name": g.name,
                 "subject": g.subject,
-                "subject_display": "Ingliz tili (IELTS & Multi-level)"
-                if g.subject == "english"
-                else "Ona tili va adabiyot",
+                "subject_display": g.get_subject_display(),
                 "status": g.status,
                 "is_active": g.is_active,
                 "teacher_id": g.teacher_id,
@@ -2171,9 +2167,7 @@ def panel_attendance_overview_view(request):
                 "group_id": g.id,
                 "group_name": g.name,
                 "subject": g.subject,
-                "subject_display": "Ingliz tili (IELTS)"
-                if g.subject == "english"
-                else "Ona tili",
+                "subject_display": g.get_subject_display(),
                 "teacher_name": g.teacher.get_full_name() or g.teacher.email,
                 "student_count": g.students.count(),
                 "total_sessions": total_sessions,

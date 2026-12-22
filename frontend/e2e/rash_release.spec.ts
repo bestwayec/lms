@@ -332,12 +332,12 @@ test('RASH 1.0 Smart Builder, Teacher Workspace (6 live states), Admin Readiness
   await page.screenshot({ path: path.join(QA_DIR, 'rash-essay-studio-1024.png'), fullPage: false, animations: 'disabled' });
   expect(builderErrors).toEqual([]);
 
-  // 4. Admin Test Control Center redirect from legacy /panel/rash at 1366px (dark)
+  // 4. Admin RASH Release & Calibration redirect from legacy /panel/rash at 1366px (dark)
   const adminErrors = await setupRole(page, 'admin', true);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/panel/rash');
-  await expect(page).toHaveURL(/\/panel\/tests$/);
-  await expect(page.getByRole('heading', { name: /Test boshqaruv markazi 4\.0/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/panel\/rash-admin$/);
+  await expect(page.getByRole('heading', { name: /RASH Reliz va Kalibratsiya/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);
   await page.screenshot({ path: path.join(QA_DIR, 'rash-admin-readiness-1366-dark.png'), fullPage: false, animations: 'disabled' });
   expect(adminErrors).toEqual([]);
@@ -349,7 +349,7 @@ test('RASH 1.0 Smart Builder, Teacher Workspace (6 live states), Admin Readiness
     await page.goto('/uzbek');
     await expect(page.getByText(/Xatolar Daftari/)).toBeVisible();
     await expect(page.getByText(/#40a/)).toBeVisible();
-    await expect(page.getByText(/71\.40/)).toBeVisible();
+    await expect(page.getByText(/71\.40/).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 2);
     await page.screenshot({ path: path.join(QA_DIR, `rash-mistake-notebook-${width}.png`), fullPage: false, animations: 'disabled' });
   }

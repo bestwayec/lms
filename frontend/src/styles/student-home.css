@@ -80,6 +80,20 @@
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.shome-target__actions > * {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .shome-target {
+    padding: 1.05rem 1rem 1.15rem;
+  }
 }
 
 .shome-target__meta {

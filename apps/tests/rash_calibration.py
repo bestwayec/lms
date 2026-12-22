@@ -323,6 +323,7 @@ def build_eligible_cohort(
     exclusion_stats = {
         "preview": 0,
         "voided": 0,
+        "practice_mode": 0,
         "revision_practice": 0,
         "trial_part": 0,
         "voided_result": 0,
@@ -350,6 +351,9 @@ def build_eligible_cohort(
             continue
         if att.voided_at is not None:
             exclusion_stats["voided"] += 1
+            continue
+        if att.mode == TestAttempt.Mode.PRACTICE:
+            exclusion_stats["practice_mode"] += 1
             continue
         if (att.access_source or "") == "revision":
             exclusion_stats["revision_practice"] += 1

@@ -146,33 +146,46 @@ def _build_daily_plan(
 ) -> dict[str, Any]:
     """Generate personalized AI daily study plan based on user goals, subject, and placement score."""
     months = 3 if timeline_months not in (1, 3, 6) else timeline_months
-    subject_clean = (
-        "english"
-        if (subject == "english" or target in ("ielts", "multilevel"))
-        else "uzbek"
-    )
+    valid_subjects = ("uzbek", "english", "biology", "chemistry", "law")
+    norm_subject = (subject or "").strip().lower()
+    if norm_subject in valid_subjects:
+        subject_clean = norm_subject
+    elif target in ("ielts", "multilevel"):
+        subject_clean = "english"
+    else:
+        subject_clean = "uzbek"
     is_attestation = target == "attestation"
 
     if months == 1:
         tests_per_day = 2
-        essays_per_week = 3
+        essays_per_week = 3 if subject_clean in ("uzbek", "english") else 0
         daily_minutes = 90
         schedule_label = "Intensiv Sprint (1 oylik shoshilinch reja)"
-        pace = "Har kuni 2 ta test yechish va haftasiga 3 ta yozma ish (Writing/Esse) yozish talab etiladi."
+        pace = (
+            "Har kuni 2 ta test yechish va haftasiga 3 ta yozma ish (Writing/Esse) yozish talab etiladi."
+            if essays_per_week
+            else "Har kuni 2 ta 1PL RASH mashq/mock testini yechish va xatolarni tahlil qilish talab etiladi."
+        )
     elif months == 6:
         tests_per_day = 1
-        essays_per_week = 1
+        essays_per_week = 1 if subject_clean in ("uzbek", "english") else 0
         daily_minutes = 30
         schedule_label = "Keng qamrovli tayyorgarlik (6 oylik chuqurlashtirilgan)"
         pace = (
             "Kun oralatib 1 ta test yechish va haftasiga 1 ta yozma ish yozish yetarli."
+            if essays_per_week
+            else "Kun oralatib 1 ta 1PL RASH mashq testini yechish va xatolarni qayta ishlash yetarli."
         )
     else:  # 3 months
         tests_per_day = 1
-        essays_per_week = 2
+        essays_per_week = 2 if subject_clean in ("uzbek", "english") else 0
         daily_minutes = 45
         schedule_label = "Optimal muvozanatli reja (3 oylik standart)"
-        pace = "Kuniga 1 ta test yechish va haftasiga 2 ta yozma ish yozish tavsiya etiladi."
+        pace = (
+            "Kuniga 1 ta test yechish va haftasiga 2 ta yozma ish yozish tavsiya etiladi."
+            if essays_per_week
+            else "Kuniga 1 ta 1PL RASH mashq testini yechish va zaif bo'limlarni mustahkamlash tavsiya etiladi."
+        )
 
     if subject_clean == "english":
         focus_areas = [
@@ -197,6 +210,60 @@ def _build_daily_plan(
                 "link": "/arena",
             },
         ]
+    elif subject_clean == "chemistry":
+        focus_areas = [
+            "Umumiy va anorganik kimyo (reaksiyalar va moddalar xossalari)",
+            "Organik kimyo (tuzilish, izomeriya va sintez zanjirlari)",
+            "Kimyoviy masalalar (stexiometriya, eritmalar, pH va muvozanat)",
+        ]
+        recommended_actions = [
+            {
+                "title": "Kimyo 1PL RASH Mock Imtihoni",
+                "badge": "T = 50 + 10θ",
+                "link": "/tests?subject=chemistry&category=full_mock",
+            },
+            {
+                "title": "Kimyo Fan Markazi va Xatolar Daftari",
+                "badge": "Leitner tahlil",
+                "link": "/chemistry",
+            },
+        ]
+    elif subject_clean == "biology":
+        focus_areas = [
+            "Hujayra biologiyasi va genetika masalalari",
+            "Botanika, zoologiya va odam anatomiyasi",
+            "Ekologiya va evolyutsion nazariya tahlili",
+        ]
+        recommended_actions = [
+            {
+                "title": "Biologiya 1PL RASH Mock Imtihoni",
+                "badge": "T = 50 + 10θ",
+                "link": "/tests?subject=biology&category=full_mock",
+            },
+            {
+                "title": "Biologiya Fan Markazi va Xatolar Daftari",
+                "badge": "Leitner tahlil",
+                "link": "/biology",
+            },
+        ]
+    elif subject_clean == "law":
+        focus_areas = [
+            "Konstitutsiyaviy va davlat-huquq nazariyasi",
+            "Fuqarolik, mehnat va ma'muriy huquq kazuslari",
+            "Jinoyat huquqi va protsessual normalar",
+        ]
+        recommended_actions = [
+            {
+                "title": "Huquqshunoslik 1PL RASH Mock Imtihoni",
+                "badge": "T = 50 + 10θ",
+                "link": "/tests?subject=law&category=full_mock",
+            },
+            {
+                "title": "Huquqshunoslik Fan Markazi va Xatolar Daftari",
+                "badge": "Leitner tahlil",
+                "link": "/law",
+            },
+        ]
     elif is_attestation:
         focus_areas = [
             "Ona tili va adabiyot metodikasi",
@@ -219,17 +286,17 @@ def _build_daily_plan(
         focus_areas = [
             "Morfologiya va imlo qoidalari",
             "Badiiy matn tahlili va lug'at",
-            "BMB 12 mezonli esse yozish mahorati",
+            "Ona tili 12 mezonli esse yozish mahorati",
         ]
         recommended_actions = [
             {
-                "title": "BMB Rasmiy Mock Test",
+                "title": "Ona tili 1PL RASH Mock Test",
                 "badge": "3 soatlik to'liq CBT",
-                "link": "/tests",
+                "link": "/tests?subject=uzbek&category=full_mock",
             },
             {
-                "title": "12 mezonli BMB Esse amaliyoti",
-                "badge": "20 ballik AI tahlil",
+                "title": "12 mezonli Esse amaliyoti",
+                "badge": "AI tahlil",
                 "link": "/essays",
             },
             {"title": "1v1 Bilimlar Arenasi", "badge": "Tezkor duel", "link": "/arena"},
@@ -361,7 +428,7 @@ def placement_quiz_submit_view(request):
     target = (data.get("target") or "national_certificate").strip().lower()
     if target not in ("national_certificate", "attestation", "ielts", "multilevel"):
         target = "ielts" if subject == "english" else "national_certificate"
-    if subject not in ("uzbek", "english"):
+    if subject not in ("uzbek", "english", "biology", "chemistry", "law"):
         subject = "english" if target in ("ielts", "multilevel") else "uzbek"
 
     try:
@@ -522,11 +589,17 @@ def switch_subject_view(request):
             preferences = dict(profile.subject_study_preferences or {})
             previous = profile.active_subject
             if previous in valid_subjects:
-                preferences[previous] = {
-                    "exam_target": profile.exam_target,
-                    "target_grade": profile.target_grade,
-                    "daily_plan_summary": profile.daily_plan_summary,
-                }
+                prev_entry = dict(preferences.get(previous) or {}) if isinstance(preferences.get(previous), dict) else {}
+                prev_entry.update(
+                    {
+                        "exam_target": profile.exam_target,
+                        "target_grade": profile.target_grade,
+                        "daily_plan_summary": profile.daily_plan_summary,
+                    }
+                )
+                if previous == "english":
+                    prev_entry["track"] = profile.english_track
+                preferences[previous] = prev_entry
             saved = preferences.get(subject, {})
             if not isinstance(saved, dict):
                 saved = {}
@@ -541,8 +614,35 @@ def switch_subject_view(request):
             profile.exam_target = target
             profile.target_grade = grade
             profile.daily_plan_summary = plan
+            update_fields = [
+                "active_subject",
+                "exam_target",
+                "target_grade",
+                "daily_plan_summary",
+                "subject_study_preferences",
+            ]
+            if subject == "english":
+                if target == "multilevel":
+                    profile.english_track = Profile.EnglishTrack.CEFR_MULTILEVEL
+                elif target == "ielts":
+                    saved_track = saved.get("track")
+                    if saved_track in (
+                        Profile.EnglishTrack.IELTS_ACADEMIC,
+                        Profile.EnglishTrack.IELTS_GENERAL,
+                    ):
+                        profile.english_track = saved_track
+                    elif profile.english_track not in (
+                        Profile.EnglishTrack.IELTS_ACADEMIC,
+                        Profile.EnglishTrack.IELTS_GENERAL,
+                    ):
+                        profile.english_track = Profile.EnglishTrack.IELTS_ACADEMIC
+                eng_entry = dict(saved)
+                eng_entry["track"] = profile.english_track
+                eng_entry["exam_target"] = target
+                preferences["english"] = eng_entry
+                update_fields.append("english_track")
             profile.subject_study_preferences = preferences
-            profile.save(update_fields=["active_subject", "exam_target", "target_grade", "daily_plan_summary", "subject_study_preferences"])
+            profile.save(update_fields=update_fields)
         msg = "Fan o'zgartirildi."
 
         return Response(
@@ -550,6 +650,7 @@ def switch_subject_view(request):
                 "ok": True,
                 "active_subject": profile.active_subject,
                 "exam_target": profile.exam_target,
+                "english_track": profile.english_track,
                 "target_grade": profile.target_grade,
                 "daily_plan_summary": profile.daily_plan_summary,
                 "message": msg,

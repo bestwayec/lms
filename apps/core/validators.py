@@ -119,3 +119,81 @@ def sanitize_text_xss(value: str | None) -> str:
     cleaned = _XSS_JS_URI_RE.sub("", cleaned)
     return cleaned
 
+
+MAX_IMAGE_PIXELS = 25_000_000  # 25 megapixels — prevents decompression bombs
+
+# TIFF headers (little-endian II*\\0, big-endian MM\\0*, BigTIFF) are rejected
+# before Pillow ever opens the stream (defense-in-depth for CVE-2026-137940).
+_TIFF_MAGIC_PREFIXES = (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
+_SAFE_RASTER_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
+
+
+def configure_pillow_safety(max_pixels: int = MAX_IMAGE_PIXELS) -> None:
+    """Apply process-wide Pillow pixel ceiling against decompression bombs."""
+    try:
+        from PIL import Image
+
+        Image.MAX_IMAGE_PIXELS = max_pixels
+    except ImportError:  # pragma: no cover
+        pass
+
+
+def has_safe_raster_magic(raw_bytes: bytes) -> bool:
+    """Verify raw bytes start with JPEG, PNG, or WEBP magic signatures (never TIFF)."""
+    if not raw_bytes or len(raw_bytes) < 12:
+        return False
+    if raw_bytes[:4] in _TIFF_MAGIC_PREFIXES:
+        return False
+    is_jpeg = raw_bytes[:3] == b"\xff\xd8\xff"
+    is_png = raw_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+    is_webp = raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"
+    return is_jpeg or is_png or is_webp
+
+
+def validate_safe_image_bytes(
+    raw_bytes: bytes,
+    *,
+    max_bytes: int = MAX_IMAGE_SIZE,
+    max_pixels: int = MAX_IMAGE_PIXELS,
+    allow_pdf: bool = False,
+) -> str:
+    """Validate uploaded image bytes strictly before Pillow decodes pixels.
+
+    Enforces:
+      1. Non-empty and byte-size ceiling.
+      2. Explicit magic-byte allowlist (JPEG/PNG/WEBP, optional PDF; blocks TIFF).
+      3. Pillow ``MAX_IMAGE_PIXELS`` + ``verify()`` + format allowlist.
+    Returns detected format name (e.g. ``"JPEG"``, ``"PNG"``, ``"WEBP"``, ``"PDF"``).
+    Raises ``ValueError`` on any validation failure.
+    """
+    if not raw_bytes:
+        raise ValueError("Rasm fayli bo'sh bo'lishi mumkin emas.")
+    if len(raw_bytes) > max_bytes:
+        mb = max(1, max_bytes // (1024 * 1024))
+        raise ValueError(f"Rasm hajmi {mb} MB dan oshmasligi kerak.")
+    if raw_bytes[:4] in _TIFF_MAGIC_PREFIXES:
+        raise ValueError("TIFF formati xavfsizlik sababli qabul qilinmaydi. JPG, PNG yoki WEBP yuklang.")
+    if allow_pdf and raw_bytes[:5] == b"%PDF-":
+        return "PDF"
+    if not has_safe_raster_magic(raw_bytes):
+        raise ValueError("Faqat haqiqiy JPG, PNG yoki WEBP rasm fayllari qabul qilinadi.")
+
+    import io
+    from PIL import Image, UnidentifiedImageError
+
+    configure_pillow_safety(max_pixels)
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as probe:
+            fmt = (probe.format or "").upper()
+            width, height = probe.size
+            probe.verify()
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise ValueError("Rasm fayli buzuq yoki ruxsat etilmagan o'lchamda.") from exc
+
+    if fmt not in _SAFE_RASTER_FORMATS:
+        raise ValueError("Faqat JPG, PNG yoki WEBP formatidagi rasmlar qabul qilinadi.")
+    if width <= 0 or height <= 0 or width * height > max_pixels:
+        raise ValueError("Rasm o'lchami ruxsat etilgan maksimal pikseldan oshib ketdi.")
+    return fmt
+
+

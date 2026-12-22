@@ -182,16 +182,19 @@ test('timeout does not complete onboarding and allows retry', async ({ page }) =
 test('empty dashboard uses no invented scores or active days', async ({ page }) => {
   const errors = await mockApp(page);
   await page.goto('/dashboard');
-  await expect(page.getByText('Tahlil uchun hali yetarli natijalar yo‘q.', { exact: false })).toBeVisible();
-  await expect(page.locator('.dsh-week-chip.is-active')).toHaveCount(0);
-  await expect(page.locator('.dsh-radar')).toHaveCount(0);
+  await expect(page.locator('.shome-target')).toBeVisible();
+  await expect(page.locator('.shome-level').first().locator('.shome-level__value')).toHaveText('—');
+  await expect(page.locator('.shome-level').first().locator('.shome-level__note')).toHaveCount(0);
+  await expect(page.locator('.shome-chip--streak')).toHaveCount(0);
+  await expect(page.locator('.shome-today__bar')).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.locator('.shome-today__top')).toContainText('0/30');
   expect(errors).toEqual([]);
 });
 
 test('dashboard API failure is retryable, with no performance cards', async ({ page }) => {
   await mockApp(page, { dashboardFailure: true });
   await page.goto('/dashboard');
-  await expect(page.locator('.bento-grid')).toHaveCount(0);
+  await expect(page.locator('.shome-target')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Qayta/ }).first()).toBeVisible();
 });
 
@@ -208,16 +211,20 @@ for (const theme of ['light', 'dark']) {
     const errors = await mockApp(page);
     await page.addInitScript((value) => localStorage.setItem('theme_v2', value), theme);
     await page.goto('/dashboard');
-    await expect(page.locator('.bento-grid')).toBeVisible();
+    await expect(page.locator('.shome-target')).toBeVisible();
     for (const width of [320, 375, 390, 768, 1024, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1000 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `overflow at ${width}`).toBeTruthy();
-      const groupFits = await page.locator('.dsh-group-code').evaluate((input) => { const form = input.closest('form')!.getBoundingClientRect(); const button = input.closest('form')!.querySelector('button')!.getBoundingClientRect(); return button.right <= form.right + 1; });
-      expect(groupFits, `group join button clipped at ${width}`).toBeTruthy();
+      const actionsFit = await page.locator('.shome-target').evaluate((card) => {
+        const cardRect = card.getBoundingClientRect();
+        const actions = Array.from(card.querySelectorAll<HTMLElement>('.shome-target__actions a, .shome-target__actions button'));
+        return actions.length > 0 && actions.every((el) => el.getBoundingClientRect().right <= cardRect.right + 1);
+      });
+      expect(actionsFit, `target actions clipped at ${width}`).toBeTruthy();
       if ([375, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath(`dashboard-${theme}-${width}.png`), fullPage: true });
     }
     await page.screenshot({ path: testInfo.outputPath(`dashboard-${theme}.png`), fullPage: true });
-    await page.getByRole('button', { name: 'Maqsad', exact: true }).first().click();
+    await page.getByRole('button', { name: /Maqsadni o['‘]zgartirish/i }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Eslatma vaqti' })).toBeVisible();
     await expect(page).toHaveURL(/dashboard/);
@@ -237,7 +244,7 @@ test('legacy local completion flags cannot hide a server-required onboarding flo
 test('goal edit rejection stays open, retry persists one plan without introduction', async ({ page }) => {
   const errors = await mockApp(page);
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Maqsad', exact: true }).click();
+  await page.getByRole('button', { name: /Maqsadni o['‘]zgartirish/i }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   const reminder = page.getByRole('dialog').getByRole('combobox', { name: 'Eslatma vaqti' });
   await reminder.selectOption('morning');
@@ -257,7 +264,7 @@ test('goal edit rejection stays open, retry persists one plan without introducti
 test('a stale lazy module after deployment recovers once via full reload', async ({ page }) => {
   await mockApp(page);
   await page.goto('/dashboard');
-  await expect(page.locator('.bento-grid')).toBeVisible();
+  await expect(page.locator('.shome-target')).toBeVisible();
   let failed = false;
   await page.route('**/src/pages/Tests.tsx*', async (route) => {
     if (!failed) { failed = true; return route.abort('failed'); }
@@ -277,7 +284,7 @@ test('student direct URLs cannot enter teacher or global admin routes', async ({
   for (const route of ['/panel', '/teacher']) {
     await page.goto(route);
     await expect(page).toHaveURL(/dashboard$/);
-    await expect(page.locator('.bento-grid')).toBeVisible();
+    await expect(page.locator('.shome-target')).toBeVisible();
   }
   expect(errors).toEqual([]);
 });
@@ -287,7 +294,7 @@ test('teacher dashboard loads without student onboarding', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page.locator('.error-boundary')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: /Smart Onboarding/ })).toHaveCount(0);
-  await expect(page.locator('.bento-grid')).toHaveCount(0);
+  await expect(page.locator('.shome-target')).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText(/Test|Guruh|Ustoz/);
   await page.goto('/dashboard?tab=live');
   await expect(page.getByRole('button', { name: 'Test QR-kodi va kirish kodi' })).toBeDisabled();
@@ -307,9 +314,15 @@ test('teacher live controls use the created test identity and canonical QR route
   const created = { ok: true, test_id: 1007, mock_code: 'LOCAL7', title: 'Local fixture exam', questions_count: 4, time_limit: 60, passing_score: 50 };
   await page.route('**/api/tests/mock/create/', (route) => route.fulfill({ json: created }));
   await page.goto('/dashboard?tab=live');
-  await page.getByPlaceholder('Milliy Sertifikat Mock Test #1').fill(created.title);
-  await page.locator('textarea[required]').fill('ABCD');
-  await page.getByRole('button', { name: '⚡ 1-soniyada Mock Test Yaratish', exact: true }).click();
+  await page.getByRole('button', { name: /\+\s*Yangi test/i }).first().click();
+  const wizard = page.getByRole('dialog');
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole('radio', { name: /RASH Mock/i }).click();
+  await wizard.getByPlaceholder('Milliy Sertifikat Mock #1').fill(created.title);
+  await wizard.locator('textarea[required]').fill('ABCD');
+  await wizard.getByRole('button', { name: '⚡ Mock test yaratish', exact: true }).click();
+  await expect(wizard).toContainText('LOCAL7');
+  await wizard.getByRole('button', { name: 'Yopish' }).last().click();
   await expect(page.getByRole('button', { name: 'Test QR-kodi va kirish kodi' })).toBeEnabled();
   await page.getByRole('button', { name: 'Test QR-kodi va kirish kodi' }).click();
   const modal = page.getByRole('dialog');

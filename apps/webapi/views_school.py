@@ -79,7 +79,7 @@ def groups_view(request):
         if not name:
             return Response({"detail": "Name is required."}, status=400)
         subject = str(request.data.get("subject", "uzbek") or "uzbek").strip().lower()
-        if subject not in ("uzbek", "english"):
+        if subject not in ("uzbek", "english", "biology", "chemistry", "law"):
             subject = "uzbek"
 
         idem_key = (request.META.get("HTTP_X_IDEMPOTENCY_KEY") or "").strip()
@@ -144,7 +144,7 @@ def group_detail_view(request, group_id: int):
             group.description = str(request.data.get("description", ""))
         if "subject" in request.data:
             sub = str(request.data.get("subject", "")).strip().lower()
-            if sub in ("uzbek", "english"):
+            if sub in ("uzbek", "english", "biology", "chemistry", "law"):
                 group.subject = sub
         group.save()
     return Response(

@@ -807,6 +807,12 @@ CSRF_COOKIE_HTTPONLY = (
 )
 SESSION_COOKIE_HTTPONLY = True
 
+# Pillow CVE-2026-137940 / decompression bomb defense-in-depth: cap decoded
+# pixels process-wide across web, Celery workers, and Telegram bot.
+from apps.core.validators import configure_pillow_safety as _configure_pillow_safety
+
+_configure_pillow_safety()
+
 # These should be enabled in production
 # SECURE_SSL_REDIRECT = env("SECURE_SSL_REDIRECT", default=False)
 # SECURE_HSTS_SECONDS = env("SECURE_HSTS_SECONDS", default=0)

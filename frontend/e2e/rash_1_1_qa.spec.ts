@@ -422,12 +422,12 @@ test('RASH 1.1 Visual QA & interactive workflows across all 6 viewports (360, 39
   await page.screenshot({ path: path.join(QA_DIR, 'essay-studio-2-1-1024.png'), fullPage: false, animations: 'disabled' });
   expect(teacherErrors).toEqual([]);
 
-  // 4. Admin Test Control Center redirect from legacy /panel/rash at 1366px (dark)
+  // 4. Admin RASH Release & Calibration redirect from legacy /panel/rash at 1366px (dark)
   const adminErrors = await setupRole(page, 'admin', true);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/panel/rash');
-  await expect(page).toHaveURL(/\/panel\/tests$/);
-  await expect(page.getByRole('heading', { name: /Test boshqaruv markazi 4\.0/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/panel\/rash-admin$/);
+  await expect(page.getByRole('heading', { name: /RASH Reliz va Kalibratsiya/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1368);
   await page.screenshot({ path: path.join(QA_DIR, 'admin-outbox-1366-dark.png'), fullPage: false, animations: 'disabled' });
   expect(adminErrors).toEqual([]);
@@ -451,20 +451,22 @@ const F14_WIDTHS = [360, 390, 767, 768, 769, 820, 1024, 1366, 1920] as const;
 async function assertCleanTopbarGeometry(
   page: Page,
   width: number,
-  expectSubjectSwitcher: boolean,
+  expectSubjectSwitcher: 'rail' | 'responsive' | 'none',
   label: string,
+  shell: 'workspace' | 'panel' = 'workspace',
 ) {
   await expect
     .poll(
       async () => {
         const report = await page.evaluate(
-          ({ w, expectSwitcher }) => {
+          ({ w, expectSwitcher, shellKind }) => {
             const issues: string[] = [];
             const docOverflow = document.documentElement.scrollWidth - w;
             if (docOverflow > 1) issues.push(`horizontal overflow ${docOverflow}px`);
 
-            const header = document.querySelector<HTMLElement>('header.app-topbar');
-            if (!header) return { issues: ['missing header.app-topbar'] };
+            const headerSel = shellKind === 'panel' ? 'header.panel-command-header' : 'header.app-topbar';
+            const header = document.querySelector<HTMLElement>(headerSel);
+            if (!header) return { issues: [`missing ${headerSel}`] };
             const hr = header.getBoundingClientRect();
             if (hr.width <= 0 || hr.height <= 0) issues.push('header not visible');
             if (hr.right > w + 1) issues.push(`header right ${hr.right.toFixed(1)} > viewport ${w}`);
@@ -479,7 +481,9 @@ async function assertCleanTopbarGeometry(
               }
             }
 
-            const inner = header.querySelector<HTMLElement>('.topbar-inner');
+            const inner = shellKind === 'panel'
+              ? header
+              : header.querySelector<HTMLElement>('.topbar-inner');
             if (!inner) return { issues: [...issues, 'missing .topbar-inner'] };
 
             const visibleSections = Array.from(inner.children)
@@ -500,7 +504,9 @@ async function assertCleanTopbarGeometry(
               }
               if (i > 0) {
                 const prev = visibleSections[i - 1];
-                if (prev.rect.right > s.rect.left + 1) {
+                const horizOverlap = Math.min(prev.rect.right, s.rect.right) - Math.max(prev.rect.left, s.rect.left);
+                const vertOverlap = Math.min(prev.rect.bottom, s.rect.bottom) - Math.max(prev.rect.top, s.rect.top);
+                if (horizOverlap > 1 && vertOverlap > 1) {
                   issues.push(
                     `topbar section #${i - 1} right (${prev.rect.right.toFixed(1)}) overlaps section #${i} left (${s.rect.left.toFixed(1)})`,
                   );
@@ -515,7 +521,7 @@ async function assertCleanTopbarGeometry(
               },
             );
 
-            if (expectSwitcher) {
+            if (expectSwitcher !== 'none') {
               if (visibleSwitchers.length !== 1) {
                 issues.push(`expected 1 visible subject switcher, found ${visibleSwitchers.length}`);
               } else {
@@ -523,8 +529,9 @@ async function assertCleanTopbarGeometry(
                 const root = sw.closest<HTMLElement>('.subject-switcher-root');
                 const goal = root?.querySelector<HTMLElement>('.subject-goal-control');
                 const swr = sw.getBoundingClientRect();
+                const inRail = expectSwitcher === 'rail' || w < 1280;
 
-                if (w < 1280) {
+                if (inRail) {
                   const rail = sw.closest<HTMLElement>('.gx-subject-rail');
                   if (!rail) {
                     issues.push(`expected switcher inside .gx-subject-rail at ${w}px`);
@@ -572,7 +579,7 @@ async function assertCleanTopbarGeometry(
 
             return { issues };
           },
-          { w: width, expectSwitcher: expectSubjectSwitcher },
+          { w: width, expectSwitcher: expectSubjectSwitcher, shellKind: shell },
         );
         return report.issues;
       },
@@ -586,7 +593,7 @@ for (const theme of ['light', 'dark'] as const) {
     ensureQaDir();
     const isDark = theme === 'dark';
 
-    // Student workspace (/uzbek — SubjectSwitcher active)
+    // Student workspace (/uzbek — 5-item topbar nav + SubjectSwitcher rail below)
     const studentCtx = await browser.newContext();
     const studentPage = await studentCtx.newPage();
     const studentErrors = await setupRole(studentPage, 'student', isDark);
@@ -595,7 +602,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(studentPage.locator('#uzc-rash-library')).toHaveText(/Testlar/);
     for (const width of F14_WIDTHS) {
       await studentPage.setViewportSize({ width, height: 900 });
-      await assertCleanTopbarGeometry(studentPage, width, true, `student/${theme}`);
+      await assertCleanTopbarGeometry(studentPage, width, 'rail', `student/${theme}`);
       if (
         (theme === 'light' && [768, 820, 1024, 1366, 1920].includes(width))
         || (theme === 'dark' && [768, 1366].includes(width))
@@ -620,7 +627,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(teacherPage.getByRole('heading', { name: /Ustoz Studiyasi/ })).toBeVisible();
     for (const width of F14_WIDTHS) {
       await teacherPage.setViewportSize({ width, height: 900 });
-      await assertCleanTopbarGeometry(teacherPage, width, false, `teacher/${theme}`);
+      await assertCleanTopbarGeometry(teacherPage, width, 'none', `teacher/${theme}`);
       if (width === 768 && isDark) {
         await teacherPage.screenshot({ path: path.join(QA_DIR, 'f14-teacher-768-dark.png'), fullPage: false, animations: 'disabled' });
       }
@@ -628,17 +635,17 @@ for (const theme of ['light', 'dark'] as const) {
     expect(teacherErrors).toEqual([]);
     await teacherCtx.close();
 
-    // Admin workspace (/panel/rash redirects to /panel/tests — admin context title + workspace badge)
+    // Admin workspace (/panel/rash redirects to /panel/rash-admin inside AdminCommandShell)
     const adminCtx = await browser.newContext();
     const adminPage = await adminCtx.newPage();
     const adminErrors = await setupRole(adminPage, 'admin', isDark);
     await adminPage.setViewportSize({ width: 768, height: 900 });
     await adminPage.goto('/panel/rash');
-    await expect(adminPage).toHaveURL(/\/panel\/tests$/);
-    await expect(adminPage.getByRole('heading', { name: /Test boshqaruv markazi 4\.0/ })).toBeVisible();
+    await expect(adminPage).toHaveURL(/\/panel\/rash-admin$/);
+    await expect(adminPage.getByRole('heading', { name: /RASH Reliz va Kalibratsiya/ })).toBeVisible();
     for (const width of F14_WIDTHS) {
       await adminPage.setViewportSize({ width, height: 900 });
-      await assertCleanTopbarGeometry(adminPage, width, false, `admin/${theme}`);
+      await assertCleanTopbarGeometry(adminPage, width, 'none', `admin/${theme}`, 'panel');
       if (width === 768 && !isDark) {
         await adminPage.screenshot({ path: path.join(QA_DIR, 'f14-admin-768.png'), fullPage: false, animations: 'disabled' });
       }

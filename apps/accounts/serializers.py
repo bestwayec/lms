@@ -622,6 +622,29 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["role", "is_staff", "is_superuser"]
 
+    def validate_avatar(self, value):
+        if value is None:
+            return None
+        from apps.core.validators import (
+            MAX_IMAGE_SIZE,
+            validate_image_upload,
+            validate_safe_image_bytes,
+        )
+
+        validate_image_upload(value)
+        pos = value.tell() if hasattr(value, "tell") else None
+        try:
+            if hasattr(value, "seek"):
+                value.seek(0)
+            raw = value.read(MAX_IMAGE_SIZE + 1)
+            validate_safe_image_bytes(raw, max_bytes=MAX_IMAGE_SIZE)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        finally:
+            if hasattr(value, "seek"):
+                value.seek(pos or 0)
+        return value
+
     def validate_target_band(self, value):
         from decimal import Decimal
 
@@ -652,17 +675,25 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
 
         profile_data = validated_data.pop("profile", {})
 
+        # Load fresh Profile BEFORE any instance.save() because save_user_profile
+        # post_save signal calls instance.profile.save() and would otherwise clobber
+        # concurrent DB changes (e.g. switch-subject) with a stale cached OneToOne.
+        profile, _ = Profile.objects.get_or_create(user=instance)
+        instance.profile = profile
+
         # User maydonlarini yangilash (XSS sanitized)
+        user_update_fields: list[str] = []
         if "first_name" in validated_data:
             instance.first_name = sanitize_text_xss(validated_data["first_name"])
+            user_update_fields.append("first_name")
         if "last_name" in validated_data:
             instance.last_name = sanitize_text_xss(validated_data["last_name"])
+            user_update_fields.append("last_name")
         if "language" in validated_data:
             instance.language = validated_data["language"]
-        instance.save()
-
-        # Profile maydonlarini yangilash
-        profile = instance.profile
+            user_update_fields.append("language")
+        if user_update_fields:
+            instance.save(update_fields=user_update_fields)
         for attr, value in profile_data.items():
             if attr in ("plan", "is_pro", "xp_points", "weekly_xp", "weekly_league"):
                 continue
@@ -674,14 +705,44 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
                 setattr(profile, attr, value)
         if "exam_target" in profile_data or "target_grade" in profile_data:
             profile.onboarding_completed = True
-        if any(k in profile_data for k in ("english_track", "target_band", "target_cefr_level")):
+
+        # Keep English track (ielts_academic/ielts_general/cefr_multilevel/general_english)
+        # and exam_target (ielts/multilevel) strictly in sync on the English track.
+        if "english_track" in profile_data and "exam_target" not in profile_data:
+            if profile.active_subject == "english":
+                if profile.english_track in (
+                    Profile.EnglishTrack.CEFR_MULTILEVEL,
+                    Profile.EnglishTrack.GENERAL_ENGLISH,
+                ):
+                    profile.exam_target = "multilevel"
+                elif profile.english_track in (
+                    Profile.EnglishTrack.IELTS_ACADEMIC,
+                    Profile.EnglishTrack.IELTS_GENERAL,
+                ):
+                    profile.exam_target = "ielts"
+        elif "exam_target" in profile_data and "english_track" not in profile_data:
+            if profile.active_subject == "english":
+                if profile.exam_target == "multilevel":
+                    profile.english_track = Profile.EnglishTrack.CEFR_MULTILEVEL
+                elif profile.exam_target == "ielts" and profile.english_track not in (
+                    Profile.EnglishTrack.IELTS_ACADEMIC,
+                    Profile.EnglishTrack.IELTS_GENERAL,
+                ):
+                    profile.english_track = Profile.EnglishTrack.IELTS_ACADEMIC
+
+        if any(k in profile_data for k in ("english_track", "target_band", "target_cefr_level", "exam_target")):
             prefs = dict(profile.subject_study_preferences or {})
-            eng = dict(prefs.get("english") or {})
-            eng["track"] = profile.english_track
-            eng["target_band"] = str(profile.target_band) if profile.target_band is not None else None
-            eng["target_cefr_level"] = profile.target_cefr_level
-            prefs["english"] = eng
-            profile.subject_study_preferences = prefs
+            if profile.active_subject == "english" or any(
+                k in profile_data for k in ("english_track", "target_band", "target_cefr_level")
+            ):
+                eng = dict(prefs.get("english") or {})
+                eng["track"] = profile.english_track
+                eng["target_band"] = str(profile.target_band) if profile.target_band is not None else None
+                eng["target_cefr_level"] = profile.target_cefr_level
+                if profile.active_subject == "english":
+                    eng["exam_target"] = profile.exam_target
+                prefs["english"] = eng
+                profile.subject_study_preferences = prefs
         profile.save()
 
         return instance

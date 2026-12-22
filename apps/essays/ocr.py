@@ -122,6 +122,8 @@ def validate_image_bytes(data: bytes, *, max_bytes: int | None = None) -> str:
             f"Rasm hajmi juda katta ({len(data) // 1024} KB). "
             f"Maksimal {limit // (1024 * 1024)} MB."
         )
+    if data[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+        raise OCRValidationError("Qo'llab-quvvatlanmaydigan rasm formati: TIFF")
     try:
         from PIL import Image
     except ImportError as exc:  # pragma: no cover - Pillow is a hard dependency here
@@ -131,6 +133,7 @@ def validate_image_bytes(data: bytes, *, max_bytes: int | None = None) -> str:
 
     import io
 
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.verify()
@@ -140,6 +143,8 @@ def validate_image_bytes(data: bytes, *, max_bytes: int | None = None) -> str:
             width, height = image.size
     except OCRValidationError:
         raise
+    except Image.DecompressionBombError as exc:
+        raise OCRValidationError("Rasm o'lchami juda katta.") from exc
     except Exception as exc:
         raise OCRValidationError("Rasm buzuq yoki o'qib bo'lmaydigan format.") from exc
 

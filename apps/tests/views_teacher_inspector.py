@@ -53,13 +53,22 @@ def _can_inspect_test_or_attempt(user: Any, test: Test, attempt: TestAttempt | N
 
     # Center Admin can inspect tests/attempts within their learning center / branch
     if getattr(user, "role", "") == "center_admin":
-        if user.branch_id and (getattr(test, "branch_id", None) == user.branch_id or (test.course and getattr(test.course, "branch_id", None) == user.branch_id)):
+        if user.branch_id is not None and (
+            getattr(test, "branch_id", None) == user.branch_id
+            or (test.course and getattr(test.course, "branch_id", None) == user.branch_id)
+        ):
             return True
         if hasattr(user, "owned_centers") and user.owned_centers.filter(branches__groups__assigned_tests=test).exists():
             return True
-        if attempt and (attempt.student.branch_id == user.branch_id or (getattr(user, "learning_center_id", None) and attempt.student.learning_center_id == user.learning_center_id)):
+        if attempt and (
+            (user.branch_id is not None and attempt.student.branch_id == user.branch_id)
+            or (
+                getattr(user, "learning_center_id", None) is not None
+                and attempt.student.learning_center_id == user.learning_center_id
+            )
+        ):
             return True
-        if test.created_by and test.created_by.branch_id == user.branch_id:
+        if user.branch_id is not None and test.created_by and test.created_by.branch_id == user.branch_id:
             return True
         return False
 
@@ -80,9 +89,18 @@ def _can_inspect_test_or_attempt(user: Any, test: Test, attempt: TestAttempt | N
                 return True
         return False
 
-    # Student viewing their own attempt
+    # Student viewing their own finished attempt — never leak answer keys while IN_PROGRESS
+    # or when show_results_immediately is disabled on a strict exam.
     if attempt and attempt.student_id == user.id:
-        return True
+        if attempt.voided_at is not None or attempt.is_preview:
+            return False
+        if attempt.status not in (
+            TestAttempt.Status.COMPLETED,
+            TestAttempt.Status.TIMEOUT,
+            TestAttempt.Status.PENDING_GRADING,
+        ):
+            return False
+        return bool(test.show_results_immediately or attempt.mode == TestAttempt.Mode.PRACTICE)
 
     return False
 

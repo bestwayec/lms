@@ -244,9 +244,11 @@ def scan_receipt_vision(image_bytes: bytes) -> Dict[str, Any]:
         import io
         import pytesseract
         from PIL import Image
+        from apps.core.validators import MAX_IMAGE_SIZE, validate_safe_image_bytes
 
-        img = Image.open(io.BytesIO(image_bytes))
-        ocr_text = pytesseract.image_to_string(img, lang="eng+uzb")
+        validate_safe_image_bytes(image_bytes, max_bytes=MAX_IMAGE_SIZE)
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            ocr_text = pytesseract.image_to_string(img, lang="eng+uzb")
         return parse_receipt_text_heuristics(ocr_text)
     except Exception:
         # If image cannot be read

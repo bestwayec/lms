@@ -253,6 +253,7 @@ def preview_calibration_impact(calibration_id: int) -> dict:
             attempt__trial_part_id__isnull=True,
         )
         .exclude(attempt__access_source="revision")
+        .exclude(attempt__mode=TestAttempt.Mode.PRACTICE)
         .select_related("attempt")
         .prefetch_related("rash_revisions")
         .order_by("pk")
@@ -437,6 +438,7 @@ def recalculate_package_results(
             attempt__trial_part_id__isnull=True,
         )
         .exclude(attempt__access_source="revision")
+        .exclude(attempt__mode=TestAttempt.Mode.PRACTICE)
         .order_by("pk")
     )
     certs_by_result = {

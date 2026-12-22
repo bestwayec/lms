@@ -1912,7 +1912,29 @@ class MockLeaderboardView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request, test_id: int) -> Response:
+        from apps.accounts.access import is_platform_admin
         from apps.tests.mock_service import get_mock_leaderboard
+
+        test = Test.objects.select_related("course").filter(pk=test_id).first()
+        if test is None:
+            return Response({"error": "Test topilmadi."}, status=status.HTTP_404_NOT_FOUND)
+
+        user = request.user
+        is_allowed = (
+            user.is_superuser
+            or is_platform_admin(user)
+            or test.created_by_id == user.pk
+            or (test.course_id and test.course.teacher_id == user.pk)
+            or (
+                getattr(user, "role", "") in ("teacher", "center_admin")
+                and test.homework_assignments.filter(group__teacher=user).exists()
+            )
+        )
+        if not is_allowed:
+            return Response(
+                {"error": "Ushbu mock reytingini ko'rish uchun ruxsat yo'q."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         data = get_mock_leaderboard(test_id)
         return Response(data, status=status.HTTP_200_OK)
