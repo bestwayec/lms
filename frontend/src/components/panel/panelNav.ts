@@ -14,6 +14,7 @@ import {
   PenLine,
   ReceiptText,
   RefreshCcw,
+  Sparkles,
   Users,
 } from 'lucide-react';
 
@@ -65,7 +66,14 @@ export const PANEL_NAV_GROUPS: PanelNavGroup[] = [
         icon: FileText,
         isActive: (p) => p.startsWith('/panel/tests') && !p.startsWith('/panel/tests/new') && !p.startsWith('/panel/tests/smart-create'),
       },
-      { to: '/panel/tests/new', labelKey: 'panel_new_test', labelFallback: 'Yangi test', icon: FilePlus2, isActive: (p) => p.startsWith('/panel/tests/new') || p.startsWith('/panel/tests/smart-create') },
+      { to: '/panel/tests/new', labelKey: 'panel_new_test', labelFallback: 'Yangi test', icon: FilePlus2, isActive: (p) => p.startsWith('/panel/tests/new') },
+      {
+        to: '/panel/tests/smart-create',
+        labelKey: 'panel_action_smart_test',
+        labelFallback: 'Smart test (JSON/AI)',
+        icon: Sparkles,
+        isActive: (p) => p.startsWith('/panel/tests/smart-create'),
+      },
       { to: '/panel/topics', labelKey: 'essay_topics', labelFallback: 'Mavzular', icon: PenLine, isActive: (p) => p.startsWith('/panel/topics') },
       { to: '/panel/resources', labelKey: 'panel_nav_resources', labelFallback: 'Resurslar', icon: FolderOpen, isActive: (p) => p.startsWith('/panel/resources') },
       { to: '/panel/results', labelKey: 'panel_nav_results', labelFallback: 'Natijalar', icon: BarChart3, isActive: (p) => p.startsWith('/panel/results') },

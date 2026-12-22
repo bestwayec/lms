@@ -1505,7 +1505,10 @@ class SubmitAttemptService:
                     sync_homework_for_attempt(attempt_id)
         except Exception:
             logger.exception("Homework sync after submit failed: attempt=%s", attempt_id)
-        SubmitAttemptService._sync_mistake_notebook(attempt_id, student)
+        # No wrong answers means this attempt adds no review-card work; skip the
+        # sync queries entirely instead of rescanning released answers.
+        if outcome.wrong_answers:
+            SubmitAttemptService._sync_mistake_notebook(attempt_id, student)
         return outcome
 
     @staticmethod

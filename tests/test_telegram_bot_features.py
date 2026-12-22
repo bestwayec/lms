@@ -486,34 +486,53 @@ class TelegramBotFeaturesTests(TestCase):
         self.assertIn("AI REPETITOR TAHLILI", reply_text)
         self.assertIn("Nega bu javob xato", reply_text)
 
-    # 12. Mock test code join via chat
+    # 12. Mock test code join via chat — 5-subject parity
     def test_auth_conversation_handler_mock_code_join(self):
         course = Course.objects.create(
             title="Mock Kurs",
             slug="mock-kurs-test",
             teacher=self.user,
         )
-        test = Test.objects.create(
-            course=course,
-            title="Milliy Sertifikat Mock #MOCK-999",
-            mock_code="#MOCK-999",
-            time_limit_minutes=60,
-            pass_percentage=46,
-            is_active=True,
-        )
-        self.message.text = "#MOCK-999"
-        async_to_sync(auth_conversation_handler)(self.update, self.context)
-        self.assertTrue(self.message.reply_text.called)
-        reply_text = self.message.reply_text.await_args.args[0]
-        self.assertIn("MOCK TEST TOPILDI", reply_text)
-        markup = self.message.reply_text.await_args.kwargs.get("reply_markup")
-        btn_data = [
-            btn.callback_data
-            for row in markup.inline_keyboard
-            for btn in row
-            if getattr(btn, "callback_data", None)
+        # (subject, code, expected label, expected scoring line, enable_rash)
+        cases = [
+            ("uzbek", "#MOCK-901", "Ona tili", "1PL RASH", True),
+            ("chemistry", "#MOCK-902", "Kimyo", "1PL RASH", True),
+            ("biology", "#MOCK-903", "Biologiya", "xom foiz", False),
+            ("law", "#MOCK-904", "Huquq", "1PL RASH", True),
+            ("english", "#MOCK-905", "Ingliz tili", "IELTS band va CEFR", False),
         ]
-        self.assertIn(f"quiz_start_{test.id}", btn_data)
+        for subject, code, label, scoring, enable_rash in cases:
+            with self.subTest(subject=subject):
+                test = Test.objects.create(
+                    course=course,
+                    title=f"{label} Mock {code}",
+                    mock_code=code,
+                    subject=subject,
+                    enable_rash=enable_rash,
+                    time_limit_minutes=60,
+                    pass_percentage=46,
+                    is_active=True,
+                )
+                self.message.text = code
+                self.message.reply_text.reset_mock()
+                async_to_sync(auth_conversation_handler)(self.update, self.context)
+                self.assertTrue(self.message.reply_text.called)
+                reply_text = self.message.reply_text.await_args.args[0]
+                self.assertIn("MOCK TEST TOPILDI", reply_text)
+                self.assertIn(f"Fan: *{label}*", reply_text)
+                self.assertIn(scoring, reply_text)
+                if subject != "uzbek":
+                    # BMB / Milliy Sertifikat framing belongs to Ona tili only.
+                    self.assertNotIn("BMB", reply_text)
+                    self.assertNotIn("MILLIY SERTIFIKAT", reply_text)
+                markup = self.message.reply_text.await_args.kwargs.get("reply_markup")
+                btn_data = [
+                    btn.callback_data
+                    for row in markup.inline_keyboard
+                    for btn in row
+                    if getattr(btn, "callback_data", None)
+                ]
+                self.assertIn(f"quiz_start_{test.id}", btn_data)
 
     # 13. Fallback on unrecognized text
     def test_auth_conversation_handler_unrecognized_text_fallback(self):

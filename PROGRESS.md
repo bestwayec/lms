@@ -9,6 +9,23 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.9. Phase 7–9 — Faza 1–6 Audit, Practice/Exam & Esse, 5-Fan TMA/Bot/Excel, Performance & Deploy Readiness (2026-12-22) — **7/7 AUDIT PASS**
+- **Maqsad:** Qwen tomonidan yozilgan 7 ta faza (AdminCommandShell/PanelDashboard, 5-fan RASH va English `exam_target`, sodda Dashboard + 5-item nav, exam/practice, TeacherTestWizard + `/newmock` + TMA, essays + Excel, N+1/oxlint/deploy) ni `main` da audit qilib, barcha `CHALA`/`YO'Q` bo'shliqlarni yopish, test qo'shish, toza commit va `origin/main` ga push qilish.
+- **Bajarildi:**
+  - `frontend/src/components/panel/panelNav.ts`, `frontend/tests/panel-nav.test.ts`: 16-bo'lim `/panel/tests/smart-create` alohida nav bandi sifatida qo'shildi; 4 guruh, 16 noyob bo'lim, `resolveActivePanelItem` va UZ/RU/EN kalitlari test bilan qamraldi.
+  - `apps/tests/services.py`: `SubmitAttemptService` xato javob bo'lmasa Mistake Notebook sync so'rovlarini o'tkazib yuboradi; submit query ceiling (`<= 56`) saqlanib qoldi; xatolar uchun sync ishlaydi.
+  - `apps/tests/views.py`, `apps/notifications/bot/chat_test.py`, `apps/notifications/bot/handlers.py`, `apps/notifications/tasks.py`: legacy ingliz mocklari uchun `QuickMockJoinView` `assessment_subject`/`is_english` qaytaradi; bot chat start strict rejimda; `/newmock` 5 fan yorlig'i; Celery `tasks_stage3a` ro'yxatga olindi.
+  - `apps/courses/group_service.py`, `apps/webapi/views_school.py`: Excel/PDF hisobot fayl nomi sanitizatsiya qilindi (`report_filename`), Excel sarlavhasi A1:K1/A2:K2, `result_mode_label` uchun `test__rash_package` `select_related`, vaqt zonasi bilan sana; N+1 tuzatildi.
+  - `frontend/src/lib/resultPresentation.ts`, `frontend/src/pages/tma/api.ts`, `frontend/src/pages/TeacherGradebook.tsx`: `english_skill`/`rash`/`standard` TMA natija turlari va `test_${id}` TMA havolasi.
+  - `tests/test_mock_code_parity.py`, `tests/test_high_regressions.py`, `tests/test_telegram_bot_features.py`, `tests/test_deploy_release_guards.py`, `tests/test_telegram_webhook_deploy.py`: parity, RBAC va Windows Git Bash bash resolver tuzatildi.
+  - Yakuniy tekshiruvlar: `pytest -q` (**`2557 passed, 24 skipped, 294 subtests passed, 0 failed`**), `npm test` (**`113/113 PASS`**, 25 suite), `npm run lint` (**`0 warnings, 0 errors`**), `npx tsc --noEmit` + `npm run build` (**`0` xato, 4.33s**), `manage.py check` (**`0` muammo**), `makemigrations --check --dry-run` (**`No changes detected`**), `ruff check .` (**`All checks passed!`**).
+- **Jarayonda:**
+  - Yo'q (**7/7 audit yopildi**).
+- **Keyingi qadamlar:**
+  - `origin/main` ga pushdan so'ng foydalanuvchi aniq ruxsati bilan VPS (`grandec.uz`) deploy (`./deploy/deploy.sh` yoki CI `deploy` workflow), keyin 5 fan bo'yicha 2 daqiqalik smoke-test.
+- **Muhim qarorlar:**
+  - Deploy avtomatik bajarilmadi; `.env*`, `*.sqlite3`, `*.bundle`, `grandecnewstep.md` commit qilinmadi; `git push --force` ishlatilmaydi; commit identity `Komiljon Roziyev <kruziyev0@gmail.com>`.
+
 ### 4.8. Phase 5 — Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (2026-12-08) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
 - **Maqsad:** `feat/rash-2-0-production-excellence` tarmog‘ini kod, xavfsizlik, RBAC, Rasch matematika, Ingliz tili izolyatsiyasi, Telegram maxfiyligi, barcha 202 ta pytest fayli va jonli Playwright (`1440x900`, `1366x768`, `390x844`) bo‘yicha to‘liq auditdan o‘tkazish, topilgan haqiqiy nuqsonlarni tuzatish, `_stitch_ref/` papkasini tozalash va PR reliz hisobotini tayyorlash.
 - **Bajarildi (6 ta haqiqiy nuqson aniqlandi va tuzatildi, 0 DB migratsiyasi):**

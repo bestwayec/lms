@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import io
 import logging
-from datetime import datetime
+import re
 from typing import Any
 
 from django.db import transaction
@@ -707,7 +707,9 @@ def _group_test_result_rows(group: StudentGroup) -> tuple[list[str], list[list[A
             attempt__voided_at__isnull=True,
         )
         .exclude(attempt__access_source="revision")
-        .select_related("student", "test", "attempt")
+        # result_mode_label() reads test.rash_package per row, so it must be
+        # joined here or every result costs one extra query.
+        .select_related("student", "test", "test__rash_package", "attempt")
         .prefetch_related("rash_revisions")
         .order_by(
             "student__last_name",
@@ -742,6 +744,18 @@ def _group_test_result_rows(group: StudentGroup) -> tuple[list[str], list[list[A
             ]
         )
     return list(RESULT_EXPORT_HEADERS), rows
+
+
+def report_filename(group: StudentGroup, ext: str = "xlsx") -> str:
+    """Download name for a group report.
+
+    A group title is free text, so it must never carry path separators, quotes or
+    control characters into a Content-Disposition header or a Telegram document
+    name. The web download and the bot document share this so both produce the
+    identical file name.
+    """
+    stem = re.sub(r"[^\w.-]+", "_", group.name or "", flags=re.UNICODE).strip("._")
+    return f"Guruh_{stem or 'guruh'}_hisobot.{ext}"
 
 
 def export_group_to_excel(group: StudentGroup) -> bytes:
@@ -786,8 +800,14 @@ def export_group_to_excel(group: StudentGroup) -> bytes:
         bottom=Side(style="thin", color="CBD5E1"),
     )
 
+    from django.utils import timezone
+
+    # The monitoring sheet has 11 columns (A..K); merging only A..I left the
+    # title and subtitle short of the table they head.
+    generated_at = timezone.localtime(timezone.now()).strftime("%d.%m.%Y %H:%M")
+
     # 1. Sarlavha
-    ws.merge_cells("A1:I1")
+    ws.merge_cells("A1:K1")
     ws["A1"] = f"GRAND EDUCATION — {group.name.upper()} GURUHI HISOBOTI"
     ws["A1"].font = FONT_TITLE
     ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
@@ -795,10 +815,10 @@ def export_group_to_excel(group: StudentGroup) -> bytes:
 
     # 2. Qo'shimcha ma'lumotlar
     ws["A2"] = (
-        f"Ustoz: {analytics['teacher_name']}  |  Guruh kodi: {analytics['invite_code']}  |  Sana: {datetime.now().strftime('%d.%m.%Y %H:%M')}"
+        f"Ustoz: {analytics['teacher_name']}  |  Guruh kodi: {analytics['invite_code']}  |  Sana: {generated_at}"
     )
     ws["A2"].font = FONT_SUBTITLE
-    ws.merge_cells("A2:I2")
+    ws.merge_cells("A2:K2")
     ws.row_dimensions[2].height = 20
 
     # Bo'sh qator
@@ -890,7 +910,7 @@ def export_group_to_excel(group: StudentGroup) -> bytes:
         c.fill = SUMMARY_BG
         c.alignment = Alignment(horizontal="center", vertical="center")
 
-    for col in range(1, 11):
+    for col in range(1, 12):
         ws.cell(row=current_row, column=col).border = THIN_BORDER
 
     # Ustun kengliklarini avtomatik sozlash
@@ -1019,12 +1039,14 @@ def export_group_to_pdf(group: StudentGroup) -> bytes:
         )
     )
     story.append(Spacer(1, 4))
+    from django.utils import timezone
+
     meta_text = (
         f"<b>Ustoz:</b> {analytics['teacher_name']} &nbsp;&nbsp;|&nbsp;&nbsp; "
         f"<b>Guruh kodi:</b> {analytics['invite_code']} &nbsp;&nbsp;|&nbsp;&nbsp; "
         f"<b>Jami o'quvchilar:</b> {analytics['total_students']} nafar &nbsp;&nbsp;|&nbsp;&nbsp; "
         f"<b>O'rtacha ball:</b> {analytics['group_avg_percentage']}% ({analytics['group_bmb_grade']}) &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>Sana:</b> {datetime.now().strftime('%d.%m.%Y')}"
+        f"<b>Sana:</b> {timezone.localtime(timezone.now()).strftime('%d.%m.%Y')}"
     )
     story.append(Paragraph(meta_text, meta_style))
     story.append(Spacer(1, 14))

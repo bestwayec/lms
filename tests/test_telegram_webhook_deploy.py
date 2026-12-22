@@ -18,16 +18,22 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def _bash_bin() -> str:
-    """Resolve bash on Linux CI and on Windows dev machines (Git Bash is not always on PATH)."""
-    found = shutil.which("bash")
-    if found:
-        return found
+    """Resolve bash on Linux CI and on Windows dev machines (Git Bash is not always on PATH).
+
+    On Windows ``shutil.which("bash")`` may return the WSL stub in System32, which
+    fails when no distro is installed. Prefer Git for Windows before falling back
+    to PATH discovery or POSIX paths.
+    """
     for candidate in (
         r"C:\Program Files\Git\bin\bash.exe",
         r"C:\Program Files\Git\usr\bin\bash.exe",
-        "/bin/bash",
-        "/usr/bin/bash",
     ):
+        if Path(candidate).exists():
+            return candidate
+    found = shutil.which("bash")
+    if found:
+        return found
+    for candidate in ("/bin/bash", "/usr/bin/bash"):
         if Path(candidate).exists():
             return candidate
     return "bash"

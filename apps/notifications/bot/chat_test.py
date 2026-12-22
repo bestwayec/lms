@@ -152,7 +152,11 @@ def _start(user, test_id: int) -> tuple[int | None, str]:
         return None, "Bu testni Mini App yoki saytda oching."
     try:
         with transaction.atomic():
-            attempt = StartAttemptService.execute(test_id=test_id, student=user, mode="practice")
+            # Strict, exactly like the web join path: AttemptDetailSerializer ships
+            # the authored explanation for every question of a practice attempt, so
+            # a practice start would hand the answer key to the chat. Strict also
+            # keeps the attempt eligible for official RASH calibration.
+            attempt = StartAttemptService.execute(test_id=test_id, student=user, mode="strict")
     except TestPinRequiredError:
         return None, "Bu test PIN-kod bilan ochiladi. Uni Mini App yoki saytda boshlang."
     except TestAccessDeniedError as exc:

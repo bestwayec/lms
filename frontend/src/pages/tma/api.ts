@@ -96,7 +96,7 @@ export interface TmaAttemptResult extends TmaSubmitResult {
   subject?: string;
   is_english?: boolean;
   is_rash?: boolean;
-  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  result_card_type?: 'english_skill' | 'rash' | 'standard' | string;
   grading_status?: string;
   scoring_state?: string;
   rash_assessment?: {
@@ -124,7 +124,7 @@ export interface TmaResultItem {
   subject?: string;
   is_english?: boolean;
   is_rash?: boolean;
-  result_card_type?: 'english_skills' | 'rasch_assessment' | string;
+  result_card_type?: 'english_skill' | 'rash' | 'standard' | string;
   grading_status?: string;
   scoring_state?: string;
   rash_assessment?: TmaAttemptResult['rash_assessment'];

@@ -1763,27 +1763,40 @@ async def auth_conversation_handler(
     ):
 
         def _load_mock():
-            from apps.tests.mock_service import find_mock_by_code
+            from apps.tests.mock_service import find_mock_by_code, mock_subject_label
+            from apps.tests.rash_architecture import assessment_subject, is_english_assessment
 
             m = find_mock_by_code(raw_text)
             if not m:
                 return None
+            # assessment_subject() reclassifies legacy English tests that were
+            # stored with subject="uzbek", so the label can never be wrong.
+            subject = assessment_subject(m)
+            if is_english_assessment(m):
+                scoring = "IELTS band va CEFR darajasi baholanadi."
+            elif getattr(m, "enable_rash", False):
+                scoring = "1PL RASH balli baholanadi (T = 50 + 10θ · A+…C)."
+            else:
+                scoring = "Natija xom foizlarda baholanadi."
             return {
                 "id": m.id,
                 "title": m.title,
                 "total_questions": m.total_questions,
                 "time_limit_minutes": m.time_limit_minutes,
+                "subject_label": mock_subject_label(subject),
+                "scoring": scoring,
             }
 
         mock_test = await _run_db(_load_mock)
         if mock_test:
             context.user_data.pop("awaiting_mock_code", None)
             text = (
-                f"📋 *MILLIY SERTIFIKAT MOCK TEST TOPILDI*\n\n"
+                f"📋 *MOCK TEST TOPILDI*\n\n"
+                f"📚 Fan: *{mock_test['subject_label']}*\n"
                 f"📌 Test: *{mock_test['title']}*\n"
                 f"🔢 Savollar soni: *{mock_test['total_questions']} ta*\n"
                 f"⏱ Vaqt: *{mock_test['time_limit_minutes']} daqiqa*\n"
-                f"🎯 Rasmiy BMB darajalari baholanadi (A+, A, B+, B, C+, C).\n\n"
+                f"🎯 {mock_test['scoring']}\n\n"
                 f"Testni Telegramda boshlashga tayyormisiz?"
             )
             buttons = InlineKeyboardMarkup(
@@ -7820,19 +7833,20 @@ async def _send_group_excel_document(
 ) -> None:
     """Generate and send an Excel document (.xlsx) for a student group."""
     try:
-        from apps.courses.group_service import export_group_to_excel
+        from apps.courses.group_service import export_group_to_excel, report_filename
         import io
 
         excel_bytes = await _run_db(export_group_to_excel, group)
         f = io.BytesIO(excel_bytes)
-        f.name = f"{group.name}_hisobot.xlsx"
+        filename = report_filename(group, "xlsx")
+        f.name = filename
         chat_id = (
             update.effective_chat.id if update.effective_chat else update.effective_user.id
         )
         await context.bot.send_document(
             chat_id=chat_id,
             document=f,
-            filename=f"{group.name}_hisobot.xlsx",
+            filename=filename,
             caption=f"📊 *{group.name}* guruhi o'quvchilari natijalari va monitoring hisoboti (Excel .xlsx).",
             parse_mode="Markdown",
         )

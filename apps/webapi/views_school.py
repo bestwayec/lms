@@ -370,7 +370,7 @@ def group_analytics_view(request, group_id: int):
 def group_export_excel_view(request, group_id: int):
     """Guruh hisobotini Excel (.xlsx) formatida yuklab olish."""
     from django.http import HttpResponse
-    from apps.courses.group_service import export_group_to_excel
+    from apps.courses.group_service import export_group_to_excel, report_filename
 
     group = get_object_or_404(_teacher_groups(request.user), id=group_id)
     excel_bytes = export_group_to_excel(group)
@@ -378,9 +378,8 @@ def group_export_excel_view(request, group_id: int):
         excel_bytes,
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-    safe_name = group.name.replace(" ", "_")
     response["Content-Disposition"] = (
-        f'attachment; filename="Guruh_{safe_name}_hisobot.xlsx"'
+        f'attachment; filename="{report_filename(group, "xlsx")}"'
     )
     return response
 
@@ -390,14 +389,13 @@ def group_export_excel_view(request, group_id: int):
 def group_export_pdf_view(request, group_id: int):
     """Guruh hisobotini PDF formatida yuklab olish."""
     from django.http import HttpResponse
-    from apps.courses.group_service import export_group_to_pdf
+    from apps.courses.group_service import export_group_to_pdf, report_filename
 
     group = get_object_or_404(_teacher_groups(request.user), id=group_id)
     pdf_bytes = export_group_to_pdf(group)
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    safe_name = group.name.replace(" ", "_")
     response["Content-Disposition"] = (
-        f'attachment; filename="Guruh_{safe_name}_hisobot.pdf"'
+        f'attachment; filename="{report_filename(group, "pdf")}"'
     )
     return response
 

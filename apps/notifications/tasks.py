@@ -604,6 +604,11 @@ send_daily_onboarding_reminders_task = send_daily_onboarding_reminders
 # Import parent notification tasks so Celery discovers them
 from apps.notifications import tasks_parent  # noqa: F401
 
+# Same for the stage 3A tasks: CELERY_BEAT_SCHEDULE schedules
+# notifications.stage3a_send_weekly_group_leaderboard, which is only registered
+# once this module is imported.
+from apps.notifications import tasks_stage3a  # noqa: F401
+
 
 # ---------------------------------------------------------------------------
 # Feedback: admin alert and reply delivery (Celery, never inside the request)

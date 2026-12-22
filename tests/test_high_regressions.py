@@ -482,6 +482,12 @@ class EssayAndScheduleRegressionTests(TestCase):
         topic = EssayTopic.objects.create(
             title="Appeal", description="", created_by=teacher
         )
+        # Review rights come from a real relationship, not from a lucky fallback:
+        # the student must sit in one of this teacher's ACTIVE groups.
+        group = StudentGroup.objects.create(
+            teacher=teacher, name="Appeal Group", status=StudentGroup.Status.ACTIVE
+        )
+        group.students.add(student)
         submission = EssaySubmission.objects.create(
             student=student,
             topic=topic,
@@ -493,6 +499,7 @@ class EssayAndScheduleRegressionTests(TestCase):
         self.assertEqual(submission.status, EssaySubmission.Status.PENDING_TEACHER)
         self.assertTrue(submission.teacher_review_requested)
         self.assertEqual(submission.teacher_review_reason, "Check rubric")
+        self.assertEqual(submission.assigned_reviewer_id, teacher.pk)
         review = TeacherReviewService.submit_review(
             submission,
             teacher,

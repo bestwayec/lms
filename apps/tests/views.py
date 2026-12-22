@@ -1882,6 +1882,10 @@ class QuickMockJoinView(APIView):
                             {"error": str(err)}, status=status.HTTP_400_BAD_REQUEST
                         )
 
+        # assessment_subject() reclassifies legacy English mocks stored with
+        # subject="uzbek", so a joiner is never told the wrong subject.
+        from apps.tests.rash_architecture import assessment_subject, is_english_assessment
+
         return Response(
             {
                 "test_id": test.id,
@@ -1890,7 +1894,8 @@ class QuickMockJoinView(APIView):
                 "total_questions": test.total_questions,
                 "time_limit_minutes": test.time_limit_minutes,
                 "is_strict_mode": test.is_strict_mode,
-                "subject": test.subject,
+                "subject": assessment_subject(test),
+                "is_english": is_english_assessment(test),
                 "attempt_id": attempt_id,
             },
             status=status.HTTP_200_OK,

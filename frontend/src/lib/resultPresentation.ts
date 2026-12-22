@@ -160,7 +160,8 @@ function finiteNum(value: unknown): number | null {
 
 export function detectEnglishResult(input: ResultPresentationInput): boolean {
   if (input.is_english === true) return true;
-  if (input.result_card_type === 'english_skills') return true;
+  // Backend emits the singular 'english_skill' (telegram_app/views.py, test_api.py).
+  if (input.result_card_type === 'english_skill') return true;
   const subj = String(input.test_subject || input.subject || '').trim().toLowerCase();
   if (subj === 'english' || subj.startsWith('english_') || ENGLISH_EXAM_TYPES.has(subj)) return true;
   const examType = String(input.exam_type || '').trim().toLowerCase();
