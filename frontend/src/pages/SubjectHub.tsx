@@ -102,10 +102,19 @@ export default function SubjectHub({ subject = 'uzbek' }: { subject?: RashSubjec
     }
   };
 
-  useEffect(() => {
-    let current = true;
+  // Switching subject must clear the previous subject's data before the fetch
+  // lands. Adjusting during render (instead of in an effect) keeps that in the
+  // same pass, so there is no extra render of stale content. A language switch
+  // still refetches but no longer blanks the hub.
+  const [loadedSubject, setLoadedSubject] = useState(subject);
+  if (loadedSubject !== subject) {
+    setLoadedSubject(subject);
     setData(undefined);
     setError('');
+  }
+
+  useEffect(() => {
+    let current = true;
     api<Center>(`/api/v1/subjects/${subject}/center/`)
       .then((r) => {
         if (current) setData(r);

@@ -65,12 +65,16 @@ export default function AdminCommandShell() {
     );
   }, [query, t]);
 
-  // Close transient UI on navigation.
-  useEffect(() => {
+  // Close transient UI on navigation. Adjusting during render shuts the overlays
+  // in the same pass as the new route, so no stale menu flashes and no extra
+  // render is scheduled.
+  const [navPathname, setNavPathname] = useState(pathname);
+  if (navPathname !== pathname) {
+    setNavPathname(pathname);
     setMobileOpen(false);
     setCmdOpen(false);
     setQuery('');
-  }, [pathname]);
+  }
 
   // Ctrl/Cmd+K focuses the command search, Esc closes overlays.
   useEffect(() => {

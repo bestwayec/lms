@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronLeft, Copy, FileJson, FlaskConical, QrCode, Radio, ScanText } from 'lucide-react';
 import { Modal } from '../ui';
@@ -51,13 +51,17 @@ export default function TeacherTestWizard({
   const [copied, setCopied] = useState(false);
   const mockSubjectSupportsRash = (QUICK_RASH_SUBJECTS as readonly string[]).includes(mockSubject);
 
-  useEffect(() => {
-    if (open) return;
-    // Reset the wizard every time it closes so the next teacher starts from the 3-mode chooser.
-    setMode(null);
-    setMockErr(null);
-    setMockBusy(false);
-  }, [open]);
+  // Reset the wizard every time it closes so the next teacher starts from the
+  // 3-mode chooser. The reset is derived from `open`, so it belongs in render.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setMode(null);
+      setMockErr(null);
+      setMockBusy(false);
+    }
+  }
 
   const createQuickMock = async (e: React.FormEvent) => {
     e.preventDefault();
