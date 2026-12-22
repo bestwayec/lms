@@ -1,5 +1,6 @@
 """Tests for Multi-Subject Ecosystem (Uzbek / English IELTS), Strict Exam Mode, and 1-Click Attendance."""
 
+import json
 from decimal import Decimal
 from unittest.mock import patch
 import pytest
@@ -257,6 +258,85 @@ def test_strict_mode_focus_events_are_advisory(api_client, student_user, strict_
     assert attempt.cheating_detected is False
     assert attempt.status == TestAttempt.Status.IN_PROGRESS
     assert len(attempt.violation_logs) == 3
+
+
+@pytest.mark.django_db
+def test_practice_mode_attempt_is_not_strict(api_client, student_user, strict_test):
+    """A practice attempt on an anti-cheat test must not raise the strict UI.
+
+    The backend already refuses to log focus events for practice attempts; the
+    detail payload drives TakeTest's warning modal and violation badge, so it has
+    to agree or the student is scolded for the free navigation practice promises.
+    """
+    api_client.force_authenticate(user=student_user)
+
+    attempt = TestAttempt.objects.create(
+        test=strict_test,
+        student=student_user,
+        status=TestAttempt.Status.IN_PROGRESS,
+        mode=TestAttempt.Mode.PRACTICE,
+        study_mode=TestAttempt.Mode.PRACTICE,
+    )
+    res = api_client.get(f"/api/tests/attempts/{attempt.id}/")
+    assert res.status_code == 200
+    assert res.json()["is_strict_mode"] is False
+
+    # Focus events stay unrecorded for the whole practice session.
+    reported = api_client.post(
+        f"/api/tests/attempts/{attempt.id}/report-violation/",
+        {"type": "tab_switch"},
+        format="json",
+    )
+    assert reported.status_code == 200
+    assert reported.json()["violation_count"] == 0
+    attempt.refresh_from_db()
+    assert attempt.violation_logs == []
+
+    # The same attempt under strict mode must raise the anti-cheat UI again.
+    attempt.mode = TestAttempt.Mode.STRICT
+    attempt.save(update_fields=["mode"])
+    strict_res = api_client.get(f"/api/tests/attempts/{attempt.id}/")
+    assert strict_res.status_code == 200
+    assert strict_res.json()["is_strict_mode"] is True
+
+
+@pytest.mark.django_db
+def test_practice_mode_reveals_explanation_strict_does_not(
+    api_client, student_user, strict_test
+):
+    """Practice mode is a study session, so the authored explanation is available.
+
+    Strict mode must never carry it — that is the answer-key leak protection the
+    exam channel depends on.
+    """
+    api_client.force_authenticate(user=student_user)
+
+    question = strict_test.questions.first()
+    question.explanation = (
+        "Global mean temperature is reported against a pre-industrial baseline."
+    )
+    question.save(update_fields=["explanation"])
+
+    attempt = TestAttempt.objects.create(
+        test=strict_test,
+        student=student_user,
+        status=TestAttempt.Status.IN_PROGRESS,
+        mode=TestAttempt.Mode.PRACTICE,
+        study_mode=TestAttempt.Mode.PRACTICE,
+    )
+    practice_res = api_client.get(f"/api/tests/attempts/{attempt.id}/")
+    assert practice_res.status_code == 200
+    practice_questions = practice_res.json()["questions"]
+    assert practice_questions[0]["explanation"] == question.explanation
+
+    attempt.mode = TestAttempt.Mode.STRICT
+    attempt.study_mode = TestAttempt.Mode.STRICT
+    attempt.save(update_fields=["mode", "study_mode"])
+    strict_res = api_client.get(f"/api/tests/attempts/{attempt.id}/")
+    assert strict_res.status_code == 200
+    strict_questions = strict_res.json()["questions"]
+    assert "explanation" not in strict_questions[0]
+    assert question.explanation not in json.dumps(strict_questions)
 
 
 # ---------------------------------------------------------------------------

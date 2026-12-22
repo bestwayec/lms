@@ -169,9 +169,15 @@ def _student_question_payload(
     saved: dict[str, Any] | None = None,
     seed: Any = None,
     allow_listening_hints: bool = False,
+    practice_explanation: bool = False,
 ) -> dict[str, Any]:
     """One question for student APIs. NEVER includes answer keys:
-    no is_correct, no accepted gap answers, no matching mappings."""
+    no is_correct, no accepted gap answers, no matching mappings.
+
+    ``practice_explanation`` is the single exception: a practice/study attempt
+    may carry the authored ``explanation`` so the student can learn in the
+    moment. Graded (strict) attempts never set it.
+    """
     saved = saved or {}
     try:
         choices = list(q.choices.all())
@@ -209,6 +215,10 @@ def _student_question_payload(
     raw_qtype = getattr(q, "question_type", "single") or "single"
     qtype_norm = raw_qtype.lower()
 
+    explanation_text = ""
+    if practice_explanation:
+        explanation_text = (getattr(q, "explanation", "") or "").strip()
+
     payload: dict[str, Any] = {
         "id": getattr(q, "id", 0),
         "text": getattr(q, "text", "") or "",
@@ -241,6 +251,7 @@ def _student_question_payload(
             if allow_listening_hints and getattr(q, "audio_start_sec", None) is not None
             else {}
         ),
+        **({"explanation": explanation_text} if explanation_text else {}),
     }
 
     qtype = qtype_norm
@@ -859,6 +870,11 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
         return getattr(test, "audio_url", "") or "" if test else ""
 
     def get_is_strict_mode(self, obj: TestAttempt) -> bool:
+        # A practice attempt is a study session even on an anti-cheat test: the
+        # backend already refuses to log focus events for it, so the UI must not
+        # warn the student either.
+        if getattr(obj, "mode", None) == "practice":
+            return False
         test = getattr(obj, "test", None)
         return bool(getattr(test, "is_strict_mode", False)) if test else False
 
@@ -972,10 +988,12 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                         or 0,
                     }
 
-            allow_hints = bool(
+            is_practice = bool(
                 getattr(obj, "study_mode", "") == "practice"
                 or getattr(obj, "mode", "") == "practice"
-                or getattr(obj, "status", "") in ("completed", "timeout")
+            )
+            allow_hints = bool(
+                is_practice or getattr(obj, "status", "") in ("completed", "timeout")
             )
             return [
                 _student_question_payload(
@@ -984,6 +1002,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                     saved=saved_map.get(q.id),
                     seed=obj.pk,
                     allow_listening_hints=allow_hints,
+                    practice_explanation=is_practice,
                 )
                 for q in questions_list
             ]

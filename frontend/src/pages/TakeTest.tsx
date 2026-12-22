@@ -141,6 +141,8 @@ interface Question {
   matching?: Record<string, number | null>;
   written_text?: string;
   written_word_count?: number;
+  /** Practice/study attempts only — the API omits it for graded (strict) attempts. */
+  explanation?: string;
 }
 
 interface AttemptDetail {
@@ -1972,6 +1974,42 @@ export default function TakeTest() {
                   ? `✓ ${t('essay_js_saved')}`
                   : t('save')}
               </button>
+            </div>
+          )}
+
+          {/* Practice/study mode only. Revealed once the student has answered, so
+              the explanation cannot hand them the answer before they try. */}
+          {q.explanation && !finished && !result && entryHasContent(q, a) && (
+            <div
+              style={{
+                marginTop: 10,
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: '1px solid var(--success-border)',
+                background: 'var(--success-bg)',
+              }}
+            >
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontSize: 12,
+                  color: 'var(--success-text)',
+                  marginBottom: 4,
+                }}
+              >
+                💡 {t('take_practice_explanation')}
+              </div>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 13.5,
+                  lineHeight: 1.6,
+                  color: 'var(--text-primary)',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {q.explanation}
+              </p>
             </div>
           )}
 
