@@ -1,20 +1,30 @@
-import { createContext, useCallback, useContext, useState } from 'react';
-import type { ReactNode } from 'react';
-import { api, getTokens } from '../lib/api';
-import data from './translations.json';
+import { createContext, useContext } from 'react';
+import uzDict from 'virtual:i18n-uz';
 
 export type AppLang = 'uz' | 'ru' | 'en';
 export const APP_LANGS: AppLang[] = ['uz', 'ru', 'en'];
 const LANG_KEY = 'lms_lang';
 
-// Uzbek is the only shipped dictionary — ru/en fall back to uz strings until
-// their dictionaries land. The lang state itself is fully wired: persisted
-// locally, synced to the profile (PATCH /api/auth/me/), and therefore honored
-// by backend emails and locale-aware views.
-const dict = (data as { uz: Record<string, string> }).uz;
+// Load only the default Uzbek dictionary in the initial bundle; Russian and English load lazily on demand.
+const dicts: Partial<Record<AppLang, Record<string, string>>> = {
+  uz: uzDict,
+};
+
+const localeLoaders: Partial<Record<AppLang, () => Promise<{ default: Record<string, string> }>>> = {
+  ru: () => import('virtual:i18n-ru'),
+  en: () => import('virtual:i18n-en'),
+};
+
+export async function ensureLocaleLoaded(lang: AppLang): Promise<boolean> {
+  if (dicts[lang]) return false;
+  const load = localeLoaders[lang];
+  if (!load) return false;
+  const mod = await load();
+  dicts[lang] = mod.default;
+  return true;
+}
 
 // Frontend-only supplement for keys the backend dictionary lacks.
-// Professional Uzbek copy in the same tone as the backend strings.
 const extraUz: Record<string, string> = {
   an_passed_count: "O'tganlar",
   an_platform_growth: "Platforma o'sishi",
@@ -45,7 +55,6 @@ const extraUz: Record<string, string> = {
   panel_edit_test: 'Testni tahrirlash',
   panel_pass_pct: "O'tish foizi (%)",
   panel_test_list: "Testlar ro'yxati",
-  // Admin control panel: hero, live stats, quick actions.
   panel_admin_hero_sub: 'Platforma boshqaruvi — statistika, kontent va foydalanuvchilar bir joyda.',
   panel_attempts_today: 'Bugungi urinishlar',
   panel_attempts_total: 'Jami urinishlar',
@@ -64,7 +73,6 @@ const extraUz: Record<string, string> = {
   panel_action_new_topic_hint: 'Mavzu yaratish va parol qo‘yish',
   panel_action_review_essays: 'Esselarni tekshirish',
   panel_action_manage_users: 'Foydalanuvchilar',
-  // Essay topic password management.
   panel_topic_password_set: 'Parolli',
   panel_topic_password_set_hint: 'Bu mavzu parol bilan himoyalangan',
   panel_topic_password_remove: 'Parolni o‘chirish',
@@ -73,11 +81,9 @@ const extraUz: Record<string, string> = {
   difficulty_easy: 'Oson',
   difficulty_medium: "O'rtacha",
   difficulty_hard: 'Qiyin',
-  // Teacher review: admin whole-essay edit.
   tr_edit_text: 'Matnni tahrirlash',
   tr_edit_text_hint: 'Faqat admin matnni o‘zgartira oladi. Ballar o‘zgarmaydi — kerak bo‘lsa qayta baholang.',
   tr_text_saved: 'Matn saqlandi',
-  // Dedicated Telegram Mini App copy (old tma/index.html parity, uz-only).
   tma_home: 'Bosh sahifa',
   tma_essays_tab: 'Esselar',
   tma_essays_title: 'Esse mavzulari',
@@ -111,16 +117,62 @@ const extraUz: Record<string, string> = {
   tma_words: 'so‘z',
   tma_new: 'Yangi',
   tma_write_hint: 'Essingizni yozing...',
+  take_single_mode: "1 tadan ishlash",
+  take_all_mode: "Barcha savollar",
+  take_next_q: "Keyingi savol",
+  take_prev_q: "Oldingi savol",
+  take_hotkey_hint: "Klaviaturadan tezkor foydalanish",
+  take_answered_stat: "ta belgilandi",
+  take_left_stat: "ta qoldi",
 };
 
-export function translate(key: string): string {
-  return extraUz[key] ?? dict[key] ?? key;
+const KNOWN_SAFE_FALLBACKS: Record<string, string> = {
+  nav_comparison: 'Taqqoslash',
+  nav_pricing: 'Tariflar',
+  nav_faq: 'FAQ',
+  nav_features: 'Imkoniyatlar',
+  nav_how: 'Qanday ishlaydi',
+  faq_eyebrow: 'SAVOLLAR VA JAVOBLAR',
+  faq_title_1: "Ko'p beriladigan",
+  faq_title_2: 'savollar',
+  pricing_eyebrow: 'HAMYONBOP TARIFLAR',
+  pricing_title_1: 'Hamyonbop va qulay',
+  pricing_title_2: 'tariflar',
+  cmp_eyebrow: 'TAQQOSLASH',
+  cmp_title_1: 'Nega aynan',
+  cmp_title_2: 'GRAND EDUCATION?',
+};
+
+function formatRawKeyFallback(key: string): string {
+  if (KNOWN_SAFE_FALLBACKS[key]) return KNOWN_SAFE_FALLBACKS[key];
+  const parts = key.split('_');
+  if (parts.length > 1) {
+    const stripped = ['nav', 'faq', 'cmp', 'pricing', 'plan', 'trust', 'feature', 'stats', 'foot', 'cta'].includes(parts[0])
+      ? parts.slice(1).join(' ')
+      : parts.join(' ');
+    return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  }
+  return key;
 }
 
-function readStoredLang(): AppLang {
+export function translate(key: string, lang: AppLang, fallback?: string): string {
+  const val = dicts[lang]?.[key] ?? extraUz[key] ?? dicts.uz?.[key];
+  if (val && typeof val === 'string' && val.trim().length > 0) {
+    return val;
+  }
+  if (fallback !== undefined && fallback !== null && fallback.trim().length > 0) {
+    return fallback;
+  }
+  return formatRawKeyFallback(key);
+}
+
+export function readStoredLang(): AppLang {
   try {
-    const v = localStorage.getItem(LANG_KEY);
+    const v = (localStorage.getItem('i18nextLng') || localStorage.getItem(LANG_KEY)) as AppLang | null;
     if (v === 'ru' || v === 'en' || v === 'uz') return v;
+    // Strictly default to 'uz' (Uzbek) on first visit and persist
+    localStorage.setItem(LANG_KEY, 'uz');
+    localStorage.setItem('i18nextLng', 'uz');
   } catch {
     /* ignore */
   }
@@ -131,39 +183,19 @@ function readStoredLang(): AppLang {
 export function storeLang(lang: AppLang): void {
   try {
     localStorage.setItem(LANG_KEY, lang);
+    localStorage.setItem('i18nextLng', lang);
   } catch {
     /* ignore */
   }
 }
 
-interface LangState {
-  t: (key: string) => string;
+export interface LangState {
+  t: (key: string, fallback?: string) => string;
   lang: AppLang;
   setLang: (lang: AppLang) => void;
 }
 
-const Ctx = createContext<LangState | null>(null);
-
-export function LangProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<AppLang>(readStoredLang);
-  const t = useCallback((key: string) => translate(key), []);
-
-  const setLang = useCallback(
-    (next: AppLang) => {
-      setLangState(next);
-      storeLang(next);
-      // Sync to profile so backend emails / locale views honor the choice.
-      if (!getTokens().access && !getTokens().refresh) return;
-      void api('/api/auth/me/', {
-        method: 'PATCH',
-        body: JSON.stringify({ language: next }),
-      }).catch(() => undefined);
-    },
-    [],
-  );
-
-  return <Ctx.Provider value={{ t, lang, setLang }}>{children}</Ctx.Provider>;
-}
+export const Ctx = createContext<LangState | null>(null);
 
 export function useLang(): LangState {
   const ctx = useContext(Ctx);

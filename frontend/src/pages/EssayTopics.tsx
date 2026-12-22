@@ -1,22 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AlertTriangle, Camera, Clock, FileText, Lock, PenLine, RotateCcw, Search } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { AuthExpiredError, Essays } from '../lib/api';
-import { LockIcon } from '../components/icons';
-
-/**
- * Essay topics — mirrors apps/telegram_app/views.py tma_essay_topics_view
- * (GET /tma/api/essays/topics/, JWT) + tma_essay_submissions_view
- * (GET /tma/api/essays/, JWT).
- *
- * Per-status CTA parity with templates/essays/topic_list.html:
- *   graded/ai_evaluated/teacher_reviewed → view result (+score)
- *   pending                             → result page (polling spinner)
- *   draft                               → continue writing
- *   pending_teacher                     → teacher-reviewing state → result
- *   error                               → retry (write page)
- *   none                                → start writing
- */
+import { essayKind, essayStatus, filterMyEssays, filterTopics, scoreLabel, type EssayKind, type MineFilter } from '../lib/essays';
+import { useSubject } from '../lib/useSubject';
 
 interface UserStatus {
   submission_id: number;
@@ -26,6 +14,9 @@ interface UserStatus {
 
 interface Topic {
   id: number;
+  subject?: string;
+  category?: string;
+  rubric_type?: string;
   title: string;
   description: string;
   word_limit_min: number;
@@ -37,156 +28,323 @@ interface Topic {
 
 interface Submission {
   id: number;
+  topic_id: number | null;
   topic_title: string;
+  subject?: string;
+  category?: string;
+  rubric_type?: string;
   status: string;
   total_score: number | null;
-  converted_score: number | null;
-  word_count: number;
+  max_score?: number | null;
+  overall_band?: number | null;
+  updated_at?: string | null;
+  graded_at?: string | null;
 }
 
-const DONE = new Set(['graded', 'ai_evaluated', 'teacher_reviewed']);
+const EMPTY_TOPICS: Topic[] = [];
+const EMPTY_SUBMISSIONS: Submission[] = [];
 
-function TopicAction({ topic }: { topic: Topic }) {
-  const { t } = useLang();
-  const st = topic.user_status;
-  if (!st) {
-    return (
-      <Link className="btn primary sm" to={`/essays/write/${topic.id}`}>
-        {t('write_essay')}
-      </Link>
-    );
-  }
-  if (DONE.has(st.status)) {
-    return (
-      <Link className="btn sm" to={`/essays/result/${st.submission_id}`}>
-        {t('essay_view_result')}
-        {st.total_score !== null && st.total_score !== undefined
-          ? ` — ${st.total_score}`
-          : ''}
-      </Link>
-    );
-  }
-  if (st.status === 'pending') {
-    return (
-      <Link className="btn sm" to={`/essays/result/${st.submission_id}`}>
-        {t('essay_ai_grading_progress')}
-      </Link>
-    );
-  }
-  if (st.status === 'draft') {
-    return (
-      <Link className="btn primary sm" to={`/essays/write/${topic.id}`}>
-        {t('essay_continue_writing')}
-      </Link>
-    );
-  }
-  if (st.status === 'pending_teacher') {
-    return (
-      <Link className="btn sm" to={`/essays/result/${st.submission_id}`}>
-        {t('essay_teacher_reviewing')}
-      </Link>
-    );
-  }
-  if (st.status === 'error') {
-    return (
-      <Link className="btn primary sm" to={`/essays/write/${topic.id}`}>
-        {t('essay_error_retry')}
-      </Link>
-    );
-  }
+type Tab = 'topics' | 'mine';
+
+const TYPE_FILTERS: Record<'uzbek' | 'english', ('all' | EssayKind)[]> = {
+  uzbek: ['all', 'ona_tili', 'adabiyot'],
+  english: ['all', 'ielts_task1', 'ielts_task2', 'multilevel'],
+};
+
+function Skeleton() {
   return (
-    <Link className="btn sm" to={`/essays/result/${st.submission_id}`}>
-      {t('essay_continue_writing')} ({st.status})
-    </Link>
+    <div className="ui-card es-card" aria-hidden="true">
+      <div className="ui-skel ui-skel-line" style={{ width: '75%', height: 16 }} />
+      <div className="ui-skel ui-skel-line" style={{ width: '40%' }} />
+      <div className="ui-skel" style={{ height: 44, borderRadius: 12, marginTop: 8 }} />
+    </div>
   );
 }
 
+/** Essay studio: topics for the chosen subject, own topic / photo upload, and "my essays". */
 export default function EssayTopics() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const navigate = useNavigate();
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [subs, setSubs] = useState<Submission[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const subject = useSubject();
+  const [tab, setTab] = useState<Tab>('topics');
+  const [type, setType] = useState<'all' | EssayKind>('all');
+  const [query, setQuery] = useState('');
+  const [mineFilter, setMineFilter] = useState<MineFilter>('all');
+  const [reload, setReload] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; topics: Topic[]; subs: Submission[]; error: string | null } | null>(null);
+  const loadKey = `${subject}:${reload}:${lang}`;
+  const current = loaded?.key === loadKey ? loaded : null;
+  const topics = current?.topics ?? EMPTY_TOPICS;
+  const subs = current?.subs ?? EMPTY_SUBMISSIONS;
+  const loading = !current;
+  const err = current?.error ?? null;
+
+  const [previousSubject, setPreviousSubject] = useState(subject);
+  if (subject !== previousSubject) {
+    setPreviousSubject(subject);
+    setType('all');
+  }
 
   useEffect(() => {
-    (async () => {
-      try {
-        const [tj, sj] = await Promise.all([Essays.topics(), Essays.submissions()]);
-        setTopics(((tj.topics as Topic[]) || []));
-        setSubs((((sj.submissions as Submission[]) || []).slice(0, 10)));
-      } catch (e) {
+    let alive = true;
+    Promise.all([Essays.topics({ subject }), Essays.submissions({ subject })])
+      .then(([tj, sj]) => {
+        if (!alive) return;
+        setLoaded({ key: loadKey, topics: (tj.topics as Topic[]) || [], subs: (sj.submissions as Submission[]) || [], error: null });
+      })
+      .catch((e) => {
+        if (!alive) return;
         if (e instanceof AuthExpiredError) {
           navigate('/login');
           return;
         }
-        setErr(e instanceof Error ? e.message : 'Failed.');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [navigate]);
+        setLoaded({ key: loadKey, topics: [], subs: [], error: e instanceof Error ? e.message : t('err_retry_js') });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [subject, loadKey, navigate, t]);
 
-  if (loading) return <p className="muted">{t('loading')}</p>;
+  const visibleTopics = useMemo(() => filterTopics(topics, type, query), [topics, query, type]);
+
+  const visibleSubs = useMemo(() => filterMyEssays(subs, mineFilter), [subs, mineFilter]);
+
+  const dateOf = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(lang) : '');
+
+  const topicAction = (tp: Topic) => {
+    const st = tp.user_status;
+    const state = st ? essayStatus(st.status) : 'none';
+    if (state === 'graded' && st) {
+      return (
+        <Link className="ui-btn ui-btn--block" to={`/essays/result/${st.submission_id}`}>
+          {t('es_view_result')}
+        </Link>
+      );
+    }
+    if ((state === 'pending' || state === 'teacher') && st) {
+      return (
+        <Link className="ui-btn ui-btn--block" to={`/essays/result/${st.submission_id}`}>
+          {t('es_status_pending')}
+        </Link>
+      );
+    }
+    return (
+      <Link className="ui-btn ui-btn--primary ui-btn--block" to={`/essays/write/${tp.id}`}>
+        {state === 'draft' ? t('es_continue') : state === 'error' ? t('es_retry') : t('es_write')}
+      </Link>
+    );
+  };
+
+  const statusChip = (raw: string) => {
+    const st = essayStatus(raw);
+    return <span className={`es-status is-${st}`}>{t(`es_status_${st}`)}</span>;
+  };
+
+  const showCefrNote = subject === 'english' && type === 'multilevel' && visibleTopics.length === 0;
 
   return (
-    <div>
-      <h1>{t('essay_topics')}</h1>
-      <p className="muted small">{t('essay_topics_intro')}</p>
-      {err && <p className="error">{err}</p>}
-      <div className="grid">
-        {topics.map((topic) => (
-          <div key={topic.id} className="card">
-            <strong>{topic.title}</strong>
-            <p className="muted small">{topic.description}</p>
-            <p className="muted small">
-              {topic.word_limit_min}–{topic.word_limit_max} {t('words_suffix')}
-              {' · '}
-              {topic.time_limit_minutes} {t('minutes_suffix')}
-              {topic.has_password ? (
-                <>
-                  {' · '}
-                  <LockIcon size={12} className="ico" /> {t('essay_password_protected')}
-                </>
-              ) : (
-                ''
-              )}
-            </p>
-            <TopicAction topic={topic} />
-          </div>
-        ))}
-        {topics.length === 0 && !err && (
-          <div className="card">
-            <strong>{t('essay_no_topics')}</strong>
-            <p className="muted small">{t('essay_no_topics_hint')}</p>
-          </div>
+    <div className="es">
+      <div className="es-head">
+        <h1>{t('tb_title_essays')}</h1>
+        <p>{t(subject === 'english' ? 'es_sub_english' : 'es_sub_uzbek')}</p>
+      </div>
+
+      <div className={`es-actions${subject === 'english' ? ' es-actions--one' : ''}`}>
+        {subject === 'uzbek' && (
+          <Link to="/essays/new" className="ui-btn ui-btn--lg">
+            <PenLine size={18} aria-hidden="true" /> {t('es_new')}
+          </Link>
         )}
+        <Link to={`/essays/upload?subject=${subject}`} className="ui-btn ui-btn--lg">
+          <Camera size={18} aria-hidden="true" /> {t('es_upload')}
+        </Link>
       </div>
-      <h2>{t('my_essays')}</h2>
-      <div className="table-wrap">
-        <table className="data">
-          <thead>
-            <tr>
-              <th>{t('th_topic')}</th>
-              <th>{t('status')}</th>
-              <th>{t('score')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {subs.map((s) => (
-              <tr key={s.id}>
-                <td>
-                  <Link to={`/essays/result/${s.id}`}>{s.topic_title}</Link>
-                </td>
-                <td>
-                  <span className="badge">{s.status}</span>
-                </td>
-                <td>{s.converted_score ?? s.total_score ?? '—'}</td>
-              </tr>
+
+      <div className="ui-seg" role="tablist" aria-label={t('tb_title_essays')}>
+        <button type="button" role="tab" aria-selected={tab === 'topics'} onClick={() => setTab('topics')}>
+          {t('es_tab_topics')}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'mine'} onClick={() => setTab('mine')}>
+          {t('es_tab_mine')}
+          {subs.length > 0 && ` (${subs.length})`}
+        </button>
+      </div>
+
+      {loading && (
+        <div className="es-grid" aria-busy="true" aria-label={t('loading')}>
+          <Skeleton />
+          <Skeleton />
+        </div>
+      )}
+
+      {!loading && err && (
+        <div className="ui-state ui-state--error" role="alert">
+          <span className="ic-chip ic-chip--danger">
+            <AlertTriangle size={24} aria-hidden="true" />
+          </span>
+          <h3>{t('es_error_title')}</h3>
+          <p>{err}</p>
+          <button type="button" className="ui-btn ui-btn--primary" onClick={() => setReload((n) => n + 1)}>
+            <RotateCcw size={16} aria-hidden="true" /> {t('error_retry')}
+          </button>
+        </div>
+      )}
+
+      {!loading && !err && tab === 'topics' && (
+        <>
+          <div className="ui-chip-row" role="group" aria-label={t('es_type')}>
+            {TYPE_FILTERS[subject === 'english' ? 'english' : 'uzbek'].map((k: any) => (
+              <button key={k} type="button" className={`ui-chip${type === k ? ' is-on' : ''}`} aria-pressed={type === k} onClick={() => setType(k)}>
+                {t(`es_kind_${k}`)}
+              </button>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+          <div className="es-tools">
+            <label className="ui-search">
+              <Search size={18} aria-hidden="true" />
+              <input
+                type="search"
+                className="ui-input"
+                placeholder={t('es_search')}
+                aria-label={t('search')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                enterKeyHint="search"
+              />
+            </label>
+          </div>
+
+          {showCefrNote ? (
+            <div className="ui-state">
+              <span className="ic-chip ic-chip--info">
+                <FileText size={24} aria-hidden="true" />
+              </span>
+              <h3>{t('es_cefr_title')}</h3>
+              <p>{t('es_cefr_text')}</p>
+              <Link to="/tests" className="ui-btn ui-btn--primary">
+                {t('es_cefr_btn')}
+              </Link>
+            </div>
+          ) : visibleTopics.length === 0 ? (
+            <div className="ui-state">
+              <span className="ic-chip ic-chip--muted">
+                <FileText size={24} aria-hidden="true" />
+              </span>
+              <h3>{t(query || type !== 'all' ? 'es_nomatch' : 'es_no_topics')}</h3>
+              {(query || type !== 'all') && (
+                <button
+                  type="button"
+                  className="ui-btn"
+                  onClick={() => {
+                    setQuery('');
+                    setType('all');
+                  }}
+                >
+                  {t('tl_clear_filters')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="es-grid">
+              {visibleTopics.map((tp) => {
+                const kind = essayKind(tp);
+                const badge = {
+                  ielts_task1: { bg: 'rgba(59, 130, 246, 0.12)', color: 'var(--info-text)', border: 'rgba(59, 130, 246, 0.3)' },
+                  ielts_task2: { bg: 'rgba(99, 102, 241, 0.12)', color: 'var(--info-text)', border: 'rgba(99, 102, 241, 0.3)' },
+                  multilevel: { bg: 'rgba(6, 182, 212, 0.12)', color: '#0891b2', border: 'rgba(6, 182, 212, 0.3)' },
+                  ona_tili: { bg: 'rgba(14, 165, 233, 0.12)', color: 'var(--info-text)', border: 'rgba(14, 165, 233, 0.3)' },
+                  adabiyot: { bg: 'rgba(245, 158, 11, 0.12)', color: 'var(--warning-text)', border: 'rgba(245, 158, 11, 0.3)' },
+                }[kind] || { bg: 'rgba(14, 165, 233, 0.12)', color: 'var(--info-text)', border: 'rgba(14, 165, 233, 0.3)' };
+
+                return (
+                  <article key={tp.id} className="ui-card es-card">
+                    <div className="es-card__top">
+                      <span className="ic-chip">
+                        <PenLine size={18} aria-hidden="true" />
+                      </span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <span
+                          className="es-card__type"
+                          style={{
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            backgroundColor: badge.bg,
+                            color: badge.color,
+                            border: `1px solid ${badge.border}`,
+                            marginBottom: '4px',
+                          }}
+                        >
+                          {t(`es_kind_${kind}`)}
+                        </span>
+                        <h3 className="es-card__title clamp-2">{tp.title}</h3>
+                      </div>
+                      {tp.has_password && <Lock size={16} aria-label={t('es_locked')} />}
+                    </div>
+                    <p className="es-card__meta">
+                      <span>{t('es_words').replace('{min}', String(tp.word_limit_min)).replace('{max}', String(tp.word_limit_max))}</span>
+                      {tp.time_limit_minutes > 0 && (
+                        <span>
+                          <Clock size={14} aria-hidden="true" /> {t('tl_minutes').replace('{n}', String(tp.time_limit_minutes))}
+                        </span>
+                      )}
+                    </p>
+                    <div className="es-card__actions">{topicAction(tp)}</div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {!loading && !err && tab === 'mine' && (
+        <>
+          <div className="ui-chip-row" role="group" aria-label={t('es_tab_mine')}>
+            {(['all', 'draft', 'graded'] as MineFilter[]).map((f) => (
+              <button key={f} type="button" className={`ui-chip${mineFilter === f ? ' is-on' : ''}`} aria-pressed={mineFilter === f} onClick={() => setMineFilter(f)}>
+                {t(`es_mine_${f}`)}
+              </button>
+            ))}
+          </div>
+          {visibleSubs.length === 0 ? (
+            <div className="ui-state">
+              <span className="ic-chip ic-chip--muted">
+                <PenLine size={24} aria-hidden="true" />
+              </span>
+              <h3>{t(subs.length ? 'es_nomatch' : 'es_mine_empty')}</h3>
+              <button type="button" className="ui-btn ui-btn--primary" onClick={() => setTab('topics')}>
+                {t('es_pick_topic')}
+              </button>
+            </div>
+          ) : (
+            <div className="es-grid">
+              {visibleSubs.map((s) => {
+                const st = essayStatus(s.status);
+                const href = st === 'draft' && s.topic_id ? `/essays/write/${s.topic_id}` : `/essays/result/${s.id}`;
+                const score = st === 'graded' ? scoreLabel(s, t) : '';
+                return (
+                  <Link key={s.id} to={href} className="ui-card es-card" style={{ textDecoration: 'none' }}>
+                    <div className="es-card__top">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <span className="es-card__type">{t(`es_kind_${essayKind(s)}`)}</span>
+                        <h3 className="es-card__title clamp-2">{s.topic_title || t('es_untitled')}</h3>
+                      </div>
+                      {statusChip(s.status)}
+                    </div>
+                    <p className="es-card__meta">
+                      <span>{dateOf(s.graded_at || s.updated_at)}</span>
+                      {score && <span className="es-score">{score}</span>}
+                    </p>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -1,134 +1,963 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/authState';
+import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
+import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import { useLang } from '../i18n/LangContext';
-import { Panel } from '../lib/api';
-import { str } from '../lib/billingPanelGames';
+import { isPlatformAdmin, Panel } from '../lib/api';
+import { isRaschEligibleSubject } from '../lib/panelGovernance';
+import PermanentDeletionReview from './PermanentDeletionReview';
+import TestManagementReview from './TestManagementReview';
 
-/**
- * Tests list — parity with templates/panel/test_list.html behaviour:
- * search (q), status filter, inline status change
- * (POST /api/v1/panel/tests/<id>/status/), edit, questions, delete.
- */
+interface TestItem {
+  id: number;
+  title: string;
+  description?: string;
+  course_title?: string;
+  subject?: string;
+  exam_type?: string;
+  is_english?: boolean;
+  difficulty?: string;
+  status: string;
+  is_active: boolean;
+  q_count?: number;
+  attempts_count?: number;
+  assignments_count?: number;
+  results_count?: number;
+  creator_name?: string;
+  created_at?: string;
+  can_delete?: boolean;
+  can_archive?: boolean;
+}
+
+interface TestStats {
+  total_count: number;
+  published_count: number;
+  draft_count: number;
+  archived_count: number;
+  attempted_count: number;
+}
+
+interface BulkPreviewData {
+  action: string;
+  total_selected: number;
+  drafts_count: number;
+  published_count: number;
+  archived_count: number;
+  has_assignments_count: number;
+  has_attempts_count: number;
+  safe_to_delete_count: number;
+  blocked_from_delete_count: number;
+  retained_count: number;
+  blocked_tests: {
+    id: number;
+    title: string;
+    status: string;
+    attempts_count: number;
+    assignments_count: number;
+    reason: string;
+  }[];
+}
+
+const SUBJECT_CHIPS = ['', 'uzbek', 'chemistry', 'biology', 'law', 'english'] as const;
+
 export default function PanelTests() {
   const { t } = useLang();
-  const [tests, setTests] = useState<Record<string, unknown>[]>([]);
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
+  const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
+  const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
+  const [tests, setTests] = useState<TestItem[]>([]);
   const [statuses, setStatuses] = useState<{ value: string; label: string }[]>([]);
+  const [stats, setStats] = useState<TestStats | null>(null);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [subject, setSubject] = useState('');
+  const [audience, setAudience] = useState('');
+  const [creator, setCreator] = useState('');
+  const [authors, setAuthors] = useState<NonNullable<Awaited<ReturnType<typeof Panel.tests>>['authors']>>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
   const [err, setErr] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  // Bulk preview modal state
+  const [previewData, setPreviewData] = useState<BulkPreviewData | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [isProcessingBulk, setIsProcessingBulk] = useState(false);
+  const [bulkModalErr, setBulkModalErr] = useState<string | null>(null);
+  const [singleConfirm, setSingleConfirm] = useState<{
+    test: TestItem;
+    mode: 'delete' | 'archive';
+    message: string;
+  } | null>(null);
+  const [singleBusy, setSingleBusy] = useState(false);
+
+  // Visibility Audit state
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditErr, setAuditErr] = useState<string | null>(null);
+  const [auditConfirmPending, setAuditConfirmPending] = useState(false);
+  const [auditData, setAuditData] = useState<Awaited<ReturnType<typeof Panel.visibilityAudit>> | null>(null);
+  const [selectedAuditIds, setSelectedAuditIds] = useState<number[]>([]);
+  const [isApplyingAudit, setIsApplyingAudit] = useState(false);
 
   const load = useCallback(() => {
-    Panel.tests(q, status)
+    setLoading(true);
+    Panel.tests({ q, status, subject, audience, creator_id: creator, page, page_size: 25 })
       .then((r) => {
-        setTests(r.results as unknown as Record<string, unknown>[]);
-        setStatuses(r.statuses);
+        setTests(r.results as unknown as TestItem[]);
+        if (r.statuses) setStatuses(r.statuses);
+        setAuthors(r.authors ?? []);
+        if (r.stats) setStats(r.stats);
+        if (r.total !== undefined) setTotalCount(r.total);
+        if (r.total_pages !== undefined) setTotalPages(r.total_pages);
         setErr(null);
       })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Failed.'));
-  }, [q, status]);
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')))
+      .finally(() => setLoading(false));
+  }, [q, status, subject, audience, creator, page, t]);
 
   useEffect(() => {
-    const id = setTimeout(load, 300);
+    const id = setTimeout(load, 250);
     return () => clearTimeout(id);
   }, [load]);
 
-  const remove = async (id: number | string) => {
-    if (!window.confirm(t('panel_confirm_delete'))) return;
-    try {
-      await Panel.deleteTest(id);
-      load();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed.');
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === tests.length && tests.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(tests.map((x) => x.id));
     }
   };
 
-  const setSt = async (id: number | string, s: string) => {
+  const removeSingle = (test: TestItem) => {
+    if (isPlatformAdmin(user)) {
+      setImpactTarget(test);
+      return;
+    }
+    const attempts = test.attempts_count || test.results_count || 0;
+    const assignments = test.assignments_count || 0;
+
+    if (attempts > 0 || assignments > 0 || test.status === 'published') {
+      const msg = attempts > 0
+        ? t('panel_test_archive_attempts_hint').replace('{n}', String(attempts))
+        : assignments > 0
+        ? t('panel_test_archive_assignments_hint').replace('{n}', String(assignments))
+        : t('panel_test_archive_published_hint');
+
+      setSingleConfirm({
+        test,
+        mode: 'archive',
+        message: msg,
+      });
+      return;
+    }
+
+    setSingleConfirm({
+      test,
+      mode: 'delete',
+      message: t('panel_test_delete_confirm_msg').replace('{title}', test.title),
+    });
+  };
+
+  const confirmSingleAction = async () => {
+    if (!singleConfirm) return;
+    setSingleBusy(true);
     try {
-      await Panel.setStatus(id, s);
-      setErr(null);
+      if (singleConfirm.mode === 'archive') {
+        await Panel.archiveTest(singleConfirm.test.id);
+        setSuccessMsg(t('rc_archived'));
+      } else {
+        await Panel.deleteTest(singleConfirm.test.id);
+        setSuccessMsg(t('pt_deleted_permanently'));
+      }
+      setSingleConfirm(null);
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    } finally {
+      setSingleBusy(false);
+    }
+  };
+
+  const archiveSingle = async (id: number) => {
+    try {
+      await Panel.archiveTest(id);
+      setSuccessMsg(t('rc_archived'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const publishSingle = async (id: number) => {
+    try {
+      await Panel.setTestStatus(id, 'published');
+      setSuccessMsg(t('s2_publish_now'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const restoreSingle = async (id: number) => {
+    try {
+      await Panel.restoreTest(id);
+      setSuccessMsg(t('rc_restored'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const duplicateSingle = async (id: number) => {
+    try {
+      await Panel.duplicateTest(id);
+      setSuccessMsg(t('panel_test_duplicated'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const unpublishSingle = async (id: number) => {
+    try {
+      await Panel.unpublishTest(id);
+      setSuccessMsg(t('tm_done_unpublish'));
+      load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const requestBulkAction = async (action: string) => {
+    if (selectedIds.length === 0) {
+      setErr(t('panel_select_at_least_one'));
+      return;
+    }
+
+    setErr(null);
+    setBulkModalErr(null);
+
+    if (action === 'export') {
+      try {
+        const res = await Panel.bulkActionTests(selectedIds, 'export_metadata');
+        const blob = new Blob([JSON.stringify(res, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `tests-export-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSuccessMsg(`${selectedIds.length} ${t('panel_bulk_export')}`);
+      } catch (e: unknown) {
+        setErr(e instanceof Error ? e.message : t('error'));
+      }
+      return;
+    }
+
+    try {
+      const preview = await Panel.bulkPreviewTests(selectedIds, action);
+      setPreviewData(preview);
+      setPendingAction(action);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : t('error'));
+    }
+  };
+
+  const confirmBulkAction = async () => {
+    if (!pendingAction || selectedIds.length === 0) return;
+    setIsProcessingBulk(true);
+    setBulkModalErr(null);
+    try {
+      const res = await Panel.bulkActionTests(selectedIds, pendingAction);
+      setPreviewData(null);
+      setPendingAction(null);
+      setSelectedIds([]);
+
+      if (pendingAction === 'delete' || pendingAction === 'delete_unused_drafts') {
+        const del = (res as { deleted_count?: number }).deleted_count || 0;
+        const blk = (res as { blocked_count?: number }).blocked_count || 0;
+        setSuccessMsg(`${del} ${t('pt_pv_safe')} · ${blk} ${t('pt_pv_retained')}`);
+      } else {
+        setSuccessMsg(t('rc_action_done'));
+      }
+      load();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : t('error');
+      setBulkModalErr(msg);
+      setErr(msg);
+    } finally {
+      setIsProcessingBulk(false);
+    }
+  };
+
+  const openVisibilityAudit = async () => {
+    setAuditModalOpen(true);
+    setAuditLoading(true);
+    setAuditErr(null);
+    setAuditConfirmPending(false);
+    try {
+      const res = await Panel.visibilityAudit();
+      setAuditData(res);
+      setSelectedAuditIds(res.tests.map((x) => x.id));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t('error'));
+      setAuditModalOpen(false);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  const handleApplyAudit = async () => {
+    if (selectedAuditIds.length === 0) return;
+    if (!auditConfirmPending) {
+      setAuditConfirmPending(true);
+      return;
+    }
+    setIsApplyingAudit(true);
+    setAuditErr(null);
+    try {
+      const res = await Panel.applyVisibilityAudit(selectedAuditIds, 'GROUP_ONLY');
+      setSuccessMsg(`${res.updated_count} → GROUP_ONLY`);
+      setAuditConfirmPending(false);
+      setAuditModalOpen(false);
       load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : t('panel_msg_invalid_status'));
+      const msg = e instanceof Error ? e.message : t('error');
+      setAuditErr(msg);
+      setErr(msg);
+    } finally {
+      setIsApplyingAudit(false);
     }
   };
 
   return (
-    <div>
-      <h1>{t('panel_test_list')}</h1>
-      {err && <p className="error">{err}</p>}
-      <div className="toolbar">
-        <input
-          placeholder={t('panel_search_tests')}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">{t('all')}</option>
-          {statuses.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <Link className="btn primary sm" to="/panel/tests/new">
-          {t('panel_new_test')}
-        </Link>
-      </div>
-      {tests.length === 0 ? (
-        <div className="card">
-          <p>
-            <strong>{t('no_tests_created_title')}</strong>
+    <div className="st-panel-page" style={{ padding: '16px' }}>
+      <header className="st-panel-header">
+        <div>
+          <p className="muted small" style={{ margin: '0 0 4px' }}>
+            <Link to="/panel">← {t('panel_back')}</Link>
           </p>
-          <p className="muted small">{t('no_tests_created_hint')}</p>
+          <h1>{t('panel_test_control_center')}</h1>
+          <p>{t('panel_tests_sub')}</p>
+        </div>
+        <div className="gx-page-actions">
+          <button type="button" className="btn secondary sm" onClick={() => void openVisibilityAudit()}>
+            {t('panel_visibility_audit')}
+          </button>
+          <Link className="btn secondary sm" to="/panel/resources?resource=student_answers">
+            {t('panel_grade_correction_nav')}
+          </Link>
+          <Link className="btn secondary sm" to="/panel/resources?resource=manual_results">
+            {t('panel_manual_results_nav')}
+          </Link>
+          <Link className="btn secondary sm" to="/panel/resources?resource=certificates">
+            {t('panel_certificates_nav')}
+          </Link>
+          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new">
+            + {t('panel_new_test')}
+          </Link>
+        </div>
+      </header>
+
+      {/* Metrics Summary Header */}
+      {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="st-card pt-kpi" />)}</div>}
+      {stats && (
+        <div className="pt-kpis">
+          {[
+            { key: 'panel_total_tests', value: stats.total_count, tone: 'is-total' },
+            { key: 'panel_published_tests', value: stats.published_count, tone: 'is-published' },
+            { key: 'panel_draft_tests', value: stats.draft_count, tone: 'is-draft' },
+            { key: 'panel_archived_tests', value: stats.archived_count, tone: 'is-archived' },
+            { key: 'panel_attempted_tests', value: stats.attempted_count, tone: 'is-used' },
+          ].map((k) => (
+            <div key={k.key} className={`st-card pt-kpi ${k.tone}`}>
+              <div className="muted small">{t(k.key)}</div>
+              <div className="pt-kpi__value">{k.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {err && <Alert tone="danger" onClose={() => setErr(null)}>{err}</Alert>}
+      {successMsg && <Alert tone="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Alert>}
+
+      {/* 5-Subject Stitch Chip Row */}
+      <nav className="st-chip-row" aria-label={t('subject')}>
+        {SUBJECT_CHIPS.map((subj) => (
+          <button
+            key={subj || 'all'}
+            type="button"
+            className={`st-chip${subject === subj ? ' is-active' : ''}`}
+            onClick={() => { setSubject(subj); setPage(1); }}
+          >
+            {subj ? t(`subject_${subj}`, subj) : t('all')}
+          </button>
+        ))}
+      </nav>
+
+      {/* Search and Filters Toolbar */}
+      <div className="st-card" style={{ padding: 14 }}>
+        <div className="toolbar" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            style={{ flex: '1 1 220px' }}
+            type="search"
+            placeholder={t('panel_search_tests')}
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
+          />
+          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} style={{ minWidth: '150px' }}>
+            <option value="">{t('all')}</option>
+            {statuses.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          {authors.length > 0 && (
+            <select
+              aria-label={t('panel_author')}
+              value={creator}
+              onChange={(event) => { setCreator(event.target.value); setPage(1); }}
+            >
+              <option value="">{t('panel_author')}</option>
+              {authors.map((author) => (
+                <option key={author.id} value={author.id}>
+                  {`${author.first_name} ${author.last_name}`.trim() || author.email}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label={t('panel_audience_filter')}
+            value={audience}
+            onChange={(e) => { setAudience(e.target.value); setPage(1); }}
+            style={{ maxWidth: '100%' }}
+          >
+            <option value="">{t('panel_audience_filter')}</option>
+            {['GROUP_ONLY', 'GROUP_AND_SUBSCRIBERS', 'SUBSCRIBERS_ONLY', 'PUBLIC_FREE'].map((mode) => (
+              <option key={mode} value={mode}>{t(`panel_audience_${mode.toLowerCase()}`)}</option>
+            ))}
+          </select>
+        </div>
+
+        {/* Bulk Action Toolbar */}
+        {selectedIds.length > 0 && (
+          <div
+            style={{
+              marginTop: 12,
+              paddingTop: 12,
+              borderTop: '1px solid var(--st-border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+            }}
+          >
+            <div style={{ fontWeight: 700 }}>
+              {t('next93_selected').replace('{n}', String(selectedIds.length))}
+              <button type="button" className="btn sm ghost" onClick={() => setSelectedIds([])} style={{ marginLeft: '10px' }}>
+                {t('pt_cancel')}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('archive')}>
+                {t('panel_bulk_archive')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('restore')}>
+                {t('panel_bulk_restore')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('unpublish')}>
+                {t('panel_bulk_unpublish')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('export')}>
+                {t('panel_bulk_export')}
+              </button>
+              <button type="button" className="btn sm secondary" onClick={() => void requestBulkAction('delete_unused_drafts')}>
+                {t('panel_bulk_clean_drafts')}
+              </button>
+              <button type="button" className="btn sm danger" onClick={() => void requestBulkAction('delete')}>
+                {t('panel_bulk_delete_safe')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Tests list */}
+      {tests.length === 0 ? (
+        <div className="st-card" style={{ textAlign: 'center', padding: '48px 20px' }}>
+          <p style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>
+            {loading ? t('pt_loading') : t('pt_empty_title')}
+          </p>
+          <p className="muted small" style={{ marginBottom: '20px' }}>{t('pt_empty_hint')}</p>
+          <Link className="st-btn-3d st-btn-3d--emerald" to="/panel/tests/new">
+            {t('panel_new_test')}
+          </Link>
         </div>
       ) : (
-        <div className="table-wrap">
-          <table className="data">
+        <div className="st-card pt-list" style={{ padding: 0 }}>
+          <table className="pt-table">
             <thead>
               <tr>
-                <th>{t('th_test_name')}</th>
-                <th>{t('th_course')}</th>
-                <th>{t('th_questions')}</th>
-                <th>{t('status')}</th>
-                <th>{t('th_actions')}</th>
+                <th className="pt-c-check">
+                  <label className="pt-check">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === tests.length && tests.length > 0}
+                      onChange={toggleSelectAll}
+                    />
+                    <span className="pt-check__label">{t('pt_select_all')}</span>
+                  </label>
+                </th>
+                <th className="pt-c-title">{t('th_test_name')}</th>
+                <th>{t('pt_col_status')}</th>
+                <th className="pt-c-num">{t('pt_col_questions')}</th>
+                <th className="pt-c-num">{t('pt_col_usage')}</th>
+                <th className="pt-c-actions">{t('pt_col_actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {tests.map((x) => (
-                <tr key={str(x.id)}>
-                  <td>{str(x.title)}</td>
-                  <td>{str(x.course_title)}</td>
-                  <td>{str(x.q_count ?? '', '—')}</td>
-                  <td>
-                    <select
-                      value={str(x.status)}
-                      onChange={(e) => setSt(x.id as number, e.target.value)}
-                      aria-label="status"
-                    >
-                      {statuses.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <Link className="btn sm ghost" to={`/panel/tests/${str(x.id)}/questions`}>
-                      {t('th_questions')}
-                    </Link>{' '}
-                    <Link className="btn sm ghost" to={`/panel/tests/${str(x.id)}/edit`}>
-                      {t('edit')}
-                    </Link>{' '}
-                    <button className="btn sm danger" onClick={() => remove(x.id as number)}>
-                      {t('delete')}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {tests.map((x) => {
+                const isSelected = selectedIds.includes(x.id);
+                const statusInfo =
+                  x.status === 'published' && x.is_active
+                    ? { cls: 'st-pill--emerald', label: t('pt_status_published') }
+                    : x.status === 'draft'
+                    ? { cls: 'st-pill--amber', label: t('pt_status_draft') }
+                    : { cls: '', label: t('pt_status_archived') };
+                const subjectLabel = x.subject ? t(`subject_${x.subject}`, x.subject) : t('pt_subject_general');
+                const raschEligible = isRaschEligibleSubject(x.subject, x.is_english, x.exam_type);
+                const isEnglish = !raschEligible && (x.is_english || x.subject === 'english' || (x.exam_type || '').toLowerCase().includes('ielts') || (x.exam_type || '').toLowerCase().includes('cefr'));
+                const attempts = x.attempts_count ?? 0;
+                const tasks = x.assignments_count ?? 0;
+                const menu = [
+                  { id: 'edit', label: t('pt_edit'), onClick: () => navigate(`/panel/tests/${x.id}/edit`) },
+                  { id: 'preview', label: t('pt_preview_test'), onClick: () => navigate(`/tests/${x.id}`) },
+                  { id: 'results', label: t('pt_results_history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
+                  { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
+                  x.status === 'archived'
+                    ? { id: 'restore', label: t('s2_unarchive'), onClick: () => void restoreSingle(x.id) }
+                    : { id: 'archive', label: t('panel_archive_test'), onClick: () => void archiveSingle(x.id) },
+                  ...(x.status !== 'published'
+                    ? [{ id: 'publish', label: t('s2_publish_now'), onClick: () => void publishSingle(x.id) }]
+                    : [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]),
+                  ...(!isPlatformAdmin(user) && x.status !== 'archived'
+                    ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
+                    : []),
+                  ...(isPlatformAdmin(user) ? [{
+                    id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x),
+                  }, {
+                    id: 'attempts', label: t('ta_title'), onClick: () => navigate(`/panel/tests/${x.id}/attempts`),
+                  }, {
+                    id: 'impact-delete',
+                    label: t('panel_impact_permanent_delete'),
+                    danger: true,
+                    onClick: () => setImpactTarget(x),
+                  }, {
+                    id: 'permanent-delete',
+                    label: t('pt_delete_review'),
+                    danger: true,
+                    onClick: () => setPermanentTarget(x),
+                  }] : []),
+                ];
+
+                return (
+                  <tr key={x.id} className={isSelected ? 'is-selected' : undefined}>
+                    <td className="pt-c-check">
+                      <label className="pt-check">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(x.id)}
+                          aria-label={`${t('pt_select_one')}: ${x.title}`}
+                        />
+                      </label>
+                    </td>
+                    <td className="pt-c-title">
+                      <Link className="pt-title" to={`/panel/tests/${x.id}/questions`}>{x.title}</Link>
+                      <div className="pt-meta">
+                        <span>{subjectLabel}</span>
+                        {isEnglish && <span className="st-pill st-pill--indigo">IELTS / CEFR</span>}
+                        {raschEligible && <span className="st-pill st-pill--gold">Rasch 2.0</span>}
+                        {x.course_title && <span>{t('pt_course')}: {x.course_title}</span>}
+                        {x.creator_name && <span>{x.creator_name}</span>}
+                      </div>
+                    </td>
+                    <td className="pt-c-status">
+                      <span className={`st-pill ${statusInfo.cls}`}>{statusInfo.label}</span>
+                    </td>
+                    <td className="pt-c-num pt-c-q">{x.q_count ?? 0}</td>
+                    <td className="pt-c-num pt-c-usage">
+                      <span className={attempts > 0 ? 'pt-usage is-used' : 'pt-usage'}>
+                        {attempts} {t('pt_attempts_n')} · {tasks} {t('pt_tasks_n')}
+                      </span>
+                    </td>
+                    <td className="pt-c-actions">
+                      <div className="pt-actions">
+                        <Link className="btn sm secondary" to={`/panel/tests/${x.id}/questions`}>
+                          {t('pt_questions_btn')}
+                        </Link>
+                        {x.status !== 'published' && (
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            style={{ minHeight: 36 }}
+                            onClick={() => void (x.status === 'archived' ? restoreSingle(x.id) : publishSingle(x.id))}
+                          >
+                            {x.status === 'archived' ? t('s2_unarchive') : t('s2_publish_now')}
+                          </button>
+                        )}
+                        <Dropdown
+                          trigger={
+                            <span className="btn sm secondary pt-more" aria-label={`${t('pt_more_actions')}: ${x.title}`}>
+                              ⋯
+                            </span>
+                          }
+                          items={menu}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
+
+      {totalPages > 1 && (
+        <div className="pt-pager">
+          <div className="muted small">
+            {t('pt_page_info')
+              .replace('{total}', String(totalCount))
+              .replace('{page}', String(page))
+              .replace('{pages}', String(totalPages))}
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button type="button" className="btn sm secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              ← {t('pt_prev')}
+            </button>
+            <button type="button" className="btn sm secondary" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+              {t('pt_next')} →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Safety Preview Modal */}
+      <Modal
+        open={Boolean(previewData)}
+        onClose={() => {
+          if (!isProcessingBulk) {
+            setPreviewData(null);
+            setPendingAction(null);
+            setBulkModalErr(null);
+          }
+        }}
+        title={t('panel_preview_title')}
+        subtitle={t('panel_preview_notice')}
+        maxWidth={580}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => {
+                setPreviewData(null);
+                setPendingAction(null);
+                setBulkModalErr(null);
+              }}
+              disabled={isProcessingBulk}
+            >
+              {t('pt_cancel')}
+            </button>
+            <button
+              type="button"
+              className={pendingAction === 'delete' || pendingAction === 'delete_unused_drafts' ? 'btn danger' : 'btn primary'}
+              onClick={() => void confirmBulkAction()}
+              disabled={isProcessingBulk}
+            >
+              {isProcessingBulk ? t('pt_processing') : t('pt_confirm_continue')}
+            </button>
+          </>
+        }
+      >
+        {previewData && (
+          <>
+            {bulkModalErr && (
+              <div style={{ marginBottom: 14 }}>
+                <Alert tone="danger" onClose={() => setBulkModalErr(null)}>
+                  {bulkModalErr}
+                </Alert>
+              </div>
+            )}
+
+            <dl className="pt-preview">
+              <dt>{t('pt_pv_selected')}</dt><dd><strong>{previewData.total_selected}</strong></dd>
+              <dt>{t('pt_pv_drafts')}</dt><dd>{previewData.drafts_count}</dd>
+              <dt>{t('pt_pv_published')}</dt><dd>{previewData.published_count}</dd>
+              <dt>{t('pt_pv_assigned')}</dt><dd>{previewData.has_assignments_count}</dd>
+              <dt>{t('pt_pv_attempts')}</dt><dd>{previewData.has_attempts_count}</dd>
+              <dt className="pt-preview__total">{t('pt_pv_safe')}</dt>
+              <dd className="pt-preview__total is-danger">{previewData.safe_to_delete_count}</dd>
+              <dt>{t('pt_pv_retained')}</dt><dd className="is-safe">{previewData.retained_count}</dd>
+            </dl>
+
+            {previewData.blocked_tests.length > 0 && (
+              <div>
+                <div className="pt-blocked__title">{t('pt_pv_blocked_title')}</div>
+                <div
+                  style={{
+                    maxHeight: '140px',
+                    overflowY: 'auto',
+                    background: 'var(--danger-bg)',
+                    border: '1px solid var(--danger-border)',
+                    color: 'var(--danger-text)',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                  }}
+                >
+                  {previewData.blocked_tests.map((b) => (
+                    <div key={b.id} style={{ marginBottom: '4px' }}>
+                      • <strong>{b.title}</strong> — {b.reason}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
+
+      {/* Single Action Confirm Dialog */}
+      <ConfirmDialog
+        open={Boolean(singleConfirm)}
+        onClose={() => { if (!singleBusy) setSingleConfirm(null); }}
+        onConfirm={() => void confirmSingleAction()}
+        title={singleConfirm?.mode === 'archive' ? t('pt_dlg_archive_title') : t('pt_dlg_delete_title')}
+        message={singleConfirm?.message ?? ''}
+        confirmLabel={singleConfirm?.mode === 'archive' ? t('panel_archive_test') : t('pt_confirm_delete')}
+        cancelLabel={t('pt_cancel')}
+        danger={singleConfirm?.mode === 'delete'}
+        loading={singleBusy}
+      />
+
+      {manageTarget && (
+        <TestManagementReview
+          key={`manage-${manageTarget.id}`}
+          target={manageTarget}
+          onClose={() => setManageTarget(null)}
+          onChanged={() => load()}
+          onReviewDeletion={() => { setImpactTarget(manageTarget); setManageTarget(null); }}
+          onNewVersion={() => {
+            const source = manageTarget;
+            setManageTarget(null);
+            Panel.duplicateTest(source.id)
+              .then((copy) => navigate(`/panel/tests/${String(copy.id)}/questions`))
+              .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')));
+          }}
+        />
+      )}
+
+      {impactTarget && (
+        <ImpactPreviewDeleteModal
+          key={`impact-test-${impactTarget.id}`}
+          resource="tests"
+          row={{ id: impactTarget.id, title: impactTarget.title }}
+          onClose={() => setImpactTarget(null)}
+          onDeleted={() => {
+            setSelectedIds((ids) => ids.filter((id) => id !== impactTarget.id));
+            setImpactTarget(null);
+            setSuccessMsg(t('pt_deleted_permanently'));
+            load();
+          }}
+        />
+      )}
+
+      {permanentTarget && (
+        <PermanentDeletionReview
+          key={permanentTarget.id}
+          resource="test"
+          target={permanentTarget}
+          onClose={() => setPermanentTarget(null)}
+          onOpenResourceReview={() => {
+            const next = permanentTarget;
+            setPermanentTarget(null);
+            setImpactTarget(next);
+          }}
+          onDeleted={() => {
+            setPermanentTarget(null);
+            setSelectedIds((ids) => ids.filter((id) => id !== permanentTarget.id));
+            setSuccessMsg(t('pt_deleted_permanently'));
+            load();
+          }}
+        />
+      )}
+
+      {/* Visibility Audit Modal */}
+      <Modal
+        open={auditModalOpen}
+        onClose={() => {
+          if (!isApplyingAudit) {
+            setAuditModalOpen(false);
+            setAuditConfirmPending(false);
+          }
+        }}
+        title={t('panel_visibility_audit_title')}
+        subtitle={t('panel_visibility_audit_desc')}
+        maxWidth={860}
+        footer={
+          auditData && auditData.tests.length > 0 ? (
+            <>
+              <span className="muted small" style={{ marginRight: 'auto', alignSelf: 'center' }}>
+                {selectedAuditIds.length} {t('next93_selected').replace('{n}', String(selectedAuditIds.length))}
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => {
+                  if (auditConfirmPending) setAuditConfirmPending(false);
+                  else setAuditModalOpen(false);
+                }}
+                disabled={isApplyingAudit}
+              >
+                {auditConfirmPending ? t('back') : t('close')}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void handleApplyAudit()}
+                disabled={selectedAuditIds.length === 0 || isApplyingAudit}
+              >
+                {isApplyingAudit
+                  ? t('pt_processing')
+                  : auditConfirmPending
+                    ? `${t('confirm')} (${selectedAuditIds.length})`
+                    : 'GROUP_ONLY'}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn secondary" onClick={() => setAuditModalOpen(false)}>
+              {t('close')}
+            </button>
+          )
+        }
+      >
+        {auditErr && (
+          <div style={{ marginBottom: 14 }}>
+            <Alert tone="danger" onClose={() => setAuditErr(null)}>
+              {auditErr}
+            </Alert>
+          </div>
+        )}
+
+        {auditLoading ? (
+          <div style={{ padding: '32px', textAlign: 'center' }}>
+            <p className="muted">{t('loading')}</p>
+          </div>
+        ) : !auditData || auditData.tests.length === 0 ? (
+          <Alert tone="success" title={t('panel_audit_all_protected_title')}>
+            {t('panel_audit_all_protected_desc')}
+          </Alert>
+        ) : (
+          <>
+            <div style={{ marginBottom: 14 }}>
+              <Alert tone="warning">
+                <strong>{auditData.total_public_tests ?? auditData.total_public_studio_tests ?? auditData.tests.length}</strong> — GROUP_ONLY
+              </Alert>
+            </div>
+
+            {auditConfirmPending && (
+              <div style={{ marginBottom: 14 }}>
+                <Alert tone="info" title={`${selectedAuditIds.length} → GROUP_ONLY`}>
+                  {t('panel_visibility_audit_desc')}
+                </Alert>
+              </div>
+            )}
+
+            <div className="table-wrap" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+              <table className="data" style={{ fontSize: '0.85rem' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 40 }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedAuditIds.length === auditData.tests.length && auditData.tests.length > 0}
+                        onChange={(e) => {
+                          setAuditConfirmPending(false);
+                          if (e.target.checked) setSelectedAuditIds(auditData.tests.map((x) => x.id));
+                          else setSelectedAuditIds([]);
+                        }}
+                      />
+                    </th>
+                    <th>{t('th_test_name')}</th>
+                    <th>{t('panel_author')}</th>
+                    <th>{t('enterprise_title')}</th>
+                    <th>{t('pt_tasks_n')}</th>
+                    <th>{t('results')}</th>
+                    <th>{t('rc_col_state')}</th>
+                    <th>GROUP_ONLY</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditData.tests.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedAuditIds.includes(item.id)}
+                          onChange={() => {
+                            setAuditConfirmPending(false);
+                            setSelectedAuditIds((prev) =>
+                              prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
+                            );
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <strong>{item.title}</strong>
+                        <div className="muted small">ID: {item.id}</div>
+                      </td>
+                      <td>
+                        <div>{item.owner_name}</div>
+                        <div className="muted small">{item.owner_email}</div>
+                      </td>
+                      <td>{item.learning_center_name || '—'}</td>
+                      <td>{item.active_assignments_count ?? item.active_assignments ?? 0}</td>
+                      <td>{item.results_count ?? item.existing_attempts_count ?? item.existing_attempts ?? 0}</td>
+                      <td>
+                        <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>
+                          {item.current_audience_mode ?? item.access_policy ?? 'PUBLIC_FREE'}
+                        </span>
+                      </td>
+                      <td>
+                        <span style={{ color: 'var(--success-text)', fontWeight: 700 }}>
+                          {item.proposed_audience_mode ?? item.proposed_access_policy ?? 'GROUP_ONLY'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

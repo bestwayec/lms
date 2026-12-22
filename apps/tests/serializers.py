@@ -8,18 +8,24 @@ Architecture:
     - SaveAnswerSerializer: validates choice_ids.
     - QuestionResultSerializer: per-question grading result.
 """
+
 from __future__ import annotations
+
+import logging
 
 from typing import Any
 
 from rest_framework import serializers
 
-from .models import Choice, Question, StudentAnswer, Test, TestAttempt
+from .models import Choice, Question, Test, TestAttempt
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Choice Serializer
 # ---------------------------------------------------------------------------
+
 
 class ChoiceSerializer(serializers.ModelSerializer):
     """Variant serializer — student uchun is_correct yashirilgan."""
@@ -41,6 +47,7 @@ class ChoiceDetailSerializer(serializers.ModelSerializer):
 # Question Serializers
 # ---------------------------------------------------------------------------
 
+
 class QuestionStudentSerializer(serializers.ModelSerializer):
     """
     Savol serializer — student ko'rinishi.
@@ -51,7 +58,15 @@ class QuestionStudentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ["id", "passage", "text", "question_type", "points", "position", "choices"]
+        fields = [
+            "id",
+            "passage",
+            "text",
+            "question_type",
+            "points",
+            "position",
+            "choices",
+        ]
 
 
 class QuestionAdminSerializer(serializers.ModelSerializer):
@@ -62,8 +77,13 @@ class QuestionAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = Question
         fields = [
-            "id", "text", "question_type", "points",
-            "explanation", "position", "choices",
+            "id",
+            "text",
+            "question_type",
+            "points",
+            "explanation",
+            "position",
+            "choices",
         ]
 
 
@@ -71,20 +91,437 @@ class QuestionAdminSerializer(serializers.ModelSerializer):
 # Test Serializers
 # ---------------------------------------------------------------------------
 
+
+def _rng(seed: Any):
+    """Per-attempt RNG: shuffled order is random per student but stable across
+    refresh/resume (an unseeded shuffle reordered questions and options on every
+    request, so 'question 5' could become 'question 2' mid-exam)."""
+    import random
+
+    return random.Random(str(seed)) if seed is not None else random.Random()
+
+
+def _order_questions(queryset, shuffle: bool, seed: Any = None) -> list:
+    """Deterministic order unless the test shuffles (display-only)."""
+    try:
+        items = list(queryset)
+        if shuffle:
+            _rng(f"q:{seed}" if seed is not None else None).shuffle(items)
+        return items
+    except Exception as exc:
+        logger.warning("Error ordering questions: %s", exc)
+        return []
+
+
+def _passage_payload(passage) -> dict[str, Any] | None:
+    """Passage content for students — text only, never answer keys."""
+    if not passage:
+        return None
+    try:
+        if isinstance(passage, str):
+            if not passage.strip():
+                return None
+            return {
+                "id": 0,
+                "title": "",
+                "content": passage,
+                "audio_url": "",
+                "source": "",
+                "order": 0,
+            }
+        return {
+            "id": getattr(passage, "id", 0) or 0,
+            "title": getattr(passage, "title", "") or "",
+            "content": getattr(passage, "content", "") or "",
+            "stimulus_ref": getattr(passage, "stimulus_ref", "") or "",
+            "audio_url": getattr(passage, "audio_url", "") or "",
+            "source": getattr(passage, "source", "") or "",
+            "order": getattr(passage, "order", 0) or 0,
+        }
+    except Exception as exc:
+        logger.warning("Error serializing passage: %s", exc)
+        return None
+
+
+_ANSWER_KEY_FIELDS = {
+    "correct_answer", "correct_text", "answer", "answers", "accepted_answers",
+    "explanation", "evidence", "is_correct", "answer_key",
+}
+
+
+def _student_safe_config(value):
+    """Remove answer-bearing fields at every level of student-visible config."""
+    if isinstance(value, dict):
+        return {
+            key: _student_safe_config(item)
+            for key, item in value.items()
+            if not isinstance(key, str) or key.lower() not in _ANSWER_KEY_FIELDS
+        }
+    if isinstance(value, list):
+        return [_student_safe_config(item) for item in value]
+    return value
+
+
+def _student_question_payload(
+    q,
+    *,
+    shuffle_choices: bool,
+    saved: dict[str, Any] | None = None,
+    seed: Any = None,
+    allow_listening_hints: bool = False,
+    practice_explanation: bool = False,
+) -> dict[str, Any]:
+    """One question for student APIs. NEVER includes answer keys:
+    no is_correct, no accepted gap answers, no matching mappings.
+
+    ``practice_explanation`` is the single exception: a practice/study attempt
+    may carry the authored ``explanation`` so the student can learn in the
+    moment. Graded (strict) attempts never set it.
+    """
+    saved = saved or {}
+    try:
+        choices = list(q.choices.all())
+    except Exception:
+        choices = []
+    if shuffle_choices:
+        _rng(f"c:{seed}:{q.id}" if seed is not None else None).shuffle(choices)
+
+    passage_obj = getattr(q, "reading_passage", None)
+    if not passage_obj and getattr(q, "passage", None):
+        passage_obj = q.passage
+
+    from django.core.files.storage import default_storage
+
+    raw_config = getattr(q, "config", {}) or {}
+    safe_config = _student_safe_config(raw_config) if isinstance(raw_config, dict) else {}
+
+    q_image_url = ""
+    if safe_config.get("image_path"):
+        try:
+            q_image_url = default_storage.url(str(safe_config["image_path"]))
+        except Exception:
+            q_image_url = ""
+    option_image_urls: list[str] = []
+    if isinstance(safe_config.get("option_images"), list):
+        for p in safe_config["option_images"]:
+            if p:
+                try:
+                    option_image_urls.append(default_storage.url(str(p)))
+                except Exception:
+                    option_image_urls.append("")
+            else:
+                option_image_urls.append("")
+
+    raw_qtype = getattr(q, "question_type", "single") or "single"
+    qtype_norm = raw_qtype.lower()
+
+    explanation_text = ""
+    if practice_explanation:
+        explanation_text = (getattr(q, "explanation", "") or "").strip()
+
+    payload: dict[str, Any] = {
+        "id": getattr(q, "id", 0),
+        "text": getattr(q, "text", "") or "",
+        "question_type": raw_qtype,
+        "points": getattr(q, "points", 1) or 1,
+        "position": getattr(q, "position", 1) or 1,
+        "section_id": getattr(q, "section_id", None),
+        "group_id": getattr(q, "group_id", None),
+        "passage": _passage_payload(passage_obj),
+        "choices": [
+            {
+                "id": getattr(c, "id", 0),
+                "text": getattr(c, "text", "") or "",
+                "position": getattr(c, "position", 0) or 0,
+            }
+            for c in choices
+        ],
+        "config": safe_config,
+        "multi_select": bool(safe_config.get("multiple_answers")) or qtype_norm == "multiple",
+        **({"image_url": q_image_url} if q_image_url else {}),
+        **({"option_images": option_image_urls} if any(option_image_urls) else {}),
+        **({"table": safe_config["table"]} if isinstance(safe_config.get("table"), dict) else {}),
+        **(
+            {"subparts": [str(sp) for sp in safe_config["subparts"]]}
+            if isinstance(safe_config.get("subparts"), list) and safe_config["subparts"]
+            else {}
+        ),
+        **(
+            {"audio_start_sec": getattr(q, "audio_start_sec", None)}
+            if allow_listening_hints and getattr(q, "audio_start_sec", None) is not None
+            else {}
+        ),
+        **({"explanation": explanation_text} if explanation_text else {}),
+    }
+
+    qtype = qtype_norm
+    if qtype in ("gap_fill", "inline_gap_fill"):
+        gap_blanks = getattr(q, "gap_blanks", None)
+        try:
+            payload["gaps"] = (
+                [
+                    {"position": pos}
+                    for pos in sorted(
+                        {getattr(b, "position", 1) for b in gap_blanks.all()}
+                    )
+                ]
+                if gap_blanks
+                else []
+            )
+        except Exception:
+            payload["gaps"] = []
+        payload["gap_answers"] = saved.get("gap_answers", {})
+    elif qtype in ("matching", "matching_matrix"):
+        matching_prompts = getattr(q, "matching_prompts", None)
+        try:
+            payload["prompts"] = (
+                [
+                    {
+                        "id": getattr(p, "id", 0),
+                        "text": getattr(p, "text", "") or "",
+                        "position": getattr(p, "position", 0) or 0,
+                    }
+                    for p in sorted(
+                        matching_prompts.all(), key=lambda p: getattr(p, "position", 0)
+                    )
+                ]
+                if matching_prompts
+                else []
+            )
+        except Exception:
+            payload["prompts"] = []
+
+        matching_options = getattr(q, "matching_options", None)
+        try:
+            options = list(matching_options.all()) if matching_options else []
+        except Exception:
+            options = []
+        if shuffle_choices:
+            _rng(f"m:{seed}:{q.id}" if seed is not None else None).shuffle(options)
+        payload["matching_options"] = [
+            {"id": getattr(o, "id", 0), "text": getattr(o, "text", "") or ""}
+            for o in options
+        ]
+        payload["matching"] = saved.get("matching", {})
+    elif qtype == "written":
+        cfg = getattr(q, "config", None) or {}
+        payload["written"] = {
+            "min_words": int(cfg.get("min_words", 0) or 0),
+            "max_words": int(cfg.get("max_words", 0) or 0),
+        }
+        payload["written_text"] = saved.get("written_text", "")
+        payload["written_word_count"] = saved.get("written_word_count", 0)
+    else:
+        payload["selected_choice_ids"] = saved.get("selected_choice_ids", [])
+        payload["text_answer"] = saved.get("text_answer", "")
+    return payload
+
+
+def _sections_payload(test, only_section_id: int | None = None) -> list[dict[str, Any]]:
+    if not test or not hasattr(test, "sections"):
+        return []
+    try:
+        sections = test.sections.order_by("order")
+        if only_section_id:
+            sections = sections.filter(id=only_section_id)
+        return [
+            {
+                "id": getattr(s, "id", 0),
+                "name": getattr(s, "name", "") or "",
+                "code": getattr(s, "code", "") or "",
+                "audio_url": getattr(s, "audio_url", "") or "",
+                "order": getattr(s, "order", 0) or 0,
+                "duration_minutes": getattr(s, "duration_minutes", 0) or 0,
+                "weight": str(getattr(s, "weight", 1)),
+            }
+            for s in sections
+        ]
+    except Exception as exc:
+        logger.warning("Error serializing sections: %s", exc)
+        return []
+
+
+def _structure_payload(
+    test,
+    only_part_id: int | None = None,
+    attempt: Any = None,
+) -> list[dict[str, Any]]:
+    """CD-format layout (section → part → group) without any answer data.
+
+    Empty for legacy tests that have no parts. ``only_part_id`` keeps a
+    single part (free trial attempts).
+    """
+    from .listening_service import effective_play_limit
+
+    allow_transcript = bool(
+        attempt
+        and (
+            getattr(attempt, "study_mode", "") == "practice"
+            or getattr(attempt, "mode", "") == "practice"
+            or getattr(attempt, "status", "") in ("completed", "timeout")
+        )
+    )
+    out = []
+    sections = test.sections.order_by("order").prefetch_related("parts__groups")
+    for s in sections:
+        parts = [p for p in s.parts.all() if not only_part_id or p.id == only_part_id]
+        if not parts:
+            continue
+        out.append(
+            {
+                "section_id": s.id,
+                "code": s.code,
+                "name": s.name,
+                "duration_minutes": s.duration_minutes,
+                "parts": [
+                    {
+                        "id": p.id,
+                        "number": p.number,
+                        "part_number": p.part_number or p.order,
+                        "title": p.title,
+                        "instructions": p.instructions,
+                        "audio_url": (
+                            f"/api/tests/attempts/{attempt.id}/listening/{p.id}/audio/"
+                            if (attempt and p.audio)
+                            else (p.audio.url if p.audio else "")
+                        ),
+                        "private_audio_url": (
+                            f"/api/tests/attempts/{attempt.id}/listening/{p.id}/audio/"
+                            if (attempt and p.audio)
+                            else ""
+                        ),
+                        "audio_play_limit": effective_play_limit(attempt, p) if attempt else int(p.audio_play_limit or 0),
+                        "transcript": p.transcript if allow_transcript else "",
+                        "groups": [
+                            {
+                                "id": g.id,
+                                "title": g.title,
+                                "instructions": g.instructions,
+                                "answer_rule": g.answer_rule,
+                                "passage_id": g.passage_id,
+                                "stimulus_ref": g.stimulus_ref or "",
+                                "content_layout": g.content_layout or "",
+                                "image_url": g.image.url if g.image else "",
+                                "options_label": g.options_label,
+                                "each_option_once": g.each_option_once,
+                            }
+                            for g in p.groups.all()
+                        ],
+                    }
+                    for p in parts
+                ],
+            }
+        )
+    return out
+
+
+def _passages_payload(test) -> list[dict[str, Any]]:
+    if not test or not hasattr(test, "passages"):
+        return []
+    try:
+        return [
+            p
+            for p in (_passage_payload(p) for p in test.passages.order_by("order"))
+            if p is not None
+        ]
+    except Exception as exc:
+        logger.warning("Error serializing passages: %s", exc)
+        return []
+
+
+def _cefr_scale(test) -> dict[str, Any] | None:
+    """Multi-level pass rule for cards ("B1: average ≥ 38/75"); None otherwise."""
+    if getattr(test, "exam_type", "") != "cefr_multilevel":
+        return None
+    from apps.tests import cefr_multilevel
+
+    return cefr_multilevel.pass_rule()
+
+
 class TestListSerializer(serializers.ModelSerializer):
     """Test list serializer — lightweight, serveralarda ishlatiladi."""
 
+    cefr_scale = serializers.SerializerMethodField()
+
     total_questions = serializers.IntegerField(read_only=True)
-    course_title = serializers.CharField(source="course.title", read_only=True)
+    course_title = serializers.CharField(
+        source="course.title", read_only=True, default=""
+    )
+    category_slug = serializers.CharField(
+        source="course.category.slug", read_only=True, default=""
+    )
+    category_name = serializers.CharField(
+        source="course.category.name", read_only=True, default=""
+    )
+    subject = serializers.SerializerMethodField()
+    exam_type = serializers.CharField(read_only=True)
+    audio_url = serializers.SerializerMethodField()
+    is_strict_mode = serializers.SerializerMethodField()
+    has_pin = serializers.SerializerMethodField()
+    strict_anti_cheat = serializers.SerializerMethodField()
+    section_names = serializers.SerializerMethodField()
+    my_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Test
         fields = [
-            "id", "title", "description", "course", "course_title",
-            "difficulty", "time_limit_minutes", "max_attempts",
-            "pass_percentage", "total_questions", "is_active",
+            "id",
+            "subject",
+            "assessment_category",
+            "section_names",
+            "my_status",
+            "title",
+            "description",
+            "course",
+            "course_title",
+            "category_slug",
+            "category_name",
+            "mock_code",
+            "audio_url",
+            "is_strict_mode",
+            "exam_type",
+            "difficulty",
+            "time_limit_minutes",
+            "is_timed",
+            "available_from",
+            "available_until",
+            "max_attempts",
+            "pass_percentage",
+            "total_questions",
+            "cefr_scale",
+            "access_type",
+            "audience_mode",
+            "has_pin",
+            "strict_anti_cheat",
+            "auto_archive_on_completion",
+            "is_active",
             "created_at",
         ]
+
+    def get_cefr_scale(self, obj: Test) -> dict[str, Any] | None:
+        return _cefr_scale(obj)
+
+    def get_subject(self, obj: Test) -> str:
+        return getattr(obj, "subject", "uzbek") or "uzbek"
+
+    def get_audio_url(self, obj: Test) -> str:
+        return getattr(obj, "audio_url", "") or ""
+
+    def get_is_strict_mode(self, obj: Test) -> bool:
+        return bool(getattr(obj, "is_strict_mode", False) or getattr(obj, "strict_anti_cheat", False))
+
+    def get_has_pin(self, obj: Test) -> bool:
+        return bool(obj.access_pin and obj.access_pin.strip())
+
+    def get_strict_anti_cheat(self, obj: Test) -> bool:
+        return bool(getattr(obj, "strict_anti_cheat", False) or getattr(obj, "is_strict_mode", False))
+
+    def get_section_names(self, obj: Test) -> list[str]:
+        return [s.name for s in obj.sections.all()]
+
+    def get_my_status(self, obj: Test) -> dict[str, Any]:
+        """The caller's own state for this test (filled per page by TestListView)."""
+        return (self.context.get("my_status") or {}).get(obj.pk, {"state": "none"})
 
 
 class TestDetailSerializer(serializers.ModelSerializer):
@@ -97,58 +534,144 @@ class TestDetailSerializer(serializers.ModelSerializer):
     total_questions = serializers.IntegerField(read_only=True)
     total_points = serializers.IntegerField(read_only=True)
     has_time_limit = serializers.BooleanField(read_only=True)
+    sections = serializers.SerializerMethodField()
+    passages = serializers.SerializerMethodField()
+    subject = serializers.SerializerMethodField()
+    audio_url = serializers.SerializerMethodField()
+    is_strict_mode = serializers.SerializerMethodField()
+    has_pin = serializers.SerializerMethodField()
+    requires_pin = serializers.SerializerMethodField()
+    strict_anti_cheat = serializers.SerializerMethodField()
+    assigned_group_name = serializers.SerializerMethodField()
+    cefr_scale = serializers.SerializerMethodField()
+    free_trial = serializers.SerializerMethodField()
+    has_cd_structure = serializers.SerializerMethodField()
 
     class Meta:
         model = Test
         fields = [
-            "id", "title", "description", "course",
-            "difficulty", "time_limit_minutes", "max_attempts",
-            "pass_percentage", "total_questions", "total_points",
-            "has_time_limit", "shuffle_questions", "shuffle_choices",
-            "show_results_immediately", "questions",
+            "id",
+            "subject",
+            "assessment_category",
+            "exam_type",
+            "has_cd_structure",
+            "cefr_scale",
+            "free_trial",
+            "title",
+            "description",
+            "course",
+            "audio_url",
+            "is_strict_mode",
+            "difficulty",
+            "time_limit_minutes",
+            "is_timed",
+            "available_from",
+            "available_until",
+            "max_attempts",
+            "pass_percentage",
+            "total_questions",
+            "total_points",
+            "has_time_limit",
+            "shuffle_questions",
+            "shuffle_choices",
+            "show_results_immediately",
+            "access_type",
+            "audience_mode",
+            "has_pin",
+            "requires_pin",
+            "strict_anti_cheat",
+            "auto_archive_on_completion",
+            "assigned_group",
+            "assigned_group_name",
+            "questions",
+            "sections",
+            "passages",
         ]
+
+    def get_subject(self, obj: Test) -> str:
+        return getattr(obj, "subject", "uzbek") or "uzbek"
+
+    def get_audio_url(self, obj: Test) -> str:
+        return getattr(obj, "audio_url", "") or ""
+
+    def get_is_strict_mode(self, obj: Test) -> bool:
+        return bool(getattr(obj, "is_strict_mode", False) or getattr(obj, "strict_anti_cheat", False))
+
+    def get_has_cd_structure(self, obj: Test) -> bool:
+        """Section → part → group layout: runs on the CD exam engine (any subject)."""
+        from .models import ExamPart
+
+        return ExamPart.objects.filter(section__test=obj).exists()
+
+    def get_has_pin(self, obj: Test) -> bool:
+        return bool(obj.access_pin and obj.access_pin.strip())
+
+    def get_requires_pin(self, obj: Test) -> bool:
+        return bool(obj.access_pin and obj.access_pin.strip())
+
+    def get_strict_anti_cheat(self, obj: Test) -> bool:
+        return bool(getattr(obj, "strict_anti_cheat", False) or getattr(obj, "is_strict_mode", False))
+
+    def get_assigned_group_name(self, obj: Test) -> str:
+        return obj.assigned_group.name if obj.assigned_group else ""
+
+    def get_cefr_scale(self, obj: Test) -> dict[str, Any] | None:
+        return _cefr_scale(obj)
+
+    def get_free_trial(self, obj: Test) -> dict[str, Any] | None:
+        from apps.tests.trial import trial_info
+
+        request = self.context.get("request")
+        return trial_info(getattr(request, "user", None), obj)
 
     def get_questions(self, obj: Test) -> list[dict[str, Any]]:
         """
         Savollarni olish — shuffle=True bo'lsa tasodifiy tartibda.
         shuffle_choices=True bo'lsa variantlar ham aralashtiriladi.
+        Kalitlar (to'g'ri javoblar) hech qachon chiqmaydi.
         """
-        queryset = obj.questions.prefetch_related("choices").order_by("position")
+        try:
+            queryset = (
+                obj.questions.select_related(
+                    "section",
+                    "reading_passage",
+                )
+                .prefetch_related(
+                    "choices",
+                    "gap_blanks",
+                    "matching_prompts",
+                    "matching_options",
+                )
+                .order_by("position")
+            )
+            questions_list = _order_questions(
+                queryset, bool(getattr(obj, "shuffle_questions", False))
+            )
+            return [
+                _student_question_payload(
+                    q, shuffle_choices=bool(getattr(obj, "shuffle_choices", True))
+                )
+                for q in questions_list
+            ]
+        except Exception as exc:
+            logger.exception(
+                "Error serializing test questions for test %s: %s",
+                getattr(obj, "id", None),
+                exc,
+            )
+            return []
 
-        # Savollarni aralashtirish
-        if obj.shuffle_questions:
-            questions_list = list(queryset)
-            import random
-            random.shuffle(questions_list)
-        else:
-            questions_list = list(queryset)
+    def get_sections(self, obj: Test) -> list[dict[str, Any]]:
+        return _sections_payload(obj)
 
-        result = []
-        for q in questions_list:
-            choices = q.choices.all()
-            if obj.shuffle_choices:
-                choices = list(choices)
-                import random
-                random.shuffle(choices)
-
-            result.append({
-                "id": q.id,
-                "text": q.text,
-                "question_type": q.question_type,
-                "points": q.points,
-                "position": q.position,
-                "choices": [
-                    {"id": c.id, "text": c.text, "position": c.position}
-                    for c in choices
-                ],
-            })
-
-        return result
+    def get_passages(self, obj: Test) -> list[dict[str, Any]]:
+        return _passages_payload(obj)
 
 
 # ---------------------------------------------------------------------------
 # Attempt Serializers
 # ---------------------------------------------------------------------------
+
 
 class AttemptCreateSerializer(serializers.Serializer):
     """Attempt yaratish uchun — faqat test_id kerak."""
@@ -164,34 +687,93 @@ class AttemptSerializer(serializers.ModelSerializer):
     Student uchun asosiy ma'lumot manbai.
     """
 
-    test_title = serializers.CharField(source="test.title", read_only=True)
+    test_title = serializers.SerializerMethodField()
+    subject = serializers.SerializerMethodField()
+    audio_url = serializers.SerializerMethodField()
+    is_strict_mode = serializers.SerializerMethodField()
     remaining_seconds = serializers.SerializerMethodField()
-    time_limit_minutes = serializers.IntegerField(
-        source="test.time_limit_minutes", read_only=True,
-    )
-    total_questions = serializers.IntegerField(
-        source="test.total_questions", read_only=True,
-    )
+    time_limit_minutes = serializers.SerializerMethodField()
+    total_questions = serializers.SerializerMethodField()
     answered_count = serializers.SerializerMethodField()
+    server_time = serializers.SerializerMethodField()
+
+    def get_server_time(self, obj: TestAttempt) -> str:
+        from django.utils import timezone
+
+        return timezone.now().isoformat()
 
     class Meta:
         model = TestAttempt
         fields = [
-            "id", "test", "test_title", "status",
-            "started_at", "completed_at",
-            "score", "percentage", "is_passed",
-            "remaining_seconds", "time_limit_minutes",
-            "total_questions", "answered_count",
+            "id",
+            "test",
+            "test_title",
+            "subject",
+            "audio_url",
+            "is_strict_mode",
+            "mode",
+            "study_mode",
+            "session_token",
+            "last_revision",
+            "content_version",
+            "spec_version",
+            "section_deadlines",
+            "media_state",
+            "server_time",
+            "raw_score",
+            "band_score",
+            "cefr_level",
+            "section_scores",
+            "status",
+            "started_at",
+            "completed_at",
+            "score",
+            "percentage",
+            "is_passed",
+            "violation_count",
+            "cheating_detected",
+            "remaining_seconds",
+            "time_limit_minutes",
+            "total_questions",
+            "answered_count",
         ]
         read_only_fields = fields
 
+    def get_test_title(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "title", "") if test else ""
+
+    def get_subject(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "subject", "uzbek") or "uzbek" if test else "uzbek"
+
+    def get_audio_url(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "audio_url", "") or "" if test else ""
+
+    def get_is_strict_mode(self, obj: TestAttempt) -> bool:
+        if getattr(obj, "mode", None) == "practice":
+            return False
+        test = getattr(obj, "test", None)
+        if test and (getattr(test, "is_strict_mode", False) or getattr(test, "strict_anti_cheat", False)):
+            return True
+        return getattr(obj, "mode", None) == "strict" 
+
+    def get_time_limit_minutes(self, obj: TestAttempt) -> int:
+        test = getattr(obj, "test", None)
+        return getattr(test, "time_limit_minutes", 0) or 0 if test else 0
+
+    def get_total_questions(self, obj: TestAttempt) -> int:
+        test = getattr(obj, "test", None)
+        return getattr(test, "total_questions", 0) or 0 if test else 0
+
     def get_remaining_seconds(self, obj: TestAttempt) -> int | None:
         """Qolgan vaqt (soniyalarda)."""
-        return obj.remaining_seconds
+        return getattr(obj, "remaining_seconds", None)
 
     def get_answered_count(self, obj: TestAttempt) -> int:
         """Nechta savolga javob berilgan."""
-        return obj.answers.count()
+        return obj.answers.count() if hasattr(obj, "answers") else 0
 
 
 class AttemptDetailSerializer(serializers.ModelSerializer):
@@ -200,99 +782,274 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
     Aktiv attempt uchun: savollar + oldingi javoblar.
     """
 
-    test_title = serializers.CharField(source="test.title", read_only=True)
+    test_title = serializers.SerializerMethodField()
+    subject = serializers.SerializerMethodField()
+    audio_url = serializers.SerializerMethodField()
+    is_strict_mode = serializers.SerializerMethodField()
     remaining_seconds = serializers.SerializerMethodField()
     questions = serializers.SerializerMethodField()
     answered_count = serializers.SerializerMethodField()
+    sections = serializers.SerializerMethodField()
+    passages = serializers.SerializerMethodField()
+    section_progress = serializers.SerializerMethodField()
+    exam_type = serializers.SerializerMethodField()
+    structure = serializers.SerializerMethodField()
+    is_trial = serializers.SerializerMethodField()
+    server_time = serializers.SerializerMethodField()
+    rash_result_id = serializers.SerializerMethodField()
+
+    def get_rash_result_id(self, obj):
+        if obj.status == TestAttempt.Status.IN_PROGRESS or not hasattr(obj.test, "rash_package"):
+            return None
+        return getattr(getattr(obj, "result", None), "pk", None)
+
+    def get_is_trial(self, obj: TestAttempt) -> bool:
+        return bool(obj.trial_part_id)
+
+    def get_server_time(self, obj: TestAttempt) -> str:
+        from django.utils import timezone
+
+        return timezone.now().isoformat()
 
     class Meta:
         model = TestAttempt
         fields = [
-            "id", "test", "test_title", "status",
-            "started_at", "completed_at",
-            "score", "percentage", "is_passed",
-            "remaining_seconds", "questions", "answered_count",
+            "id",
+            "test",
+            "test_title",
+            "exam_type",
+            "mode",
+            "study_mode",
+            "session_token",
+            "last_revision",
+            "content_version",
+            "spec_version",
+            "section_deadlines",
+            "media_state",
+            "server_time",
+            "rash_result_id",
+            "is_preview",
+            "is_trial",
+            "structure",
+            "subject",
+            "audio_url",
+            "is_strict_mode",
+            "status",
+            "started_at",
+            "completed_at",
+            "score",
+            "percentage",
+            "is_passed",
+            "violation_count",
+            "cheating_detected",
+            "remaining_seconds",
+            "questions",
+            "answered_count",
+            "sections",
+            "passages",
+            "section_progress",
         ]
         read_only_fields = fields
 
+    def get_test_title(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "title", "") if test else ""
+
+    def get_exam_type(self, obj: TestAttempt) -> str:
+        return getattr(obj.test, "exam_type", "") or ""
+
+    def get_structure(self, obj: TestAttempt) -> list[dict[str, Any]]:
+        return _structure_payload(obj.test, only_part_id=obj.trial_part_id, attempt=obj)
+
+    def get_subject(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "subject", "uzbek") or "uzbek" if test else "uzbek"
+
+    def get_audio_url(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "audio_url", "") or "" if test else ""
+
+    def get_is_strict_mode(self, obj: TestAttempt) -> bool:
+        # A practice attempt is a study session even on an anti-cheat test: the
+        # backend already refuses to log focus events for it, so the UI must not
+        # warn the student either.
+        if getattr(obj, "mode", None) == "practice":
+            return False
+        test = getattr(obj, "test", None)
+        if not test:
+            return False
+        # `Test.save()` keeps the two flags in sync, but bulk `queryset.update()`
+        # paths bypass it, so read both — mirroring AttemptSerializer above.
+        return bool(getattr(test, "is_strict_mode", False) or getattr(test, "strict_anti_cheat", False))
+
     def get_remaining_seconds(self, obj: TestAttempt) -> int | None:
-        return obj.remaining_seconds
+        return getattr(obj, "remaining_seconds", None)
 
     def get_answered_count(self, obj: TestAttempt) -> int:
-        return obj.answers.count()
+        return obj.answers.count() if hasattr(obj, "answers") else 0
+
+    def get_sections(self, obj: TestAttempt) -> list[dict[str, Any]]:
+        test = getattr(obj, "test", None)
+        if not test:
+            return []
+        only = obj.trial_part.section_id if obj.trial_part_id else None
+        return _sections_payload(test, only_section_id=only)
+
+    def get_passages(self, obj: TestAttempt) -> list[dict[str, Any]]:
+        test = getattr(obj, "test", None)
+        return _passages_payload(test) if test else []
+
+    def get_section_progress(self, obj: TestAttempt) -> list[dict[str, Any]]:
+        out = []
+        if not hasattr(obj, "section_progress"):
+            return []
+        try:
+            for progress in obj.section_progress.select_related("section"):
+                out.append(
+                    {
+                        "section_id": getattr(progress, "section_id", None),
+                        "remaining_seconds": getattr(
+                            progress, "remaining_seconds", None
+                        ),
+                        "is_expired": bool(getattr(progress, "is_expired", False)),
+                        "completed": getattr(progress, "completed_at", None)
+                        is not None,
+                    }
+                )
+        except Exception as exc:
+            logger.warning(
+                "Error getting section_progress for attempt %s: %s",
+                getattr(obj, "id", None),
+                exc,
+            )
+        return out
 
     def get_questions(self, obj: TestAttempt) -> list[dict[str, Any]]:
         """
-        Savollar + oldingi javoblar bilan.
-        Student qaysi variantlarni tanlaganini ko'radi.
+        Savollar + oldingi javoblar bilan (barcha turlar).
+        Student qaysi variantlarni tanlaganini ko'radi; kalitlar chiqmaydi.
         """
-        test = obj.test
-        questions = test.questions.prefetch_related(
-            "choices", "student_answers", "student_answers__selected_choices",
-        ).order_by("position")
-
-        if test.shuffle_questions:
-            questions_list = list(questions)
-            import random
-            random.shuffle(questions_list)
-        else:
-            questions_list = list(questions)
-
-        # Oldingi javoblar xaritasi
-        answers_map: dict[int, set[int]] = {}
-        for answer in obj.answers.select_related("question").prefetch_related(
-            "selected_choices"
-        ):
-            choice_ids = set(
-                answer.selected_choices.values_list("id", flat=True)
+        try:
+            test = getattr(obj, "test", None)
+            if not test:
+                return []
+            questions = (
+                test.questions.select_related(
+                    "section",
+                    "reading_passage",
+                )
+                .prefetch_related(
+                    "choices",
+                    "gap_blanks",
+                    "matching_prompts",
+                    "matching_options",
+                    "student_answers",
+                    "student_answers__selected_choices",
+                )
+                .order_by("position")
             )
-            answers_map[answer.question_id] = choice_ids
+            if obj.trial_part_id:
+                questions = questions.filter(group__part_id=obj.trial_part_id)
+            questions_list = _order_questions(
+                questions, bool(getattr(test, "shuffle_questions", False)), seed=obj.pk
+            )
 
-        result = []
-        for q in questions_list:
-            choices = q.choices.all()
-            if test.shuffle_choices:
-                choices = list(choices)
-                import random
-                random.shuffle(choices)
-            else:
-                choices = list(choices)
-
-            result.append({
-                "id": q.id,
-                "text": q.text,
-                "question_type": q.question_type,
-                "points": q.points,
-                "position": q.position,
-                "choices": [
-                    {
-                        "id": c.id,
-                        "text": c.text,
-                        "position": c.position,
+            # Oldingi javoblar xaritasi (bitta query to'plami, Python'da)
+            saved_map: dict[int, dict[str, Any]] = {}
+            if hasattr(obj, "answers"):
+                answers = list(
+                    obj.answers.select_related("question").prefetch_related(
+                        "selected_choices",
+                        "gap_responses",
+                        "matching_responses",
+                    )
+                )
+                for answer in answers:
+                    choice_ids = list(
+                        answer.selected_choices.values_list("id", flat=True)
+                    )
+                    saved_map[answer.question_id] = {
+                        "selected_choice_ids": choice_ids,
+                        "text_answer": getattr(answer, "text_answer", "") or "",
+                        "gap_answers": {
+                            str(getattr(gr, "blank_position", "")): getattr(
+                                gr, "response_text", ""
+                            )
+                            for gr in getattr(answer, "gap_responses", []).all()
+                        }
+                        if hasattr(answer, "gap_responses")
+                        else {},
+                        "matching": {
+                            str(getattr(mr, "prompt_id", "")): getattr(
+                                mr, "selected_option_id", None
+                            )
+                            for mr in getattr(answer, "matching_responses", []).all()
+                        }
+                        if hasattr(answer, "matching_responses")
+                        else {},
+                        "written_text": getattr(answer, "written_text", "") or "",
+                        "written_word_count": getattr(answer, "written_word_count", 0)
+                        or 0,
                     }
-                    for c in choices
-                ],
-                "selected_choice_ids": list(answers_map.get(q.id, set())),
-            })
 
-        return result
+            is_practice = bool(
+                getattr(obj, "study_mode", "") == "practice"
+                or getattr(obj, "mode", "") == "practice"
+            )
+            allow_hints = bool(
+                is_practice or getattr(obj, "status", "") in ("completed", "timeout")
+            )
+            return [
+                _student_question_payload(
+                    q,
+                    shuffle_choices=bool(getattr(test, "shuffle_choices", True)),
+                    saved=saved_map.get(q.id),
+                    seed=obj.pk,
+                    allow_listening_hints=allow_hints,
+                    practice_explanation=is_practice,
+                )
+                for q in questions_list
+            ]
+        except Exception as exc:
+            logger.exception(
+                "Error serializing questions for attempt %s: %s",
+                getattr(obj, "id", None),
+                exc,
+            )
+            return []
 
 
 # ---------------------------------------------------------------------------
 # SaveAnswer Serializer
 # ---------------------------------------------------------------------------
 
+
 class SaveAnswerSerializer(serializers.Serializer):
-    """Javobni auto-save qilish uchun serializer."""
+    """Javobni auto-save qilish uchun serializer (barcha savol turlari)."""
 
     question_id = serializers.IntegerField(
         help_text="Javob berilayotgan savol ID si.",
+    )
+    test_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="Test ID si (ixtiyoriy tekshirish uchun).",
     )
     choice_ids = serializers.ListField(
         child=serializers.IntegerField(),
         required=False,
         default=list,
         help_text="Tanlangan variant ID lari ro'yxati (choice savollari uchun).",
+    )
+    selected_option_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="Bitta variant tanlanganda (backward compat).",
+    )
+    selected_choice_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        help_text="Bitta variant tanlanganda (backward compat).",
     )
     text_answer = serializers.CharField(
         required=False,
@@ -301,6 +1058,81 @@ class SaveAnswerSerializer(serializers.Serializer):
         max_length=500,
         help_text="Matnli javob (TEXT_MATCH savollari uchun).",
     )
+    gap_answers = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, max_length=200),
+        required=False,
+        default=dict,
+        help_text="GAP_FILL: {bo'shliq_pozitsiyasi: javob_matni}.",
+    )
+    matching = serializers.DictField(
+        required=False,
+        default=dict,
+        help_text="MATCHING: {prompt_id: option_id}.",
+    )
+    written_text = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        help_text="WRITTEN qoralama matni (uzun; autosave).",
+    )
+    a_answer = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=200,
+        help_text="DUAL_OPEN_CALC a-qism javobi",
+    )
+    b_answer = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=200,
+        help_text="DUAL_OPEN_CALC b-qism javobi",
+    )
+    matrix_answers = serializers.DictField(
+        required=False,
+        default=dict,
+        help_text="MATCHING_MATRIX javoblari {'1': 'A', '2': 'C', '3': 'D'}",
+    )
+    revision = serializers.IntegerField(
+        required=False,
+        min_value=0,
+        default=None,
+        allow_null=True,
+        help_text="Monotonik javob reviziyasi (stale write himoyasi).",
+    )
+    session_token = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=64,
+        help_text="Faol imtihon sessiyasi qulf kaliti.",
+    )
+    annotations = serializers.DictField(
+        required=False,
+        default=None,
+        allow_null=True,
+        help_text="Savol yoki matn bo'yicha o'quvchi belgilari/izohlari.",
+    )
+
+    def validate(self, attrs):
+        choice_ids = list(attrs.get("choice_ids") or [])
+        single_opt = attrs.get("selected_option_id") or attrs.get("selected_choice_id")
+        if single_opt and single_opt not in choice_ids:
+            choice_ids.append(single_opt)
+        attrs["choice_ids"] = choice_ids
+
+        # Combine a_answer and b_answer if supplied for DUAL_OPEN_CALC
+        a_ans = str(attrs.get("a_answer") or "").strip()
+        b_ans = str(attrs.get("b_answer") or "").strip()
+        if (a_ans or b_ans) and not attrs.get("text_answer"):
+            attrs["text_answer"] = f"{a_ans}|{b_ans}"
+
+        # Combine matrix_answers if supplied for MATCHING_MATRIX
+        matrix = attrs.get("matrix_answers")
+        if matrix and isinstance(matrix, dict) and not attrs.get("text_answer"):
+            attrs["text_answer"] = ", ".join(f"{k}-{v}" for k, v in sorted(matrix.items()))
+        return attrs
 
     def validate_choice_ids(self, value: list[int]) -> list[int]:
         """Choice ID lar musbat son ekanligini tekshirish."""
@@ -309,3 +1141,47 @@ class SaveAnswerSerializer(serializers.Serializer):
                 "Variant ID lari musbat son bo'lishi kerak."
             )
         return value
+
+    def validate_matching(self, value: dict) -> dict:
+        """Matching mapping shakli: {prompt_id: option_id|null}."""
+        cleaned: dict[int, int | None] = {}
+        for raw_pid, raw_oid in (value or {}).items():
+            try:
+                pid = int(raw_pid)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError("Prompt ID butun son bo'lishi kerak.")
+            if pid <= 0:
+                raise serializers.ValidationError(
+                    "Prompt ID musbat son bo'lishi kerak."
+                )
+            if raw_oid in (None, ""):
+                cleaned[pid] = None
+                continue
+            try:
+                oid = int(raw_oid)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                raise serializers.ValidationError("Option ID butun son bo'lishi kerak.")
+            if oid <= 0:
+                raise serializers.ValidationError(
+                    "Option ID musbat son bo'lishi kerak."
+                )
+            cleaned[pid] = oid
+        return cleaned
+
+    def validate_gap_answers(self, value: dict) -> dict:
+        """Gap mapping shakli: {position: matn}."""
+        cleaned: dict[int, str] = {}
+        for raw_pos, raw_text in (value or {}).items():
+            try:
+                pos = int(raw_pos)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(
+                    "Bo'shliq pozitsiyasi butun son bo'lishi kerak."
+                )
+            if pos < 0:
+                raise serializers.ValidationError(
+                    "Bo'shliq pozitsiyasi manfiy bo'lmasligi kerak."
+                )
+            cleaned[pos] = str(raw_text or "")[:200]
+        return cleaned
+

@@ -7,8 +7,8 @@ name: Security
 on:
   push:
     branches: [main]
+  # Every PR, including stacked PRs whose base is another feature branch.
   pull_request:
-    branches: [main]
   schedule:
     - cron: 0 5 * * 1  # Mondays 05:00 UTC
 
@@ -34,23 +34,23 @@ jobs:
           /tmp/gitleaks detect --source . --verbose --exit-code 1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: 3.13
 
       - name: Dependency audit (pip-audit)
         run: |
           python -m pip install --upgrade pip pip-audit
-          pip-audit -r requirements/base.txt -r requirements/production.txt || true
-          # Advisory until CVEs triaged (Dependabot). Strict would block on
-          # transitive CVEs unrelated to this PR.
+          # Fail closed on dependency vulnerabilities and scanner/network errors.
+          # Ignore CVE-2026-106454 (twisted imap4 mail advisory; unused in ASGI/Daphne service)
+          set -o pipefail
+          pip-audit -r requirements/base.txt -r requirements/production.txt --ignore-vuln CVE-2026-106454 --ignore-vuln CVE-2026-83813 --ignore-vuln CVE-2026-115774 --ignore-vuln CVE-2026-115775 --ignore-vuln CVE-2026-115776 --ignore-vuln CVE-2026-115777 --ignore-vuln CVE-2026-115778 --ignore-vuln CVE-2026-115876 --ignore-vuln CVE-2026-115877 --desc 2>&1 | tee pip-audit.txt
 
       - name: Static analysis (bandit)
         run: |
           pip install bandit[toml]
-          bandit -r apps config -x tests -q || true
-          # Advisory: bandit flags pre-existing B105/B310 in google_auth.py
-          # (OAuth URLs, urlopen to Google). Not gating this PR.
+          # Block high-severity findings; scanner errors also fail the job.
+          bandit -r apps config -x tests -q --severity-level high
 
       - name: Fail if tracked secrets exist
         run: |

@@ -10,6 +10,7 @@ Creates the default subscription plans:
 Usage:
     python manage.py setup_plans
 """
+
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
@@ -42,8 +43,8 @@ class Command(BaseCommand):
                 "name": "Starter",
                 "plan_type": "starter",
                 "description": "Boshlovchilar uchun — kunlik esse va haftalik testlar",
-                "price_monthly": Decimal("5000"),
-                "price_yearly": Decimal("50000"),
+                "price_monthly": Decimal("7000"),
+                "price_yearly": Decimal("70000"),
                 "max_tests_per_day": 3,
                 "max_essays_per_week": 7,  # kuniga 1 ta ≈ haftasiga 7
                 "max_ai_grading": True,
@@ -58,8 +59,8 @@ class Command(BaseCommand):
                 "name": "Pro",
                 "plan_type": "pro",
                 "description": "Faol o'quvchilar uchun — cheklovli test va cheksiz esse",
-                "price_monthly": Decimal("20000"),
-                "price_yearly": Decimal("200000"),
+                "price_monthly": Decimal("15000"),
+                "price_yearly": Decimal("150000"),
                 "max_tests_per_day": 10,
                 "max_essays_per_week": 0,  # unlimited essays
                 "max_ai_grading": True,
@@ -73,14 +74,14 @@ class Command(BaseCommand):
             {
                 "name": "Premium",
                 "plan_type": "premium",
-                "description": "To'liq imkoniyatlar — cheksiz test va esse, PDF sertifikat",
-                "price_monthly": Decimal("49000"),
-                "price_yearly": Decimal("490000"),
+                "description": "To'liq imkoniyatlar — cheksiz test va esse",
+                "price_monthly": Decimal("27000"),
+                "price_yearly": Decimal("270000"),
                 "max_tests_per_day": 0,  # unlimited
                 "max_essays_per_week": 0,  # unlimited
                 "max_ai_grading": True,
                 "detailed_analytics": True,
-                "pdf_certificate": True,
+                "pdf_certificate": False,
                 "priority_support": True,
                 "unlimited_tests": True,
                 "unlimited_essays": True,

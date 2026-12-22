@@ -1,27 +1,21 @@
 # ============================================================================
-# LMS Platform — Auto-deploy to VPS (grandec.uz + admin.grandec.uz)
+# LMS Platform — Release pipeline
 #
-# Triggers: build.yml success on main + manual (tag input for rollback).
-# Strategy: VPS pulls prebuilt ghcr.io/algorithco/lms:<tag> (no build on VPS).
+#   PR → CI → Security → (merge to main) → CI on main → Build (exact CI SHA,
+#   immutable sha-xxxxxxx image) → STAGING deploy + smoke  [automatic]
+#                                → PRODUCTION deploy      [manual only]
 #
-# Required Actions secrets (Settings → Secrets → Actions, environment
-# `production` — values NEVER appear in logs, GitHub masks them automatically):
-#   VPS_HOST         VPS IPv4 (direct IP, not via Cloudflare proxy)
-#   VPS_USER         e.g. deploy
-#   VPS_SSH_KEY      BASE64 (single line, no wrapping) of the private OpenSSH
-#                    key for VPS_USER (no passphrase). See step comment why.
-#   VPS_SSH_PORT     e.g. 22 (optional)
-#   GHCR_READ_TOKEN  fine-grained PAT, scope read:packages on algorithco/lms
-#                    (used ONLY at deploy runtime; rotated periodically).
-#   GHCR_USER        PAT owner username (docker login username).
+# Production can NEVER deploy automatically from this workflow: the
+# production job runs only on workflow_dispatch, only with an immutable
+# sha-xxxxxxx tag, only after typing the confirmation phrase, and inside the
+# `production` environment (add required reviewers there for a second gate).
+# Rollback = run it again with the previous tag (see .last_good_tag on the VPS);
+# the pre-deploy database backup is in /opt/backups/lms/pre-deploy.
 #
-# GHCR auth design (gap #1 — private image pull):
-#   - Login happens INSIDE the SSH session with a temp DOCKER_CONFIG dir, so
-#     credentials never persist in /root/.docker/config.json on the VPS.
-#   - `set +x` + trap-based `docker logout` + `rm -rf $DOCKER_CONFIG` guarantee
-#     the token is not echoed and not left on disk even on failure.
-#   - PAT is least-privilege (read:packages only). Alternative (not used):
-#     passing GITHUB_TOKEN couples the deploy to one workflow run's lifetime.
+# Secrets (environment-scoped):
+#   staging:    STAGING_HOST STAGING_USER STAGING_SSH_KEY [STAGING_SSH_PORT] STAGING_DOMAIN
+#   production: VPS_HOST VPS_USER VPS_SSH_KEY [VPS_SSH_PORT]
+#   both:       GHCR_USER GHCR_READ_TOKEN [OPENROUTER_API_KEY]
 # ============================================================================
 
 name: Deploy
@@ -34,95 +28,232 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag to deploy (e.g. sha-abc1234 or latest; rollback = previous sha)"
-        required: false
-        default: latest
+        description: "Immutable image tag to put on PRODUCTION (sha-xxxxxxx; for rollback use the previous one)"
+        required: true
+      confirm:
+        description: "Type exactly: deploy grandec.uz"
+        required: true
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: algorithco/lms
-
-concurrency:
-  group: production
-  cancel-in-progress: false
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+  staging:
+    # Automatic, but only to staging infrastructure.
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    environment: production
+    environment: staging
+    concurrency:
+      group: staging
+      cancel-in-progress: false
     permissions:
       contents: read
-
+      actions: read
     steps:
-      - uses: actions/checkout@v4 # remote-deploy.sh is piped to VPS via stdin
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: build-meta
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/build-meta
 
-      - name: Resolve image tag
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve verified release image and commit
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          DEPLOY_SHA="${{ github.event.workflow_run.head_sha }}"
+          IMG_TAG="sha-$(echo "${DEPLOY_SHA}" | cut -c1-7)"
+          REL_VER="$(tr -d ' \r\n' < VERSION)"
+          if [ -f /tmp/build-meta/build-meta.env ]; then
+            # shellcheck disable=SC1091
+            . /tmp/build-meta/build-meta.env
+            DEPLOY_SHA="${RELEASE_SHA:-$DEPLOY_SHA}"
+            IMG_TAG="${IMAGE_TAG:-$IMG_TAG}"
+            REL_VER="${VERSION:-$REL_VER}"
+          fi
+          git checkout "$DEPLOY_SHA"
+          echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
+          echo "value=${IMG_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${REL_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Staging configured?
+        id: cfg
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_DOMAIN: ${{ secrets.STAGING_DOMAIN }}
+        run: |
+          if [ -n "${STAGING_HOST}" ] && [ -n "${STAGING_DOMAIN}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            # Must match build.yml: type=sha,prefix=sha-,format=short (= 7 hex).
-            SHORT_SHA="$(echo '${{ github.event.workflow_run.head_sha }}' | cut -c1-7)"
-            echo "value=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-            # If short/full mismatch ever fails a pull, redeploy via
-            # workflow_dispatch with tag=latest (movable, always exists).
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Staging is not configured (STAGING_HOST / STAGING_DOMAIN secrets missing in the 'staging' environment). Nothing was deployed anywhere."
           fi
 
-      - name: Deploy over SSH (native OpenSSH)
-        # No third-party SSH action: appleboy/drone-ssh cannot parse modern
-        # OpenSSH-format ed25519 keys ("ssh: no key found"). The runner's own
-        # client handles every format. Remote procedure is versioned in
-        # deploy/remote-deploy.sh (reviewed via PR like any other code).
-        # NOTE: VPS_SSH_KEY holds BASE64 of the private key (single line).
-        # Multiline secrets get their newlines mangled somewhere between
-        # `gh secret set` (Windows pipe) and the runner ("error in libcrypto"
-        # on an otherwise valid key); base64 has no newlines to corrupt.
-        # Rotate: base64 -w0 ~/.ssh/grandec_deploy | gh secret set VPS_SSH_KEY
+      - name: Deploy to staging
+        id: deploy
+        if: ${{ steps.cfg.outputs.ready == 'true' }}
         env:
           IMS_IMAGE_TAG: ${{ steps.tag.outputs.value }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          DEPLOY_DOMAIN: ${{ secrets.STAGING_DOMAIN }}
+          VPS_HOST: ${{ secrets.STAGING_HOST }}
+          VPS_USER: ${{ secrets.STAGING_USER }}
+          VPS_SSH_PORT: ${{ secrets.STAGING_SSH_PORT }}
+          VPS_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: deploy/ci-ssh-deploy.sh
+
+      - name: Staging smoke tests
+        if: ${{ steps.cfg.outputs.ready == 'true' }}
+        env:
+          DOMAIN: ${{ secrets.STAGING_DOMAIN }}
+          EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
+        run: deploy/scripts/smoke_test.sh "https://${DOMAIN}"
+
+      - name: Telegram integration (staging)
+        if: ${{ always() && steps.deploy.outcome == 'success' }}
+        env:
+          TG: ${{ steps.deploy.outputs.telegram_webhook }}
+        run: |
+          if [ -f deploy/scripts/telegram_webhook_gate.sh ]; then
+            bash deploy/scripts/telegram_webhook_gate.sh "$TG"
+          else
+            echo "This release predates automatic Telegram webhook configuration (rollback image); status not reported."
+          fi
+
+      - name: Release report
+        if: always()
+        run: |
+          {
+            echo "## Staging release report"
+            echo "- Commit (CI-verified): \`${{ github.event.workflow_run.head_sha }}\`"
+            echo "- Image: \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }}\`"
+            echo "- Release version: \`v${{ steps.tag.outputs.version }}\`"
+            if [ "${{ steps.cfg.outputs.ready }}" = "true" ]; then
+              echo "- Staging: deployed and smoke-tested (job status: ${{ job.status }})"
+              echo "- Telegram webhook: \`${{ steps.deploy.outputs.telegram_webhook || 'not reported' }}\`"
+            else
+              echo "- Staging: **NOT deployed** — staging is not configured, so no deploy and no smoke tests ran (the green job only means the check finished)."
+            fi
+            echo "- Production: **not deployed** — run *Deploy* manually with tag \`${{ steps.tag.outputs.value }}\` after review."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Guard — confirmation and immutable tag
+        env:
+          TAG: ${{ inputs.tag }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "${CONFIRM}" != "deploy grandec.uz" ]; then
+            echo "Confirmation phrase mismatch — refusing to deploy production."; exit 1
+          fi
+          if ! echo "${TAG}" | grep -Eq '^sha-[0-9a-f]{7}$'; then
+            echo "Tag must be an immutable sha-xxxxxxx image tag (got '${TAG}')."; exit 1
+          fi
+
+      - name: Resolve the commit of that image
+        id: src
+        env:
+          TAG: ${{ inputs.tag }}
+        run: echo "sha=${TAG#sha-}" >> "$GITHUB_OUTPUT"
+
+      # Config/scripts from the exact commit of that immutable image tag.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Checkout immutable image commit
+        run: git checkout "${{ steps.src.outputs.sha }}"
+
+      # Show exactly which release this tag is, and flag a tag that is older
+      # than the newest release on main (a rollback is allowed, but must be
+      # deliberate: on 2026-11-30 sha-b36076c = v2.10.0 went out instead of
+      # v2.13.0 and every check stayed green).
+      - name: Resolve release version of the requested image
+        id: ver
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d ' \r\n' < VERSION)"
+          LATEST_SHA="$(git log origin/main --format=%H --grep='^chore(release):' -1)"
+          LATEST_VERSION="$(git show "${LATEST_SHA}:VERSION" | tr -d ' \r\n')"
+          LATEST_TAG="sha-$(echo "$LATEST_SHA" | cut -c1-7)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "latest_version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "latest_tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Requested ${TAG} = v${VERSION}; newest release on main = v${LATEST_VERSION} (${LATEST_TAG})."
+          if [ "${TAG}" != "${LATEST_TAG}" ]; then
+            echo "::warning title=Not the newest release::${TAG} is v${VERSION}, but the newest release on main is v${LATEST_VERSION} (${LATEST_TAG}). Continue only if this is an intentional rollback."
+          fi
+
+      - name: Deploy to production
+        id: deploy
+        env:
+          IMS_IMAGE_TAG: ${{ inputs.tag }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          DEPLOY_DOMAIN: grandec.uz
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
           GHCR_USER: ${{ secrets.GHCR_USER }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: deploy/ci-ssh-deploy.sh
+
+      - name: Production health
+        env:
+          EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
+        run: deploy/scripts/smoke_test.sh https://grandec.uz
+
+      # Separate from application health: a Telegram API problem never rolls
+      # back the release, but the job is marked failed so it is not missed.
+      - name: Telegram integration (production)
+        if: ${{ always() && steps.deploy.outcome == 'success' }}
+        env:
+          TG: ${{ steps.deploy.outputs.telegram_webhook }}
         run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s' "$VPS_SSH_KEY" | base64 -d > ~/.ssh/lms_deploy_key
-          chmod 600 ~/.ssh/lms_deploy_key
-          ssh-keygen -y -f ~/.ssh/lms_deploy_key >/dev/null # fail fast: key must parse
-          printf 'IMS_IMAGE_TAG=%s\nGHCR_USER=%s\nGHCR_READ_TOKEN=%s\n' \
-            "${IMS_IMAGE_TAG:?}" "${GHCR_USER:?}" "${GHCR_READ_TOKEN:?}" > /tmp/lms_deploy.env
-          chmod 600 /tmp/lms_deploy.env
-          # Key + env file are shredded on EXIT (success or failure).
-          cleanup_ci() { rm -f /tmp/lms_deploy.env ~/.ssh/lms_deploy_key; }
-          trap cleanup_ci EXIT
-          SSH_BASE="-i $HOME/.ssh/lms_deploy_key -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new"
-          SSH="ssh -p ${VPS_SSH_PORT:-22} $SSH_BASE $VPS_USER@$VPS_HOST"
-          SCP="scp -P ${VPS_SSH_PORT:-22} $SSH_BASE"
-          # Versioned config sync: the exact checked-out compose + preflight +
-          # nginx templates land on the VPS first, so deploys never run stale
-          # config. scp writes DIRECTLY onto final paths (truncate in place,
-          # same inode) — Docker bind mounts follow inodes, so mv/install to
-          # a mounted path would orphan the container's view (see
-          # remote-deploy.sh). VPS-only files (.env.prod, deploy/secrets/*,
-          # logs, data, generated nginx.conf) are never synced — nginx.conf
-          # is REGENERATED on the VPS by remote-deploy.sh from the template.
-          # shellcheck disable=SC2086
-          $SCP /tmp/lms_deploy.env "$VPS_USER@$VPS_HOST:/tmp/lms_deploy.env"
-          # shellcheck disable=SC2086
-          $SCP docker-compose.prod.yml "$VPS_USER@$VPS_HOST:/opt/lms/docker-compose.prod.yml"
-          # shellcheck disable=SC2086
-          $SCP deploy/preflight.sh "$VPS_USER@$VPS_HOST:/opt/lms/deploy/preflight.sh"
-          # shellcheck disable=SC2086
-          $SCP deploy/vps_watchdog.py "$VPS_USER@$VPS_HOST:/opt/lms/deploy/vps_watchdog.py"
-          # shellcheck disable=SC2086
-          $SCP deploy/vps-watchdog.service "$VPS_USER@$VPS_HOST:/opt/lms/deploy/vps-watchdog.service"
-          # shellcheck disable=SC2086
-          $SCP deploy/nginx/nginx-main.conf deploy/nginx/nginx-http.conf \
-            deploy/nginx/nginx-ssl.conf "$VPS_USER@$VPS_HOST:/opt/lms/deploy/nginx/"
-          # shellcheck disable=SC2086
-          $SSH 'bash -s' < deploy/remote-deploy.sh
+          if [ -f deploy/scripts/telegram_webhook_gate.sh ]; then
+            bash deploy/scripts/telegram_webhook_gate.sh "$TG"
+          else
+            echo "This release predates automatic Telegram webhook configuration (rollback image); status not reported."
+          fi
+
+      - name: Release report
+        if: always()
+        run: |
+          {
+            echo "## Production release report"
+            echo "- Image: \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ inputs.tag }}\`"
+            echo "- Release version of this image: \`v${{ steps.ver.outputs.version }}\`"
+            echo "- Newest release on main: \`v${{ steps.ver.outputs.latest_version }}\` (\`${{ steps.ver.outputs.latest_tag }}\`)"
+            if [ "${{ inputs.tag }}" != "${{ steps.ver.outputs.latest_tag }}" ]; then
+              echo "- **This is NOT the newest release** (rollback or wrong tag)."
+            fi
+            echo "- Application deploy step: ${{ steps.deploy.outcome }}"
+            echo "- Telegram webhook: \`${{ steps.deploy.outputs.telegram_webhook || 'not reported' }}\` (${{ steps.deploy.outputs.telegram_webhook_line || 'no detail' }})"
+            echo "- Requested by: ${{ github.actor }}"
+            echo "- Job status: ${{ job.status }}"
+            echo "- Pre-deploy DB backup: /opt/backups/lms/pre-deploy (see deploy log)"
+            echo "- Rollback: run Deploy with the previous tag from /opt/lms/.last_good_tag"
+          } >> "$GITHUB_STEP_SUMMARY"

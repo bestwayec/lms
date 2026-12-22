@@ -1,8 +1,11 @@
+import SEO from '../components/SEO';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Auth } from '../lib/api';
+import Brand from '../components/Brand';
+import FooterCredit from '../components/FooterCredit';
 
 /** Requests a reset link via the JSON API (POST /api/auth/password-reset/). */
 export default function PasswordReset() {
@@ -27,9 +30,10 @@ export default function PasswordReset() {
   };
 
   return (
-    <div className="auth-wrap">
+    <main className="auth-wrap" id="main-content" tabIndex={-1}>
+      <SEO title={t('forgot_password_title')} robots="noindex, nofollow" canonical="/password-reset" />
       <div className="auth-card">
-        <img src="/grandec.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('forgot_password_title')}</h1>
         {done ? (
           <>
@@ -63,7 +67,8 @@ export default function PasswordReset() {
             </p>
           </>
         )}
+        <FooterCredit compact />
       </div>
-    </div>
+    </main>
   );
 }

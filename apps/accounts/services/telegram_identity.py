@@ -1,4 +1,5 @@
 """Canonical Telegram identity lookup and account provisioning."""
+
 from __future__ import annotations
 
 import re
@@ -30,6 +31,13 @@ def _numeric_telegram_id(value: Any) -> int:
     return value
 
 
+def check_and_promote_superadmin_telegram(
+    user: Any, telegram_id: int | None = None
+) -> bool:
+    """Legacy compatibility: Telegram identifiers never grant Django privileges."""
+    return False
+
+
 def get_or_create_telegram_user(
     telegram_user: dict[str, Any],
 ) -> tuple[Any, bool]:
@@ -40,6 +48,8 @@ def get_or_create_telegram_user(
     """
     User = get_user_model()
     telegram_id = _numeric_telegram_id(telegram_user.get("id"))
+
+    telegram_username = str(telegram_user.get("username", "") or "").lstrip("@")[:64] or None
 
     with transaction.atomic():
         user = (
@@ -52,6 +62,10 @@ def get_or_create_telegram_user(
                 raise TelegramIdentityUnverified(
                     "Telegram hisobining eski bog'lanishi qayta tasdiqlanishi kerak."
                 )
+            if telegram_username and getattr(user, "telegram_username", None) != telegram_username:
+                user.telegram_username = telegram_username
+                user.save(update_fields=["telegram_username"])
+            check_and_promote_superadmin_telegram(user, telegram_id)
             return user, False
 
         # Numeric IDs are immutable. If a legacy/unlinked row already uses this
@@ -76,6 +90,7 @@ def get_or_create_telegram_user(
                     last_name=str(telegram_user.get("last_name", ""))[:150],
                     role=User.Role.STUDENT,
                     telegram_chat_id=telegram_id,
+                    telegram_username=telegram_username,
                     telegram_identity_verified_at=timezone.now(),
                 )
         except IntegrityError:
@@ -87,9 +102,14 @@ def get_or_create_telegram_user(
                 raise TelegramIdentityUnverified(
                     "Telegram hisobining eski bog'lanishi qayta tasdiqlanishi kerak."
                 )
+            if telegram_username and getattr(user, "telegram_username", None) != telegram_username:
+                user.telegram_username = telegram_username
+                user.save(update_fields=["telegram_username"])
+            check_and_promote_superadmin_telegram(user, telegram_id)
             return user, False
 
         Profile.objects.get_or_create(user=user)
+        check_and_promote_superadmin_telegram(user, telegram_id)
         return user, True
 
 
@@ -115,13 +135,10 @@ def find_users_by_phone(clean_phone: str) -> list:
     return matched
 
 
-def resolve_bot_auth_user(
-    telegram_id: int, clean_phone: str
-) -> tuple[Any | None, str]:
-    """Match a bot-login attempt to an account: Telegram ID first, then phone.
+def resolve_bot_auth_user(telegram_id: int, clean_phone: str) -> tuple[Any | None, str]:
+    """Match a bot-login attempt to an account by verified Telegram ID.
 
     Returns (user, how) where how is "tg" (verified Telegram link),
-    "phone" (found by verified contact number, link attached) or
     ("none", None) when no account exists yet and the caller must ask for
     a name and provision one.
 
@@ -136,9 +153,7 @@ def resolve_bot_auth_user(
 
     with transaction.atomic():
         tg_user = (
-            User.objects.select_for_update()
-            .filter(telegram_chat_id=numeric_id)
-            .first()
+            User.objects.select_for_update().filter(telegram_chat_id=numeric_id).first()
         )
         if tg_user is not None and tg_user.telegram_identity_verified_at is None:
             raise TelegramIdentityUnverified(
@@ -154,7 +169,11 @@ def resolve_bot_auth_user(
             )
         phone_user = next(iter(distinct.values()), None)
 
-        if phone_user is not None and tg_user is not None and tg_user.pk != phone_user.pk:
+        if (
+            phone_user is not None
+            and tg_user is not None
+            and tg_user.pk != phone_user.pk
+        ):
             raise TelegramAuthConflict(
                 "Bu telefon raqami boshqa hisobga, Telegram esa boshqa "
                 "hisobga bog'langan. Administratorga murojaat qiling."
@@ -166,20 +185,12 @@ def resolve_bot_auth_user(
         if phone_user is not None:
             if not phone_user.is_active:
                 raise ValueError("Hisob faol emas.")
-            try:
-                with transaction.atomic():
-                    phone_user.telegram_chat_id = numeric_id
-                    phone_user.telegram_identity_verified_at = timezone.now()
-                    phone_user.save(
-                        update_fields=[
-                            "telegram_chat_id",
-                            "telegram_identity_verified_at",
-                        ]
-                    )
-            except IntegrityError:
-                raise TelegramAuthConflict(
-                    "Bu Telegram boshqa hisobga bog'langan. "
-                    "Administratorga murojaat qiling."
-                )
-            return phone_user, "phone"
+            # A Telegram contact proves control of a phone number, not of the
+            # LMS account that happens to store it. Numbers can be reassigned
+            # and profiles may contain unverified numbers. Require the
+            # authenticated two-channel linking flow instead of claiming it.
+            raise TelegramAuthConflict(
+                "Bu raqamda hisob mavjud. Saytga kirib Telegram hisobingizni "
+                "sozlamalardan tasdiqlangan usulda bog'lang."
+            )
         return None, "none"

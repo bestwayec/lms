@@ -4,10 +4,12 @@ Notifications app — Telegram Bot integration and notification logging.
 Models:
     NotificationLog — audit trail for every notification sent.
 """
+
 from datetime import timedelta
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 
@@ -43,6 +45,10 @@ class NotificationLog(models.Model):
         GENERAL = "general", _("Umumiy")
         ESSAY_GRADED = "essay_graded", _("Esse baholandi")
         ESSAY_REVIEW_REQUEST = "essay_review_request", _("Esse tekshirish so'rovi")
+        ATTENDANCE = "attendance", _("Davomat")
+        ATTENDANCE_SUMMARY = "attendance_summary", _("Davomat (guruh xulosasi)")
+        OBSERVATION = "observation", _("Sinf kuzatuvi")
+        ASSIGNMENT_OVERDUE = "assignment_overdue", _("Topshiriq muddati o'tdi")
 
     # -- Core -----------------------------------------------------------------
     recipient = models.ForeignKey(
@@ -113,6 +119,17 @@ class NotificationLog(models.Model):
         help_text=_("Essay notification idempotency kaliti sifatida ishlatiladi."),
     )
 
+    #: Deterministic key that makes delivery idempotent. Telegram webhooks and
+    #: Celery retries can fire the same event more than once, so a non-empty
+    #: key is UNIQUE: the second attempt is rejected instead of sending a
+    #: duplicate message to a parent or a group.
+    dedup_key = models.CharField(
+        _("idempotentlik kaliti"),
+        max_length=200,
+        blank=True,
+        default="",
+    )
+
     # -- Timestamps -----------------------------------------------------------
     created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
     sent_at = models.DateTimeField(_("yuborilgan"), null=True, blank=True)
@@ -126,6 +143,13 @@ class NotificationLog(models.Model):
             models.Index(fields=["status"], name="idx_notif_status"),
             models.Index(fields=["channel", "status"], name="idx_notif_chan_stat"),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["dedup_key"],
+                condition=~models.Q(dedup_key=""),
+                name="uniq_notification_dedup_key",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"[{self.get_channel_display()}] → {self.recipient}: {self.title}"
@@ -138,6 +162,7 @@ class PushSubscription(models.Model):
     """
     Web Push subscription — brauzer push notification uchun.
     """
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -215,6 +240,15 @@ class TelegramAuthToken(models.Model):
         verbose_name = "Telegram auth token"
         verbose_name_plural = "Telegram auth tokens"
         ordering = ["-created_at"]
+        constraints = [
+            # Short codes are lookup keys for unconsumed tokens. Empty codes
+            # (initial/consumed) may repeat; non-empty active codes must not.
+            models.UniqueConstraint(
+                fields=["short_code"],
+                condition=models.Q(consumed_at__isnull=True) & ~models.Q(short_code=""),
+                name="uniq_tgauth_short_code_active",
+            ),
+        ]
 
     # Conversation state for collecting user info
     CONVERSATION_STATES = (
@@ -250,13 +284,215 @@ class TelegramAuthToken(models.Model):
     @property
     def is_expired(self) -> bool:
         from django.utils import timezone
+
         return timezone.now() > self.created_at + TELEGRAM_AUTH_TOKEN_TTL
 
     def generate_short_code(self) -> str:
-        """Generate a unique 6-digit code."""
+        """Generate a unique 6-digit code (bounded retry, DB is authority)."""
         import secrets
-        while True:
+
+        from django.db import IntegrityError, transaction
+
+        for _ in range(10):
             code = f"{secrets.randbelow(1_000_000):06d}"
-            if not TelegramAuthToken.objects.filter(short_code=code, consumed_at__isnull=True).exists():
-                self.short_code = code
-                return code
+            if TelegramAuthToken.objects.filter(
+                short_code=code, consumed_at__isnull=True
+            ).exists():
+                continue
+            self.short_code = code
+            # If attached to an existing row, persist atomically; collision
+            # retry is handled by the caller/unique constraint.
+            if self.pk:
+                try:
+                    with transaction.atomic():
+                        self.save(update_fields=["short_code"])
+                    return code
+                except IntegrityError:
+                    continue
+            return code
+        raise RuntimeError("Could not generate a unique short code after retries.")
+
+
+
+# ---------------------------------------------------------------------------
+# UserFeedback
+# ---------------------------------------------------------------------------
+class UserFeedback(models.Model):
+    """
+    Foydalanuvchilardan kelgan fikr-mulohazalar, takliflar va xatolik xabarlari.
+    """
+
+    class Category(models.TextChoices):
+        FEEDBACK = "feedback", _("Fikr-mulohaza")
+        SUGGESTION = "suggestion", _("Taklif")
+        BUG = "bug", _("Xatolik/Muammo")
+        PRAISE = "praise", _("Tashakkur")
+        QUESTION_ISSUE = "question_issue", _("Savolda xato")
+
+    class IssueReason(models.TextChoices):
+        WRONG_KEY = "wrong_key", _("Javob kaliti xato")
+        UNCLEAR = "unclear", _("Savol noaniq")
+        MEDIA = "media", _("Matn yoki audio muammosi")
+        OTHER = "other", _("Boshqa")
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedbacks",
+        verbose_name=_("foydalanuvchi"),
+    )
+    question = models.ForeignKey(
+        "tests.Question",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issue_reports",
+        verbose_name=_("savol"),
+        help_text=_("Faqat 'Savolda xato' kategoriyasi uchun."),
+    )
+    reason = models.CharField(
+        _("sabab"), max_length=16, choices=IssueReason.choices, blank=True, default=""
+    )
+    user_name = models.CharField(_("ism"), max_length=150, blank=True, default="")
+    user_phone = models.CharField(_("telefon"), max_length=32, blank=True, default="")
+    rating = models.PositiveSmallIntegerField(_("baho"), default=5)
+    category = models.CharField(
+        _("kategoriya"),
+        max_length=20,
+        choices=Category.choices,
+        default=Category.FEEDBACK,
+    )
+    message = models.TextField(_("xabar"))
+    is_published = models.BooleanField(
+        _("saytda chiqarilgan"),
+        default=False,
+        db_index=True,
+        help_text=_("Admin Telegram bot orqali tasdiqlasa, saytning bosh sahifasida ko'rinadi."),
+    )
+    class Status(models.TextChoices):
+        NEW = "new", _("Yangi")
+        SEEN = "seen", _("Ko'rildi")
+        IN_PROGRESS = "in_progress", _("Ishlanmoqda")
+        RESOLVED = "resolved", _("Hal qilindi")
+
+    status = models.CharField(
+        _("holat"), max_length=16, choices=Status.choices, default=Status.NEW, db_index=True
+    )
+    consent_public = models.BooleanField(
+        _("saytda ko'rsatishga rozilik"),
+        default=False,
+        help_text=_("Foydalanuvchi fikrini ismi (qisqartirilgan) bilan ommaga ko'rsatishga rozi."),
+    )
+    context = models.JSONField(
+        _("kontekst"), default=dict, blank=True,
+        help_text=_("Sahifa, fan, rol/tarif, qurilma — parol va tokenlarsiz."),
+    )
+    admin_reply = models.TextField(_("admin javobi"), blank=True, default="")
+    replied_at = models.DateTimeField(_("javob vaqti"), null=True, blank=True)
+    replied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="feedback_replies",
+        verbose_name=_("javob bergan admin"),
+    )
+    created_at = models.DateTimeField(_("yaratilgan vaqti"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("foydalanuvchi fikri")
+        verbose_name_plural = _("foydalanuvchilar fikrlari")
+        ordering = ["-created_at"]
+
+    @property
+    def name(self) -> str:
+        if self.user:
+            return self.user.get_full_name() or self.user.username or "Foydalanuvchi"
+        return self.user_name or "Foydalanuvchi"
+
+    @property
+    def feedback_type(self) -> str:
+        return self.category
+
+    @property
+    def short_name(self) -> str:
+        """'Komiljon Roziyev' -> 'Komiljon R.' — the only form shown publicly."""
+        parts = (self.name or "").split()
+        if not parts:
+            return ""
+        first = parts[0].capitalize()
+        return f"{first} {parts[1][0].upper()}." if len(parts) > 1 else first
+
+    def __str__(self) -> str:
+        author = self.user_name or (self.user and getattr(self.user, "username", "")) or "Anonim"
+        status = " [Saytda]" if self.is_published else " [Kutilmoqda]"
+        return f"Feedback #{self.pk} by {author} ({self.rating}/5){status}"
+
+
+# ---------------------------------------------------------------------------
+# Transactional outbox (Telegram Bot 3.0)
+# ---------------------------------------------------------------------------
+class OutboxMessage(models.Model):
+    """A notification written in the same transaction as the event that causes it.
+
+    Rows hold *references* (ids), never rendered text: the card is built at
+    delivery time from the official persisted state, so a rolled-back or
+    later-corrected grade can never be announced.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Navbatda")
+        LEASED = "leased", _("Yuborilmoqda")
+        SENT = "sent", _("Yuborildi")
+        SUPPRESSED = "suppressed", _("Yuborilmadi (sozlama/shart)")
+        DEAD = "dead", _("Urinishlar tugadi")
+
+    class Event(models.TextChoices):
+        HOMEWORK_ASSIGNED = "homework_assigned", _("Yangi vazifa")
+        HOMEWORK_REMINDER = "homework_reminder", _("Muddat eslatmasi")
+        HOMEWORK_RESULT = "homework_result", _("Vazifa natijasi")
+        HOMEWORK_REVIEW = "homework_review", _("Tekshiruv kerak (ustoz)")
+        JOIN_REQUEST_SUBMITTED = "join_request_submitted", _("Guruhga so'rov (ustozga)")
+        JOIN_REQUEST_APPROVED = "join_request_approved", _("Guruhga qabul qilindi")
+        JOIN_REQUEST_REJECTED = "join_request_rejected", _("Guruh so'rovi rad etildi")
+        GROUP_WELCOME = "group_welcome", _("Guruhga xush kelibsiz")
+        ESSAY_APPEAL = "essay_appeal", _("Esse apellatsiyasi (ustozga)")
+        ESSAY_REVIEWED = "essay_reviewed", _("Esse ustoz tomonidan tekshirildi")
+        RESULT_CORRECTED = "result_corrected", _("Natija tuzatildi yoki bekor qilindi")
+        TEACHER_SUMMARY = "teacher_summary", _("Vazifa yakuni (ustozga)")
+        RASH_RESULT = "rash_result", _("RASH sinov natijasi")
+        RASH_REVIEW = "rash_review", _("RASH essesi tekshiruvi")
+        RASH_CERTIFICATE = "rash_certificate", _("RASH sinov sertifikati")
+        RASH_GROUP_SUMMARY = "rash_group_summary", _("RASH sinov yakuni (guruh)")
+
+    dedup_key = models.CharField(_("idempotentlik kaliti"), max_length=200, unique=True)
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="outbox_messages"
+    )
+    event = models.CharField(_("hodisa"), max_length=40, choices=Event.choices, db_index=True)
+    payload = models.JSONField(_("havolalar"), default=dict, blank=True)
+    status = models.CharField(
+        _("holat"), max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True
+    )
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    lease_owner = models.CharField(max_length=64, blank=True, default="")
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=500, blank=True, default="")
+    external_id = models.CharField(max_length=100, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Navbatdagi xabar")
+        verbose_name_plural = _("Xabarlar navbati (outbox)")
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"], name="idx_outbox_due"),
+            models.Index(fields=["recipient", "sent_at"], name="idx_outbox_rate"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.event} → {self.recipient_id} ({self.status})"

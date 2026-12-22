@@ -7,11 +7,10 @@ Usage:
     python manage.py run_bot
     python manage.py run_bot --webhook --domain your-domain.com
 """
+
 from __future__ import annotations
 
 import logging
-import os
-import sys
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -45,10 +44,15 @@ class Command(BaseCommand):
         token = getattr(settings, "TELEGRAM_BOT_TOKEN", "")
 
         if not token:
-            raise CommandError(
-                "TELEGRAM_BOT_TOKEN sozlanmagan!\n"
-                ".env fayliga qo'shing yoki settings.py da o'rnating."
+            self.stdout.write(
+                self.style.WARNING(
+                    "TELEGRAM_BOT_TOKEN sozlanmagan! Bot nofaol holatda kutmoqda (kutish rejimi)..."
+                )
             )
+            import time
+
+            while True:
+                time.sleep(3600)
 
         self.stdout.write(self.style.SUCCESS(f"Bot token topildi: ...{token[-8:]}"))
 
@@ -92,6 +96,8 @@ class Command(BaseCommand):
                 "message",
                 "callback_query",
                 "inline_query",
+                "my_chat_member",
+                "chat_member",
             ],
         )
 
@@ -114,7 +120,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Port: {port}"))
 
         kwargs = dict(
-            listen="0.0.0.0",
+            listen="0.0.0.0",  # nosec B104
             port=port,
             url_path="telegram/webhook/",
             webhook_url=webhook_url,

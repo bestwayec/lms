@@ -1,0 +1,709 @@
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { CheckIcon, CopyIcon, CreditCardIcon, XIcon, ZapIcon } from './icons';
+import { BillingApi, type PaymentReceiptItem } from '../lib/api';
+import { useCardInfo } from '../lib/useCardInfo';
+import CardGate from './CardGate';
+import { useLang } from '../i18n/LangContext';
+
+export interface CardPaymentModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialTariff?: 'STARTER' | 'PRO' | 'PREMIUM';
+  onSuccess?: (receipt: PaymentReceiptItem) => void;
+}
+
+const TARIFF_DETAILS = {
+  STARTER: {
+    id: 'STARTER',
+    name: 'Starter',
+    price: 7000,
+    label: "7 000 so'm",
+    tag: 'Boshlang\'ich',
+    color: 'var(--info-text)',
+  },
+  PRO: {
+    id: 'PRO',
+    name: 'Pro',
+    price: 15000,
+    label: "15 000 so'm",
+    tag: 'Tavsiya etiladi',
+    color: 'var(--warning-text)',
+  },
+  PREMIUM: {
+    id: 'PREMIUM',
+    name: 'Premium',
+    price: 27000,
+    label: "27 000 so'm",
+    tag: 'Cheksiz imkoniyat',
+    color: '#A855F7',
+  },
+} as const;
+
+export default function CardPaymentModal({
+  isOpen,
+  onClose,
+  initialTariff = 'PRO',
+  onSuccess,
+}: CardPaymentModalProps) {
+  const { t } = useLang();
+  const [selectedTariff, setSelectedTariff] = useState<'STARTER' | 'PRO' | 'PREMIUM'>(initialTariff);
+  const card = useCardInfo(isOpen);
+  const cardInfo = {
+    card_number: card.info?.card_number ?? '',
+    card_holder: card.info?.card_holder ?? '',
+    starter_price: Number(card.info?.starter_price ?? 0),
+    pro_price: Number(card.info?.pro_price ?? 0),
+    premium_price: Number(card.info?.premium_price ?? 0),
+  };
+
+  const [copied, setCopied] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submittedReceipt, setSubmittedReceipt] = useState<PaymentReceiptItem | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [previousTariff, setPreviousTariff] = useState(initialTariff);
+  if (previousTariff !== initialTariff) {
+    setPreviousTariff(initialTariff);
+    setSelectedTariff(initialTariff);
+  }
+  const [previousOpen, setPreviousOpen] = useState(isOpen);
+  if (previousOpen !== isOpen) {
+    setPreviousOpen(isOpen);
+    if (isOpen) {
+      setErrorMsg(null);
+      setSubmittedReceipt(null);
+      setSelectedFile(null);
+      setPreviewUrl(null);
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  if (!isOpen) return null;
+
+  const currentPrice =
+    selectedTariff === 'STARTER'
+      ? cardInfo.starter_price
+      : selectedTariff === 'PREMIUM'
+      ? cardInfo.premium_price
+      : cardInfo.pro_price;
+
+  const handleCopyCard = async () => {
+    const rawDigits = (cardInfo.card_number).replace(/\s+/g, '');
+    try {
+      await navigator.clipboard.writeText(rawDigits);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = rawDigits;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleFileChange = (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Faqat rasm fayllari (.jpg, .jpeg, .png) qabul qilinadi.');
+      return;
+    }
+    setErrorMsg(null);
+    setSelectedFile(file);
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFileChange(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!currentPrice || card.status !== 'ready') {
+      setErrorMsg(t('pay_card_error'));
+      return;
+    }
+    if (!selectedFile) {
+      setErrorMsg('Iltimos, to\'lov cheki (kvitansiya) rasmini yuklang.');
+      return;
+    }
+
+    setUploading(true);
+    setErrorMsg(null);
+
+    try {
+      const receipt = await BillingApi.uploadReceipt(selectedTariff, selectedFile, currentPrice);
+      setSubmittedReceipt(receipt);
+      if (onSuccess) {
+        onSuccess(receipt);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Chekni yuborishda xatolik yuz berdi. Qayta urinib ko\'ring.';
+      setErrorMsg(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 99999,
+        background: 'rgba(15, 23, 42, 0.8)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+        overflowY: 'auto',
+      }}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        style={{
+          width: '100%',
+          maxWidth: 540,
+          maxHeight: 'calc(100dvh - 32px)',
+          overflowY: 'auto',
+          background: 'var(--modal-bg, var(--bg-surface))',
+          color: 'var(--text-primary)',
+          borderRadius: 24,
+          boxShadow: 'var(--st-shadow-elevated, var(--card-shadow))',
+          border: '1px solid var(--border-strong)',
+          position: 'relative',
+          padding: '24px 20px',
+          animation: 'fadeInScale 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+        }}
+      >
+        {/* Close Button */}
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            position: 'absolute',
+            top: 14,
+            right: 14,
+            width: 44,
+            height: 44,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-subtle)',
+            color: 'var(--text-secondary)',
+            cursor: 'pointer',
+            padding: 0,
+            borderRadius: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            transition: 'background-color 150ms ease, color 150ms ease',
+          }}
+          aria-label="Yopish"
+        >
+          <XIcon size={20} />
+        </button>
+        {card.status !== 'ready' && <CardGate status={card.status} onRetry={card.reload} />}
+
+        {submittedReceipt ? (
+          /* SUCCESS SCREEN */
+          <div style={{ textAlign: 'center', padding: '16px 8px' }}>
+            <div
+              style={{
+                width: 76,
+                height: 76,
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 12px 28px -6px rgba(16, 185, 129, 0.45)',
+                marginBottom: 18,
+              }}
+            >
+              <CheckIcon size={42} />
+            </div>
+
+            <h3
+              style={{
+                margin: '0 0 10px',
+                fontSize: 22,
+                fontWeight: 900,
+                color: 'var(--ink, #0F172A)',
+              }}
+            >
+              🎉 Chekingiz qabul qilindi!
+            </h3>
+
+            <p
+              style={{
+                margin: '0 auto 20px',
+                fontSize: 15,
+                color: 'var(--muted, #64748B)',
+                lineHeight: 1.6,
+                maxWidth: 460,
+              }}
+            >
+              {t('pay_receipt_pending_note')}
+            </p>
+
+            {/* Status Card */}
+            <div
+              style={{
+                background: 'rgba(245, 158, 11, 0.08)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                borderRadius: 18,
+                padding: '16px 20px',
+                marginBottom: 24,
+                textAlign: 'left',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
+                <span style={{ color: 'var(--muted, #64748B)' }}>Tanlangan tarif:</span>
+                <strong style={{ color: 'var(--warning-text)', fontWeight: 800 }}>{selectedTariff} ({currentPrice.toLocaleString()} so&apos;m)</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
+                <span style={{ color: 'var(--muted, #64748B)' }}>Chek raqami:</span>
+                <strong>#{submittedReceipt.id}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+                <span style={{ color: 'var(--muted, #64748B)' }}>Joriy holat:</span>
+                <span
+                  style={{
+                    background: '#D1FAE5',
+                    color: '#065F46',
+                    fontWeight: 800,
+                    padding: '2px 10px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                >
+                  {t('pay_receipt_pending_status')}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                width: '100%',
+                minHeight: 48,
+                padding: '12px 20px',
+                borderRadius: 14,
+                background: 'var(--brand-primary)',
+                color: 'var(--brand-primary-text)',
+                fontWeight: 800,
+                fontSize: 15,
+                border: 'none',
+                cursor: 'pointer',
+              }}
+            >
+              Tushunarli, rahmat!
+            </button>
+          </div>
+        ) : (
+          /* PAYMENT FORM */
+          <div>
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20, paddingRight: 40 }}>
+              <div
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 14,
+                  background: 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)',
+                  border: '1.5px solid #F59E0B',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--warning-text)',
+                  boxShadow: '0 8px 18px -4px rgba(245, 158, 11, 0.3)',
+                }}
+              >
+                <CreditCardIcon size={26} />
+              </div>
+              <div>
+                <h3 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 900 }}>
+                  Kartaga to&apos;lov va chek yuklash
+                </h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted, #64748B)' }}>
+                  1-klikda nusxalang, to&apos;lang va kvitansiyani yuboring
+                </p>
+              </div>
+            </div>
+
+            {/* Tariff Selector Tabs */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))',
+                gap: 6,
+                marginBottom: 18,
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-subtle)',
+                padding: 5,
+                borderRadius: 14,
+              }}
+            >
+              {(['STARTER', 'PRO', 'PREMIUM'] as const).map((tId) => {
+                const item = TARIFF_DETAILS[tId];
+                const active = selectedTariff === tId;
+                const price =
+                  tId === 'STARTER'
+                    ? cardInfo.starter_price
+                    : tId === 'PREMIUM'
+                    ? cardInfo.premium_price
+                    : cardInfo.pro_price;
+
+                if (!price) return null;
+                return (
+                  <button
+                    key={tId}
+                    type="button"
+                    onClick={() => setSelectedTariff(tId)}
+                    style={{
+                      minHeight: 48,
+                      border: active ? '1.5px solid var(--st-gold-border)' : '1px solid transparent',
+                      background: active ? 'var(--bg-surface)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                      borderRadius: 10,
+                      padding: '8px 6px',
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                      boxShadow: active ? 'var(--shadow-sm)' : 'none',
+                      transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
+                    }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 800 }}>{item.name}</div>
+                    <div style={{ fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: active ? 'var(--brand-gold)' : 'inherit' }}>
+                      {price.toLocaleString()} so&apos;m
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bank Card Display Banner */}
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
+                color: '#FFFFFF',
+                borderRadius: 20,
+                padding: '20px 22px',
+                boxShadow: '0 12px 28px -6px rgba(15, 23, 42, 0.35)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                marginBottom: 18,
+                position: 'relative',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: -20,
+                  right: -20,
+                  width: 100,
+                  height: 100,
+                  borderRadius: '50%',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  filter: 'blur(20px)',
+                }}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    style={{
+                      background: '#1A1F71',
+                      color: '#FFFFFF',
+                      fontWeight: 900,
+                      fontStyle: 'italic',
+                      padding: '2px 8px',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      letterSpacing: '0.08em',
+                      boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
+                    }}
+                  >
+                    VISA
+                  </span>
+                  <span style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700 }}>
+                    Xalqaro Visa / Humo / Uzcard
+                  </span>
+                </div>
+                <span
+                  style={{
+                    background: 'rgba(242, 207, 145, 0.16)',
+                    color: '#F2CF91',
+                    border: '1px solid rgba(242, 207, 145, 0.42)',
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    fontVariantNumeric: 'tabular-nums',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {selectedTariff}: {currentPrice.toLocaleString()} so&apos;m
+                </span>
+              </div>
+
+              {/* Card Number & Copy Button */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  padding: '10px 14px',
+                  borderRadius: 14,
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  marginBottom: 14,
+                }}
+              >
+                <span
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 'clamp(0.95rem, 4.2vw, 1.125rem)',
+                    fontWeight: 700,
+                    letterSpacing: '0.1em',
+                    fontVariantNumeric: 'tabular-nums',
+                    color: '#F8FAFC',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {cardInfo.card_number}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCard()}
+                  style={{
+                    background: copied ? 'var(--brand-primary)' : 'var(--brand-gold-strong)',
+                    color: copied ? 'var(--brand-primary-text)' : '#16251C',
+                    border: 'none',
+                    borderRadius: 10,
+                    padding: '8px 14px',
+                    fontSize: 12,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    transition: 'all 0.15s ease',
+                    flexShrink: 0,
+                  }}
+                >
+                  {copied ? (
+                    <>
+                      <CheckIcon size={14} />
+                      {t('sub_card_copied')}
+                    </>
+                  ) : (
+                    <>
+                      <CopyIcon size={14} />
+                      {t('sub_copy_card')}
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Card Holder & Instructions */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', fontSize: 13 }}>
+                <div>
+                  <div style={{ fontSize: 10, textTransform: 'uppercase', color: '#94A3B8', fontWeight: 700 }}>
+                    {t('sub_card_holder')}
+                  </div>
+                  <div style={{ fontWeight: 800, color: '#F1F5F9', marginTop: 2 }}>
+                    {cardInfo.card_holder}
+                  </div>
+                </div>
+
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 10, textTransform: 'uppercase', color: '#CBD5E1', fontWeight: 700 }}>
+                    To&apos;lov summasi
+                  </div>
+                  <div style={{ fontWeight: 900, color: '#F2CF91', fontSize: 16, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
+                    {currentPrice.toLocaleString()} so&apos;m
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Step Guide Notice */}
+            <div
+              style={{
+                fontSize: 13,
+                color: 'var(--muted, #64748B)',
+                background: 'rgba(245, 158, 11, 0.05)',
+                borderLeft: '3px solid #F59E0B',
+                padding: '10px 14px',
+                borderRadius: '0 12px 12px 0',
+                marginBottom: 18,
+                lineHeight: 1.5,
+              }}
+            >
+              💡 Istalgan bank ilovasi (<strong>Click, Payme, Uzum</strong>) orqali ushbu kartaga pul o&apos;tkazing va to&apos;lov kvitansiyasi (chek) skrinshotini pastga yuklang.
+            </div>
+
+            {/* Receipt Upload Form */}
+            <form onSubmit={handleSubmit}>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                style={{
+                  border: dragOver
+                    ? '2px dashed #F59E0B'
+                    : selectedFile
+                    ? '2px solid #10B981'
+                    : '2px dashed rgba(100, 116, 139, 0.3)',
+                  background: dragOver
+                    ? 'rgba(245, 158, 11, 0.08)'
+                    : selectedFile
+                    ? 'rgba(16, 185, 129, 0.06)'
+                    : 'var(--bg-surface, var(--card))',
+                  borderRadius: 18,
+                  padding: '20px 16px',
+                  textAlign: 'center',
+                  cursor: 'pointer',
+                  marginBottom: 18,
+                  transition: 'all 0.2s ease',
+                }}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files[0]) {
+                      handleFileChange(e.target.files[0]);
+                    }
+                  }}
+                />
+
+                {previewUrl ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+                    <img
+                      src={previewUrl}
+                      alt="To'lov cheki"
+                      style={{
+                        width: 56,
+                        height: 56,
+                        objectFit: 'cover',
+                        borderRadius: 12,
+                        border: '1px solid #10B981',
+                      }}
+                    />
+                    <div style={{ textAlign: 'left' }}>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
+                        {selectedFile?.name}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 700 }}>
+                        ✓ Chek tanlandi ({((selectedFile?.size || 0) / 1024).toFixed(1)} KB)
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--muted, #64748B)', marginTop: 2 }}>
+                        Boshqa rasm tanlash uchun bosing
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <div style={{ fontSize: 32, marginBottom: 6 }}>📸</div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--ink, #0F172A)' }}>
+                      To&apos;lov cheki (skrinshot)ni bu yerga tashlang yoki bosing
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--muted, #64748B)', marginTop: 4 }}>
+                      JPG, PNG, JPEG formatlar qo&apos;llab-quvvatlanadi
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <div
+                  style={{
+                    background: 'var(--danger-bg)',
+                    color: 'var(--danger-text)',
+                    border: '1px solid var(--danger-border)',
+                    borderRadius: 12,
+                    padding: '10px 14px',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    marginBottom: 16,
+                  }}
+                >
+                  ⚠️ {errorMsg}
+                </div>
+              )}
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={uploading || !currentPrice || card.status !== 'ready'}
+                style={{
+                  width: '100%',
+                  minHeight: 48,
+                  padding: '12px 20px',
+                  borderRadius: 14,
+                  background: uploading
+                    ? 'var(--disabled-bg)'
+                    : 'var(--brand-gold-gradient)',
+                  color: uploading ? 'var(--disabled-text)' : '#1D241F',
+                  fontWeight: 800,
+                  fontSize: 15,
+                  fontVariantNumeric: 'tabular-nums',
+                  border: 'none',
+                  cursor: uploading ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: uploading ? 'none' : 'var(--shadow-sm)',
+                  transition: 'filter 150ms ease, opacity 150ms ease',
+                }}
+              >
+                {uploading ? (
+                  <span>Chek yuborilmoqda...</span>
+                ) : (
+                  <>
+                    <ZapIcon size={18} />
+                    Chekni yuborish ({currentPrice.toLocaleString()} so&apos;m)
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

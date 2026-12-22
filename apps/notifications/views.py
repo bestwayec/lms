@@ -1,6 +1,7 @@
 """
 Notifications views — Telegram webhook + Web Push subscription endpoints.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,9 +16,13 @@ from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+)
 from rest_framework.permissions import IsAuthenticated
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +87,10 @@ def telegram_webhook_view(request: HttpRequest) -> HttpResponse:
 
     header = request.META.get("HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN", "")
     if not secrets.compare_digest(header, secret):
-        logger.warning("Webhook rejected: bad secret token (ip=%s)", request.META.get("REMOTE_ADDR", "?"))
+        logger.warning(
+            "Webhook rejected: bad secret token (ip=%s)",
+            request.META.get("REMOTE_ADDR", "?"),
+        )
         return HttpResponse("Unauthorized", status=401)
 
     # Telegram updates are small; reject oversized authenticated payloads
@@ -99,6 +107,13 @@ def telegram_webhook_view(request: HttpRequest) -> HttpResponse:
         from telegram import Update
 
         data = json.loads(request.body)
+        # Telegram re-delivers an update until it gets 200; process each once.
+        update_id = data.get("update_id") if isinstance(data, dict) else None
+        if update_id is not None:
+            from django.core.cache import cache
+
+            if not cache.add(f"tg_update_seen:{int(update_id)}", 1, timeout=24 * 3600):
+                return HttpResponse("OK")
         update = Update.de_json(data, app.bot)
 
         # Process update asynchronously — serialized so concurrent webhook
@@ -116,8 +131,9 @@ def telegram_webhook_view(request: HttpRequest) -> HttpResponse:
 # Web Push Subscription
 # ---------------------------------------------------------------------------
 
+
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def push_subscribe_view(request: HttpRequest) -> HttpResponse:
     """
@@ -170,7 +186,7 @@ def push_subscribe_view(request: HttpRequest) -> HttpResponse:
 
 
 @api_view(["POST"])
-@authentication_classes([JWTAuthentication, SessionAuthentication])
+@authentication_classes([SessionJWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def push_unsubscribe_view(request: HttpRequest) -> HttpResponse:
     """
@@ -192,7 +208,9 @@ def push_unsubscribe_view(request: HttpRequest) -> HttpResponse:
         from apps.notifications.models import PushSubscription
 
         if endpoint:
-            PushSubscription.objects.filter(user=user, endpoint=endpoint).update(is_active=False)
+            PushSubscription.objects.filter(user=user, endpoint=endpoint).update(
+                is_active=False
+            )
         else:
             PushSubscription.objects.filter(user=user).update(is_active=False)
 

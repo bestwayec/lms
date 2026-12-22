@@ -11,18 +11,18 @@ Endpoints:
     POST /arena/api/rooms/join/        — Join a custom room by invite code
     POST /arena/api/queue/             — Join the matchmaking queue (REST shortcut)
 """
+
 from django.contrib.auth.decorators import login_required
 from django.db.models import F, Window
 from django.db.models.functions import RowNumber
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from apps.core.spa import serve_spa_shell
 
 from . import services
-from .models import ArenaPlayer, ArenaProfile, ArenaRoom
+from .models import ArenaProfile, ArenaRoom
 
 
 def _leaderboard_rows(limit: int = 50):
@@ -57,9 +57,12 @@ def _leaderboard_rows(limit: int = 50):
 
 def _my_stats(user) -> dict:
     profile = services.get_or_create_profile(user)
-    rank = ArenaProfile.objects.filter(
-        user__is_bot=False, rating__gt=profile.rating
-    ).count() + 1
+    rank = (
+        ArenaProfile.objects.filter(
+            user__is_bot=False, rating__gt=profile.rating
+        ).count()
+        + 1
+    )
 
     # XP/coins earned through duels (games economy)
     xp = coins = 0
@@ -93,6 +96,7 @@ def _my_stats(user) -> dict:
 # Pages
 # ---------------------------------------------------------------------------
 
+
 def arena_lobby_view(request: HttpRequest) -> HttpResponse:
     """GET /arena/ — SPA shell (React Router owns /arena/)."""
     return serve_spa_shell(request, fallback="/")
@@ -104,67 +108,129 @@ def arena_room_view(request: HttpRequest, room_code: str) -> HttpResponse:
     return serve_spa_shell(request, fallback=f"/arena/{room_code}")
 
 
+import functools
+from django.views.decorators.csrf import csrf_exempt
+from apps.accounts.services.session_tokens import SessionJWTAuthentication
+
+
+def arena_auth_required(view_func):
+    """
+    Authenticate via SimpleJWT Bearer header or fallback to standard Django session.
+    When authenticated via JWT, CSRF checks are exempted.
+    When accessing with session cookie, standard CSRF & login_required are preserved.
+    """
+
+    @functools.wraps(view_func)
+    def _wrapped_view(request: HttpRequest, *args, **kwargs):
+        jwt_auth = SessionJWTAuthentication()
+        header = jwt_auth.get_header(request)
+        if header is not None:
+            try:
+                raw_token = jwt_auth.get_raw_token(header)
+                if raw_token is not None:
+                    validated_token = jwt_auth.get_validated_token(raw_token)
+                    user = jwt_auth.get_user(validated_token)
+                    if user and user.is_active:
+                        request.user = user
+                        return csrf_exempt(view_func)(request, *args, **kwargs)
+            except Exception:
+                return JsonResponse(
+                    {"detail": "Noto'g'ri yoki eskirgan token."}, status=401
+                )
+        return login_required(view_func)(request, *args, **kwargs)
+
+    return _wrapped_view
+
+
 # ---------------------------------------------------------------------------
 # JSON API
 # ---------------------------------------------------------------------------
 
-@login_required
+
+@arena_auth_required
 def arena_api_leaderboard(request: HttpRequest) -> JsonResponse:
     """GET /arena/api/leaderboard/ — top 50 by ELO."""
     return JsonResponse({"leaderboard": _leaderboard_rows(50)})
 
 
-@login_required
+@arena_auth_required
 def arena_api_stats(request: HttpRequest) -> JsonResponse:
     """GET /arena/api/stats/ — my arena stats."""
     return JsonResponse({"stats": _my_stats(request.user)})
 
 
-@login_required
+@arena_auth_required
 def arena_api_invites(request: HttpRequest) -> JsonResponse:
     """GET /arena/api/invites/ — my pending custom-room invite codes."""
-    rooms = (
-        ArenaRoom.objects.filter(
-            player1=request.user,
-            mode=ArenaRoom.Mode.CUSTOM,
-            status=ArenaRoom.Status.WAITING,
-        )
-        .order_by("-created_at")
+    rooms = ArenaRoom.objects.filter(
+        player1=request.user,
+        mode=ArenaRoom.Mode.CUSTOM,
+        status=ArenaRoom.Status.WAITING,
+    ).order_by("-created_at")
+    return JsonResponse(
+        {
+            "invites": [
+                {
+                    "room_code": r.room_code,
+                    "created_at": r.created_at.isoformat(),
+                    "total_questions": r.total_questions,
+                }
+                for r in rooms
+            ],
+        }
     )
-    return JsonResponse({
-        "invites": [
-            {
-                "room_code": r.room_code,
-                "created_at": r.created_at.isoformat(),
-                "total_questions": r.total_questions,
-            }
-            for r in rooms
-        ],
-    })
 
 
-@csrf_exempt
-@login_required
+@arena_auth_required
 @require_POST
 def arena_api_room_create(request: HttpRequest) -> JsonResponse:
     """POST /arena/api/rooms/create/ — create a custom room with invite code."""
+    from apps.subscriptions.services.quota import QuotaService
+    allowed, quota_msg, quota_details = QuotaService.check_arena_quota(request.user)
+    if not allowed:
+        return JsonResponse(
+            {
+                "detail": "LIMIT_EXCEEDED",
+                "error": quota_msg,
+                "message": quota_msg,
+                "upgrade_url": "/pricing",
+                "quota": quota_details,
+            },
+            status=403,
+        )
     room = services.create_custom_room(request.user)
-    return JsonResponse({
-        "room_code": room.room_code,
-        "url": f"/arena/{room.room_code}/",
-        "message": "Xona yaratildi. Invite kodni do'stingizga yuboring.",
-    }, status=201)
+    return JsonResponse(
+        {
+            "room_code": room.room_code,
+            "url": f"/arena/{room.room_code}/",
+            "message": "Xona yaratildi. Invite kodni do'stingizga yuboring.",
+        },
+        status=201,
+    )
 
 
-@csrf_exempt
-@login_required
+@arena_auth_required
 @require_POST
 def arena_api_room_join(request: HttpRequest) -> JsonResponse:
     """POST /arena/api/rooms/join/ — join a custom room by invite code."""
+    from apps.subscriptions.services.quota import QuotaService
+    allowed, quota_msg, quota_details = QuotaService.check_arena_quota(request.user)
+    if not allowed:
+        return JsonResponse(
+            {
+                "detail": "LIMIT_EXCEEDED",
+                "error": quota_msg,
+                "message": quota_msg,
+                "upgrade_url": "/pricing",
+                "quota": quota_details,
+            },
+            status=403,
+        )
     code = request.POST.get("code", "")
     if not code and request.body:
         try:
             import json as _json
+
             body = _json.loads(request.body)
             code = body.get("code", "") if isinstance(body, dict) else ""
         except Exception:
@@ -175,27 +241,45 @@ def arena_api_room_join(request: HttpRequest) -> JsonResponse:
     if room is None:
         return JsonResponse({"error": error or "Xonaga qo'shib bo'lmadi."}, status=400)
 
-    return JsonResponse({
-        "room_code": room.room_code,
-        "url": f"/arena/{room.room_code}/",
-        "message": "Xonaga qo'shildingiz! Duel boshlanmoqda.",
-    })
+    return JsonResponse(
+        {
+            "room_code": room.room_code,
+            "url": f"/arena/{room.room_code}/",
+            "message": "Xonaga qo'shildingiz! Duel boshlanmoqda.",
+        }
+    )
 
 
-@csrf_exempt
-@login_required
+@arena_auth_required
 @require_POST
 def arena_api_queue(request: HttpRequest) -> JsonResponse:
     """POST /arena/api/queue/ — join matchmaking queue (REST convenience)."""
+    from apps.subscriptions.services.quota import QuotaService
+    allowed, quota_msg, quota_details = QuotaService.check_arena_quota(request.user)
+    if not allowed:
+        return JsonResponse(
+            {
+                "detail": "LIMIT_EXCEEDED",
+                "error": quota_msg,
+                "message": quota_msg,
+                "upgrade_url": "/pricing",
+                "quota": quota_details,
+            },
+            status=403,
+        )
     entry, room = services.join_matchmaking_queue(request.user)
     if room is not None:
-        return JsonResponse({
-            "matched": True,
-            "room_code": room.room_code,
-            "url": f"/arena/{room.room_code}/",
-        })
-    return JsonResponse({
-        "matched": False,
-        "position": services.queue_position(request.user),
-        "bot_fallback_seconds": int(services._bot_fallback_seconds()),
-    })
+        return JsonResponse(
+            {
+                "matched": True,
+                "room_code": room.room_code,
+                "url": f"/arena/{room.room_code}/",
+            }
+        )
+    return JsonResponse(
+        {
+            "matched": False,
+            "position": services.queue_position(request.user),
+            "bot_fallback_seconds": int(services._bot_fallback_seconds()),
+        }
+    )

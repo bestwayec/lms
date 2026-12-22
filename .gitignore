@@ -16,6 +16,7 @@ env/
 # Django
 db.sqlite3
 db.sqlite3-journal
+e2e.sqlite3
 db.sqlite3.backup
 .backups/
 staticfiles/
@@ -23,7 +24,11 @@ media/
 
 # Environment variables
 .env
+.env.*
 .env.local
+credentials.json
+credentials*.json
+service-account*.json
 .env.production
 .env.prod
 .env.prod.*
@@ -79,3 +84,17 @@ id_rsa*
 
 # Host fail2ban log tail (mounted from nginx). Directory stays tracked.
 deploy/logs/*.log
+
+# Raw design assets
+thumbanial/
+
+# Local tooling state
+.claude/
+
+# Local QA credentials (written by seed_qa_accounts)
+.qa_accounts.local.json
+frontend/public/__qa/
+
+# Browser regression artifacts
+frontend/test-results/
+frontend/playwright-report/

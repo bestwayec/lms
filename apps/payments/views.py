@@ -1,6 +1,7 @@
 """
 Payments views — subscription management, payment processing.
 """
+
 from __future__ import annotations
 
 import logging
@@ -9,10 +10,9 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .models import SubscriptionPlan, UserSubscription
+from .models import SubscriptionPlan
 from apps.core.spa import serve_spa_shell
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,9 @@ def subscribe_view(request: HttpRequest, plan_id: int) -> HttpResponse:
 @login_required
 def payment_success_view(request: HttpRequest) -> HttpResponse:
     """To'lov cheki yuborilgandan keyin (manual flow) — holat sahifasi."""
-    messages.success(request, "Chek qabul qilindi! Admin tekshirgandan so'ng obuna faollashtiriladi.")
+    messages.success(
+        request, "Chek qabul qilindi! Admin tekshirgandan so'ng obuna faollashtiriladi."
+    )
     return redirect("payments:my-subscription")
 
 
@@ -59,11 +61,13 @@ def cancel_subscription_view(request: HttpRequest) -> HttpResponse:
         messages.error(request, "Faol obuna topilmadi.")
         return redirect("payments:my-subscription")
 
-    user_sub.status = UserSubscription.Status.CANCELLED
-    user_sub.cancelled_at = timezone.now()
-    user_sub.save(update_fields=["status", "cancelled_at", "updated_at"])
+    from apps.payments.subscriptions import cancel_subscription
 
-    messages.success(request, "Obuna bekor qilindi. Muddati tugaguncha foydalanishingiz mumkin.")
+    cancel_subscription(user_sub, actor=request.user)
+
+    messages.success(
+        request, "Obuna bekor qilindi. Muddati tugaguncha foydalanishingiz mumkin."
+    )
     return redirect("payments:my-subscription")
 
 
@@ -73,20 +77,26 @@ def subscription_api_view(request: HttpRequest) -> JsonResponse:
     user_sub = getattr(request.user, "subscription", None)
 
     if not user_sub or not user_sub.is_active:
-        return JsonResponse({
-            "has_subscription": False,
-            "plan": "free",
-            "features": _get_free_features(),
-        })
+        return JsonResponse(
+            {
+                "has_subscription": False,
+                "plan": "free",
+                "features": _get_free_features(),
+            }
+        )
 
-    return JsonResponse({
-        "has_subscription": True,
-        "plan": user_sub.plan.plan_type,
-        "plan_name": user_sub.plan.name,
-        "expires_at": user_sub.expires_at.isoformat() if user_sub.expires_at else None,
-        "days_remaining": user_sub.days_remaining,
-        "features": _get_plan_features(user_sub.plan),
-    })
+    return JsonResponse(
+        {
+            "has_subscription": True,
+            "plan": user_sub.plan.plan_type,
+            "plan_name": user_sub.plan.name,
+            "expires_at": user_sub.expires_at.isoformat()
+            if user_sub.expires_at
+            else None,
+            "days_remaining": user_sub.days_remaining,
+            "features": _get_plan_features(user_sub.plan),
+        }
+    )
 
 
 def _get_free_features() -> dict:

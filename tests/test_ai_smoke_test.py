@@ -5,6 +5,7 @@ Live rejim client mock orqali sinovdan o'tkaziladi: birinchi model OK,
 birinchi model fail → keyingi modelga o'tish, butun zanjir fail → CommandError,
 mock mode yoqilgan bo'lsa --live rad etilishi.
 """
+
 from __future__ import annotations
 
 from io import StringIO
@@ -34,6 +35,7 @@ def _ok_response(content: str = "PONG") -> MagicMock:
     OPENROUTER_API_KEY=OR_KEY,
     ESSAY_AI_MOCK_MODE=False,
     ESSAY_AI_MODEL="",
+    OPENROUTER_AI_MODEL=CHAIN[0],
     OPENROUTER_FALLBACK_MODELS=CHAIN[1:],
 )
 class AiSmokeTestDryRunTests(SimpleTestCase):
@@ -59,6 +61,7 @@ class AiSmokeTestDryRunTests(SimpleTestCase):
     OPENROUTER_API_KEY=OR_KEY,
     ESSAY_AI_MOCK_MODE=False,
     ESSAY_AI_MODEL="",
+    OPENROUTER_AI_MODEL=CHAIN[0],
     OPENROUTER_FALLBACK_MODELS=CHAIN[1:],
 )
 class AiSmokeTestLiveTests(SimpleTestCase):
@@ -84,7 +87,10 @@ class AiSmokeTestLiveTests(SimpleTestCase):
 
     def test_first_model_fail_falls_to_next(self):
         out = self._run(
-            [Exception("Error code: 400 - bad-model:free is not a valid model ID"), _ok_response()]
+            [
+                Exception("Error code: 400 - bad-model:free is not a valid model ID"),
+                _ok_response(),
+            ]
         )
         text = out.getvalue()
         self.assertIn("FAIL", text)
@@ -131,6 +137,7 @@ class AiSmokeTestNoKeyTests(SimpleTestCase):
     OPENROUTER_API_KEY=OR_KEY,
     ESSAY_AI_MOCK_MODE=False,
     ESSAY_AI_MODEL="",
+    OPENROUTER_AI_MODEL=CHAIN[0],
     OPENROUTER_FALLBACK_MODELS=CHAIN[1:],
 )
 @patch(
@@ -154,7 +161,9 @@ class AiSmokeTestValidateModelsTests(SimpleTestCase):
     def test_validation_passes_when_all_known(self, _mock_fetch):
         out = StringIO()
         call_command(
-            "ai_smoke_test", validate_models=True, stdout=out,
+            "ai_smoke_test",
+            validate_models=True,
+            stdout=out,
             model=CHAIN[0],  # faqat katalogda bor modelni tekshiramiz
         )
         text = out.getvalue()

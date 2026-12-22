@@ -5,20 +5,22 @@ All views use DRF's generic views and mixins for clean, reusable code.
 JWT endpoints (login, refresh, logout) are provided by SimpleJWT views
 with our custom serializer for extra token claims.
 """
+
 from typing import Any
 
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, status
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.tokens import RefreshToken
+from apps.accounts.services.session_tokens import SessionRefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from .permissions import IsOwnerOrReadOnly
 from .serializers import (
     ConnectTelegramSerializer,
+    OnboardingPlanSerializer,
     CustomTokenObtainPairSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
@@ -56,11 +58,17 @@ class RegisterView(generics.CreateAPIView):
         responses={
             201: {
                 "description": "Muvaffaqiyatli ro'yxatdan o'tildi",
-                "examples": [{
-                    "user": {"id": 1, "email": "user@example.com", "role": "student"},
-                    "tokens": {"access": "eyJ...", "refresh": "eyJ..."},
-                    "message": "Muvaffaqiyatli ro'yxatdan o'tdingiz!",
-                }],
+                "examples": [
+                    {
+                        "user": {
+                            "id": 1,
+                            "email": "user@example.com",
+                            "role": "student",
+                        },
+                        "tokens": {"access": "eyJ...", "refresh": "eyJ..."},
+                        "message": "Muvaffaqiyatli ro'yxatdan o'tdingiz!",
+                    }
+                ],
             },
             400: {"description": "Validation xatoligi"},
         },
@@ -72,7 +80,7 @@ class RegisterView(generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        refresh = RefreshToken.for_user(user)
+        refresh = SessionRefreshToken.for_user(user)
 
         return Response(
             {
@@ -109,10 +117,17 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         responses={
             200: {
                 "description": "Muvaffaqiyatli kirildi",
-                "examples": [{
-                    "tokens": {"access": "eyJ...", "refresh": "eyJ..."},
-                    "user": {"id": 1, "email": "user@example.com", "role": "student", "full_name": "Jasur Karimov"},
-                }],
+                "examples": [
+                    {
+                        "tokens": {"access": "eyJ...", "refresh": "eyJ..."},
+                        "user": {
+                            "id": 1,
+                            "email": "user@example.com",
+                            "role": "student",
+                            "full_name": "Jasur Karimov",
+                        },
+                    }
+                ],
             },
             401: {"description": "Noto'g'ri email yoki parol"},
         },
@@ -144,6 +159,14 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                     "is_staff": user.is_staff,
                     "is_superuser": user.is_superuser,
                     "is_platform_admin": is_platform_admin(user),
+                    "plan": UserProfileSerializer(user).get_plan(user),
+                    "tariff": UserProfileSerializer(user).get_tariff(user),
+                    "is_paid": UserProfileSerializer(user).get_is_paid(user),
+                    "is_premium": UserProfileSerializer(user).get_is_premium(user),
+                    "has_pro_access": UserProfileSerializer(user).get_has_pro_access(user),
+                    "subscription_expires_at": UserProfileSerializer(user).get_subscription_expires_at(user),
+                    "days_until_expiration": UserProfileSerializer(user).get_days_until_expiration(user),
+                    "is_expiring_soon": UserProfileSerializer(user).get_is_expiring_soon(user),
                 },
             },
             status=status.HTTP_200_OK,
@@ -209,7 +232,7 @@ class LogoutView(APIView):
             )
 
         try:
-            token = RefreshToken(refresh_token)
+            token = SessionRefreshToken(refresh_token)
             token.blacklist()
         except Exception:
             return Response(
@@ -283,6 +306,7 @@ class TelegramConnectView(APIView):
         serializer.is_valid(raise_exception=True)
         from django.conf import settings
         from .services.telegram_link import create_link_challenge
+
         token = create_link_challenge(request.user)
         bot_name = getattr(settings, "TELEGRAM_BOT_NAME", "uz_essaygrader_bot")
 
@@ -302,8 +326,22 @@ class TelegramConnectStatusView(APIView):
 
     def get(self, request: Request, token: str) -> Response:
         from .services.telegram_link import link_challenge_status
+
         state = link_challenge_status(request.user, token)
         return Response({"status": state})
+
+
+class DirectTelegramLinkView(APIView):
+    """Reject unverified raw IDs; callers must use the bot link challenge."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        return Response(
+            {"error": "Telegram hisobini bog'lash uchun botdagi tasdiqlash havolasidan foydalaning.",
+             "challenge_endpoint": "/api/auth/telegram/connect/"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -374,16 +412,41 @@ class SessionStatusView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        from django.middleware.csrf import get_token
+
+        get_token(request)
         user = request.user
         authed = bool(user and user.is_authenticated)
+        tokens = None
+        user_data = None
+        if authed:
+            from apps.accounts.access import is_platform_admin
+
+            refresh = SessionRefreshToken.for_user(user)
+            tokens = {
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+            }
+            user_data = {
+                "id": user.pk,
+                "email": user.email,
+                "role": user.role,
+                "full_name": user.get_full_name(),
+                "is_active": user.is_active,
+                "language": getattr(user, "language", "uz"),
+                "is_staff": user.is_staff,
+                "is_superuser": user.is_superuser,
+                "is_platform_admin": is_platform_admin(user),
+                # Same canonical tier as /me and the login payload; without it a
+                # cookie-restored SPA showed FREE next to an active subscription.
+                "plan": UserProfileSerializer(user).get_plan(user),
+            }
+
         return Response(
             {
                 "authenticated": authed,
-                "user": (
-                    {"id": user.pk, "email": user.email, "role": user.role}
-                    if authed
-                    else None
-                ),
+                "user": user_data,
+                "tokens": tokens,
             },
             status=status.HTTP_200_OK,
         )
@@ -461,7 +524,11 @@ class PasswordResetRequestView(APIView):
                 }
                 if not settings.DEBUG:
                     site = urlsplit(settings.SITE_URL)
-                    if site.scheme != "https" or not site.netloc or site.path not in ("", "/"):
+                    if (
+                        site.scheme != "https"
+                        or not site.netloc
+                        or site.path not in ("", "/")
+                    ):
                         raise ImproperlyConfigured(
                             "SITE_URL must be an HTTPS origin for password reset."
                         )
@@ -543,3 +610,348 @@ class PasswordResetConfirmAPIView(APIView):
             {"ok": True, "message": "Parol muvaffaqiyatli yangilandi."},
             status=status.HTTP_200_OK,
         )
+
+
+# ---------------------------------------------------------------------------
+# Telegram Official Login Widget / 1-Click OAuth
+# ---------------------------------------------------------------------------
+class TelegramWidgetAuthView(APIView):
+    """
+    POST /api/auth/telegram/widget/
+    Official Telegram Login Widget (1-Click Auth).
+
+    Payload:
+    {
+        "id": 12345678,
+        "first_name": "...",
+        "last_name": "...",
+        "username": "...",
+        "photo_url": "...",
+        "auth_date": 1718000000,
+        "hash": "..."
+    }
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+    throttle_scope = "login"
+
+    def post(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        import hashlib
+        import hmac
+        import time
+        from django.conf import settings
+        from django.contrib.auth import login
+        from apps.accounts.access import is_platform_admin
+        from apps.accounts.services.telegram_identity import (
+            TelegramIdentityUnverified,
+            get_or_create_telegram_user,
+        )
+
+        data = request.data
+        if not isinstance(data, dict):
+            return Response(
+                {"error": "Noto'g'ri so'rov formati."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        bot_token = getattr(settings, "TELEGRAM_BOT_TOKEN", "")
+        if not bot_token:
+            return Response(
+                {"error": "Telegram bot tokeni sozlanmagan."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        received_hash = data.get("hash")
+        if not received_hash or not isinstance(received_hash, str):
+            return Response(
+                {"error": "Hash parametri topilmadi."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            auth_date = int(data.get("auth_date", 0))
+            if abs(time.time() - auth_date) > 86400:
+                return Response(
+                    {"error": "Avtorizatsiya muddati tugagan (24 soat)."},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+        except (ValueError, TypeError):
+            return Response(
+                {"error": "Noto'g'ri auth_date parametri."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        check_items = []
+        for k in sorted(data.keys()):
+            if k != "hash" and data[k] is not None:
+                check_items.append(f"{k}={data[k]}")
+        data_check_string = "\n".join(check_items)
+
+        secret_key = hashlib.sha256(bot_token.encode("utf-8")).digest()
+        computed_hash = hmac.new(
+            secret_key, data_check_string.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(computed_hash, received_hash):
+            return Response(
+                {"error": "Telegram ma'lumotlari tasdiqlanmadi."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        try:
+            tg_id = int(data.get("id"))
+        except (ValueError, TypeError):
+            return Response(
+                {"error": "Noto'g'ri Telegram ID."}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        first_name = str(data.get("first_name", "") or "")
+        last_name = str(data.get("last_name", "") or "")
+        username = str(data.get("username", "") or "")
+        photo_url = str(data.get("photo_url", "") or "")
+
+        try:
+            user, is_new_user = get_or_create_telegram_user(
+                {
+                    "id": tg_id,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "username": username,
+                }
+            )
+        except TelegramIdentityUnverified as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not user.is_active:
+            return Response(
+                {"error": "Hisob faol emas."}, status=status.HTTP_403_FORBIDDEN
+            )
+
+        if (
+            photo_url
+            and hasattr(user, "profile")
+            and not getattr(user.profile, "picture_url", "")
+        ):
+            user.profile.picture_url = photo_url
+            user.profile.save(update_fields=["picture_url"])
+
+        from django.middleware.csrf import get_token
+
+        login(request, user)
+        request.session.set_expiry(60 * 60 * 24 * 30)
+        get_token(request)
+
+        refresh = SessionRefreshToken.for_user(user)
+
+        is_admin = is_platform_admin(user)
+        return Response(
+            {
+                "status": "ok",
+                "redirect": "/panel" if is_admin else "/dashboard",
+                "user": {
+                    "id": user.pk,
+                    "email": user.email,
+                    "role": getattr(user, "role", "student"),
+                    "full_name": user.get_full_name(),
+                    "is_active": user.is_active,
+                    "language": getattr(user, "language", "uz"),
+                    "is_staff": user.is_staff,
+                    "is_superuser": user.is_superuser,
+                    "is_platform_admin": is_admin,
+                    "avatar": photo_url or getattr(user.profile, "picture_url", ""),
+                },
+                "tokens": {
+                    "access": str(refresh.access_token),
+                    "refresh": str(refresh),
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def complete_onboarding_view(request: Request) -> Response:
+    """
+    POST /api/auth/onboarding/ and POST /api/v1/users/onboarding/
+    6-bosqichli Duolingo uslubidagi onboarding javoblarini saqlaydi va
+    shaxsiy o'quv rejasini (daily_plan_summary) shakllantiradi.
+    """
+    from .models import Profile
+
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    data = request.data or {}
+    validator = OnboardingPlanSerializer(data=data)
+    validator.is_valid(raise_exception=True)
+
+    referral_source = str(
+        data.get("referral_source") or data.get("heard_from") or profile.referral_source or ""
+    ).strip()[:100]
+    main_goal = str(
+        data.get("main_goal") or data.get("goal") or profile.main_goal or ""
+    ).strip()[:150]
+    raw_target_exam = str(
+        data.get("target_exam") or data.get("exam_target") or profile.target_exam or profile.exam_target or ""
+    ).strip()
+    sub_subject = str(
+        data.get("sub_subject") or profile.sub_subject or ""
+    ).strip()[:100]
+    level = str(
+        data.get("level") or profile.level or "beginner"
+    ).strip()[:50]
+
+    try:
+        daily_goal_minutes = int(data.get("daily_goal_minutes") or profile.daily_goal_minutes or 15)
+        if daily_goal_minutes <= 0:
+            daily_goal_minutes = 15
+    except (TypeError, ValueError):
+        daily_goal_minutes = 15
+
+    raw_slot = str(data.get("reminder_slot") or profile.reminder_slot or "evening").strip().lower()
+    if "morning" in raw_slot or "09:00" in raw_slot or "ertalab" in raw_slot:
+        reminder_slot = "morning"
+    elif "afternoon" in raw_slot or "14:00" in raw_slot or "tushlik" in raw_slot:
+        reminder_slot = "afternoon"
+    elif "evening" in raw_slot or "19:00" in raw_slot or "kechqurun" in raw_slot:
+        reminder_slot = "evening"
+    else:
+        reminder_slot = raw_slot[:32] or "evening"
+
+    # Normalize exam_target & auto-derive active_subject
+    norm_exam = raw_target_exam.lower()
+    if norm_exam in ("ona_tili", "milliy_sertifikat", "national_cert", "bmb"):
+        mapped_exam_target = "milliy_sertifikat"
+        derived_subject = "uzbek"
+        track_label = "Ona tili va Adabiyot (Milliy Sertifikat)"
+    elif "attestat" in norm_exam:
+        mapped_exam_target = "attestatsiya"
+        derived_subject = "uzbek"
+        track_label = "Pedagoglar Attestatsiyasi"
+    elif norm_exam in ("cefr", "multilevel", "cefr_multilevel"):
+        mapped_exam_target = "cefr"
+        derived_subject = "english"
+        track_label = "Ingliz tili (CEFR / Multilevel)"
+    elif "ielts" in norm_exam:
+        mapped_exam_target = "ielts"
+        derived_subject = "english"
+        track_label = "IELTS Academic / General"
+    elif "bmba" in norm_exam or "dtm" in norm_exam:
+        mapped_exam_target = "bmba"
+        derived_subject = "uzbek"
+        track_label = "BMBA (DTM)"
+    elif "biolog" in norm_exam:
+        mapped_exam_target = "milliy_sertifikat"
+        derived_subject = "biology"
+        track_label = "Biologiya (Milliy Sertifikat)"
+    elif "kimyo" in norm_exam or "chem" in norm_exam:
+        mapped_exam_target = "milliy_sertifikat"
+        derived_subject = "chemistry"
+        track_label = "Kimyo (Milliy Sertifikat)"
+    elif "huquq" in norm_exam or "law" in norm_exam:
+        mapped_exam_target = "milliy_sertifikat"
+        derived_subject = "law"
+        track_label = "Huquqshunoslik (Milliy Sertifikat)"
+    else:
+        mapped_exam_target = "general"
+        derived_subject = "uzbek"
+        track_label = raw_target_exam or "Umumiy tayyorgarlik"
+
+    explicit_subject = str(data.get("active_subject") or "").strip().lower()
+    if explicit_subject in ("uzbek", "english", "biology", "chemistry", "law"):
+        active_subject = explicit_subject
+    elif raw_target_exam:
+        active_subject = derived_subject
+    else:
+        active_subject = profile.active_subject or "uzbek"
+
+    # Legacy optional fields
+    if "target_timeline_months" in data:
+        try:
+            profile.target_timeline_months = max(1, int(data["target_timeline_months"]))
+        except (TypeError, ValueError):
+            pass
+    if "target_grade" in data:
+        profile.target_grade = str(data.get("target_grade") or "")[:32]
+
+    goal_questions = 30
+    if "goal_questions" in data or "daily_goal_questions" in data:
+        try:
+            goal_questions = int(data.get("goal_questions") or data.get("daily_goal_questions") or 30)
+        except (TypeError, ValueError):
+            goal_questions = 30
+    elif daily_goal_minutes > 0:
+        goal_questions = daily_goal_minutes
+
+    level_labels = {
+        "zero": "Noldan boshlovchi",
+        "beginner": "Boshlang'ich bilimga ega",
+        "intermediate": "O'rta daraja (mock yechib yurgan)",
+    }
+    slot_labels = {
+        "morning": "Ertalab (09:00)",
+        "afternoon": "Tushlikdan so'ng (14:00)",
+        "evening": "Kechqurun (19:00)",
+    }
+    level_display = level_labels.get(level.lower(), level)
+    slot_display = slot_labels.get(reminder_slot, reminder_slot)
+
+    sub_part = f" + {sub_subject}" if sub_subject else ""
+    goal_part = f" Maqsad: {main_goal}." if main_goal else ""
+    summary_text = (
+        f"Yo'nalish: {track_label}{sub_part} | Daraja: {level_display} | "
+        f"Kunlik reja: {goal_questions} ta savol / {daily_goal_minutes} daqiqa ({slot_display}).{goal_part}"
+    )[:500]
+
+    if "goal_questions" in data or "daily_goal_questions" in data:
+        daily_goal_minutes = goal_questions
+
+    daily_plan_summary = summary_text
+
+    profile.referral_source = referral_source
+    profile.main_goal = main_goal
+    profile.target_exam = raw_target_exam[:100] or mapped_exam_target
+    profile.exam_target = mapped_exam_target
+    profile.active_subject = active_subject
+    profile.sub_subject = sub_subject
+    profile.level = level
+    profile.daily_goal_minutes = daily_goal_minutes
+    profile.reminder_slot = reminder_slot
+    profile.daily_plan_summary = daily_plan_summary
+    if data.get("english_track") in profile.EnglishTrack.values:
+        profile.english_track = data["english_track"]
+    elif mapped_exam_target == "multilevel":
+        profile.english_track = profile.EnglishTrack.CEFR_MULTILEVEL
+    elif mapped_exam_target == "ielts":
+        profile.english_track = profile.EnglishTrack.IELTS_ACADEMIC
+    if "target_band" in data and data.get("target_band") not in (None, ""):
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            band = Decimal(str(data["target_band"]))
+            if Decimal("1.0") <= band <= Decimal("9.0"):
+                profile.target_band = band
+        except (InvalidOperation, ValueError):
+            pass
+    if data.get("target_cefr_level"):
+        cefr_lvl = str(data["target_cefr_level"]).strip().upper()
+        if cefr_lvl in ("A1", "A2", "B1", "B2", "C1", "C2"):
+            profile.target_cefr_level = cefr_lvl
+    profile.onboarding_completed = True
+    profile.save()
+    # Authentication/permissions may have cached the previous reverse relation.
+    # Serialize the instance just saved rather than returning stale profile fields.
+    request.user.profile = profile
+
+    return Response(
+        {
+            "message": "Shaxsiy o'quv rejangiz tayyor!",
+            "daily_plan_summary": profile.daily_plan_summary,
+            "onboarding_completed": True,
+            "user": UserProfileSerializer(request.user, context={"request": request}).data,
+        },
+        status=status.HTTP_200_OK,
+    )
+

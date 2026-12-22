@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
+import LimitExceededModal from '../components/LimitExceededModal';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { Tests as TestsApi } from '../lib/api';
+import { Tests as TestsApi, canTeach, type ApiError } from '../lib/api';
+import { paywallSubject, type CefrScaleRule } from '../lib/paywall';
 import { Results as ResultsApi } from '../lib/api';
 import { num } from '../lib/testing';
 import { CheckIcon, ClockIcon, HashIcon, StarIcon } from '../components/icons';
+import SEO from '../components/SEO';
 
 interface Detail {
   id: number;
@@ -21,17 +25,45 @@ interface Detail {
   shuffle_questions?: boolean;
   shuffle_choices?: boolean;
   show_results_immediately?: boolean;
+  subject?: string;
+  exam_type?: string;
+  /** Section → part → group layout (CD exam engine), e.g. Teacher Studio tests. */
+  has_cd_structure?: boolean;
+  access_type?: 'PUBLIC' | 'PRO_ONLY' | 'STUDENTS_ONLY';
+  audience_mode?: 'GROUP_ONLY' | 'GROUP_AND_SUBSCRIBERS' | 'SUBSCRIBERS_ONLY' | 'PUBLIC_FREE';
+  has_pin?: boolean;
+  requires_pin?: boolean;
+  strict_anti_cheat?: boolean;
+  is_strict_mode?: boolean;
+  auto_archive_on_completion?: boolean;
+  cefr_scale?: CefrScaleRule | null;
+  free_trial?: { section_code: string; section_name: string; part: string; questions: number; used: boolean } | null;
   questions?: { id: number; text: string; points: number }[];
 }
 
 export default function TestDetail() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { t } = useLang();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [myAttempts, setMyAttempts] = useState<number | null>(null);
+  const [limitModalOpen, setLimitModalOpen] = useState(false);
+  const [limitModalMsg, setLimitModalMsg] = useState<string | undefined>();
   const [err, setErr] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [modeModalOpen, setModeModalOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!modeModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModeModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modeModalOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,20 +93,53 @@ export default function TestDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const start = async () => {
+  const startWithMode = async (mode: 'strict' | 'practice', trial = false) => {
+    if ((detail?.has_pin || detail?.requires_pin) && !pin.trim()) {
+      setPinError(t('td_pin_enter'));
+      return;
+    }
     setStarting(true);
     setErr(null);
+    setPinError(null);
     try {
-      const res = await TestsApi.start(id);
+      const res = await TestsApi.start(id, mode, pin.trim(), trial);
       const attemptId =
         'id' in res && typeof res.id === 'number'
           ? res.id
-          : (res as { attempt_id: number }).attempt_id;
-      navigate(`/take/${attemptId}`);
+          : (res as { attempt_id: number })?.attempt_id;
+      
+      if (!attemptId) {
+        throw new Error(t('td_attempt_create_err'));
+      }
+      setModeModalOpen(false);
+      setLimitModalOpen(false);
+
+      const isEnglish = detail?.has_cd_structure || detail?.subject === 'english' ||
+        detail?.exam_type?.includes('ielts') ||
+        detail?.exam_type?.includes('cefr');
+
+      if (isEnglish) {
+        navigate(`/english-exam/${attemptId}`);
+      } else {
+        navigate(`/take/${attemptId}`);
+      }
     } catch (e) {
-      // Backend StartAttemptService 400 cases: active attempt in progress
-      // (resume it) or max_attempts exhausted. Surface the message verbatim.
-      setErr(e instanceof Error ? e.message : t('err_retry_js'));
+      const msg = e instanceof Error ? e.message : t('err_retry_js');
+      const code = (e as ApiError)?.code;
+      if (code === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
+        setModeModalOpen(false);
+        setErr(msg || t('td_group_only_err'));
+      } else if (code === 'LIMIT_EXCEEDED' || (code === 'ACCESS_DENIED' && msg.includes('PRO')) || code === 'DENIED_SUBSCRIPTION_REQUIRED') {
+        setModeModalOpen(false);
+        setLimitModalMsg(t(code === 'LIMIT_EXCEEDED' ? 'paywall_reason_test_limit' : 'paywall_reason_pro_only'));
+        setLimitModalOpen(true);
+      } else if (msg.includes('PIN_REQUIRED') || msg.includes('PIN') || msg.includes('PIN kodni kiritishingiz shart')) {
+        setModeModalOpen(true);
+        setPinError(msg.includes('noto') ? t('td_pin_invalid') : t('td_pin_required'));
+      } else {
+        setModeModalOpen(false);
+        setErr(msg);
+      }
       setStarting(false);
     }
   };
@@ -82,11 +147,22 @@ export default function TestDetail() {
   if (!detail && !err) return <p className="muted">{t('loading')}</p>;
 
   const maxAttempts = detail ? num(detail.max_attempts, 1) : 1;
+  // Teachers/admins are exempt from max_attempts on the backend
+  // (StartAttemptService), so never block them here.
+  const unlimitedForStaff = canTeach(user);
   const attemptsLeft =
-    myAttempts === null || maxAttempts === 0 ? null : Math.max(0, maxAttempts - myAttempts);
+    unlimitedForStaff || myAttempts === null || maxAttempts === 0
+      ? null
+      : Math.max(0, maxAttempts - myAttempts);
 
   return (
     <div>
+      <SEO
+        title={detail ? `${detail.title} — Online Test | GRANDEC` : `Test #${id} | GRANDEC`}
+        description={detail?.description || `GRANDEC platformasida ${detail?.title || 'test'} bo'yicha online imtihon topshiring.`}
+        canonical={`/tests/${id}`}
+        type="article"
+      />
       <p className="muted small">
         <Link to="/tests">← {t('tests')}</Link>
       </p>
@@ -101,7 +177,10 @@ export default function TestDetail() {
               <HashIcon size={12} className="ico" /> {detail.total_questions} {t('questions_suffix')}
             </span>
             <span className="badge">
-              <StarIcon size={12} className="ico" /> {detail.total_points} {t('points')}
+              <StarIcon size={12} className="ico" />{' '}
+              {detail.cefr_scale
+                ? t('cefr_scale_badge').replace('{max}', String(detail.cefr_scale.scale_max))
+                : `${detail.total_points} ${t('points')}`}
             </span>
             {detail.has_time_limit && (
               <span className="badge amber">
@@ -109,12 +188,49 @@ export default function TestDetail() {
               </span>
             )}
             <span className="badge green">
-              <CheckIcon size={12} className="ico" /> {t('pass_suffix')}: {detail.pass_percentage}%
+              <CheckIcon size={12} className="ico" />{' '}
+              {detail.cefr_scale
+                ? t('cefr_pass_rule')
+                    .replace('{level}', detail.cefr_scale.level)
+                    .replace('{min}', String(detail.cefr_scale.min))
+                    .replace('{max}', String(detail.cefr_scale.scale_max))
+                : `${t('pass_suffix')}: ${detail.pass_percentage}%`}
             </span>
+            {(detail.audience_mode === 'GROUP_ONLY' || detail.access_type === 'STUDENTS_ONLY') && (
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_group_only')}
+              </span>
+            )}
+            {detail.audience_mode === 'GROUP_AND_SUBSCRIBERS' && (
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_group_pro')}
+              </span>
+            )}
+            {(detail.audience_mode === 'SUBSCRIBERS_ONLY' || detail.access_type === 'PRO_ONLY') && (
+              <span className="badge" style={{ background: 'var(--brand-gold-bg)', color: 'var(--brand-gold)', fontWeight: 700 }}>
+                {t('td_badge_pro_only')}
+              </span>
+            )}
+            {detail.audience_mode === 'PUBLIC_FREE' && (
+              <span className="badge green" style={{ fontWeight: 700 }}>
+                {t('td_badge_public_free')}
+              </span>
+            )}
+            {Boolean(detail.has_pin || detail.requires_pin) && (
+              <span className="badge" style={{ background: 'var(--info-bg)', color: 'var(--info-text)', border: '1px solid var(--info-border)', fontWeight: 700 }}>
+                {t('td_badge_pin')}
+              </span>
+            )}
+            {Boolean(detail.strict_anti_cheat || detail.is_strict_mode) && (
+              <span className="badge" style={{ background: 'var(--danger-bg)', color: 'var(--danger-text)', border: '1px solid var(--danger-border)', fontWeight: 700 }}>
+                {t('td_badge_anticheat')}
+              </span>
+            )}
           </div>
           <div className="card" style={{ marginTop: 12 }}>
             <p className="muted small">
-              {t('th_attempts')}: {maxAttempts === 0 ? '∞' : maxAttempts}
+              {t('test_attempts_label')}: {maxAttempts === 0 || unlimitedForStaff ? t('test_attempts_unlimited') : maxAttempts}
+              {unlimitedForStaff && maxAttempts > 0 && ` (${t('test_attempts_unlimited_staff')})`}
               {attemptsLeft !== null && ` · ${t('test_attempts_left')}: ${attemptsLeft}`}
               {myAttempts !== null && myAttempts > 0 && ` · ${t('test_my_attempts')}: ${myAttempts}`}
             </p>
@@ -125,7 +241,7 @@ export default function TestDetail() {
           <div className="toolbar" style={{ marginTop: 12 }}>
             <button
               className="btn primary"
-              onClick={start}
+              onClick={() => setModeModalOpen(true)}
               disabled={starting || attemptsLeft === 0}
             >
               {starting ? t('loading') : t('start_test')}
@@ -133,8 +249,195 @@ export default function TestDetail() {
             <Link className="btn ghost" to="/results">
               {t('my_results')}
             </Link>
+            {(user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'center_admin') && (
+              <Link
+                className="btn"
+                to={`/tests/${id}/gradebook`}
+                style={{
+                  background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  borderRadius: 10,
+                  textDecoration: 'none',
+                  padding: '8px 16px',
+                  boxShadow: '0 2px 8px rgba(245, 158, 11, 0.3)',
+                }}
+              >
+                <span>📊</span> {t('x_view_gradebook')}
+              </Link>
+            )}
           </div>
         </>
+      )}
+      <LimitExceededModal
+        isOpen={limitModalOpen}
+        onClose={() => setLimitModalOpen(false)}
+        message={limitModalMsg}
+        feature="test"
+        subject={detail ? paywallSubject(detail) : undefined}
+        trial={
+          detail?.free_trial
+            ? {
+                label: t('paywall_trial_part')
+                  .replace('{section}', detail.free_trial.section_name)
+                  .replace('{part}', detail.free_trial.part)
+                  .replace('{n}', String(detail.free_trial.questions)),
+                used: detail.free_trial.used,
+                onStart: () => void startWithMode('practice', true),
+              }
+            : null
+        }
+      />
+
+      {/* Mode Selection Modal */}
+      {modeModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="td-mode-title"
+          onClick={() => setModeModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'var(--modal-backdrop)',
+            zIndex: 999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 560,
+              width: '100%',
+              padding: 24,
+              borderRadius: 16,
+              background: 'var(--modal-bg)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <h3 id="td-mode-title" style={{ marginTop: 0, fontSize: 20, color: 'var(--text-primary)' }}>
+              {t('td_mode_title')}
+            </h3>
+            <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+              {t('td_mode_desc')}
+            </p>
+
+            {Boolean(detail?.has_pin || detail?.requires_pin) && (
+              <div
+                style={{
+                  marginBottom: 16,
+                  background: 'var(--bg-elevated)',
+                  padding: 14,
+                  borderRadius: 12,
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <label
+                  htmlFor="td-pin-input"
+                  style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}
+                >
+                  {t('td_pin_label')}
+                </label>
+                <input
+                  id="td-pin-input"
+                  type="password"
+                  maxLength={10}
+                  value={pin}
+                  onChange={(e) => {
+                    setPin(e.target.value);
+                    setPinError(null);
+                  }}
+                  placeholder={t('td_pin_placeholder')}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: pinError ? '1.5px solid var(--status-danger)' : '1px solid var(--border-strong)',
+                    fontSize: 16,
+                    fontWeight: 800,
+                    letterSpacing: '3px',
+                    textAlign: 'center',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                {pinError && <p style={{ color: 'var(--danger-text)', fontSize: 12, margin: '6px 0 0', fontWeight: 600 }}>{pinError}</p>}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
+              {/* Option 1: Strict Exam Mode */}
+              <button
+                type="button"
+                onClick={() => startWithMode('strict')}
+                style={{
+                  textAlign: 'left',
+                  padding: 16,
+                  borderRadius: 12,
+                  border: '2px solid var(--danger-border)',
+                  backgroundColor: 'var(--danger-bg)',
+                  color: 'var(--danger-text)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--danger-text)' }}>
+                  <span>{t('exam_mode_strict')}</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {t('exam_mode_strict_body')}
+                </p>
+              </button>
+
+              {/* Option 2: Practice / Study Mode */}
+              <button
+                type="button"
+                onClick={() => startWithMode('practice')}
+                style={{
+                  textAlign: 'left',
+                  padding: 16,
+                  borderRadius: 12,
+                  border: '2px solid var(--success-border)',
+                  backgroundColor: 'var(--success-bg)',
+                  color: 'var(--success-text)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold', color: 'var(--success-text)' }}>
+                  <span>{t('exam_mode_practice')}</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {t('exam_mode_practice_body')}
+                </p>
+              </button>
+            </div>
+
+            <div style={{ marginTop: 20, textAlign: 'right' }}>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setModeModalOpen(false)}
+                style={{ fontSize: 13 }}
+              >
+                {t('cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

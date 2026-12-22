@@ -8,6 +8,7 @@ Architecture decisions:
     - A separate Profile model holds optional biographical data so the
       User table stays lean.
 """
+
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinLengthValidator
@@ -15,12 +16,21 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
+from apps.core.validators import validate_image_upload
+
 from .managers import UserManager
 
 
 # ---------------------------------------------------------------------------
 # Choices
 # ---------------------------------------------------------------------------
+
+
+def generate_referral_code() -> str:
+    import secrets
+
+    return f"ref_{secrets.token_hex(4)}"
+
 
 class User(AbstractUser):
     """
@@ -44,6 +54,7 @@ class User(AbstractUser):
         TEACHER = "teacher", _("O'qituvchi")
         ADMIN = "admin", _("Admin")
         PARENT = "parent", _("Ota-ona")
+        CENTER_ADMIN = "center_admin", _("O'quv markaz rahbari")
 
     # -- Login ----------------------------------------------------------------
     username = None  # type: ignore[assignment]  # disable username field
@@ -61,6 +72,24 @@ class User(AbstractUser):
         default=Role.STUDENT,
     )
 
+    # -- Organization (B2B SaaS) ----------------------------------------------
+    learning_center = models.ForeignKey(
+        "organizations.LearningCenter",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users",
+        verbose_name=_("o'quv markazi"),
+    )
+    branch = models.ForeignKey(
+        "organizations.CenterBranch",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users",
+        verbose_name=_("filial"),
+    )
+
     # -- Telegram integration -------------------------------------------------
     telegram_chat_id = models.BigIntegerField(
         _("Telegram Chat ID"),
@@ -68,6 +97,13 @@ class User(AbstractUser):
         blank=True,
         unique=True,
         help_text=_("Foydalanuvchi Telegram bot bilan bog'laganda o'rnatiladi."),
+    )
+    telegram_username = models.CharField(
+        _("Telegram Username"),
+        max_length=64,
+        null=True,
+        blank=True,
+        help_text=_("Foydalanuvchining Telegram username'i (@username)."),
     )
     telegram_identity_verified_at = models.DateTimeField(
         _("Telegram identifikatori tasdiqlangan vaqt"),
@@ -113,12 +149,83 @@ class User(AbstractUser):
     can_create_essay_topic = models.BooleanField(
         _("esse mavzusi yaratish huquqi"),
         default=False,
-        help_text=_("O'qituvchiga esse mavzulari yaratishga ruxsat berish. Admin tomonidan boshqariladi."),
+        help_text=_(
+            "O'qituvchiga esse mavzulari yaratishga ruxsat berish. Admin tomonidan boshqariladi."
+        ),
     )
     can_create_test = models.BooleanField(
         _("test yaratish huquqi"),
         default=False,
-        help_text=_("O'qituvchiga testlar yaratish / import qilishga ruxsat berish. Admin tomonidan boshqariladi."),
+        help_text=_(
+            "O'qituvchiga testlar yaratish / import qilishga ruxsat berish. Admin tomonidan boshqariladi."
+        ),
+    )
+
+    # -- Anti-fraud & Security ------------------------------------------------
+    # db_default keeps inserts from the previous release valid during a rolling deploy.
+    session_version = models.PositiveBigIntegerField(default=0, db_default=0, editable=False)
+    anonymized_at = models.DateTimeField(
+        _("anonimlashtirilgan vaqt"),
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_("Shaxsiy ma'lumotlar o'chirilib, akademik yozuvlar saqlangan vaqt."),
+    )
+    fraud_strikes = models.PositiveIntegerField(
+        _("fraud strikes"),
+        default=0,
+        help_text=_("Qalbaki chek yuklashlar soni."),
+    )
+
+    def _get_session_auth_hash(self, secret=None):
+        from django.utils.crypto import salted_hmac
+
+        password_hash = super()._get_session_auth_hash(secret=secret)
+        if not self.session_version:
+            return password_hash
+        return salted_hmac(
+            "apps.accounts.user.session_version",
+            f"{password_hash}:{self.session_version}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
+
+    is_banned = models.BooleanField(
+        _("bloklangan"),
+        default=False,
+        help_text=_("Firibgarlik yoki qoidabuzarlik sababli bloklanganlik holati."),
+    )
+    ban_reason = models.TextField(
+        _("bloklash sababi"),
+        blank=True,
+        default="",
+        help_text=_("Foydalanuvchi bloklangan bo'lsa, sababi."),
+    )
+    banned_at = models.DateTimeField(
+        _("bloklangan vaqt"),
+        null=True,
+        blank=True,
+    )
+
+    # -- Referral & Viral Growth ----------------------------------------------
+    referral_code = models.CharField(
+        _("referal kodi"),
+        max_length=32,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text=_("Foydalanuvchining do'stlarni taklif qilish unikal kodi"),
+    )
+    bonus_tests = models.PositiveIntegerField(
+        _("bonus testlar kvotasi"),
+        default=0,
+        help_text=_("Referal orqali olingan qo'shimcha testlar soni"),
+    )
+    bonus_essays = models.PositiveIntegerField(
+        _("bonus esselar kvotasi"),
+        default=0,
+        help_text=_("Referal orqali olingan qo'shimcha esse tekshiruvlari soni"),
     )
 
     # -- Timestamps -----------------------------------------------------------
@@ -147,12 +254,22 @@ class User(AbstractUser):
             self.email = self.email.strip().lower()
         else:
             self.email = ""
+        if not self.referral_code:
+            self.referral_code = generate_referral_code()
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.get_full_name()} <{self.email}>"
 
     # -- Convenience helpers --------------------------------------------------
+    @property
+    def telegram_id(self) -> int | None:
+        return self.telegram_chat_id
+
+    @telegram_id.setter
+    def telegram_id(self, val: int | None) -> None:
+        self.telegram_chat_id = val
+
     @property
     def is_student(self) -> bool:
         return self.role == self.Role.STUDENT
@@ -170,6 +287,41 @@ class User(AbstractUser):
     @property
     def is_parent(self) -> bool:
         return self.role == self.Role.PARENT
+
+    @property
+    def is_center_admin(self) -> bool:
+        return self.role == self.Role.CENTER_ADMIN
+
+    @property
+    def has_pro_access(self) -> bool:
+        """True if user has PRO access (either via superuser/staff/admin, teacher role, teacher group, subscription or profile)."""
+        if (
+            getattr(self, "is_superuser", False)
+            or getattr(self, "is_staff", False)
+            or self.role in (self.Role.TEACHER, self.Role.ADMIN, "center_admin")
+        ):
+            return True
+        from apps.payments.ai_quota import get_user_plan_tier
+
+        return get_user_plan_tier(self) in ("pro", "premium")
+
+    @property
+    def teacher_profile_obj(self):
+        """TeacherProfile accessor; auto-creates if missing for teacher or admin users."""
+        if not (self.is_teacher or self.is_platform_admin or self.is_superuser):
+            return None
+        profile, _ = TeacherProfile.objects.get_or_create(teacher=self)
+        return profile
+
+    @property
+    def pro_quota_balance(self) -> int:
+        prof = getattr(self, "teacher_profile", None)
+        return prof.pro_quota_balance if prof else 0
+
+    @property
+    def premium_quota_balance(self) -> int:
+        prof = getattr(self, "teacher_profile", None)
+        return prof.premium_quota_balance if prof else 0
 
 
 class Profile(models.Model):
@@ -191,6 +343,7 @@ class Profile(models.Model):
         upload_to="avatars/%Y/%m/",
         blank=True,
         null=True,
+        validators=[validate_image_upload],
     )
     phone = models.CharField(
         _("telefon raqam"),
@@ -208,6 +361,240 @@ class Profile(models.Model):
         null=True,
         blank=True,
     )
+    plan = models.CharField(
+        _("tarif"),
+        max_length=20,
+        default="free",
+        blank=True,
+    )
+
+    # -- Multi-Subject & Onboarding (EdTech Personalization) -------------------
+    class SubjectChoice(models.TextChoices):
+        UZBEK = "uzbek", _("Ona tili va adabiyot")
+        ENGLISH = "english", _("Ingliz tili (IELTS & Multi-level)")
+        BIOLOGY = "biology", _("Biologiya (Milliy sertifikat & DTM)")
+        CHEMISTRY = "chemistry", _("Kimyo (Milliy sertifikat & DTM)")
+        LAW = "law", _("Huquqshunoslik (Yurisprudensiya & Konstitutsiya)")
+
+    active_subject = models.CharField(
+        _("faol fan"),
+        max_length=20,
+        choices=SubjectChoice.choices,
+        default=SubjectChoice.UZBEK,
+        db_index=True,
+        help_text=_("Foydalanuvchining hozirgi tanlagan fani: uzbek yoki english"),
+    )
+
+    subject_study_preferences = models.JSONField(
+        default=dict, blank=True,
+        help_text=_("Har bir fan uchun saqlangan imtihon maqsadi va o'quv rejasi."),
+    )
+
+    class EnglishTrack(models.TextChoices):
+        IELTS_ACADEMIC = "ielts_academic", _("IELTS Academic")
+        IELTS_GENERAL = "ielts_general", _("IELTS General Training")
+        CEFR_MULTILEVEL = "cefr_multilevel", _("CEFR Multi-level (BMB)")
+        GENERAL_ENGLISH = "general_english", _("General English (B1–C1)")
+
+    english_track = models.CharField(
+        _("ingliz tili yo'nalishi"),
+        max_length=32,
+        choices=EnglishTrack.choices,
+        default=EnglishTrack.IELTS_ACADEMIC,
+        db_default=EnglishTrack.IELTS_ACADEMIC,
+        db_index=True,
+        help_text=_("Ingliz tili bo'yicha asosiy tayyorlov yo'nalishi."),
+    )
+    target_band = models.DecimalField(
+        _("maqsad IELTS bali"),
+        max_digits=3,
+        decimal_places=1,
+        null=True,
+        blank=True,
+        help_text=_("Maqsadli IELTS Band ko'rsatkichi (1.0–9.0)."),
+    )
+    target_cefr_level = models.CharField(
+        _("maqsad CEFR darajasi"),
+        max_length=8,
+        blank=True,
+        default="",
+        db_default="",
+        help_text=_("Maqsadli CEFR darajasi: A2, B1, B2, C1 yoki C2."),
+    )
+
+    class ExamTarget(models.TextChoices):
+        NATIONAL_CERTIFICATE = "national_certificate", _("Milliy sertifikat")
+        ATTESTATION = "attestation", _("Attestatsiya 2026")
+        IELTS = "ielts", _("IELTS Academic / General")
+        MULTILEVEL = "multilevel", _("Multi-level (CEFR B1–C1)")
+        UNDECIDED = "undecided", _("Hali aniqlanmagan")
+
+    exam_target = models.CharField(
+        _("imtihon maqsadi"),
+        max_length=32,
+        choices=ExamTarget.choices,
+        default=ExamTarget.UNDECIDED,
+        db_index=True,
+    )
+    target_timeline_months = models.PositiveSmallIntegerField(
+        _("tayyorgarlik muddati (oy)"),
+        default=3,
+        help_text=_("1, 3 yoki 6 oy"),
+    )
+    target_grade = models.CharField(
+        _("maqsad darajasi"),
+        max_length=32,
+        default="A",
+        help_text=_("A+, A, B+, oliy_toifa, birinchi_toifa"),
+    )
+    placement_score = models.DecimalField(
+        _("placement test bali"),
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text=_("5 ta savoldan nechtasi to'g'ri (0–5)"),
+    )
+    onboarding_completed = models.BooleanField(
+        _("onboarding yakunlanganmi"),
+        default=False,
+        db_index=True,
+    )
+    referral_source = models.CharField(
+        "Biz haqimizda qayerdan eshitdingiz",
+        max_length=100,
+        blank=True,
+        default="",
+    )
+    main_goal = models.CharField(
+        "Asosiy maqsad",
+        max_length=150,
+        blank=True,
+        default="",
+    )
+    target_exam = models.CharField(
+        "Maqsadli imtihon / yo'nalish",
+        max_length=100,
+        blank=True,
+        default="",
+    )
+    sub_subject = models.CharField(
+        "Qo'shimcha fan (Matematika, Huquq, Tarix, Kimyo/Biologiya)",
+        max_length=100,
+        blank=True,
+        default="",
+    )
+    level = models.CharField(
+        "Tayyorgarlik darajasi",
+        max_length=50,
+        blank=True,
+        default="beginner",
+    )
+    daily_goal_minutes = models.PositiveSmallIntegerField(
+        "Kunlik maqsad (daqiqa)",
+        default=15,
+    )
+    reminder_slot = models.CharField(
+        "Eslatma vaqti (morning/afternoon/evening)",
+        max_length=32,
+        blank=True,
+        default="evening",
+    )
+    daily_plan_summary = models.JSONField(
+        _("AI kunlik reja xulosasi"),
+        default=dict,
+        blank=True,
+        help_text=_("AI tuzgan kunlik test va esse yuklamasi"),
+    )
+
+    # -- Gamification & Streak (🔥 Duolingo Style) ----------------------------
+    current_streak = models.PositiveIntegerField(
+        _("joriy streak"),
+        default=0,
+        help_text=_("Ketma-ket kunlik faollik (kunlar soni)."),
+    )
+    longest_streak = models.PositiveIntegerField(
+        _("eng uzun streak"),
+        default=0,
+        help_text=_("Foydalanuvchining eng yuqori natijasi."),
+    )
+    last_activity_date = models.DateField(
+        _("oxirgi faollik sanasi"),
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    streak_freeze_count = models.PositiveSmallIntegerField(
+        _("streak muzlatish qalqoni"),
+        default=1,
+        help_text=_("O'tkazib yuborilgan 1 kunni qutqaruvchi qalqon."),
+    )
+    xp_points = models.PositiveIntegerField(
+        _("jami XP ballari"),
+        default=0,
+        db_index=True,
+    )
+    weekly_xp = models.PositiveIntegerField(
+        _("haftalik XP"),
+        default=0,
+        db_index=True,
+    )
+
+    class LeagueChoice(models.TextChoices):
+        BRONZE = "bronze", _("Bronza")
+        SILVER = "silver", _("Kumush")
+        GOLD = "gold", _("Oltin")
+        DIAMOND = "diamond", _("Olmos")
+
+    weekly_league = models.CharField(
+        _("haftalik liga"),
+        max_length=20,
+        choices=LeagueChoice.choices,
+        default=LeagueChoice.BRONZE,
+        db_index=True,
+    )
+    leaderboard_opt_in = models.BooleanField(
+        _("umumiy reytingda qatnashish"),
+        default=False,
+        db_index=True,
+        help_text=_("Faqat foydalanuvchi roziligi bilan ommaviy reytingda ko'rinadi."),
+    )
+    leaderboard_pseudonym = models.CharField(
+        _("reyting taxallusi"),
+        max_length=40,
+        blank=True,
+        default="",
+        help_text=_("Ommaviy reytingda ko'rinadigan shaxsiy taxallus (ixtiyoriy)."),
+    )
+    streak_opt_in = models.BooleanField(
+        _("kunlik streak bildirishnomalari"),
+        default=True,
+        help_text=_("O'quvchi xohishiga ko'ra kunlik streak bosimisiz foydalanishi mumkin."),
+    )
+
+    # -- Teacher / Center White-Label Branding (B2B) ---------------------------
+    center_name = models.CharField(
+        _("o'quv markazi nomi"),
+        max_length=200,
+        blank=True,
+        default="",
+        help_text=_(
+            "Ustoz yoki markazning rasmiy nomi (sertifikat va hisobotlar uchun)."
+        ),
+    )
+    center_logo = models.ImageField(
+        _("markaz logotipi"),
+        upload_to="centers/logos/%Y/%m/",
+        blank=True,
+        null=True,
+    )
+    stamp_signature = models.ImageField(
+        _("muhr / imzo tasviri"),
+        upload_to="centers/stamps/%Y/%m/",
+        blank=True,
+        null=True,
+        help_text=_("PDF hisobot va sertifikatlarga qo'yiladigan shaffof muhr/imzo."),
+    )
 
     class Meta:
         verbose_name = _("Profil")
@@ -215,6 +602,10 @@ class Profile(models.Model):
 
     def __str__(self) -> str:
         return f"Profile: {self.user.get_full_name()}"
+
+    @property
+    def has_pro_access(self) -> bool:
+        return self.user.has_pro_access
 
 
 class TelegramLinkChallenge(models.Model):
@@ -272,3 +663,242 @@ class ParentStudentLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.parent.get_full_name()} → {self.student.get_full_name()}"
+
+
+class ParentInvitation(models.Model):
+    """Short-lived, single-use guardian invitation; only its digest is stored."""
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="parent_invitations")
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ParentStudentRelation(models.Model):
+    """
+    Ota-onalar nazorati tizimi (Parent Monitoring & Smart Alerts).
+    O'quvchining natijalarini ota-onasining Telegram botiga real vaqtda yuborish.
+    """
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="parent_relations",
+        verbose_name=_("o'quvchi"),
+    )
+    parent_name = models.CharField(
+        _("ota-ona ismi"),
+        max_length=150,
+        blank=True,
+        default="",
+    )
+    parent_phone = models.CharField(
+        _("ota-ona telefon raqami"),
+        max_length=20,
+        db_index=True,
+        blank=True,
+        default="",
+    )
+    parent_telegram_id = models.BigIntegerField(
+        _("ota-ona Telegram ID"),
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    is_verified = models.BooleanField(
+        _("tasdiqlanganmi"),
+        default=False,
+    )
+    verification_code = models.CharField(
+        _("tasdiqlash kodi"),
+        max_length=6,
+        blank=True,
+    )
+    weekly_report_enabled = models.BooleanField(
+        _("haftalik hisobot yoqilgan"),
+        default=True,
+    )
+    notifications_enabled = models.BooleanField(
+        _("xabarnomalar yoqilgan"),
+        default=True,
+    )
+    instant_alerts_enabled = models.BooleanField(
+        _("tezkor xabarnomalar yoqilgan"),
+        default=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Ota-ona va o'quvchi munosabati")
+        verbose_name_plural = _("Ota-ona va o'quvchi munosabatlari")
+        unique_together = ("student", "parent_phone")
+
+    def __str__(self) -> str:
+        status = "tasdiqlangan" if self.is_verified else "kutilmoqda"
+        return f"{self.student.get_full_name()} ↔ {self.parent_phone} ({status})"
+
+
+class TeacherProfile(models.Model):
+    """
+    O'qituvchi profili va litsenziya kvotalari (Admin kvotalari boshqaruvi).
+    Ustoz o'z guruhidagi o'quvchilarga PRO yoki PREMIUM litsenziyalarni tarqata oladi.
+    """
+
+    teacher = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="teacher_profile",
+        verbose_name=_("o'qituvchi"),
+        limit_choices_to={"role": "teacher"},
+    )
+    pro_quota_balance = models.PositiveIntegerField(
+        _("PRO kvota balansi"),
+        default=0,
+        help_text=_("Ustoz o'quvchilarga ulasha oladigan PRO litsenziyalar soni."),
+    )
+    premium_quota_balance = models.PositiveIntegerField(
+        _("PREMIUM kvota balansi"),
+        default=0,
+        help_text=_("Ustoz o'quvchilarga ulasha oladigan PREMIUM litsenziyalar soni."),
+    )
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("O'qituvchi profili")
+        verbose_name_plural = _("O'qituvchilar profillari")
+
+    def __str__(self) -> str:
+        return f"TeacherProfile: {self.teacher.get_full_name()} (PRO: {self.pro_quota_balance}, PREMIUM: {self.premium_quota_balance})"
+
+
+class ReferralHistory(models.Model):
+    """Tracks referral invites and bonus rewards."""
+
+    referrer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="referrals_sent",
+        verbose_name=_("taklif qilgan"),
+    )
+    referred_user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="referral_received",
+        verbose_name=_("taklif qilingan"),
+    )
+    referral_code = models.CharField(_("ishlatilgan kod"), max_length=32)
+    reward_given = models.BooleanField(_("mukofot berildimi"), default=True)
+    referrer_bonus_tests = models.PositiveIntegerField(
+        _("taklif qilganga test"), default=1
+    )
+    referred_bonus_tests = models.PositiveIntegerField(
+        _("yangi foydalanuvchiga test"), default=1
+    )
+    referrer_bonus_essays = models.PositiveIntegerField(
+        _("taklif qilganga esse"), default=1
+    )
+    referred_bonus_essays = models.PositiveIntegerField(
+        _("yangi foydalanuvchiga esse"), default=1
+    )
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Referal tarixi")
+        verbose_name_plural = _("Referal tarixlari")
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.referrer} -> {self.referred_user} ({self.referral_code})"
+
+
+class AdministrativeAuditQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Administrative audit events are append-only.")
+
+    def delete(self):
+        raise ValueError("Administrative audit events are retained.")
+
+
+class AdministrativeAuditEvent(models.Model):
+    """Append-only record for sensitive actions, independent of the target's lifetime."""
+
+    actor_id = models.PositiveBigIntegerField()
+    subject_id = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=40, db_index=True)
+    reason = models.CharField(max_length=500, blank=True)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = AdministrativeAuditQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Administrative audit events are append-only.")
+        kwargs["force_insert"] = True
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Administrative audit events are retained.")
+
+
+class EducationalXPEvent(models.Model):
+    """
+    Idempotent educational XP event record.
+    Prevents duplicate XP awards from refreshes, retries, repeated callbacks or submissions.
+    """
+    class EventType(models.TextChoices):
+        TEST_COMPLETED = "test_completed", _("Test topshirildi")
+        ESSAY_COMPLETED = "essay_completed", _("Esse topshirildi")
+        HOMEWORK_COMPLETED = "homework_completed", _("Vazifa bajarildi")
+        PRACTICE_COMPLETED = "practice_completed", _("Mavzuli mashq bajarildi")
+        ATTENDANCE_PRESENT = "attendance_present", _("Darsda qatnashildi")
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="xp_events",
+        verbose_name=_("foydalanuvchi"),
+    )
+    event_type = models.CharField(
+        _("hodisa turi"),
+        max_length=40,
+        choices=EventType.choices,
+        db_index=True,
+    )
+    reference_id = models.CharField(
+        _("bog'langan obyekt ID"),
+        max_length=100,
+        db_index=True,
+        help_text=_("Takrorlanishning oldini oluvchi unikal havola (masalan: test_attempt_123, essay_sub_456)."),
+    )
+    xp_amount = models.PositiveIntegerField(
+        _("berilgan XP"),
+        default=0,
+    )
+    metadata = models.JSONField(
+        _("qo'shimcha ma'lumotlar"),
+        default=dict,
+        blank=True,
+    )
+    created_at = models.DateTimeField(
+        _("berilgan vaqti"),
+        auto_now_add=True,
+    )
+
+    class Meta:
+        verbose_name = _("Ta'limiy XP hodisasi")
+        verbose_name_plural = _("Ta'limiy XP hodisalari")
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "event_type", "reference_id"],
+                name="uniq_user_xp_event_reference",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user} — {self.event_type} (+{self.xp_amount} XP)"
+

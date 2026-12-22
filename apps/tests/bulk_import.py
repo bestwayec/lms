@@ -1,12 +1,19 @@
 """
 Bulk Test Import Service — Testlarni CSV fayldan import qilish.
 
-Supports:
+Supports (explicit contract):
     - CSV with columns: question, choice_a, choice_b, choice_c, choice_d, correct, points
     - Auto-create test and questions
-    - Multiple question types (single choice)
-    - Validation and error reporting
+    - SINGLE choice questions only (one correct answer)
+
+NOT supported (rejected, never silently converted):
+    - gap_fill / matching / written / text question types
+    - a `type` column or any unknown column
+
+Rationale: silent type conversion once produced fake MCQ-written questions
+(see deleted create_mock_test.py). Unknown input must fail loudly.
 """
+
 from __future__ import annotations
 
 import csv
@@ -63,7 +70,9 @@ class BulkTestImportService:
             }
         """
         if isinstance(csv_content, bytes):
-            csv_content = csv_content.decode("utf-8-sig")
+            from apps.tests.import_extract import decode_text
+
+            csv_content = decode_text(csv_content)
 
         reader = csv.DictReader(io.StringIO(csv_content))
 
@@ -82,7 +91,27 @@ class BulkTestImportService:
                 "success": False,
                 "test_id": None,
                 "questions_created": 0,
-                "errors": [{"row": 0, "error": f"Kerakli ustunlar yo'q: {', '.join(missing)}"}],
+                "errors": [
+                    {"row": 0, "error": f"Kerakli ustunlar yo'q: {', '.join(missing)}"}
+                ],
+            }
+
+        unknown = set(reader.fieldnames or []) - cls.VALID_COLUMNS
+        if unknown:
+            return {
+                "success": False,
+                "test_id": None,
+                "questions_created": 0,
+                "errors": [
+                    {
+                        "row": 0,
+                        "error": (
+                            "Qo'llab-quvvatlanmaydigan ustunlar: "
+                            f"{', '.join(sorted(unknown))}. Faqat SINGLE savollar "
+                            "import qilinadi (gap_fill/matching/written emas)."
+                        ),
+                    }
+                ],
             }
 
         questions_data = []
@@ -110,7 +139,14 @@ class BulkTestImportService:
                     errors.append({"row": i, "error": "B javobi bo'sh"})
                     continue
                 if correct not in ("A", "B", "C", "D"):
-                    errors.append({"row": i, "error": f"To'g'ri javob noto'g'ri: {correct}"})
+                    errors.append(
+                        {"row": i, "error": f"To'g'ri javob noto'g'ri: {correct}"}
+                    )
+                    continue
+                if (correct == "C" and not choice_c) or (correct == "D" and not choice_d):
+                    errors.append(
+                        {"row": i, "error": f"To'g'ri javob ({correct}) uchun variant matni kiritilmagan"}
+                    )
                     continue
 
                 # Build choices
@@ -123,12 +159,14 @@ class BulkTestImportService:
                 if choice_d:
                     choices.append({"text": choice_d, "is_correct": correct == "D"})
 
-                questions_data.append({
-                    "text": question_text,
-                    "choices": choices,
-                    "points": points,
-                    "explanation": explanation,
-                })
+                questions_data.append(
+                    {
+                        "text": question_text,
+                        "choices": choices,
+                        "points": points,
+                        "explanation": explanation,
+                    }
+                )
 
             except Exception as e:
                 errors.append({"row": i, "error": str(e)})
@@ -138,7 +176,8 @@ class BulkTestImportService:
                 "success": False,
                 "test_id": None,
                 "questions_created": 0,
-                "errors": errors or [{"row": 0, "error": "Hech qanday savol topilmadi"}],
+                "errors": errors
+                or [{"row": 0, "error": "Hech qanday savol topilmadi"}],
             }
 
         # Create test with questions in a transaction
@@ -151,18 +190,14 @@ class BulkTestImportService:
                 from apps.accounts.access import is_platform_admin
 
                 is_admin = is_platform_admin(created_by)
-                can_create_test = bool(
-                    created_by
-                    and getattr(created_by, "is_authenticated", False)
-                    and getattr(created_by, "is_active", False)
-                    and getattr(created_by, "can_create_test", False)
-                )
                 is_teacher_owner = bool(
-                    created_by and created_by.is_authenticated and created_by.is_active
-                    and created_by.role == "teacher" and course.teacher_id == created_by.pk
+                    created_by
+                    and created_by.is_authenticated
+                    and created_by.is_active
+                    and created_by.role == "teacher"
+                    and course.teacher_id == created_by.pk
                 )
-                # Phase 4: admin controls test creation — allow if admin OR can_create_test OR owns course
-                if not is_admin and not can_create_test and not is_teacher_owner:
+                if not is_admin and not is_teacher_owner:
                     raise PermissionError("Bu kursga test import qilishga ruxsat yo'q.")
 
                 test = Test.objects.create(
@@ -183,16 +218,19 @@ class BulkTestImportService:
                         explanation=q_data.get("explanation", ""),
                     )
 
-                    for c_data in q_data["choices"]:
+                    for c_idx, c_data in enumerate(q_data["choices"], start=1):
                         Choice.objects.create(
                             question=question,
                             text=c_data["text"],
                             is_correct=c_data["is_correct"],
+                            position=c_idx,
                         )
 
             logger.info(
                 "Bulk test import: test=%d, questions=%d, errors=%d",
-                test.id, len(questions_data), len(errors),
+                test.id,
+                len(questions_data),
+                len(errors),
             )
 
             return {
@@ -220,18 +258,36 @@ class BulkTestImportService:
             {"valid": bool, "errors": list, "row_count": int, "columns": list}
         """
         if isinstance(csv_content, bytes):
-            csv_content = csv_content.decode("utf-8-sig")
+            from apps.tests.import_extract import decode_text
+
+            csv_content = decode_text(csv_content)
 
         reader = csv.DictReader(io.StringIO(csv_content))
 
         if not reader.fieldnames:
-            return {"valid": False, "errors": ["CSV fayl bo'sh"], "row_count": 0, "columns": []}
+            return {
+                "valid": False,
+                "errors": ["CSV fayl bo'sh"],
+                "row_count": 0,
+                "columns": [],
+            }
 
         missing = cls.REQUIRED_COLUMNS - set(reader.fieldnames)
         if missing:
             return {
                 "valid": False,
                 "errors": [f"Kerakli ustunlar yo'q: {', '.join(missing)}"],
+                "row_count": 0,
+                "columns": list(reader.fieldnames),
+            }
+
+        unknown = set(reader.fieldnames or []) - cls.VALID_COLUMNS
+        if unknown:
+            return {
+                "valid": False,
+                "errors": [
+                    f"Qo'llab-quvvatlanmaydigan ustunlar: {', '.join(sorted(unknown))}"
+                ],
                 "row_count": 0,
                 "columns": list(reader.fieldnames),
             }
@@ -248,6 +304,10 @@ class BulkTestImportService:
             correct = row.get("correct", "").strip().upper()
             if correct not in ("A", "B", "C", "D"):
                 errors.append(f"{i}-qator: To'g'ri javob noto'g'ri ({correct})")
+            elif (correct == "C" and not row.get("choice_c", "").strip()) or (
+                correct == "D" and not row.get("choice_d", "").strip()
+            ):
+                errors.append(f"{i}-qator: To'g'ri javob ({correct}) uchun variant matni bo'sh")
 
         return {
             "valid": len(errors) == 0,

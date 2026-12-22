@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AutoGrow from '../components/AutoGrow';
+import LimitExceededModal from '../components/LimitExceededModal';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Essays } from '../lib/api';
@@ -33,6 +35,9 @@ interface TopicInfo {
   id?: number;
   title?: string;
   description?: string;
+  subject?: string;
+  rubric_type?: string;
+  task_type?: string;
   word_limit_min?: number;
   word_limit_max?: number;
   time_limit_minutes?: number;
@@ -64,12 +69,18 @@ export default function EssayWrite() {
   const [restored, setRestored] = useState(false);
   const [timeUp, setTimeUp] = useState(false);
   const [startedTopicId, setStartedTopicId] = useState<number | string | null>(null);
+  const [limitModalOpen, setLimitModalOpen] = useState(false);
+  const [limitModalMsg, setLimitModalMsg] = useState<string | undefined>();
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitDone = useRef(false);
 
   const words = useMemo(() => countEssayWords(text), [text]);
-  const minWords = Number(topic?.word_limit_min ?? 0);
-  const maxWords = Number(topic?.word_limit_max ?? 0);
+  const isEnglish = topic?.subject === 'english' || topic?.rubric_type?.startsWith('ielts');
+  const isTask1 = topic?.rubric_type === 'ielts_task1' || topic?.task_type === 'task1';
+  const defaultMin = isEnglish ? (isTask1 ? 150 : 250) : 200;
+  const defaultMax = isEnglish ? (isTask1 ? 300 : 500) : 500;
+  const minWords = Number(topic?.word_limit_min ?? defaultMin) || defaultMin;
+  const maxWords = Number(topic?.word_limit_max ?? defaultMax) || defaultMax;
   const timeLimitMin = Number(topic?.time_limit_minutes ?? 0);
   const hasLimit = timeLimitMin > 0;
   const zone = wordZone(words, minWords, maxWords);
@@ -153,6 +164,12 @@ export default function EssayWrite() {
         };
         const submissions = subsRes.submissions ?? [];
         const asSubmission = submissions.find((s) => String(s.id) === String(id));
+        if (asSubmission && asSubmission.topic_id == null) {
+          // A custom (own-topic) essay has no startable topic. Falling back to
+          // `id` would silently start whichever topic happens to share that number.
+          if (!cancelled) navigate(`/essays/result/${asSubmission.id}`, { replace: true });
+          return;
+        }
         const topicIdToStart = asSubmission?.topic_id ?? id;
         if (!cancelled) {
           // Initialize unprotected topics and discover protected topics. The
@@ -167,7 +184,7 @@ export default function EssayWrite() {
       }
     })();
     return () => { cancelled = true; };
-  }, [id, start]);
+  }, [id, start, navigate]);
 
   // Server autosave (debounced, best-effort) + local draft (always).
   const queueAutosave = useCallback(
@@ -204,12 +221,12 @@ export default function EssayWrite() {
   };
 
   const doSubmit = useCallback(
-    async (sid: number, value: string, autoSubmit = false): Promise<boolean> => {
+    async (sid: number, value: string, autoSubmit = false): Promise<{ ok: boolean; error?: string }> => {
       try {
         await Essays.submit(sid, value, autoSubmit);
-        return true;
-      } catch {
-        return false;
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : undefined };
       }
     },
     [],
@@ -217,7 +234,21 @@ export default function EssayWrite() {
 
   const submit = async () => {
     if (submissionId === null || busy || timeUp) return;
+    if (words < 60) {
+      setErr(t('ew_too_short').replace('{n}', String(words)));
+      return;
+    }
     if (words < minWords) return;
+
+    // Instant client pre-validation check
+    const hasCharRepeat = /([a-zA-Zа-яА-ЯёЁ0-9])\1{4,}/.test(text);
+    const hasLongWord = text.split(/\s+/).some((w) => w.replace(/['-]/g, '').length > 35);
+    const hasSmash = /(?:asdf|qwer|zxcv|asdasd|jkl;|ghjk|qwerty|tyui|dfgh|12345){2,}/i.test(text);
+    if (hasCharRepeat || hasLongWord || hasSmash) {
+      setErr(t('ew_gibberish'));
+      return;
+    }
+
     if (!window.confirm(t('essay_js_confirm_ai'))) return;
     setBusy(true);
     setErr(null);
@@ -225,12 +256,23 @@ export default function EssayWrite() {
       // Flush the draft first (legacy saves, then submits).
       saveLocalDraft(id, text);
       await autosaveEssay(submissionId, text);
-      const ok = await doSubmit(submissionId, text);
-      if (ok) {
+      const res = await doSubmit(submissionId, text);
+      if (res.ok) {
         clearLocalDraft(id);
         navigate(`/essays/result/${submissionId}`);
       } else {
-        setErr(t('essay_js_error'));
+        const errorText = res.error || t('essay_js_error');
+        if (
+          errorText.includes('LIMIT_EXCEEDED') ||
+          errorText.includes('limitingiz tugadi') ||
+          errorText.includes('Bepul sinov') ||
+          errorText.includes('Kvotangiz tugadi')
+        ) {
+          setLimitModalMsg(t('paywall_reason_essay'));
+          setLimitModalOpen(true);
+        } else {
+          setErr(errorText);
+        }
         setBusy(false);
       }
     } catch (e) {
@@ -258,10 +300,15 @@ export default function EssayWrite() {
   }, [remaining, hasLimit]);
 
   useEffect(() => {
-    if (!hasLimit || remaining === null || remaining <= 0 || timeUp) return;
-    const tmr = setInterval(() => setRemaining((r) => (r !== null ? r - 1 : r)), 1000);
+    if (!hasLimit || timeUp) return;
+    const tmr = setInterval(() => {
+      setRemaining((r) => {
+        if (r === null || r <= 0) return r;
+        return r - 1;
+      });
+    }, 1000);
     return () => clearInterval(tmr);
-  }, [remaining === null, hasLimit, timeUp]);
+  }, [hasLimit, timeUp]);
 
   const saveNow = async () => {
     if (submissionId === null) {
@@ -275,128 +322,157 @@ export default function EssayWrite() {
     setSaveState(r.saved ? 'saved' : 'error');
   };
 
+  useEffect(() => {
+    if (!topic || timeUp || busy || !text.trim() || saveState === 'saved') return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [topic, timeUp, busy, text, saveState]);
+
   const mm = remaining !== null ? Math.floor(Math.max(remaining, 0) / 60) : null;
   const ss =
     remaining !== null ? String(Math.max(remaining, 0) % 60).padStart(2, '0') : null;
-  const pct = maxWords > 0 ? Math.min(100, Math.round((words / maxWords) * 100)) : 0;
+  const saveLabel =
+    saveState === 'saving'
+      ? t('essay_js_saving')
+      : saveState === 'saved'
+        ? t('ew_saved')
+        : saveState === 'error'
+          ? t('essay_js_save_error')
+          : t('essay_js_not_saved');
+
+  // Word meter: the track runs a little past the max so "over" is visible.
+  const meterScale = Math.max(maxWords * 1.15, 1);
+  const meterPct = Math.min(100, (words / meterScale) * 100);
+  const wordsHint =
+    words < minWords
+      ? t('ew_words_left').replace('{n}', String(minWords - words))
+      : words > maxWords
+        ? t('ew_words_over').replace('{n}', String(words - maxWords))
+        : t('ew_words_ok');
+  const loadingTopic = !topic && !err && !needPassword && !timeUp;
 
   return (
-    <div>
-      <h1>{topic ? String(topic.title ?? t('write_essay')) : t('write_essay')}</h1>
-      {err && <p className="error">{err}</p>}
+    <div className="ew">
+      <header className="ew-head">
+        <h1 className="clamp-2">{topic ? String(topic.title ?? t('write_essay')) : t('write_essay')}</h1>
+        {topic && hasLimit && remaining !== null && !timeUp && (
+          <span className={`ew-timer${remaining < 300 ? ' is-low' : ''}`} aria-label={t('ew_time_left')}>
+            <ClockIcon size={14} /> {mm}:{ss}
+          </span>
+        )}
+      </header>
+
+      {err && (
+        <p className="ew-alert" role="alert">
+          {err}
+        </p>
+      )}
 
       {needPassword && submissionId === null && (
-        <div className="card narrow" style={{ margin: '1rem 0' }}>
+        <div className="ui-card ew-gate">
           <h2>{t('essay_enter_password')}</h2>
-          <p className="muted small">{t('essay_password_hint')}</p>
-          <div className="form">
-            <label>
-              {t('password')}
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <button className="btn primary" onClick={() => void start(startedTopicId ?? id, password, true)}>
-              {t('essay_confirm_start')}
-            </button>
-          </div>
+          <p>{t('essay_password_hint')}</p>
+          <input
+            type="password"
+            className="ui-input"
+            aria-label={t('password')}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button className="ui-btn ui-btn--primary" onClick={() => void start(startedTopicId ?? id, password, true)}>
+            {t('essay_confirm_start')}
+          </button>
         </div>
       )}
 
       {timeUp && submissionId !== null && (
-        <div className="card" style={{ margin: '1rem 0' }}>
-          <strong>{t('essay_time_up')}</strong>
-          <p className="muted small">{t('essay_time_up_text')}</p>
-          <Link className="btn primary sm" to={`/essays/result/${submissionId}`}>
+        <div className="ui-state">
+          <h3>{t('essay_time_up')}</h3>
+          <p>{t('essay_time_up_text')}</p>
+          <Link className="ui-btn ui-btn--primary" to={`/essays/result/${submissionId}`}>
             {t('essay_view_result')}
           </Link>
         </div>
       )}
 
+      {loadingTopic && (
+        <div className="ew-skeleton" aria-busy="true" aria-label={t('loading')}>
+          <div className="dsh-skeleton" style={{ height: 52 }} />
+          <div className="dsh-skeleton" style={{ height: 260 }} />
+          <div className="dsh-skeleton-line" style={{ height: 44 }} />
+        </div>
+      )}
+
       {topic && !timeUp && (
         <>
-          <div className="toolbar">
-            {hasLimit && remaining !== null && (
-              <span className={`timer${remaining < 300 ? ' low' : ''}`}>
-                <ClockIcon size={14} className="ico" /> {mm}:{ss}
-              </span>
-            )}
-            <span className="badge">
-              {t('words')}: {words} / {minWords}+
-              {maxWords > 0 ? ` (max ${maxWords})` : ''}
-            </span>
-            <span className="muted small">
-              {saveState === 'saving' && t('essay_js_saving')}
-              {saveState === 'saved' && t('essay_js_saved')}
-              {saveState === 'error' && t('essay_js_save_error')}
-              {saveState === 'idle' && t('essay_js_not_saved')}
-            </span>
-          </div>
-          {restored && <p className="muted small">{t('essay_draft_restored')}</p>}
-          <p className="muted">{String(topic.description ?? '')}</p>
-          <div className="grid" style={{ gridTemplateColumns: '1fr' }}>
-            <div className="card">
-              <strong>{t('essay_12_criteria')}</strong>{' '}
-              <span className="muted small">{t('essay_0_2')}</span>
-              <p className="muted small">{t('essay_criteria_hint')}</p>
-              <ul className="muted small" style={{ margin: '0.5rem 0', paddingLeft: '1.2rem' }}>
-                {CRIT_KEYS.map((k, i) => (
-                  <li key={k}>
-                    {String(i + 1).padStart(2, '0')} · {t(k)}
-                  </li>
+          <details className="ui-card ew-task">
+            <summary>{t('ew_task')}</summary>
+            {String(topic.description ?? '') && <p className="ew-task__text">{String(topic.description ?? '')}</p>}
+            <p className="ew-task__rule">{t('ew_range').replace('{range}', `${minWords}–${maxWords}`)}</p>
+            {isEnglish ? (
+              <p className="ew-task__crit">{t(isTask1 ? 'ew_criteria_ielts_t1' : 'ew_criteria_ielts_t2')}</p>
+            ) : (
+              <ol className="ew-task__list">
+                {CRIT_KEYS.map((k) => (
+                  <li key={k}>{t(k)}</li>
                 ))}
-              </ul>
-              <p className="muted small">{t('essay_watch_tip')}</p>
-            </div>
-          </div>
-          <div className="form" style={{ maxWidth: '100%' }}>
-            <textarea
-              rows={14}
-              value={text}
-              onChange={(e) => onChange(e.target.value)}
-              placeholder={t('essay_write_ph')}
-            />
-            <div className="progress" style={{ marginTop: 8 }}>
+              </ol>
+            )}
+          </details>
+          {restored && <p className="ew-note">{t('essay_draft_restored')}</p>}
+
+          <AutoGrow
+            className="ew-text"
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={t('essay_write_ph')}
+            aria-label={t('cd_writing_area')}
+            rows={12}
+            autoCapitalize="sentences"
+            spellCheck
+          />
+
+          <div className="ew-bar">
+            <div className="ew-bar__info">
+              <span className={`ew-count is-${zone}`} aria-live="polite">
+                {words} / {minWords}–{maxWords} {t('cd_words')}
+              </span>
               <div
-                style={{
-                  width: `${pct}%`,
-                  background: zone === 'ok' ? undefined : zone === 'under' ? '#F59E0B' : '#F43F5E',
-                }}
-              />
-            </div>
-            {zone === 'under' && (
-              <p className="muted small">
-                {t('essay_js_write_more')} {minWords - words} {t('words_suffix')}
-              </p>
-            )}
-            {zone === 'over' && <p className="error">{t('essay_js_over_limit')}</p>}
-            {zone === 'ok' && <p className="muted small">{t('essay_js_in_range')}</p>}
-            <p className="muted small">{t('essay_autosave_note')}</p>
-            <div className="toolbar">
-              <button className="btn sm" disabled={busy} onClick={saveNow}>
-                {t('essay_save_draft')}
-              </button>
-              <button
-                className="btn primary"
-                disabled={busy || words < minWords}
-                onClick={submit}
+                className="ew-meter"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={maxWords}
+                aria-valuenow={words}
+                aria-valuetext={wordsHint}
               >
-                {busy ? t('loading') : t('essay_submit_btn')}
-              </button>
+                <span className={`ew-meter__fill is-${zone}`} style={{ width: `${meterPct}%` }} />
+                <span className="ew-meter__mark" style={{ left: `${(minWords / meterScale) * 100}%` }} />
+                <span className="ew-meter__mark" style={{ left: `${(maxWords / meterScale) * 100}%` }} />
+              </div>
+              <span className="ew-hint">
+                {wordsHint} · <span className={`ew-save is-${saveState}`}>{saveLabel}</span>
+              </span>
             </div>
-            {words < minWords && (
-              <p className="muted small">
-                {t('essay_js_need_min')} ({minWords})
-              </p>
-            )}
-            <p className="muted small">
-              {t('essay_gate_prefix')} {minWords} {t('essay_gate_suffix')}
-            </p>
+            <button className="ui-btn ui-btn--sm" disabled={busy} onClick={saveNow}>
+              {t('essay_save_draft')}
+            </button>
+            <button className="ui-btn ui-btn--primary" disabled={busy || words < minWords} onClick={submit}>
+              {busy ? t('loading') : t('ew_submit')}
+            </button>
           </div>
         </>
       )}
+      <LimitExceededModal
+        isOpen={limitModalOpen}
+        onClose={() => setLimitModalOpen(false)}
+        message={limitModalMsg}
+        feature="essay"
+        subject={isEnglish ? 'english' : 'uzbek'}
+      />
     </div>
   );
 }

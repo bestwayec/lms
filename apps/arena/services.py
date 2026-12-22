@@ -17,6 +17,7 @@ ELO model:
     new = max(100, round(r + K * (outcome - expected)))
     outcome: win=1.0, draw=0.5, loss=0.0
 """
+
 from __future__ import annotations
 
 import logging
@@ -43,8 +44,8 @@ ELO_FLOOR = 100
 
 # Speed tiers: (max_seconds, bonus fraction of base points)
 TIME_BONUS_TIERS = [
-    (3, 0.5),   # ≤3s  → +50%
-    (5, 0.3),   # ≤5s  → +30%
+    (3, 0.5),  # ≤3s  → +50%
+    (5, 0.3),  # ≤5s  → +30%
     (8, 0.15),  # ≤8s  → +15%
 ]
 
@@ -65,14 +66,16 @@ BOT_ACCURACY = 0.7  # probability a bot answers correctly
 def _get_bot_email() -> str:
     """Get the bot email from settings with a sensible default."""
     from django.conf import settings
+
     return getattr(settings, "ARENA_BOT_EMAIL", "arena.bot@lms.local")
+
 
 # Elo windows used when searching for an opponent
 MATCH_WINDOWS = [150, 400, 100_000]
 
 
 def _bot_fallback_seconds() -> float:
-    return float(getattr(settings, "ARENA_BOT_FALLBACK_SECONDS", 15))
+    return float(getattr(settings, "ARENA_BOT_FALLBACK_SECONDS", 8.0))
 
 
 def _countdown_seconds() -> float:
@@ -82,6 +85,7 @@ def _countdown_seconds() -> float:
 # ---------------------------------------------------------------------------
 # ELO
 # ---------------------------------------------------------------------------
+
 
 def expected_score(rating_a: int, rating_b: int) -> float:
     """Expected score of player A against player B (0..1)."""
@@ -99,9 +103,11 @@ def compute_elo(rating: int, opponent_rating: int, outcome: float) -> int:
 # Profile / game-row helpers
 # ---------------------------------------------------------------------------
 
+
 def get_or_create_profile(user) -> "ArenaProfile":
     """Get or create the ArenaProfile row for a user (bot-safe)."""
     from .models import ArenaProfile
+
     profile, _ = ArenaProfile.objects.get_or_create(
         user=user,
         defaults={"rating": ELO_INITIAL},
@@ -112,6 +118,7 @@ def get_or_create_profile(user) -> "ArenaProfile":
 def get_arena_game():
     """Get (or create) the Game row that tracks Arena XP/coins."""
     from apps.games.models import Game
+
     game = Game.objects.filter(slug=ARENA_GAME_SLUG).first()
     if game is None:
         game = Game.objects.create(
@@ -131,6 +138,7 @@ def get_bot_user():
     import secrets
 
     from django.contrib.auth import get_user_model
+
     User = get_user_model()
     bot = User.objects.filter(email=_get_bot_email()).first()
     if bot is None:
@@ -152,6 +160,7 @@ def get_bot_user():
 # Question generation
 # ---------------------------------------------------------------------------
 
+
 def generate_questions_for_room(room) -> int:
     """Fill the room with questions: DB test questions first, built-in fallback pool."""
     from .models import ArenaQuestion
@@ -163,8 +172,7 @@ def generate_questions_for_room(room) -> int:
                 Question.QuestionType.SINGLE_CHOICE,
                 Question.QuestionType.MULTIPLE_CHOICE,
             ]
-        )
-        .order_by("?")[: room.total_questions]
+        ).order_by("?")[: room.total_questions]
     )
 
     created = 0
@@ -197,21 +205,126 @@ def generate_questions_for_room(room) -> int:
 
     if created < room.total_questions:
         fallback_questions = [
-            {"text": "Ona tili so'zining to'g'ri yozilishi?", "a": "Ona tili", "b": "Ona-tili", "c": "Onatili", "d": "Ana tili", "correct": "a"},
-            {"text": "Qaysi jumlada vergul to'g'ri ishlatilgan?", "a": "U keldi va ketdi", "b": "U keldi, va ketdi", "c": "U keldi, ketdi", "d": "U, keldi ketdi", "correct": "c"},
-            {"text": "Alisher Navoiy nechinchi asrda yashagan?", "a": "XIV asr", "b": "XV asr", "c": "XVI asr", "d": "XIII asr", "correct": "b"},
-            {"text": "'She'r' so'zining to'g'ri plural shakli?", "a": "She'rlar", "b": "She'rlari", "c": "She'rim", "d": "She'rdan", "correct": "a"},
-            {"text": "Qaysi so'z ot chiqarish shaklida?", "a": "Kitob", "b": "Kitobdan", "c": "Kitobga", "d": "Kitobda", "correct": "b"},
-            {"text": "'Gullar' so'zida nechta unli harf bor?", "a": "2", "b": "3", "c": "4", "d": "1", "correct": "b"},
-            {"text": "Navoiyning mashhur asari?", "a": "Boburnoma", "b": "Xamsa", "c": "Muqaddima", "d": "Muhokama", "correct": "b"},
-            {"text": "Gap tuzilishida faol fe'l qaysi?", "a": "Kitob", "b": "Katta", "c": "O'qidi", "d": "Bugun", "correct": "c"},
-            {"text": "'Yurak' so'zining sinonimi?", "a": "Bosh", "b": "Qalb", "c": "Ko'z", "d": "Qo'l", "correct": "b"},
-            {"text": "Qaysi jumlada maf'ul to'g'ri aniqlangan?", "a": "O'quvchi kitobni o'qidi", "b": "O'quvchi kitob o'qidi", "c": "Kitob o'qidi o'quvchi", "d": "O'qidi o'quvchi kitob", "correct": "a"},
-            {"text": "'O'zbekiston' so'zida nechta unli harf bor?", "a": "3", "b": "4", "c": "5", "d": "2", "correct": "b"},
-            {"text": "Qaysi so'z sifat?", "a": "Ko'cha", "b": "Chiroyli", "c": "O'qish", "d": "Deraza", "correct": "b"},
-            {"text": "'Kitob' so'zining kelishik shakli?", "a": "Kitoblar", "b": "Kitobim", "c": "Kitobga", "d": "Kitobchi", "correct": "c"},
-            {"text": "O'zbek alifbosida nechta harf bor?", "a": "26", "b": "28", "c": "29", "d": "30", "correct": "c"},
-            {"text": "'Mehr' so'zining ma'nosi?", "a": "Nafrat", "b": "Muhabbat", "c": "G'azab", "d": "Qayg'u", "correct": "b"},
+            {
+                "text": "Ona tili so'zining to'g'ri yozilishi?",
+                "a": "Ona tili",
+                "b": "Ona-tili",
+                "c": "Onatili",
+                "d": "Ana tili",
+                "correct": "a",
+            },
+            {
+                "text": "Qaysi jumlada vergul to'g'ri ishlatilgan?",
+                "a": "U keldi va ketdi",
+                "b": "U keldi, va ketdi",
+                "c": "U keldi, ketdi",
+                "d": "U, keldi ketdi",
+                "correct": "c",
+            },
+            {
+                "text": "Alisher Navoiy nechinchi asrda yashagan?",
+                "a": "XIV asr",
+                "b": "XV asr",
+                "c": "XVI asr",
+                "d": "XIII asr",
+                "correct": "b",
+            },
+            {
+                "text": "'She'r' so'zining to'g'ri plural shakli?",
+                "a": "She'rlar",
+                "b": "She'rlari",
+                "c": "She'rim",
+                "d": "She'rdan",
+                "correct": "a",
+            },
+            {
+                "text": "Qaysi so'z ot chiqarish shaklida?",
+                "a": "Kitob",
+                "b": "Kitobdan",
+                "c": "Kitobga",
+                "d": "Kitobda",
+                "correct": "b",
+            },
+            {
+                "text": "'Gullar' so'zida nechta unli harf bor?",
+                "a": "2",
+                "b": "3",
+                "c": "4",
+                "d": "1",
+                "correct": "b",
+            },
+            {
+                "text": "Navoiyning mashhur asari?",
+                "a": "Boburnoma",
+                "b": "Xamsa",
+                "c": "Muqaddima",
+                "d": "Muhokama",
+                "correct": "b",
+            },
+            {
+                "text": "Gap tuzilishida faol fe'l qaysi?",
+                "a": "Kitob",
+                "b": "Katta",
+                "c": "O'qidi",
+                "d": "Bugun",
+                "correct": "c",
+            },
+            {
+                "text": "'Yurak' so'zining sinonimi?",
+                "a": "Bosh",
+                "b": "Qalb",
+                "c": "Ko'z",
+                "d": "Qo'l",
+                "correct": "b",
+            },
+            {
+                "text": "Qaysi jumlada maf'ul to'g'ri aniqlangan?",
+                "a": "O'quvchi kitobni o'qidi",
+                "b": "O'quvchi kitob o'qidi",
+                "c": "Kitob o'qidi o'quvchi",
+                "d": "O'qidi o'quvchi kitob",
+                "correct": "a",
+            },
+            {
+                "text": "'O'zbekiston' so'zida nechta unli harf bor?",
+                "a": "3",
+                "b": "4",
+                "c": "5",
+                "d": "2",
+                "correct": "b",
+            },
+            {
+                "text": "Qaysi so'z sifat?",
+                "a": "Ko'cha",
+                "b": "Chiroyli",
+                "c": "O'qish",
+                "d": "Deraza",
+                "correct": "b",
+            },
+            {
+                "text": "'Kitob' so'zining kelishik shakli?",
+                "a": "Kitoblar",
+                "b": "Kitobim",
+                "c": "Kitobga",
+                "d": "Kitobchi",
+                "correct": "c",
+            },
+            {
+                "text": "O'zbek alifbosida nechta harf bor?",
+                "a": "26",
+                "b": "28",
+                "c": "29",
+                "d": "30",
+                "correct": "c",
+            },
+            {
+                "text": "'Mehr' so'zining ma'nosi?",
+                "a": "Nafrat",
+                "b": "Muhabbat",
+                "c": "G'azab",
+                "d": "Qayg'u",
+                "correct": "b",
+            },
         ]
         random.shuffle(fallback_questions)
         for q in fallback_questions[: room.total_questions - created]:
@@ -234,6 +347,7 @@ def generate_questions_for_room(room) -> int:
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
+
 
 def _time_bonus_fraction(time_seconds: float) -> float:
     """Bonus fraction of base points for a response time (0 if too slow)."""
@@ -282,6 +396,7 @@ def score_answer(
 # Answer submission (used by consumer + tests)
 # ---------------------------------------------------------------------------
 
+
 def submit_answer(
     room,
     user_id: int,
@@ -297,6 +412,8 @@ def submit_answer(
 
     Returns the scoring breakdown or None (invalid room/index/repeat answer).
     """
+    from django.db import IntegrityError
+
     from .models import ArenaAnswerLog, ArenaPlayer, ArenaQuestion, ArenaRoom
 
     answer = (answer or "").strip().lower()
@@ -304,51 +421,46 @@ def submit_answer(
         return None
 
     try:
-        room = ArenaRoom.objects.get(pk=room.pk)
-        if room.status != ArenaRoom.Status.STARTED:
-            return None
-        question = ArenaQuestion.objects.get(room=room, position=question_index)
-        player = ArenaPlayer.objects.get(room=room, player_id=user_id)
-
-        # No double answering
-        if ArenaAnswerLog.objects.filter(player=player, position=question_index).exists():
-            return None
-    except (ArenaRoom.DoesNotExist, ArenaQuestion.DoesNotExist, ArenaPlayer.DoesNotExist):
-        return None
-
-    if time_seconds is None:
+        time_seconds = float(time_seconds) if time_seconds is not None else 0.0
+    except (TypeError, ValueError):
         time_seconds = 0.0
-    time_seconds = max(0.0, min(float(time_seconds), room.time_per_question))
+    if time_seconds != time_seconds:  # NaN from a malformed client payload
+        time_seconds = 0.0
 
-    is_correct = answer == question.correct_answer
-    breakdown = score_answer(question.points, player.streak, time_seconds, is_correct)
+    try:
+        with transaction.atomic():
+            room = ArenaRoom.objects.get(pk=room.pk)
+            if room.status != ArenaRoom.Status.STARTED:
+                return None
+            question = ArenaQuestion.objects.get(room=room, position=question_index)
+            # Lock the player row: two answer frames from the same player
+            # (double tap, second tab) must not both read the old score and
+            # overwrite each other's points/streak.
+            player = ArenaPlayer.objects.select_for_update().get(
+                room=room, player_id=user_id
+            )
 
-    with transaction.atomic():
-        player.score += breakdown["points"]
-        player.answered_questions += 1
-        player.total_time_seconds += int(time_seconds)
-        if is_correct:
-            player.correct_answers += 1
-            player.streak = breakdown["streak"]
-            if player.streak > player.best_streak:
-                player.best_streak = player.streak
-        else:
-            player.streak = 0
-        player.save()
+            # No double answering (re-checked under the lock)
+            if ArenaAnswerLog.objects.filter(
+                player=player, position=question_index
+            ).exists():
+                return None
 
-        ArenaAnswerLog.objects.create(
-            room=room,
-            player=player,
-            position=question_index,
-            answer=answer,
-            is_correct=is_correct,
-            time_taken_seconds=round(time_seconds, 2),
-            points=breakdown["points"],
-            base_points=breakdown["base_points"],
-            combo_bonus=breakdown["combo_bonus"],
-            time_bonus=breakdown["time_bonus"],
-            streak=player.streak,
-        )
+            time_seconds = max(0.0, min(time_seconds, room.time_per_question))
+            is_correct = answer == question.correct_answer
+            breakdown = score_answer(
+                question.points, player.streak, time_seconds, is_correct
+            )
+            _apply_answer(
+                player, room, question_index, answer, is_correct, time_seconds, breakdown
+            )
+    except (
+        ArenaRoom.DoesNotExist,
+        ArenaQuestion.DoesNotExist,
+        ArenaPlayer.DoesNotExist,
+        IntegrityError,  # uq_arena_answer_player_position: answer already logged
+    ):
+        return None
 
     return {
         "is_correct": is_correct,
@@ -360,6 +472,39 @@ def submit_answer(
         "streak": player.streak,
         "time_taken_seconds": round(time_seconds, 2),
     }
+
+
+def _apply_answer(
+    player, room, question_index, answer, is_correct, time_seconds, breakdown
+) -> None:
+    """Persist one graded answer; caller holds the player row lock."""
+    from .models import ArenaAnswerLog
+
+    player.score += breakdown["points"]
+    player.answered_questions += 1
+    player.total_time_seconds += int(time_seconds)
+    if is_correct:
+        player.correct_answers += 1
+        player.streak = breakdown["streak"]
+        if player.streak > player.best_streak:
+            player.best_streak = player.streak
+    else:
+        player.streak = 0
+    player.save()
+
+    ArenaAnswerLog.objects.create(
+        room=room,
+        player=player,
+        position=question_index,
+        answer=answer,
+        is_correct=is_correct,
+        time_taken_seconds=round(time_seconds, 2),
+        points=breakdown["points"],
+        base_points=breakdown["base_points"],
+        combo_bonus=breakdown["combo_bonus"],
+        time_bonus=breakdown["time_bonus"],
+        streak=player.streak,
+    )
 
 
 def bot_decide_answer(room, question_index: int, bot_user_id: int) -> dict[str, Any]:
@@ -374,15 +519,20 @@ def bot_decide_answer(room, question_index: int, bot_user_id: int) -> dict[str, 
     if random.random() < BOT_ACCURACY:
         answer = question.correct_answer
     else:
-        answer = random.choice([c for c in ("a", "b", "c", "d") if c != question.correct_answer])
+        answer = random.choice(
+            [c for c in ("a", "b", "c", "d") if c != question.correct_answer]
+        )
 
-    delay = random.uniform(*getattr(settings, "ARENA_BOT_ANSWER_DELAY_RANGE", (3.0, 8.0)))
+    delay = random.uniform(
+        *getattr(settings, "ARENA_BOT_ANSWER_DELAY_RANGE", (3.0, 8.0))
+    )
     return {"answer": answer, "delay": delay}
 
 
 # ---------------------------------------------------------------------------
 # Room lifecycle
 # ---------------------------------------------------------------------------
+
 
 def _create_room_and_players(
     player1,
@@ -412,7 +562,9 @@ def _create_room_and_players(
     return room
 
 
-def join_matchmaking_queue(user, channel_name: str = "") -> tuple[Any, "ArenaRoom | None"]:
+def join_matchmaking_queue(
+    user, channel_name: str = ""
+) -> tuple[Any, "ArenaRoom | None"]:
     """
     Add the user to the queue and try to match them with a waiting opponent.
 
@@ -423,7 +575,9 @@ def join_matchmaking_queue(user, channel_name: str = "") -> tuple[Any, "ArenaRoo
 
     with transaction.atomic():
         # Invalidate any previous waiting entries for this user
-        ArenaQueueEntry.objects.filter(user=user, status=ArenaQueueEntry.Status.WAITING).update(
+        ArenaQueueEntry.objects.filter(
+            user=user, status=ArenaQueueEntry.Status.WAITING
+        ).update(
             status=ArenaQueueEntry.Status.EXPIRED,
         )
 
@@ -441,12 +595,14 @@ def join_matchmaking_queue(user, channel_name: str = "") -> tuple[Any, "ArenaRoo
 
         # Both entries are locked — build the duel
         from django.contrib.auth import get_user_model
+
         User = get_user_model()
         player1 = User.objects.get(pk=entry.user_id)
         player2 = User.objects.get(pk=opponent_entry.user_id)
 
-        room = _create_room_and_players(player1, player2, mode=ArenaRoom.Mode.QUEUE,
-                                        status=ArenaRoom.Status.STARTED)
+        room = _create_room_and_players(
+            player1, player2, mode=ArenaRoom.Mode.QUEUE, status=ArenaRoom.Status.STARTED
+        )
         ArenaQueueEntry.objects.filter(pk__in=[entry.pk, opponent_entry.pk]).update(
             status=ArenaQueueEntry.Status.MATCHED,
             matched_at=timezone.now(),
@@ -483,8 +639,10 @@ def _find_opponent(entry):
 def create_custom_room(user) -> "ArenaRoom":
     """Create a WAITING custom room with an invite code for a friend."""
     from .models import ArenaRoom
-    room = _create_room_and_players(user, mode=ArenaRoom.Mode.CUSTOM,
-                                    status=ArenaRoom.Status.WAITING)
+
+    room = _create_room_and_players(
+        user, mode=ArenaRoom.Mode.CUSTOM, status=ArenaRoom.Status.WAITING
+    )
     return room
 
 
@@ -523,12 +681,16 @@ def join_custom_room(room_code: str, user) -> tuple["ArenaRoom | None", str | No
     return room, None
 
 
-def create_bot_room(user) -> "ArenaRoom":
+def create_bot_room(user) -> "ArenaRoom | None":
     """Create a duel against the simulated AI opponent (mode=BOT)."""
     from .models import ArenaRoom
+
+    if not getattr(settings, "ARENA_BOT_ENABLED", True):
+        return None
     bot = get_bot_user()
-    room = _create_room_and_players(user, player2=bot, mode=ArenaRoom.Mode.BOT,
-                                    status=ArenaRoom.Status.STARTED)
+    room = _create_room_and_players(
+        user, player2=bot, mode=ArenaRoom.Mode.BOT, status=ArenaRoom.Status.STARTED
+    )
     room.bot_user = bot
     room.save(update_fields=["bot_user"])
     return room
@@ -560,11 +722,16 @@ def assign_bot_opponent(entry_or_id) -> "ArenaRoom | None":
         opponent = _find_opponent(entry)
         if opponent is not None:
             from django.contrib.auth import get_user_model
+
             User = get_user_model()
             player1 = User.objects.get(pk=entry.user_id)
             player2 = User.objects.get(pk=opponent.user_id)
-            room = _create_room_and_players(player1, player2, mode=ArenaRoom.Mode.QUEUE,
-                                            status=ArenaRoom.Status.STARTED)
+            room = _create_room_and_players(
+                player1,
+                player2,
+                mode=ArenaRoom.Mode.QUEUE,
+                status=ArenaRoom.Status.STARTED,
+            )
             ArenaQueueEntry.objects.filter(pk__in=[entry.pk, opponent.pk]).update(
                 status=ArenaQueueEntry.Status.MATCHED,
                 matched_at=timezone.now(),
@@ -573,8 +740,11 @@ def assign_bot_opponent(entry_or_id) -> "ArenaRoom | None":
             return room
 
         from django.contrib.auth import get_user_model
+
         user = get_user_model().objects.get(pk=entry.user_id)
         room = create_bot_room(user)
+        if room is None:
+            return None
         entry.status = ArenaQueueEntry.Status.MATCHED
         entry.matched_at = timezone.now()
         entry.room = room
@@ -622,7 +792,10 @@ def mark_question_started(room_code: str) -> bool:
             room = ArenaRoom.objects.select_for_update().get(room_code=room_code)
         except ArenaRoom.DoesNotExist:
             return False
-        if room.status != ArenaRoom.Status.STARTED or room.question_started_at is not None:
+        if (
+            room.status != ArenaRoom.Status.STARTED
+            or room.question_started_at is not None
+        ):
             return False
         room.question_started_at = timezone.now()
         room.save(update_fields=["question_started_at"])
@@ -632,6 +805,7 @@ def mark_question_started(room_code: str) -> bool:
 def queue_position(user) -> int:
     """Number of people ahead of the user in the queue (for display)."""
     from .models import ArenaQueueEntry
+
     entry = (
         ArenaQueueEntry.objects.filter(user=user, status=ArenaQueueEntry.Status.WAITING)
         .order_by("created_at")
@@ -651,6 +825,7 @@ def queue_position(user) -> int:
 # ---------------------------------------------------------------------------
 # Game flow control (locking helpers for the consumer)
 # ---------------------------------------------------------------------------
+
 
 def advance_question(
     room_code: str,
@@ -684,31 +859,58 @@ def advance_question(
             return {"finished": True, "index": 0, "total": 0, "advanced": False}
 
         if room.status != ArenaRoom.Status.STARTED:
-            return {"finished": True, "index": room.current_question_index, "total": room.total_questions, "advanced": False}
+            return {
+                "finished": True,
+                "index": room.current_question_index,
+                "total": room.total_questions,
+                "advanced": False,
+            }
 
         # Stale call — the room already moved past the question the caller saw.
         if expected_index is not None and room.current_question_index != expected_index:
-            return {"finished": False, "index": room.current_question_index, "total": room.total_questions, "advanced": False}
+            return {
+                "finished": False,
+                "index": room.current_question_index,
+                "total": room.total_questions,
+                "advanced": False,
+            }
 
         if not force:
             # Both-answered path: never advance past an open question.
             player_count = ArenaPlayer.objects.filter(room=room).count()
             answered = (
-                ArenaAnswerLog.objects.filter(room=room, position=room.current_question_index)
+                ArenaAnswerLog.objects.filter(
+                    room=room, position=room.current_question_index
+                )
                 .values("player_id")
                 .distinct()
                 .count()
             )
             if player_count == 0 or answered < player_count:
-                return {"finished": False, "index": room.current_question_index, "total": room.total_questions, "advanced": False}
+                return {
+                    "finished": False,
+                    "index": room.current_question_index,
+                    "total": room.total_questions,
+                    "advanced": False,
+                }
 
         if room.current_question_index >= room.total_questions - 1:
-            return {"finished": True, "index": room.current_question_index, "total": room.total_questions, "advanced": False}
+            return {
+                "finished": True,
+                "index": room.current_question_index,
+                "total": room.total_questions,
+                "advanced": False,
+            }
 
         room.current_question_index += 1
         room.question_started_at = timezone.now()
         room.save(update_fields=["current_question_index", "question_started_at"])
-        return {"finished": False, "index": room.current_question_index, "total": room.total_questions, "advanced": True}
+        return {
+            "finished": False,
+            "index": room.current_question_index,
+            "total": room.total_questions,
+            "advanced": True,
+        }
 
 
 def both_answered(room_code: str) -> bool:
@@ -740,7 +942,9 @@ def get_scores(room_code: str) -> list[dict[str, Any]]:
     except ArenaRoom.DoesNotExist:
         return []
 
-    players = ArenaPlayer.objects.filter(room=room).select_related("player").order_by("id")
+    players = (
+        ArenaPlayer.objects.filter(room=room).select_related("player").order_by("id")
+    )
     return [
         {
             "user_id": p.player_id,
@@ -758,6 +962,7 @@ def get_scores(room_code: str) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Duel completion & rewards
 # ---------------------------------------------------------------------------
+
 
 def finish_duel(room_code: str) -> dict[str, Any] | None:
     """
@@ -799,86 +1004,140 @@ def finish_duel(room_code: str) -> dict[str, Any] | None:
                 winner = players[1]
             else:
                 winner = None
-            if winner is None and players[0].correct_answers > players[1].correct_answers:
+            if (
+                winner is None
+                and players[0].correct_answers > players[1].correct_answers
+            ):
                 winner = players[0]
-            elif winner is None and players[1].correct_answers > players[0].correct_answers:
+            elif (
+                winner is None
+                and players[1].correct_answers > players[0].correct_answers
+            ):
                 winner = players[1]
         else:
             winner = players[0]
 
-        room.winner = winner.player if winner else None
-        room.status = ArenaRoom.Status.FINISHED
-        room.finished_at = timezone.now()
-
-        # --- Rewards & ELO per player ----------------------------------
-        for p in players:
-            profile = get_or_create_profile(p.player)
-            p.rating_before = profile.rating
-
-            if winner is None:
-                outcome, xp, coins = 0.5, REWARD_DRAW[0], REWARD_DRAW[1]
-            elif winner.pk == p.pk:
-                outcome, xp, coins = 1.0, REWARD_WIN[0], REWARD_WIN[1]
-            else:
-                outcome, xp, coins = 0.0, REWARD_LOSS[0], REWARD_LOSS[1]
-
-            # Performance bonus for long combos
-            if p.best_streak >= 5:
-                xp += PERFORMANCE_BONUS[0]
-                coins += PERFORMANCE_BONUS[1]
-
-            opponent = players[0] if p.pk != players[0].pk else (players[1] if len(players) > 1 else None)
-            opp_rating = get_or_create_profile(opponent.player).rating if opponent else profile.rating
-            new_rating = compute_elo(profile.rating, opp_rating, outcome)
-            p.rating_change = new_rating - profile.rating
-            p.xp_earned = xp
-            p.coins_earned = coins
-            p.save(update_fields=[
-                "rating_before", "rating_change", "xp_earned", "coins_earned",
-            ])
-
-            # --- ArenaProfile ------------------------------------------
-            profile.duels_played += 1
-            profile.total_correct += p.correct_answers
-            profile.total_answers += p.answered_questions
-            profile.total_time_seconds += p.total_time_seconds
-            if outcome == 1.0:
-                profile.wins += 1
-                profile.current_win_streak += 1
-                profile.best_win_streak = max(profile.best_win_streak, profile.current_win_streak)
-            elif outcome == 0.0:
-                profile.losses += 1
-                profile.current_win_streak = 0
-            else:
-                profile.draws += 1
-            profile.rating = new_rating
-            profile.save()
-
-            # --- UserGameScore (XP/coins through the games economy) -----
-            if not p.player.is_bot:
-                _award_game_score(p.player, xp, coins, p.correct_answers,
-                                  p.answered_questions - p.correct_answers,
-                                  p.best_streak)
-
-        room.p1_rating_before = players[0].rating_before if players else None
-        room.p2_rating_before = players[1].rating_before if len(players) > 1 else None
-        room.p1_rating_change = players[0].rating_change if players else 0
-        room.p2_rating_change = players[1].rating_change if len(players) > 1 else 0
-        room.save(update_fields=[
-            "winner", "status", "finished_at",
-            "p1_rating_before", "p2_rating_before",
-            "p1_rating_change", "p2_rating_change",
-        ])
-
-        # --- Badges (real users only) -----------------------------------
-        for p in players:
-            if not p.player.is_bot:
-                try:
-                    award_badges(p.player)
-                except Exception:
-                    logger.exception("Badge award failed: user=%s", p.player_id)
+        _settle_duel(room, players, winner)
 
     return _duel_summary(room)
+
+
+def _settle_duel(room, players: list, winner) -> None:
+    """Apply ELO, rewards, profile stats and badges for a finished duel.
+
+    Must run inside the caller's transaction with ``room`` already locked.
+    Shared by :func:`finish_duel` and :func:`forfeit_duel` so both endings
+    credit players identically.
+
+    ELO is zero-sum: every player's new rating is computed from the ratings
+    snapshotted *before* any update. (Previously the second player was rated
+    against the first player's already-updated rating.) Profiles are locked
+    in pk order so two rooms settling for the same user cannot lose an
+    update or deadlock.
+    """
+    from .models import ArenaProfile, ArenaRoom
+
+    for p in players:
+        get_or_create_profile(p.player)
+    profiles = {
+        prof.user_id: prof
+        for prof in ArenaProfile.objects.select_for_update()
+        .filter(user_id__in=[p.player_id for p in players])
+        .order_by("pk")
+    }
+    ratings_before = {uid: prof.rating for uid, prof in profiles.items()}
+
+    room.winner = winner.player if winner else None
+    room.status = ArenaRoom.Status.FINISHED
+    room.finished_at = timezone.now()
+
+    for p in players:
+        profile = profiles[p.player_id]
+        p.rating_before = ratings_before[p.player_id]
+
+        if winner is None:
+            outcome, xp, coins = 0.5, REWARD_DRAW[0], REWARD_DRAW[1]
+        elif winner.pk == p.pk:
+            outcome, xp, coins = 1.0, REWARD_WIN[0], REWARD_WIN[1]
+        else:
+            outcome, xp, coins = 0.0, REWARD_LOSS[0], REWARD_LOSS[1]
+
+        # Performance bonus for long combos
+        if p.best_streak >= 5:
+            xp += PERFORMANCE_BONUS[0]
+            coins += PERFORMANCE_BONUS[1]
+
+        opponent = next((o for o in players if o.pk != p.pk), None)
+        if opponent is not None:
+            new_rating = compute_elo(
+                p.rating_before, ratings_before[opponent.player_id], outcome
+            )
+        else:
+            # A room nobody joined is not a rated game.
+            new_rating = p.rating_before
+        p.rating_change = new_rating - p.rating_before
+        p.xp_earned = xp
+        p.coins_earned = coins
+        p.save(
+            update_fields=[
+                "rating_before",
+                "rating_change",
+                "xp_earned",
+                "coins_earned",
+            ]
+        )
+
+        profile.duels_played += 1
+        profile.total_correct += p.correct_answers
+        profile.total_answers += p.answered_questions
+        profile.total_time_seconds += p.total_time_seconds
+        if outcome == 1.0:
+            profile.wins += 1
+            profile.current_win_streak += 1
+            profile.best_win_streak = max(
+                profile.best_win_streak, profile.current_win_streak
+            )
+        elif outcome == 0.0:
+            profile.losses += 1
+            profile.current_win_streak = 0
+        else:
+            profile.draws += 1
+        profile.rating = new_rating
+        profile.save()
+
+        if not p.player.is_bot:
+            _award_game_score(
+                p.player,
+                xp,
+                coins,
+                p.correct_answers,
+                p.answered_questions - p.correct_answers,
+                p.best_streak,
+            )
+
+    room.p1_rating_before = players[0].rating_before if players else None
+    room.p2_rating_before = players[1].rating_before if len(players) > 1 else None
+    room.p1_rating_change = players[0].rating_change if players else 0
+    room.p2_rating_change = players[1].rating_change if len(players) > 1 else 0
+    room.save(
+        update_fields=[
+            "winner",
+            "status",
+            "finished_at",
+            "p1_rating_before",
+            "p2_rating_before",
+            "p1_rating_change",
+            "p2_rating_change",
+        ]
+    )
+
+    for p in players:
+        if not p.player.is_bot:
+            try:
+                with transaction.atomic():
+                    award_badges(p.player)
+            except Exception:
+                logger.exception("Badge award failed: user=%s", p.player_id)
 
 
 def _duel_summary(room) -> dict[str, Any]:
@@ -886,9 +1145,7 @@ def _duel_summary(room) -> dict[str, Any]:
     from .models import ArenaPlayer
 
     players = list(
-        ArenaPlayer.objects.filter(room=room)
-        .select_related("player")
-        .order_by("id")
+        ArenaPlayer.objects.filter(room=room).select_related("player").order_by("id")
     )
     return {
         "room_code": room.room_code,
@@ -912,7 +1169,9 @@ def _duel_summary(room) -> dict[str, Any]:
     }
 
 
-def _award_game_score(user, xp: int, coins: int, correct: int, wrong: int, best_streak: int) -> None:
+def _award_game_score(
+    user, xp: int, coins: int, correct: int, wrong: int, best_streak: int
+) -> None:
     """Accumulate duel rewards into the user's UserGameScore for the arena game."""
     from django.db.models.functions import Greatest
 
@@ -934,6 +1193,7 @@ def _award_game_score(user, xp: int, coins: int, correct: int, wrong: int, best_
 # ---------------------------------------------------------------------------
 # Achievements / badges (arena-specific)
 # ---------------------------------------------------------------------------
+
 
 def award_badges(user) -> list:
     """
@@ -982,20 +1242,26 @@ def award_badges(user) -> list:
             # Bonus XP into the arena game economy
             try:
                 from apps.games.models import UserGameScore
-                score_row, _ = UserGameScore.objects.get_or_create(user=user, game=get_arena_game())
+
+                score_row, _ = UserGameScore.objects.get_or_create(
+                    user=user, game=get_arena_game()
+                )
                 UserGameScore.objects.filter(pk=score_row.pk).update(
                     total_xp=F("total_xp") + badge.xp_bonus,
                 )
             except Exception:
                 logger.exception("Badge XP bonus failed: user=%s", user.id)
             newly_earned.append(badge)
-            logger.info("Arena badge earned: user=%d, badge=%s", user.id, badge.badge_type)
+            logger.info(
+                "Arena badge earned: user=%d, badge=%s", user.id, badge.badge_type
+            )
 
     return newly_earned
 
 
 def _graded_essay_count(user) -> int:
     from apps.essays.models import EssaySubmission
+
     return EssaySubmission.objects.filter(student=user, status="graded").count()
 
 
@@ -1010,3 +1276,55 @@ def _has_night_owl_win(user) -> bool:
         if 0 <= local.hour <= 5:
             return True
     return False
+
+
+def is_player_connected(room_code: str, user_id: int) -> bool:
+    """Check if the given player is currently connected to the room."""
+    from .models import ArenaPlayer, ArenaRoom
+
+    try:
+        room = ArenaRoom.objects.get(room_code=room_code)
+        if room.status != ArenaRoom.Status.STARTED:
+            return True
+        player = ArenaPlayer.objects.filter(room=room, player_id=user_id).first()
+        return bool(player and player.is_connected)
+    except ArenaRoom.DoesNotExist:
+        return False
+
+
+def forfeit_duel(room_code: str, forfeit_user_id: int) -> dict[str, Any] | None:
+    """
+    Forfeit the duel on behalf of the player who disconnected and timed out.
+    The remaining opponent is awarded the win.
+    """
+    from .models import ArenaPlayer, ArenaRoom
+
+    try:
+        room = ArenaRoom.objects.get(room_code=room_code)
+    except ArenaRoom.DoesNotExist:
+        return None
+
+    if room.status == ArenaRoom.Status.FINISHED:
+        return _duel_summary(room)
+
+    with transaction.atomic():
+        room = ArenaRoom.objects.select_for_update().get(pk=room.pk)
+        if room.status == ArenaRoom.Status.FINISHED:
+            return _duel_summary(room)
+
+        players = list(
+            ArenaPlayer.objects.filter(room=room)
+            .select_related("player")
+            .order_by("id")
+        )
+        if len(players) < 1:
+            room.status = ArenaRoom.Status.FINISHED
+            room.finished_at = timezone.now()
+            room.save(update_fields=["status", "finished_at"])
+            return None
+
+        remaining_players = [p for p in players if p.player_id != forfeit_user_id]
+        winner = remaining_players[0] if remaining_players else players[0]
+
+        _settle_duel(room, players, winner)
+        return _duel_summary(room)

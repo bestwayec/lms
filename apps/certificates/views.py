@@ -16,14 +16,13 @@ Web Pages:
     GET  /certificates/verify/<number>/                  — Tekshirish sahifasi (HTML)
     GET  /certificates/<id>/download/                    — PDF yuklab olish (web)
 """
+
 from __future__ import annotations
 
 import logging
 from typing import Any
 
-from django.http import FileResponse, Http404
-from django.core.exceptions import PermissionDenied
-from django.shortcuts import get_object_or_404, redirect
+from django.http import FileResponse
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -31,10 +30,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStudent
+from apps.certificates.services.rash import rash_certificate_current
 from apps.results.access import can_access_certificate
-from apps.results.models import Certificate, Result
+from apps.results.models import Certificate, RashCertificateHistory
 
-from .serializers import CertificateListSerializer, CertificateVerifySerializer
+from .serializers import CertificateListSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 # -------------------------------------------------------------------
 # API: My Certificates List
 # -------------------------------------------------------------------
+
 
 class MyCertificatesView(generics.ListAPIView):
     """
@@ -56,12 +57,13 @@ class MyCertificatesView(generics.ListAPIView):
     def get_queryset(self):
         return Certificate.objects.filter(
             student=self.request.user,
-        ).select_related("test", "course", "result")
+        ).select_related("test", "course", "result", "rash_revision")
 
 
 # -------------------------------------------------------------------
 # API: Download Certificate PDF
 # -------------------------------------------------------------------
+
 
 class CertificateDownloadView(APIView):
     """
@@ -79,7 +81,8 @@ class CertificateDownloadView(APIView):
         """PDF faylni qaytarish."""
         try:
             certificate = Certificate.objects.select_related(
-                "student", "result",
+                "student",
+                "result",
             ).get(pk=pk)
         except Certificate.DoesNotExist:
             logger.warning("Certificate not found: pk=%d", pk)
@@ -91,12 +94,21 @@ class CertificateDownloadView(APIView):
         if not can_access_certificate(request.user, certificate):
             logger.warning(
                 "Certificate access denied: pk=%d, user=%d",
-                pk, request.user.id,
+                pk,
+                request.user.id,
             )
             return Response(
                 {"error": "Bu sertifikatni ko'rishga ruxsatingiz yo'q."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if certificate.result.certificate_withheld or certificate.status == Certificate.Status.REVOKED:
+            return Response({"status": Certificate.Status.REVOKED}, status=status.HTTP_410_GONE)
+        if certificate.rash_revision_id:
+            from apps.core.private_files import private_file_response
+
+            if not rash_certificate_current(certificate):
+                return Response({"status": "superseded"}, status=status.HTTP_410_GONE)
+            return private_file_response(certificate.file, download_name=f"{certificate.certificate_number}.pdf", request=request)
 
         # PDF fayl mavjudmi?
         if not certificate.file:
@@ -124,14 +136,13 @@ class CertificateDownloadView(APIView):
                 content_type="application/pdf",
             )
             filename = f"{certificate.certificate_number}.pdf"
-            response["Content-Disposition"] = (
-                f'attachment; filename="{filename}"'
-            )
+            response["Content-Disposition"] = f'attachment; filename="{filename}"'
             return response
         except FileNotFoundError:
             logger.error(
                 "Certificate PDF file missing: cert=%s, path=%s",
-                certificate.certificate_number, certificate.file.name,
+                certificate.certificate_number,
+                certificate.file.name,
             )
             return Response(
                 {"error": "PDF fayl topilmadi."},
@@ -142,6 +153,7 @@ class CertificateDownloadView(APIView):
 # -------------------------------------------------------------------
 # API: Verify Certificate (Public JSON API)
 # -------------------------------------------------------------------
+
 
 class CertificateVerifyView(APIView):
     """
@@ -154,29 +166,62 @@ class CertificateVerifyView(APIView):
 
     permission_classes = [AllowAny]
 
-    def post(self, request: Request, certificate_number: str, *args: Any, **kwargs: Any) -> Response:
+    def post(
+        self, request: Request, certificate_number: str, *args: Any, **kwargs: Any
+    ) -> Response:
         """Sertifikatni tekshirish (JSON API)."""
         return self._verify(certificate_number)
 
-    def get(self, request: Request, certificate_number: str, *args: Any, **kwargs: Any) -> Response:
+    def get(
+        self, request: Request, certificate_number: str, *args: Any, **kwargs: Any
+    ) -> Response:
         """Sertifikatni tekshirish (GET ham qo'llab-quvvatlaydi)."""
         return self._verify(certificate_number)
 
     def _verify(self, certificate_number: str) -> Response:
         try:
             certificate = Certificate.objects.select_related(
-                "student", "test", "course",
+                "student",
+                "test",
+                "course",
+                "result",
+                "result__attempt",
             ).get(certificate_number=certificate_number)
         except Certificate.DoesNotExist:
+            if certificate_number.startswith("GRA-") and RashCertificateHistory.objects.filter(certificate_number=certificate_number).exists():
+                return Response({"valid": False, "certificate_number": certificate_number, "status": "superseded"},
+                                status=status.HTTP_422_UNPROCESSABLE_ENTITY)
             result = {
                 "valid": False,
                 "error": "Sertifikat topilmadi.",
             }
             return Response(result, status=status.HTTP_404_NOT_FOUND)
 
+        attempt_voided = bool(certificate.result.attempt_id and certificate.result.attempt.voided_at is not None)
+        if (
+            certificate.result.certificate_withheld
+            or certificate.status == Certificate.Status.REVOKED
+            or certificate.revoked_at is not None
+            or certificate.result.grading_status == "voided"
+            or attempt_voided
+        ):
+            return Response({
+                "valid": False, "certificate_number": certificate.certificate_number, "status": Certificate.Status.REVOKED,
+            }, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
         # Anti-fraud verification
         from apps.certificates.services.anti_fraud import verify_certificate_checksum
+
         fraud_check = verify_certificate_checksum(certificate)
+        if certificate.rash_revision_id:
+            current = rash_certificate_current(certificate)
+            valid = bool(current and fraud_check["valid"])
+            state = certificate.status if current or certificate.status == Certificate.Status.REVOKED else "superseded"
+            return Response(
+                {"valid": valid, "certificate_number": certificate_number, "status": state, "kind": "grandec_mock",
+                 "issued_at": certificate.issued_at, "level": certificate.rash_revision.level if valid else None},
+                status=status.HTTP_200_OK if valid else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
 
         result = {
             "valid": bool(
@@ -193,7 +238,9 @@ class CertificateVerifyView(APIView):
             "anti_fraud": {
                 "verified": fraud_check["valid"],
                 "reason": fraud_check["reason"],
-                "checksum": certificate.fraud_checksum[:16] + "..." if certificate.fraud_checksum else None,
+                "checksum": certificate.fraud_checksum[:16] + "..."
+                if certificate.fraud_checksum
+                else None,
             },
         }
 
@@ -230,13 +277,27 @@ def certificate_verify_page_view(request, certificate_number: str):
 
     try:
         certificate = Certificate.objects.select_related(
-            "student", "test", "course", "result",
+            "student",
+            "test",
+            "course",
+            "result",
         ).get(certificate_number=certificate_number)
+        if certificate.rash_revision_id:
+            public = CertificateVerifyView()._verify(certificate_number).data
+            valid = public["valid"]
+            label = escape(public.get("level") or str(public["status"]))
+            return HttpResponse(
+                f"<!doctype html><html lang='uz'><meta charset='utf-8'><title>GRANDEC</title>"
+                f"<h1>{escape(certificate_number)}</h1><p>GRANDEC sinov sertifikati · {label}</p></html>",
+                status=200 if valid else 422,
+            )
         from apps.certificates.services.anti_fraud import verify_certificate_checksum
+
         fraud_check = verify_certificate_checksum(certificate)
         if (
             not fraud_check["valid"]
             or certificate.status != Certificate.Status.GENERATED
+            or certificate.result.certificate_withheld
         ):
             error = fraud_check["reason"]
             certificate = None
@@ -257,36 +318,3 @@ def certificate_verify_page_view(request, certificate_number: str):
         f"<title>{escape(certificate_number)}</title></head>"
         f"<body>{body}</body></html>"
     )
-
-
-# -------------------------------------------------------------------
-# Web: Certificate Download (HTML redirect)
-# -------------------------------------------------------------------
-
-def certificate_web_download_view(request, cert_id: int):
-    """
-    GET /certificates/<id>/download/
-
-    Web-based PDF download (requires auth).
-    """
-    cert = get_object_or_404(Certificate, id=cert_id)
-
-    if not can_access_certificate(request.user, cert):
-        raise PermissionDenied
-
-    if not cert.file:
-        from django.contrib import messages
-        messages.error(request, "PDF fayl hali generatsiya qilinmagan.")
-        return redirect("web:my-certificates")
-
-    try:
-        response = FileResponse(cert.file.open("rb"), content_type="application/pdf")
-        response["Content-Disposition"] = (
-            f'attachment; filename="{cert.certificate_number}.pdf"'
-        )
-        return response
-    except FileNotFoundError:
-        logger.error("Certificate PDF file missing: cert_id=%d", cert_id)
-        from django.contrib import messages
-        messages.error(request, "PDF fayl topilmadi.")
-        return redirect("web:my-certificates")

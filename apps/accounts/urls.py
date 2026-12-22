@@ -10,9 +10,11 @@ Endpoints:
     PATCH /me/               — Profilni tahrirlash
     POST /telegram/connect/  — Telegram Chat ID biriktirish
 """
+
 from django.urls import path
 
 from . import views
+from apps.telegram_app.views import tma_auth_view as telegram_webapp_auth
 from . import google_auth as google_auth_views
 
 app_name = "accounts"
@@ -34,21 +36,23 @@ urlpatterns = [
         views.CustomTokenRefreshView.as_view(),
         name="token_refresh",
     ),
-
     # -- Auth (Authenticated) -------------------------------------------------
     path(
         "logout/",
         views.LogoutView.as_view(),
         name="logout",
     ),
-
     # -- Profile --------------------------------------------------------------
     path(
         "me/",
         views.ProfileView.as_view(),
         name="profile",
     ),
-
+    path(
+        "onboarding/",
+        views.complete_onboarding_view,
+        name="complete_onboarding",
+    ),
     # -- Password reset (JSON, React SPA) ---------------------------------------
     path(
         "password-reset/",
@@ -60,7 +64,6 @@ urlpatterns = [
         views.PasswordResetConfirmAPIView.as_view(),
         name="password_reset_confirm_api",
     ),
-
     # -- Django session bridge (React SPA: WS + session JSON) -------------------
     path(
         "session/",
@@ -77,8 +80,17 @@ urlpatterns = [
         views.SessionLogoutView.as_view(),
         name="session_logout",
     ),
-
     # -- Telegram -------------------------------------------------------------
+    path(
+        "telegram/webapp/",
+        telegram_webapp_auth,
+        name="telegram_webapp_auth",
+    ),
+    path(
+        "telegram/widget/",
+        views.TelegramWidgetAuthView.as_view(),
+        name="telegram_widget_auth",
+    ),
     path(
         "telegram/connect/",
         views.TelegramConnectView.as_view(),
@@ -89,7 +101,11 @@ urlpatterns = [
         views.TelegramConnectStatusView.as_view(),
         name="telegram_connect_status",
     ),
-
+    path(
+        "telegram/direct-link/",
+        views.DirectTelegramLinkView.as_view(),
+        name="telegram_direct_link",
+    ),
     # -- Google OAuth ----------------------------------------------------------
     path(
         "google/",
@@ -100,5 +116,15 @@ urlpatterns = [
         "google/callback/",
         google_auth_views.google_auth_callback,
         name="google_auth_callback",
+    ),
+    path(
+        "google/verify/",
+        google_auth_views.google_auth_verify,
+        name="google_auth_verify",
+    ),
+    path(
+        "google/config/",
+        google_auth_views.google_auth_config,
+        name="google_auth_config",
     ),
 ]

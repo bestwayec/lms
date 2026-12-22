@@ -10,6 +10,7 @@ Telegram WebApp initData validation:
 
 Reference: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -20,14 +21,12 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from django.conf import settings
-from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
-# TMA data validity period — 10 minutes (Telegram recommends 24h max, but 10m
-# limits replay window for stolen initData). Must match cache replay TTL.
-TMA_DATA_MAX_AGE = 600
-TMA_REPLAY_CACHE_PREFIX = "tma:hash:"
+# TMA data validity period — 24 hours per official Telegram WebApp specification
+# (Telegram client does not refresh initData during an active webview session).
+TMA_DATA_MAX_AGE = 86400
 
 
 class TelegramMiniAppService:
@@ -38,7 +37,9 @@ class TelegramMiniAppService:
     """
 
     @classmethod
-    def validate_init_data(cls, init_data: str, bot_token: str = "") -> dict[str, Any] | None:
+    def validate_init_data(
+        cls, init_data: str, bot_token: str = ""
+    ) -> dict[str, Any] | None:
         """
         Validate Telegram WebApp initData.
 
@@ -96,41 +97,53 @@ class TelegramMiniAppService:
 
         # Compare
         if not hmac.compare_digest(computed_hash, received_hash):
-            logger.warning("Hash mismatch: computed=%s, received=%s", computed_hash, received_hash)
+            # Never log computed_hash: it is a valid signature for the
+            # (attacker-supplied) data, so anyone reading logs could forge it.
+            logger.warning("TMA initData hash mismatch")
             return None
 
-        # Check auth_date (not too old, not from future)
+        # Check auth_date (allow up to 5m clock skew and up to 24h freshness)
         try:
             auth_date = int(parsed.get("auth_date", 0))
         except (ValueError, TypeError):
             logger.warning("Invalid auth_date in init_data")
             return None
         age = time.time() - auth_date
-        if auth_date <= 0 or age < -60 or age > TMA_DATA_MAX_AGE:
-            logger.warning("initData expired: auth_date=%d, now=%d", auth_date, time.time())
-            return None
-
-        # Replay protection — hash may be reused only once per TTL window (atomic)
-        replay_key = f"{TMA_REPLAY_CACHE_PREFIX}{received_hash}"
-        if not cache.add(replay_key, 1, timeout=TMA_DATA_MAX_AGE):
-            logger.warning("Replay detected for initData hash=%s", received_hash[:8])
+        if auth_date <= 0 or age < -300 or age > TMA_DATA_MAX_AGE:
+            logger.warning(
+                "initData expired or invalid clock: auth_date=%d, now=%d, age=%d",
+                auth_date,
+                int(time.time()),
+                int(age),
+            )
             return None
 
         # Parse user data
         user_data = cls._parse_user(parsed)
         if not user_data.get("id"):
             logger.warning("Missing user id in init_data")
-            cache.delete(replay_key)
             return None
         logger.info("TMA validated: user_id=%s", user_data.get("id"))
+        user_data["_signature"] = received_hash
         return user_data
 
     @classmethod
     def _parse_init_data(cls, init_data: str) -> dict[str, str]:
         """Parse URL-encoded initData into dict (Telegram uses x-www-form-urlencoded)."""
-        # parse_qsl handles unquote_plus and duplicate keys (last wins) correctly
+        s = (init_data or "").strip()
+        if s.startswith("?") or s.startswith("#"):
+            s = s[1:]
+        if "tgWebAppData=" in s:
+            from urllib.parse import unquote
+            for part in s.split("&"):
+                if part.startswith("tgWebAppData="):
+                    s = unquote(part[len("tgWebAppData="):])
+                    break
+        if "&" not in s and ("%26" in s or "%3D" in s or "%3d" in s):
+            from urllib.parse import unquote
+            s = unquote(s)
         try:
-            pairs = parse_qsl(init_data, keep_blank_values=True, strict_parsing=False)
+            pairs = parse_qsl(s, keep_blank_values=True, strict_parsing=False)
         except ValueError:
             logger.warning("Failed to parse init_data")
             return {}
@@ -177,4 +190,5 @@ class TelegramMiniAppService:
             "language_code": user_data.get("language_code", "uz"),
             "auth_date": int(parsed.get("auth_date", 0)),
             "is_premium": user_data.get("is_premium", False),
+            "start_param": parsed.get("start_param", ""),
         }

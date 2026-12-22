@@ -17,6 +17,16 @@ def is_platform_admin(user) -> bool:
     )
 
 
+def is_center_admin(user) -> bool:
+    """True if user is specifically a branch / learning center admin."""
+    return bool(
+        user
+        and user.is_authenticated
+        and user.is_active
+        and getattr(user, "role", None) == "center_admin"
+    )
+
+
 def has_platform_permission(user, permission: str) -> bool:
     """Allow platform admins or an explicitly delegated Django permission."""
     return bool(

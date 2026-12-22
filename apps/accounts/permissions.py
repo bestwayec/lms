@@ -4,6 +4,7 @@ Accounts permissions — role-based access control.
 Custom DRF permissions following the Single Responsibility Principle.
 Each permission class handles one specific authorization rule.
 """
+
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
 from apps.accounts.access import is_platform_admin
@@ -18,6 +19,11 @@ class IsTeacher(BasePermission):
         - Test tuzish
         - Savollar qo'shish
     """
+
+    # Without an explicit message DRF answers 403 with its generic
+    # "You do not have permission to perform this action.", which tells a user
+    # nothing about what was refused. Keep every class self-describing.
+    message = "Teacher access required."
 
     def has_permission(self, request, view) -> bool:
         return (
@@ -36,6 +42,8 @@ class IsStudent(BasePermission):
         - Natijalarni ko'rish
     """
 
+    message = "Student access required."
+
     def has_permission(self, request, view) -> bool:
         return (
             request.user
@@ -52,6 +60,8 @@ class IsStudentOrReadOnly(BasePermission):
         - Test attempt endpoints
         - Student answer endpoints
     """
+
+    message = "Student access required."
 
     def has_permission(self, request, view) -> bool:
         if request.method in SAFE_METHODS:
@@ -74,6 +84,8 @@ class IsOwnerOrReadOnly(BasePermission):
         - Profilni ko'rish/tahrirlash
         - O'z natijalarini ko'rish
     """
+
+    message = "Only the owner of this record may do that."
 
     def has_permission(self, request, view) -> bool:
         return request.user and request.user.is_authenticated
@@ -120,6 +132,8 @@ class IsAdminOrReadOnly(BasePermission):
         - Platform sozlamalari
     """
 
+    message = "Admin access required."
+
     def has_permission(self, request, view) -> bool:
         if request.method in SAFE_METHODS:
             return request.user and request.user.is_authenticated
@@ -128,3 +142,20 @@ class IsAdminOrReadOnly(BasePermission):
             and request.user.is_authenticated
             and is_platform_admin(request.user)
         )
+
+
+class IsNotBanned(BasePermission):
+    """
+    Ruxsat: Foydalanuvchi qalbaki chek yoki firibgarlik sababli bloklanmagan bo'lishi shart.
+    """
+
+    message = (
+        "Hisobingiz bloklandi! Siz tomonidan qalbaki to'lov kvitansiyasi aniqlandi. "
+        "Tizimdan foydalanish huquqingiz cheklandi. Savollar bo'yicha: @grandec_admin"
+    )
+
+    def has_permission(self, request, view) -> bool:
+        user = getattr(request, "user", None)
+        if user and user.is_authenticated and getattr(user, "is_banned", False):
+            return False
+        return True

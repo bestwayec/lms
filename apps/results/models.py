@@ -11,15 +11,28 @@ Design:
     - Certificate is created via a Celery task so the PDF generation
       (ReportLab) doesn't block the HTTP response.
 """
+
+from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 
 # ---------------------------------------------------------------------------
 # Result
 # ---------------------------------------------------------------------------
+class CountedResultManager(models.Manager):
+    """Default manager: voided results stay in the database but are never counted."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(grading_status=VOIDED)
+
+
+VOIDED = "voided"
+
+
 class Result(models.Model):
     """
     Aggregated, immutable result record for a completed test attempt.
@@ -27,6 +40,10 @@ class Result(models.Model):
     Created by a Celery task right after TestAttempt status → COMPLETED.
     This model powers the analytics dashboard and certificate eligibility.
     """
+
+    objects = CountedResultManager()
+    all_objects = models.Manager()
+    certificate_withheld = models.BooleanField(default=False, db_default=False, editable=False)
 
     attempt = models.OneToOneField(
         "tests.TestAttempt",
@@ -72,6 +89,93 @@ class Result(models.Model):
         default=0,
     )
 
+    # -- Milliy Sertifikat agregatsiyasi --------------------------------------
+    rasch_score = models.DecimalField(
+        _("Rasch dinamik balli"),
+        max_digits=7,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        help_text=_("Rasch IRT modeli bo'yicha hisoblangan dinamik umumiy ball."),
+    )
+    max_rasch_score = models.DecimalField(
+        _("Maksimal Rasch balli"),
+        max_digits=7,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        help_text=_("Testdagi barcha savollarning joriy maksimal Rasch balli."),
+    )
+    rasch_grade = models.CharField(
+        _("Rasch darajasi"),
+        max_length=10,
+        blank=True,
+        default="",
+        help_text=_("Rasch dinamik bali bo'yicha daraja (A+, A, B+, B, C+, C, Fail)."),
+    )
+    rasch_mode = models.CharField(
+        _("Rasch rejimi"),
+        max_length=16,
+        blank=True,
+        default="",
+        help_text=_(
+            "official = tasdiqlangan profil; practice = mashq (rasmiy emas); "
+            "uncalibrated = kalibratsiya kerak (baho berilmaydi). Bo'sh = eski yozuv."
+        ),
+    )
+
+    @property
+    def rasch_grade_label(self) -> str:
+        from apps.tests.rasch_engine import rasch_grade_label
+
+        return rasch_grade_label(self.rasch_grade, self.rasch_mode)
+    rasch_explanation = models.TextField(
+        _("Rasch tahlil tushuntirishi"),
+        blank=True,
+        default="",
+        help_text=_("O'quvchiga dinamik ball qanday hisoblangani haqida shaxsiy tushuntirish."),
+    )
+    grading_status = models.CharField(
+        _("baholash holati"),
+        max_length=20,
+        default="graded",
+        help_text=_("graded = yakuniy; pending_grading = yozma baho kutilmoqda."),
+    )
+    objective_score = models.DecimalField(
+        _("obyektiv ball"),
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+        help_text=_("Avtomatik tekshiriladigan savollar yig'indisi."),
+    )
+    writing_score = models.DecimalField(
+        _("yozma ball"),
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+        help_text=_("Esse dvigateli orqali baholangan yozma ishlar yig'indisi."),
+    )
+    scoring_profile = models.ForeignKey(
+        "tests.ExamScoringProfile",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="results",
+        verbose_name=_("skoring profili"),
+        help_text=_("Natija hisoblangan konfiguratsiya (tarixiy o'zgarmas)."),
+    )
+    scoring_version = models.CharField(
+        _("skoring versiyasi"),
+        max_length=40,
+        blank=True,
+        default="",
+    )
+    rubric_version = models.CharField(
+        _("rubrika versiyasi"),
+        max_length=40,
+        blank=True,
+        default="",
+        help_text=_("Yozma bahoni bergan esse rubrikasi versiyasi."),
+    )
+
     # -- Meta -----------------------------------------------------------------
     calculated_at = models.DateTimeField(_("hisoblangan"), auto_now_add=True)
 
@@ -104,10 +208,101 @@ class Result(models.Model):
         status = "✓ PASS" if self.is_passed else "✗ FAIL"
         return f"{self.student} — {self.test} — {self.percentage}% {status}"
 
+    @property
+    def bmb_info(self) -> dict:
+        from apps.tests.bmb_grading import calculate_bmb_grade
+
+        if self.scoring_version.startswith("rash:"):
+            return {"grade": "", "is_passed": False, "status": "calibration_pending"}
+        return calculate_bmb_grade(
+            self.percentage,
+            test_score=self.objective_score or self.score,
+            test_max=self.max_score,
+            essay_score=self.writing_score if self.writing_score > 0 else None,
+            essay_max=20 if self.writing_score > 0 else None,
+        )
+
+    @property
+    def bmb_grade(self) -> str:
+        return self.bmb_info["grade"]
+
+
+class ResultSectionScore(models.Model):
+    """
+    Per-section earned/maximum for one Result — relational, never an opaque
+    JSON blob. Written sections stay 0 until the essay bridge grades them.
+    """
+
+    result = models.ForeignKey(
+        Result,
+        on_delete=models.CASCADE,
+        related_name="section_scores",
+        verbose_name=_("natija"),
+    )
+    section = models.ForeignKey(
+        "tests.ExamSection",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("bo'lim"),
+    )
+    section_code = models.CharField(_("bo'lim kodi"), max_length=20, blank=True)
+    section_name = models.CharField(_("bo'lim nomi"), max_length=120, blank=True)
+    earned = models.DecimalField(
+        _("to'plangan ball"), max_digits=7, decimal_places=2, default=0
+    )
+    maximum = models.DecimalField(
+        _("maksimal ball"), max_digits=7, decimal_places=2, default=0
+    )
+    weight = models.DecimalField(_("vazn"), max_digits=5, decimal_places=2, default=1)
+
+    class Meta:
+        verbose_name = _("Bo'lim bali")
+        verbose_name_plural = _("Bo'lim ballari")
+        unique_together = ("result", "section_code")
+
+    def __str__(self) -> str:
+        return f"R{self.result_id} {self.section_code}: {self.earned}/{self.maximum}"
+
 
 # ---------------------------------------------------------------------------
 # Certificate
 # ---------------------------------------------------------------------------
+class ManualAssessmentResult(models.Model):
+    """Administrator-recorded external assessment, separate from platform attempts."""
+
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="manual_assessments")
+    test = models.ForeignKey("tests.Test", on_delete=models.SET_NULL, null=True, blank=True)
+    profile = models.ForeignKey("tests.ExamScoringProfile", on_delete=models.SET_NULL, null=True, blank=True)
+    assessment_label = models.CharField(max_length=255)
+    assessed_on = models.DateField()
+    source = models.CharField(max_length=200)
+    score = models.DecimalField(max_digits=9, decimal_places=2)
+    max_score = models.DecimalField(max_digits=9, decimal_places=2)
+    criteria = models.JSONField(default=list, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.assessed_on and self.assessed_on > timezone.localdate():
+            raise ValidationError({"assessed_on": "Assessment date must be today or earlier."})
+        if self.score is not None and self.max_score is not None and not 0 <= self.score <= self.max_score:
+            raise ValidationError({"score": "Enter a score between zero and the maximum."})
+        if self.max_score is not None and self.max_score <= 0:
+            raise ValidationError({"max_score": "Maximum score must be positive."})
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(score__gte=0, max_score__gt=0, score__lte=models.F("max_score")),
+                name="manual_assessment_score_range",
+            ),
+        ]
+
+
 class Certificate(models.Model):
     """
     PDF certificate issued when a student passes a test.
@@ -120,6 +315,7 @@ class Certificate(models.Model):
         PENDING = "pending", _("Tayyorlanmoqda")
         GENERATED = "generated", _("Tayyor")
         FAILED = "failed", _("Xatolik")
+        REVOKED = "revoked", _("Bekor qilingan")
 
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -177,6 +373,12 @@ class Certificate(models.Model):
         db_index=True,
         help_text=_("Sertifikat ma'lumotlarining kriptografik checksumi."),
     )
+    rash_revision = models.ForeignKey("tests.RashResultRevision", null=True, on_delete=models.PROTECT, related_name="+")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    revocation_reason = models.CharField(max_length=500, blank=True, default="")
 
     class Meta:
         verbose_name = _("Sertifikat")
@@ -228,6 +430,14 @@ class Certificate(models.Model):
                 seq = counter.last_value
 
         return f"{prefix}{seq:06d}"
+
+
+class RashCertificateHistory(models.Model):
+    """Invalid public verification reference from an earlier mock score."""
+
+    certificate_number = models.CharField(max_length=30, unique=True)
+    revision = models.ForeignKey("tests.RashResultRevision", on_delete=models.PROTECT, related_name="+")
+    superseded_at = models.DateTimeField(auto_now_add=True)
 
 
 class CertificateNumberCounter(models.Model):

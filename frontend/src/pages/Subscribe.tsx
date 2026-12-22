@@ -1,155 +1,190 @@
+import { ProtectedImageLink } from '../components/ProtectedMedia';
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
-import { Billing } from '../lib/api';
-import { planEmoji, price, str } from '../lib/billingPanelGames';
-import { BotIcon, CopyIcon, CreditCardIcon } from '../components/icons';
+import { PaymentsApi, type PaymentReceiptItem } from '../lib/api';
+import UZSPaymentTabs from '../components/UZSPaymentTabs';
 
-/**
- * Manual card-transfer flow — parity with templates/payments/subscribe.html.
- * Backend: GET /api/v1/billing/subscribe/<plan_id>/ →
- * { plan, card_number, card_bank, card_holder, admin_username, bot_name, free }.
- */
+type PlanId = 'starter' | 'pro' | 'premium';
+
 export default function Subscribe() {
-  const { planId = '' } = useParams();
-  const { t } = useLang();
-  const [info, setInfo] = useState<Record<string, unknown> | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { planId } = useParams();
+  const [searchParams] = useSearchParams();
+  const planQuery = searchParams.get('plan');
+  const { t, lang } = useLang();
 
-  useEffect(() => {
-    Billing.subscribeInfo(planId)
-      .then((r) => setInfo(r as unknown as Record<string, unknown>))
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Failed.'));
-  }, [planId]);
+  const isPlan = (v: string | null): v is PlanId =>
+    v === 'starter' || v === 'pro' || v === 'premium';
 
-  const copy = async (text: string) => {
-    const legacyCopy = (v: string) => {
-      const ta = document.createElement('textarea');
-      ta.value = v;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-      } catch {
-        /* unavailable */
-      }
-      document.body.removeChild(ta);
-    };
+  // Selected plan slug: 'starter' | 'pro' | 'premium'
+  const routePlan = planId ?? null;
+  const initialPlan: PlanId = isPlan(planQuery)
+    ? planQuery
+    : planQuery === 'start'
+      ? 'starter'
+      : isPlan(routePlan)
+        ? routePlan
+        : 'pro';
+
+  // User receipts history (Step 4)
+  const [receipts, setReceipts] = useState<PaymentReceiptItem[]>([]);
+  const [loadingReceipts, setLoadingReceipts] = useState(true);
+
+  const loadReceipts = async () => {
+    setLoadingReceipts(true);
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      const res = await PaymentsApi.myReceipts();
+      setReceipts(Array.isArray(res?.results) ? res.results : []);
     } catch {
-      legacyCopy(text);
+      setReceipts([]);
+    } finally {
+      setLoadingReceipts(false);
     }
   };
 
-  if (err) {
-    return (
-      <div>
-        <p className="error">{err}</p>
-        <p>
-          <Link to="/subscribe">{t('pay_back_to_plans')}</Link>
-        </p>
-      </div>
-    );
-  }
-  if (!info) return <p className="muted">{t('loading')}</p>;
+  // Initial load via effect using the Promise pattern (avoids
+  // react/set-state-in-effect: setState runs in callbacks, not synchronously).
+  useEffect(() => {
+    let active = true;
+    PaymentsApi.myReceipts()
+      .then((res) => {
+        if (active) setReceipts(Array.isArray(res?.results) ? res.results : []);
+      })
+      .catch(() => {
+        if (active) setReceipts([]);
+      })
+      .finally(() => {
+        if (active) setLoadingReceipts(false);
+      });
+    return () => { active = false; };
+  }, []);
 
-  const plan = (info.plan ?? {}) as Record<string, unknown>;
-  const planType = str(plan.plan_type);
-  const admin = str(info.admin_username);
+  const handlePaymentSuccess = (_plan: string) => {
+    void loadReceipts();
+  };
 
   return (
-    <div>
-      <p>
-        <Link to="/subscribe">← {t('pay_back_to_plans')}</Link>
+    <div style={{ maxWidth: 920, margin: '0 auto', paddingBottom: 60 }}>
+      <p style={{ marginBottom: 16 }}>
+        <Link to="/plans" className="muted" style={{ textDecoration: 'none' }}>
+          ← {t('pay_back_to_plans')}
+        </Link>
       </p>
-      <h1>
-        <CreditCardIcon size={24} className="ico" /> {t('pay_checkout_title')}
-      </h1>
 
-      {/* Plan summary (legacy header + summary box). */}
-      <div className="card" style={{ textAlign: 'center', marginBottom: 12 }}>
-        <p style={{ fontSize: 40 }}>{planEmoji(planType)}</p>
-        <h2>{str(plan.name)}</h2>
-        <p className="muted small">{str(plan.description)}</p>
-        <p className="stat-value">
-          {price(plan.price_monthly)} <small className="muted">{t('pay_per_month')}</small>
-        </p>
-      </div>
-      <div className="card" style={{ marginBottom: 12 }}>
-        <p className="muted small">
-          {t('pay_plan_label')} <b>{str(plan.name)}</b>
-        </p>
-        <p className="muted small">
-          {t('pay_period_label')} <b>{t('pay_30_days')}</b>
-        </p>
-        <p>
-          {t('pay_total')} <b>{price(plan.price_monthly)}</b>
-        </p>
-      </div>
+      <header className="gx-page-header">
+        <div>
+          <h1>{t('sub_page_title')}</h1>
+          <p>{t('sub_page_subtitle')}</p>
+        </div>
+      </header>
 
-      {info.free ? (
-        <p className="muted">{t('pay_msg_free_plan')}</p>
-      ) : (
-        <>
-          {/* Step 1 — card transfer. */}
-          <div className="card">
-            <h2>{t('pay_step1_title')}</h2>
-            <p className="muted small">{t('pay_step1_text')}</p>
-            <p className="muted small">{t('pay_card_label')}</p>
-            <p className="stat-value" style={{ userSelect: 'all' }}>
-              {str(info.card_number)}
-            </p>
-            <p className="muted small">
-              {t('pay_card_holder')}: <b>{str(info.card_holder)}</b> · {t('pay_bank')}:{' '}
-              <b>{str(info.card_bank)}</b>
-            </p>
-            <div className="row">
-              <button className="btn sm" onClick={() => copy(str(info.card_number))}>
-                <CopyIcon size={14} className="ico" /> {t('btn_copy')}
-              </button>
-            </div>
-            {copied && <p className="badge green">{t('pay_copied')}</p>}
-          </div>
-          {/* Step 2 — receipt screenshot. */}
-          <div className="card" style={{ marginTop: 12 }}>
-            <h2>{t('pay_step2_title')}</h2>
-            <p className="muted small">{t('pay_step2_text')}</p>
-          </div>
-          {/* Step 3 — send via Telegram. */}
-          <div className="card" style={{ marginTop: 12 }}>
-            <h2>{t('pay_step3_title')}</h2>
-            <p className="muted small">{t('pay_step3_text')}</p>
-            <p className="muted small">
-              {t('pay_your_id')} <b style={{ userSelect: 'all' }}>@{admin}</b>
-            </p>
-            <p className="muted small">
-              <BotIcon size={14} className="ico" /> @{str(info.bot_name)}
-            </p>
-            <a
-              className="btn primary"
-              href={`https://t.me/${admin}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('pay_send_receipt')}
-            </a>
-            <p className="muted small" style={{ marginTop: 8 }}>
-              {t('pay_admin_review_note')}
+      {/* Steps 1-3: plan select + card details + cheque upload / voucher redemption */}
+      <UZSPaymentTabs initialPlan={initialPlan} onSuccess={handlePaymentSuccess} />
+
+      {/* Step 4: User's Receipt History */}
+      <div className="card" style={{ padding: 24, marginTop: 30 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <h2 style={{ fontSize: 18, margin: 0 }}>{t('sub_step4_title')}</h2>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => { setLoadingReceipts(true); void loadReceipts(); }}
+            disabled={loadingReceipts}
+          >
+            {t('sub_refresh_btn')} 🔄
+          </button>
+        </div>
+
+        {loadingReceipts && <p className="muted small">{t('sub_loading_receipts')}</p>}
+
+        {!loadingReceipts && receipts.length === 0 && (
+          <div
+            style={{
+              padding: '20px 16px',
+              borderRadius: 12,
+              background: 'var(--card-2)',
+              border: '1px dashed var(--border)',
+              textAlign: 'center',
+            }}
+          >
+            <p className="muted small" style={{ margin: 0 }}>
+              {t('sub_no_receipts')}
             </p>
           </div>
-          <p className="muted small" style={{ marginTop: 12 }}>
-            {t('pay_terms_note')}
-          </p>
-        </>
-      )}
+        )}
+
+        {!loadingReceipts && receipts.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {receipts.map((r) => {
+              const statusColor =
+                r.status === 'approved' ? '#10b981' : r.status === 'rejected' ? '#ef4444' : '#fbbf24';
+              const statusBg =
+                r.status === 'approved'
+                  ? 'rgba(16, 185, 129, 0.15)'
+                  : r.status === 'rejected'
+                    ? 'rgba(239, 68, 68, 0.15)'
+                    : 'rgba(245, 158, 11, 0.15)';
+              const statusText =
+                r.status === 'approved' ? t('sub_status_approved') : r.status === 'rejected' ? t('sub_status_rejected') : t('sub_status_pending');
+
+              return (
+                <div
+                  key={r.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: 14,
+                    borderRadius: 10,
+                    background: 'var(--card-2)',
+                    border: '1px solid var(--border)',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    {r.receipt_image_url && <ProtectedImageLink path={r.receipt_image_url} alt={t('file_receipt_alt')} />}
+                    <div>
+                      <strong style={{ fontSize: 14, textTransform: 'capitalize' }}>
+                        {r.plan} {t('sub_tariff_label')} — {Number(r.amount).toLocaleString()} {t('sub_per_month').split('/')[0].trim()}
+                      </strong>
+                      <span className="muted small" style={{ display: 'block' }}>
+                        {new Date(r.created_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-US' : 'uz-UZ', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        · {t('sub_source_label')} {r.source.toUpperCase()}
+                      </span>
+                      {r.admin_note && (
+                        <span style={{ fontSize: 12, color: 'var(--danger-text)', display: 'block', marginTop: 2 }}>
+                          {t('sub_admin_note')} {r.admin_note}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 20,
+                      color: statusColor,
+                      background: statusBg,
+                      border: `1px solid ${statusColor}40`,
+                    }}
+                  >
+                    {statusText}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

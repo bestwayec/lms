@@ -4,9 +4,17 @@ Base Django settings — shared across all environments.
 Environment-specific overrides live in development.py and production.py.
 Uses django-environ for secure .env-based configuration.
 """
+
+import os
 import environ
 from pathlib import Path
 from celery.schedules import crontab
+
+# Normalize NO_PROXY / no_proxy: httpx raises InvalidURL if '[::1]' is present in no_proxy
+for _proxy_var in ("no_proxy", "NO_PROXY"):
+    _val = os.environ.get(_proxy_var)
+    if _val and "[::1]" in _val:
+        os.environ[_proxy_var] = ",".join(p for p in _val.split(",") if p != "[::1]")
 
 # ---------------------------------------------------------------------------
 # django-environ setup
@@ -27,7 +35,12 @@ if env_file.exists():
 # ---------------------------------------------------------------------------
 # Core Django
 # ---------------------------------------------------------------------------
-SECRET_KEY = env("SECRET_KEY", default="django-insecure-change-me-in-production-!@#$%^&*()")
+# SECURITY: development-only fallback. Production MUST set DJANGO_SECRET_KEY
+# (config/settings/production.py raises ImproperlyConfigured on placeholders,
+# short keys, or missing values). Never use this default outside local dev.
+SECRET_KEY = env(
+    "SECRET_KEY", default="django-insecure-change-me-in-production-!@#$%^&*()"
+)
 DEBUG = env("DEBUG", default=False)
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", default=[])
 
@@ -40,30 +53,36 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-
     # Third-party
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",  # JWT blacklist (logout)
-    "drf_spectacular",       # OpenAPI / Swagger docs
-    "corsheaders",           # CORS for API consumers
-    "django_filters",        # queryset filtering in DRF
-
+    "drf_spectacular",  # OpenAPI / Swagger docs
+    "corsheaders",  # CORS for API consumers
+    "django_filters",  # queryset filtering in DRF
     # Local apps (models register here)
     "apps.accounts",
     "apps.courses",
-    "apps.tests",            # "tests" is reserved in Python; app label below
+    "apps.attendance",  # Attendance, classroom observations, group notices
+    "apps.tests",  # "tests" is reserved in Python; app label below
     "apps.results",
     "apps.certificates",
     "apps.notifications",
     "apps.games",
-    "apps.core",           # Maintenance tasks
-    "apps.essays",         # Essay writing & AI grading
-    "apps.telegram_app",   # Telegram Mini App
-    "apps.arena",          # WebSocket Quiz Arena
-    "apps.payments",       # Subscriptions & Payments
-    "apps.panel",          # In-app admin panel (/control-panel/)
-    "apps.webapi",         # JSON API for the React SPA (/api/v1/)
+    "apps.core",  # Maintenance tasks
+    "apps.essays",  # Essay writing & AI grading
+    "apps.telegram_app",  # Telegram Mini App
+    "apps.arena",  # WebSocket Quiz Arena
+    "apps.payments",  # Subscriptions & Payments (platform plans)
+    "apps.subscriptions",  # Automated Receipt Verification & Anti-Fraud Engine
+    "apps.tuition",  # Course tuition billing (separate from subscriptions)
+    "apps.weekly_reports",  # Automated weekly academic reports
+    "apps.organizations",  # B2B SaaS Enterprise Hub
+    "apps.speaking",  # IELTS & Multi-level AI Speaking Simulator
+    "apps.panel",  # In-app admin panel (/control-panel/)
+    "apps.webapi",
+    "apps.vocabulary",  # JSON API for the React SPA (/api/v1/)
+    "apps.billing",  # Quota & Limits Service
 ]
 
 MIDDLEWARE = [
@@ -75,6 +94,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.middleware.BannedUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -116,6 +136,12 @@ DATABASES = {
     }
 }
 
+# SQLite must not use persistent connections: Channels async + server threads
+# with CONN_MAX_AGE>0 on SQLite cause "database is locked" errors.
+# Engine-specific override (production Postgres keeps its persistent setting).
+if DATABASES["default"].get("ENGINE", "").endswith("sqlite3"):
+    DATABASES["default"]["CONN_MAX_AGE"] = 0
+
 # ---------------------------------------------------------------------------
 # Custom User Model  (must be set BEFORE first migration)
 # ---------------------------------------------------------------------------
@@ -125,7 +151,9 @@ AUTH_USER_MODEL = "accounts.User"
 # Password validation
 # ---------------------------------------------------------------------------
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+    },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -156,10 +184,17 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+    },
 }
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Private uploads (receipts, tuition proofs, speaking audio) are only served through
+# authenticated views. When this is set (e.g. "/_private_media/") the view answers with
+# an X-Accel-Redirect to that *internal* nginx location instead of streaming the bytes
+# through Django. Leave empty (default) unless nginx has the matching `internal` block.
+PRIVATE_MEDIA_ACCEL_PREFIX = env("PRIVATE_MEDIA_ACCEL_PREFIX", default="")
 
 # WhiteNoise: long-lived cache headers for static assets (1 year)
 STATICFILES_FINDERS = [
@@ -177,6 +212,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Site URL (for certificate verify links, etc.)
 # ---------------------------------------------------------------------------
 SITE_URL = env("SITE_URL", default="http://localhost:8000")
+RASH_MOCK_CERTIFICATES_ENABLED = env.bool("RASH_MOCK_CERTIFICATES_ENABLED", default=False)
+
+# Transactional notification outbox (apps.notifications.outbox). Rows are
+# always written; delivery runs only when this is true AND the
+# notifications.process_outbox task is scheduled (it is not by default).
+NOTIFICATION_OUTBOX_ENABLED = env.bool("NOTIFICATION_OUTBOX_ENABLED", default=False)
 
 # ---------------------------------------------------------------------------
 # Auth Redirects — SPA paths (server-rendered auth pages are retired).
@@ -201,29 +242,25 @@ CORS_ALLOWED_ORIGINS = env(
 REST_FRAMEWORK = {
     # Authentication
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.services.session_tokens.SessionJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
-
     # Permissions
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
+        "apps.accounts.permissions.IsNotBanned",
     ],
-
     # Pagination
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
-
     # Filtering
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
         "rest_framework.filters.SearchFilter",
         "rest_framework.filters.OrderingFilter",
     ],
-
     # Schema (drf-spectacular)
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-
     # Rate Limiting (Throttling)
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
@@ -231,14 +268,26 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.ScopedRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "30/minute",      # Anonymous: 30 requests per minute
-        "user": "100/minute",     # Authenticated: 100 requests per minute
-        "test-start": "5/hour",   # Test start: 5 per hour
-        "test-submit": "10/hour", # Test submit: 10 per hour
+        # Anonymous 30/min, authenticated 100/min by default; overridable per
+        # environment (e.g. a local QA run that crawls many pages quickly).
+        "anon": env("DRF_THROTTLE_ANON", default="30/minute"),
+        "user": env("DRF_THROTTLE_USER", default="100/minute"),
+        "test-start": "5/hour",  # Test start: 5 per hour
+        "test-submit": "10/hour",  # Test submit: 10 per hour
         "essay-submit": "5/minute",
         "essay-improve": "10/hour",
         "tma-essay-submit": "10/hour",
         "login": "5/min",
+        "omr-scan": "10/hour",  # Each scan is a paid vision call
+        "omr-confirm": "10/hour",
+        "feedback-submit": "5/hour",  # per user, or per IP for guests
+        "question-issue": "30/hour",  # "Problem with this question?" reports, per user
+        "essay-ocr": "20/hour",  # handwritten essay pages -> text (paid OCR calls)
+        "essay-autosave": "60/minute",  # draft autosave, owner only
+        "speaking-submit": "10/hour",  # each upload is a transcription + grading call
+        "ai-tools": "30/hour",  # teacher converter / vocabulary generator
+        "test-join": "20/minute",  # anti-brute-force for mock code / PIN join
+        "payment-verify": "15/minute",  # payment receipt upload & verification rate limit
     },
 }
 
@@ -267,29 +316,27 @@ SPECTACULAR_SETTINGS = {
     "LICENSE": {
         "name": "MIT License",
     },
-
     # Tag grouping in Swagger UI
     "TAGS": [
         {"name": "Auth", "description": "Registration, login, logout, profile"},
         {"name": "Tests", "description": "Test listing and test-taking flow"},
         {"name": "Results", "description": "Test results and analytics"},
-        {"name": "Certificates", "description": "PDF certificate generation and verification"},
+        {
+            "name": "Certificates",
+            "description": "PDF certificate generation and verification",
+        },
         {"name": "Notifications", "description": "Telegram bot notifications"},
     ],
-
     # JWT Bearer security scheme
     "COMPONENT_SPLIT_REQUEST": True,
     "COMPONENT_NO_READ_ONLY_REQUIRED": True,
     "ENUM_ADD_EXPLICIT_BLANK_NULL_CHOICE": False,
-
     # Sorters
     "SORTERS": ["drf_spectacular.generators.OpenApiSchemaGenerator"],
-
     # Authentication classes for Swagger UI
     "AUTHENTICATION_WHITELIST": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.services.session_tokens.SessionJWTAuthentication",
     ],
-
     # Search
     "SCHEMA_PATH_PREFIX": r"/api/",
 }
@@ -305,26 +352,21 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
-
     # Signature algorithm
     "ALGORITHM": "HS256",
     "SIGNING_KEY": SECRET_KEY,
-
     # Auth header
     "AUTH_HEADER_TYPES": ("Bearer",),
     "AUTH_HEADER_NAME": "HTTP_AUTHORIZATION",
-
     # Token claim field name
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
-
     # Custom token claims
     "TOKEN_OBTAIN_SERIALIZER": "apps.accounts.serializers.CustomTokenObtainPairSerializer",
     "TOKEN_REFRESH_SERIALIZER": "apps.accounts.serializers.CustomTokenRefreshSerializer",
-
     # Explicit inactive-user blocking (defense-in-depth, default is True)
     "CHECK_USER_IS_ACTIVE": True,
-    "USER_AUTHENTICATION_RULE": "rest_framework_simplejwt.authentication.default_user_authentication_rule",
+    "USER_AUTHENTICATION_RULE": "apps.accounts.services.auth_rules.user_authentication_rule",
 }
 
 # ---------------------------------------------------------------------------
@@ -337,8 +379,8 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_TRACK_STARTED = True
-CELERY_TASK_TIME_LIMIT = 120       # 2 minutes max per task
-CELERY_TASK_SOFT_TIME_LIMIT = 90   # 1.5 min soft limit
+CELERY_TASK_TIME_LIMIT = 120  # 2 minutes max per task
+CELERY_TASK_SOFT_TIME_LIMIT = 90  # 1.5 min soft limit
 CELERY_WORKER_MAX_TASKS_PER_CHILD = 1000
 
 # Bound the Celery/Redis connection pools so heavy web traffic can never
@@ -358,6 +400,7 @@ CELERY_TASK_ROUTES = {
 
 # Celery Beat schedule (periodic tasks)
 CELERY_BEAT_SCHEDULE = {
+    "recover-conversion-jobs": {"task": "tests.recover_conversion_jobs", "schedule": 120.0},
     # Check for timed-out test attempts every 60 seconds
     "check-timeout-attempts": {
         "task": "core.check_timeout_attempts",
@@ -378,6 +421,37 @@ CELERY_BEAT_SCHEDULE = {
         "task": "core.daily_maintenance",
         "schedule": crontab(hour=3, minute=0),
     },
+    # Automated weekly academic reports. The default is Monday 09:00 for the
+    # completed previous week; an administrator can change the day/hour in
+    # Django admin (WeeklyReportSettings), which the generator re-reads on
+    # every run. crontab() is evaluated in CELERY_TIMEZONE (= Asia/Tashkent),
+    # so the numbers below mean local wall-clock time.
+    "weekly-reports-generate-and-send": {
+        "task": "weekly_reports.generate_and_send",
+        # Poll the singleton settings row frequently. The task checks its
+        # administrator-configured weekday/time and remembers completion, so
+        # changes apply without replacing the process-wide Beat crontab.
+        "schedule": crontab(minute="*/5"),
+    },
+    # Missed-job recovery: retry deliveries that failed while Telegram was
+    # unreachable. Delivery rows are dedup-keyed, so this can never double-send.
+    "weekly-reports-retry-deliveries": {
+        "task": "weekly_reports.retry_deliveries",
+        "schedule": crontab(minute="*/30"),
+    },
+    # Course tuition: generate the month's invoices and run the reminder ladder.
+    "tuition-generate-monthly-invoices": {
+        "task": "tuition.generate_monthly_invoices",
+        "schedule": crontab(minute=5, hour=2, day_of_month=1),
+    },
+    "tuition-send-payment-reminders": {
+        "task": "tuition.send_payment_reminders",
+        "schedule": crontab(minute=0, hour=10),
+    },
+    "tuition-mark-overdue-invoices": {
+        "task": "tuition.mark_overdue_invoices",
+        "schedule": crontab(minute=15, hour=0),
+    },
     # Auto-submit expired essays every 2 minutes
     "auto-submit-expired-essays": {
         "task": "essays.auto_submit_expired",
@@ -387,6 +461,42 @@ CELERY_BEAT_SCHEDULE = {
         "task": "essays.reap_stale_pending",
         "schedule": 60.0,  # every minute — requeues orphaned PENDING
         "options": {"queue": "essay_grading"},
+    },
+    # Smart Parent Alerts: Sunday 18:00 weekly growth digest
+    "parent-weekly-digest-sunday": {
+        "task": "notifications.send_parent_weekly_digest",
+        "schedule": crontab(minute=0, hour=18, day_of_week=0),  # Sunday 18:00
+    },
+    # Stage 3A Kursxona: Sunday 19:00 weekly top-5 leaderboard per active group
+    "stage3a-weekly-group-leaderboard": {
+        "task": "notifications.stage3a_send_weekly_group_leaderboard",
+        "schedule": crontab(minute=0, hour=19, day_of_week=0),  # Sunday 19:00
+    },
+    # Tuition Billing reminders: daily 09:30 alert for due date & 2-days before
+    "tuition-due-alerts-daily": {
+        "task": "notifications.send_tuition_due_alerts",
+        "schedule": crontab(minute=30, hour=9),  # Daily 09:30
+    },
+    # PRO Subscription Expiration Warning (5-day advance alert)
+    "billing-check-expiring-subscriptions": {
+        "task": "billing.check_expiring_subscriptions",
+        "schedule": crontab(minute=30, hour=10),  # Daily 10:30 AM
+    },
+    # Onboarding daily study reminders (Morning 09:00, Afternoon 14:00, Evening 19:00)
+    "onboarding-reminders-morning": {
+        "task": "notifications.send_daily_onboarding_reminders",
+        "schedule": crontab(hour=9, minute=0),
+        "kwargs": {"slot": "morning"},
+    },
+    "onboarding-reminders-afternoon": {
+        "task": "notifications.send_daily_onboarding_reminders",
+        "schedule": crontab(hour=14, minute=0),
+        "kwargs": {"slot": "afternoon"},
+    },
+    "onboarding-reminders-evening": {
+        "task": "notifications.send_daily_onboarding_reminders",
+        "schedule": crontab(hour=19, minute=0),
+        "kwargs": {"slot": "evening"},
     },
 }
 
@@ -424,20 +534,96 @@ TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
 # Bot username (without @) — used for deep links, CTAs and auth widgets.
 TELEGRAM_BOT_NAME = env("TELEGRAM_BOT_NAME", default="uz_essaygrader_bot")
 TELEGRAM_API_URL = "https://api.telegram.org"
+ADMIN_TELEGRAM_ID = env.int("ADMIN_TELEGRAM_ID", default=0)
+SUPERADMIN_TELEGRAM_IDS = set()
 
 # ---------------------------------------------------------------------------
 # Arena Bot
 # ---------------------------------------------------------------------------
 # Email for the Arena AI opponent bot account. Created automatically if missing.
+ARENA_BOT_ENABLED = env.bool("ARENA_BOT_ENABLED", default=True)
 ARENA_BOT_EMAIL = env("ARENA_BOT_EMAIL", default="arena.bot@lms.local")
 
 # ---------------------------------------------------------------------------
 # Manual payments (card transfer + Telegram receipt verification)
 # ---------------------------------------------------------------------------
-PAYMENT_CARD_NUMBER = env("PAYMENT_CARD_NUMBER", default="")
-PAYMENT_CARD_BANK = env("PAYMENT_CARD_BANK", default="")
-PAYMENT_CARD_HOLDER = env("PAYMENT_CARD_HOLDER", default="")
-PAYMENT_ADMIN_USERNAME = env("PAYMENT_ADMIN_USERNAME", default="")
+PAYMENT_CARD_NUMBER = env("PAYMENT_CARD_NUMBER", default="4916 9903 6325 9166").strip() or "4916 9903 6325 9166"
+PAYMENT_CARD_BANK = env("PAYMENT_CARD_BANK", default="Visa / Humo / Uzcard").strip() or "Visa / Humo / Uzcard"
+PAYMENT_CARD_HOLDER = (
+    env("PAYMENT_CARD_HOLDER", default="GRAND EDUCATION (KOMILJON RO'ZIYEV)").strip()
+    or "GRAND EDUCATION (KOMILJON RO'ZIYEV)"
+)
+PAYMENT_ADMIN_USERNAME = env("PAYMENT_ADMIN_USERNAME", default="grandec_admin").strip() or "grandec_admin"
+PLAN_STARTER_PRICE = env.int("PLAN_STARTER_PRICE", default=7000)
+PLAN_PRO_PRICE = env.int("PLAN_PRO_PRICE", default=15000)
+PLAN_PREMIUM_PRICE = env.int("PLAN_PREMIUM_PRICE", default=27000)
+
+# ---------------------------------------------------------------------------
+# Commercial subscription quotas (canonical service: apps.payments.entitlements)
+# ---------------------------------------------------------------------------
+# Weekly quota windows reset on this weekday at 00:00 in the quota timezone.
+# 0 = Monday (ISO weekday), matching "Monday 00:00 Asia/Tashkent".
+SUBSCRIPTION_QUOTA_RESET_WEEKDAY = env.int(
+    "SUBSCRIPTION_QUOTA_RESET_WEEKDAY",
+    default=0,
+)
+SUBSCRIPTION_QUOTA_TIMEZONE = env(
+    "SUBSCRIPTION_QUOTA_TIMEZONE",
+    default="Asia/Tashkent",
+)
+# Platform fallback used only when neither a plan row, a sponsorship nor an
+# administrator override specifies a value. All default to None (= no enforced
+# quota) so that introducing commercial plans cannot silently restrict what an
+# existing student could already do. Administrators opt in per plan row.
+SUBSCRIPTION_DEFAULT_IMAGE_ESSAY_WEEKLY_LIMIT = env(
+    "SUBSCRIPTION_DEFAULT_IMAGE_ESSAY_WEEKLY_LIMIT",
+    default=None,
+    cast=lambda v: int(v) if str(v).strip() else None,
+)
+SUBSCRIPTION_DEFAULT_TEXT_ESSAY_WEEKLY_LIMIT = env(
+    "SUBSCRIPTION_DEFAULT_TEXT_ESSAY_WEEKLY_LIMIT",
+    default=None,
+    cast=lambda v: int(v) if str(v).strip() else None,
+)
+SUBSCRIPTION_DEFAULT_TEXT_ESSAY_COOLDOWN_HOURS = env(
+    "SUBSCRIPTION_DEFAULT_TEXT_ESSAY_COOLDOWN_HOURS",
+    default=None,
+    cast=lambda v: int(v) if str(v).strip() else None,
+)
+SUBSCRIPTION_DEFAULT_TEST_LIMIT = env(
+    "SUBSCRIPTION_DEFAULT_TEST_LIMIT",
+    default=None,
+    cast=lambda v: int(v) if str(v).strip() else None,
+)
+# Maximum pages a single multi-page image essay may contain (one submission).
+ESSAY_IMAGE_MAX_PAGES = env.int("ESSAY_IMAGE_MAX_PAGES", default=10)
+# Per-image upload size ceiling for Telegram photo/document essays (bytes).
+ESSAY_IMAGE_MAX_BYTES = env.int("ESSAY_IMAGE_MAX_BYTES", default=10 * 1024 * 1024)
+
+# ---------------------------------------------------------------------------
+# OCR / handwriting extraction (see apps/essays/ocr.py)
+# ---------------------------------------------------------------------------
+# Empty means "no OCR engine configured" — image essays then report a clear
+# unavailability instead of producing empty text. Set to "openrouter_vision"
+# (and fill ESSAY_OCR_VISION_MODEL) to enable multimodal transcription.
+ESSAY_OCR_PROVIDER = env("ESSAY_OCR_PROVIDER", default="")
+CONVERTER_OCR_PROVIDER = env("CONVERTER_OCR_PROVIDER", default="")
+ESSAY_OCR_VISION_MODEL = env("ESSAY_OCR_VISION_MODEL", default="")
+ESSAY_OCR_TIMEOUT = env.int("ESSAY_OCR_TIMEOUT", default=120)
+
+# ---------------------------------------------------------------------------
+# OMR answer sheet scanner (see apps/tests/omr_service.py)
+# ---------------------------------------------------------------------------
+OMR_VISION_MODEL = env("OMR_VISION_MODEL", default="google/gemini-2.5-flash")
+OMR_VISION_TIMEOUT = env.int("OMR_VISION_TIMEOUT", default=60)
+OMR_MAX_UPLOAD_BYTES = env.int("OMR_MAX_UPLOAD_BYTES", default=8 * 1024 * 1024)
+OMR_MIN_SHORT_SIDE = env.int("OMR_MIN_SHORT_SIDE", default=600)
+# A4 is 1.41, phone photos 1.33–1.78; 16:9+ screen grabs and panoramas fail.
+OMR_MAX_ASPECT_RATIO = env.float("OMR_MAX_ASPECT_RATIO", default=1.9)
+# Share of light (paper) pixels a sheet photo must have.
+OMR_MIN_PAPER_RATIO = env.float("OMR_MIN_PAPER_RATIO", default=0.4)
+# More unread rows than this share → no result, ask for a new photo.
+OMR_MAX_UNREAD_RATIO = env.float("OMR_MAX_UNREAD_RATIO", default=0.2)
 
 # Secret token for webhook mode. When set, the /telegram/webhook/ endpoint
 # rejects requests without the X-Telegram-Bot-Api-Secret-Token header.
@@ -467,60 +653,62 @@ ESSAY_OFF_TOPIC_SCORE = env("ESSAY_OFF_TOPIC_SCORE", default=35, cast=int)
 # 401 "Missing Authentication header" — that confusion is prevented here.
 ESSAY_AI_PROVIDER = env("ESSAY_AI_PROVIDER", default="auto")
 
-# API keys — each provider reads its own env var only.
-# Generic aliases AI_API_KEY / AI_BASE_URL / AI_MODEL are also accepted for
-# simple .env setups; the explicit OPENROUTER_* / ESSAY_AI_MODEL names win.
-OPENROUTER_API_KEY = env("OPENROUTER_API_KEY", default=env("AI_API_KEY", default=""))
-GROQ_API_KEY = env("GROQ_API_KEY", default="")
+# Qat'iy Yagona Baholovchi Model — deepseek/deepseek-r1-0528
+AI_EVALUATION_MODEL = env("AI_EVALUATION_MODEL", default="deepseek/deepseek-r1-0528")
+# Audio oqimi va talaffuz modeli — fish-audio/s2.1-pro-free:free
+AUDIO_STREAM_MODEL = env("AUDIO_STREAM_MODEL", default="fish-audio/s2.1-pro-free:free")
 
-# Model selection. Set ESSAY_AI_MODEL to force a model on either provider;
-# otherwise each provider falls back to its own default below.
-#
-# Model zanjiri (OpenRouter, DTM/BMB Milliy sertifikat esselari):
-#   1) nvidia/nemotron-3.5-lightning:free  — asosiy (eng tez)
-#   2) liquid/lfm-2.5-2.6b:free            — fallback 1
-#   3) nvidia/nemotron-3-super-120b-a12b:free — fallback 2
-# Eski "nvidia/nemotron-3-super:free" (va ":free"siz varianti) OpenRouter
-# katalogida YO'Q — 400 "is not a valid model ID" berardi. Katalogdagi to'g'ri
-# nemotron-3-super ID'si: nvidia/nemotron-3-super-120b-a12b:free
-# (2026-09 tekshirildi: ai_smoke_test --validate-models).
-# Bu bepul modellar ba'zan fikrlash matni yozadi / JSON'ni yarmida kesadi —
-# buni services.py tomonda hal qilamiz: qat'iy JSON rejimi
-# (response_format=json_object), ixcham prompt (1-2 jumla reason),
-# max_tokens=3000, temperature=0.1 va parse_llm_json'ning mustahkam
-# extraction/tuzatish mantiqi. Zanjir bo'ylab fallback + soddalashtirilgan
-# prompt bilan retry bepul modellarni barqaror qiladi.
-ESSAY_AI_MODEL = env("ESSAY_AI_MODEL", default=env("AI_MODEL", default=""))
-OPENROUTER_AI_MODEL = env("OPENROUTER_AI_MODEL", default="nvidia/nemotron-3.5-lightning:free")
+# DeepSeek AI Grader Configuration (Official 12-criteria BMB & 4-criteria IELTS)
+DEEPSEEK_API_KEY = env(
+    "DEEPSEEK_API_KEY",
+    default="",
+)
+DEEPSEEK_BASE_URL = env(
+    "DEEPSEEK_BASE_URL",
+    default=(
+        "https://openrouter.ai/api/v1"
+        if str(DEEPSEEK_API_KEY).startswith("sk-or-")
+        else "https://api.deepseek.com/v1"
+    ),
+)
+# Qat'iy bog'lanish: baholash modeli faqat AI_EVALUATION_MODEL orqali boshqariladi.
+ESSAY_GRADER_MODEL = AI_EVALUATION_MODEL
+
+# API keys — each provider reads its own env var only.
+OPENROUTER_API_KEY = env(
+    "OPENROUTER_API_KEY", default=env("AI_API_KEY", default=DEEPSEEK_API_KEY)
+)
+GROQ_API_KEY = env("GROQ_API_KEY", default="")
+GEMINI_API_KEY = env("GEMINI_API_KEY", default=env("GOOGLE_API_KEY", default=""))
+
+# Qat'iy yagona baholash modeli bog'lanishi (deepseek/deepseek-r1-0528).
+# Eski ESSAY_AI_MODEL / OPENROUTER_AI_MODEL / OPENROUTER_FALLBACK_MODEL(S) env
+# o'zgaruvchilari ataylab O'QILMAYDI: eskirgan .env qiymatlari baholash
+# zanjiriga boshqa model aralashtirib yubormasligi kerak. Yagona boshqaruv
+# nuqtasi — AI_EVALUATION_MODEL.
+ESSAY_AI_MODEL = AI_EVALUATION_MODEL
+OPENROUTER_AI_MODEL = AI_EVALUATION_MODEL
 GROQ_AI_MODEL = env("GROQ_AI_MODEL", default="llama-3.3-70b-versatile")
 
-# Fallback chain: tried in order when the primary model hits a rate limit /
-# server error / model-unavailable (404) / empty reply. Comma-separated.
-# The legacy single OPENROUTER_FALLBACK_MODEL var (if set) is appended for
-# backward compatibility. Empty string disables all fallbacks.
-_OPENROUTER_FALLBACK_DEFAULT = (
-    "liquid/lfm-2.5-2.6b:free,"
-    "nvidia/nemotron-3-super-120b-a12b:free"
-)
-OPENROUTER_FALLBACK_MODELS = [
-    m.strip()
-    for m in env("OPENROUTER_FALLBACK_MODELS", default=_OPENROUTER_FALLBACK_DEFAULT).split(",")
-    if m.strip()
-]
-_legacy_single_fallback = env("OPENROUTER_FALLBACK_MODEL", default="").strip()
-if _legacy_single_fallback and _legacy_single_fallback not in OPENROUTER_FALLBACK_MODELS:
-    OPENROUTER_FALLBACK_MODELS.append(_legacy_single_fallback)
+# Fallback zanjiri: faqat yagona baholash modelining o'zi.
+OPENROUTER_FALLBACK_MODELS = [AI_EVALUATION_MODEL]
 GROQ_FALLBACK_MODEL = env("GROQ_FALLBACK_MODEL", default="")
 
 # Provider endpoints (OpenAI-compatible)
 OPENROUTER_BASE_URL = env(
-    "OPENROUTER_BASE_URL", default=env("AI_BASE_URL", default="https://openrouter.ai/api/v1")
+    "OPENROUTER_BASE_URL",
+    default=env("AI_BASE_URL", default="https://openrouter.ai/api/v1"),
 )
 GROQ_BASE_URL = env("GROQ_BASE_URL", default="https://api.groq.com/openai/v1")
 
 # OpenRouter specific settings (referrer headers)
 OPENROUTER_SITE_URL = env("OPENROUTER_SITE_URL", default="http://localhost:8000")
 OPENROUTER_APP_NAME = env("OPENROUTER_APP_NAME", default="LMS Platform")
+
+# Result page: show the "estimate, not the official result" banner (off by default).
+SHOW_ESTIMATE_NOTICE = env.bool("SHOW_ESTIMATE_NOTICE", default=False)
+# On-demand "Explain" button on the result page: per user, per day (paid tiers only).
+AI_EXPLAIN_DAILY_LIMIT = env.int("AI_EXPLAIN_DAILY_LIMIT", default=20)
 
 # Mock mode for development (only used when ESSAY_AI_MOCK_MODE=True AND no API key)
 ESSAY_AI_MOCK_MODE = env.bool("ESSAY_AI_MOCK_MODE", default=False)
@@ -536,6 +724,7 @@ ESSAY_AI_REQUEST_TIMEOUT = float(env("ESSAY_AI_REQUEST_TIMEOUT", default="30"))
 ESSAY_GRADING_PENDING_TIMEOUT_SECONDS = int(
     env("ESSAY_GRADING_PENDING_TIMEOUT_SECONDS", default="720")
 )
+
 
 # Background-thread retry backoff (sekund) — runserver-only rejimda
 # (CELERY_TASK_ALWAYS_EAGER=True) grading shu thread'da 3 urinish qiladi.
@@ -561,6 +750,43 @@ ESSAY_THREAD_RETRY_BACKOFF = _parse_thread_backoff(
 )
 
 # ---------------------------------------------------------------------------
+# Shared (cross-account) AI essay grading cache
+# ---------------------------------------------------------------------------
+# Dedicated HMAC key for cache fingerprints. Empty falls back to SECRET_KEY.
+# The fingerprint is an internal cache key only - never an authorization token.
+ESSAY_CACHE_FINGERPRINT_KEY = env("ESSAY_CACHE_FINGERPRINT_KEY", default="")
+
+# Only these assessment scopes may reuse one AI grade across accounts.
+# Supervised / restricted / high-stakes assessments stay per student.
+ESSAY_CACHE_ALLOWED_SCOPES = [
+    s.strip()
+    for s in env("ESSAY_CACHE_ALLOWED_SCOPES", default="practice").split(",")
+    if s.strip()
+]
+
+# How long one worker may hold the single grading lease for a cache key.
+ESSAY_CACHE_LEASE_SECONDS = int(env("ESSAY_CACHE_LEASE_SECONDS", default="300"))
+
+# How long a duplicate submission waits for the leader's result before its
+# Celery task retries (it becomes the next leader once the lease expires).
+ESSAY_CACHE_WAIT_SECONDS = int(env("ESSAY_CACHE_WAIT_SECONDS", default="200"))
+
+# Bounded retry delay after a failed leader, so followers do not stampede.
+ESSAY_CACHE_RETRY_DELAY_SECONDS = int(
+    env("ESSAY_CACHE_RETRY_DELAY_SECONDS", default="30")
+)
+
+# Grading prompt/rubric cache version - bump to invalidate old evaluations.
+ESSAY_GRADING_CACHE_VERSION = env("ESSAY_GRADING_CACHE_VERSION", default="v3")
+
+# How long a validated AI evaluation stays reusable.
+ESSAY_GRADING_CACHE_DAYS = int(env("ESSAY_GRADING_CACHE_DAYS", default="30"))
+
+# Scoring/conversion version - part of the cache key, so a scoring change
+# never silently reuses an evaluation produced under the old conversion.
+ESSAY_SCORING_VERSION = env("ESSAY_SCORING_VERSION", default="v1")
+
+# ---------------------------------------------------------------------------
 # Google OAuth
 # ---------------------------------------------------------------------------
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", default="")
@@ -576,7 +802,9 @@ GOOGLE_REDIRECT_URI = env(
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
-CSRF_COOKIE_HTTPONLY = False  # Must be False so JS can read CSRF token for ngrok/proxy setups
+CSRF_COOKIE_HTTPONLY = (
+    False  # Must be False so JS can read CSRF token for ngrok/proxy setups
+)
 SESSION_COOKIE_HTTPONLY = True
 
 # These should be enabled in production

@@ -10,14 +10,15 @@ Features:
     - To'g'ri/noto'g'ri javob ko'rsatish
     - Yakuniy natija + ball
 """
+
 from __future__ import annotations
 
 import logging
 import random
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import ContextTypes
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ QUIZ_KEY = "quiz"
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 async def _run_db(func, *args, **kwargs):
     """Run sync Django DB operation from async context."""
     return await sync_to_async(func)(*args, **kwargs)
@@ -47,13 +49,17 @@ def _get_or_create_user_sync(update: Update) -> "User | None":
     if not tg_user:
         return None
     try:
-        user, _created = get_or_create_telegram_user({
-            "id": tg_user.id,
-            "first_name": tg_user.first_name or "",
-            "last_name": tg_user.last_name or "",
-        })
+        user, _created = get_or_create_telegram_user(
+            {
+                "id": tg_user.id,
+                "first_name": tg_user.first_name or "",
+                "last_name": tg_user.last_name or "",
+            }
+        )
     except TelegramIdentityUnverified:
-        logger.warning("Legacy Telegram identity requires verification: tg_id=%d", tg_user.id)
+        logger.warning(
+            "Legacy Telegram identity requires verification: tg_id=%d", tg_user.id
+        )
         return None
     return user if user.is_active else None
 
@@ -76,96 +82,101 @@ async def _save_quiz_result(
 # /quiz — Start quiz flow
 # ---------------------------------------------------------------------------
 
+
 async def quiz_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle /quiz command — show available tests for quiz."""
-    user = await _get_or_create_user_async(update)
-    if not user:
-        await update.message.reply_text("Xatolik yuz berdi. Qayta urinib ko'ring.")
-        return
+    """/quiz now opens the server-backed chat test flow (subject → test)."""
+    from apps.notifications.bot.chat_test import show_subjects
 
-    from apps.tests.models import Test
-
-    tests = await _run_db(
-        lambda: list(
-            Test.objects.filter(is_active=True)
-            .select_related("course")
-            .order_by("-created_at")[:10]
-        )
-    )
-
-    if not tests:
-        await update.message.reply_text(
-            "📝 Hozircha mavjud testlar yo'q.\n\n"
-            "O'qituvchilar yangi testlar yaratganda, ular shu yerda paydo bo'ladi."
-        )
-        return
-
-    text = "🧠 *TELEGRAM QUIZ*\n\n"
-    text += "Testni tanlang va Telegram'da javob bering!\n\n"
-
-    buttons = []
-    for test in tests:
-        diff = {"easy": "🟢", "medium": "🟡", "hard": "🔴"}.get(test.difficulty, "⚪")
-        buttons.append([
-            InlineKeyboardButton(
-                f"{diff} {test.title[:35]} ({test.total_questions} savol)",
-                callback_data=f"quiz_start_{test.id}",
-            )
-        ])
-
-    buttons.append([InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")])
-
-    await update.message.reply_text(
-        text,
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(buttons),
-    )
+    await show_subjects(update, context)
 
 
 # ---------------------------------------------------------------------------
 # Quiz flow callbacks
 # ---------------------------------------------------------------------------
 
-async def quiz_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+
+async def quiz_callback_handler(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> bool:
     """
     Handle quiz-related callback queries.
     Returns True if handled, False otherwise.
     """
     query = update.callback_query
-    data = query.data
-
-    if not data.startswith("quiz_"):
+    if not query or not query.data or not query.data.startswith("quiz_"):
         return False
 
-    await query.answer()
+    try:
+        try:
+            await query.answer()
+        except Exception:
+            pass
 
-    if data.startswith("quiz_start_"):
-        test_id = int(data.split("_")[-1])
-        await _start_quiz(update, context, test_id)
-    elif data == "quiz_confirm":
-        await _confirm_start(update, context)
-    elif data.startswith("quiz_answer_"):
-        parts = data.split("_")
-        question_idx = int(parts[2])
-        choice_idx = int(parts[3])
-        await _handle_answer(update, context, question_idx, choice_idx)
-    elif data == "quiz_next":
-        await _show_next_question(update, context)
-    elif data == "quiz_finish":
-        await _show_final_results(update, context)
+        data = query.data
+        if data.startswith("quiz_start_"):
+            # Old message buttons: open the scoped test card of the new flow.
+            from apps.notifications.bot.chat_test import chat_test_callback
+
+            await chat_test_callback(update, context, data=f"ct:t:{int(data.split('_')[-1])}")
+        elif data == "quiz_confirm":
+            await _confirm_start(update, context)
+        elif data.startswith("quiz_answer_"):
+            parts = data.split("_")
+            question_idx = int(parts[2])
+            choice_idx = int(parts[3])
+            await _handle_answer(update, context, question_idx, choice_idx)
+        elif data == "quiz_next":
+            await _show_next_question(update, context)
+        elif data == "quiz_finish":
+            await _show_final_results(update, context)
+        elif data.startswith("quiz_explain_"):
+            parts = data.split("_")
+            q_id = int(parts[2])
+            c_id = int(parts[3])
+            await _handle_explain(update, context, q_id, c_id)
+    except Exception as exc:
+        logger.exception(
+            "Quiz callback error (data=%s): %s", getattr(query, "data", ""), exc
+        )
+        try:
+            await query.edit_message_text(
+                "⚠️ Quiz jarayonida kutilmagan uzilish yuz berdi.\n\n"
+                "Davom etish uchun quyidagi tugma orqali bosh menyuga qayting:",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("🏠 Bosh menyu", callback_data="menu_main")]]
+                ),
+            )
+        except Exception:
+            pass
 
     return True
 
 
-async def _start_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE, test_id: int) -> None:
+async def _start_quiz(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, test_id: int
+) -> None:
     """Load test questions and show confirmation."""
     query = update.callback_query
 
     def _load_test():
         from apps.tests.models import Test
-        test = Test.objects.filter(id=test_id, is_active=True).first()
+
+        test = (
+            Test.objects.filter(id=test_id, is_active=True, status="published")
+            .select_related("course")
+            .first()
+        )
         if not test:
-            return None
+            return None, None, False
+
+        is_complex = bool(
+            test.sections.exists()
+            or test.passages.exists()
+            or test.audio_url
+            or test.questions.exclude(
+                question_type__in=["single", "multiple", "SINGLE", "MULTIPLE"]
+            ).exists()
+        )
 
         questions = list(
             # Text-match questions have no choices to render as inline buttons
@@ -173,15 +184,37 @@ async def _start_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE, test_i
             .prefetch_related("choices")
             .order_by("position")
         )
-        return test, questions
+        return test, questions, is_complex
 
     result = await _run_db(_load_test)
 
-    if not result:
-        await query.edit_message_text("❌ Test topilmadi yoki faol emas.")
+    if not result or result[0] is None:
+        await query.edit_message_text("❌ Test topilmadi, nashr qilinmagan yoki faol emas.")
         return
 
-    test, questions = result
+    test, questions, is_complex = result
+
+    if is_complex:
+        from django.conf import settings as _settings
+
+        site_url = getattr(_settings, "SITE_URL", "https://grandec.uz").rstrip("/")
+        web_app_url = f"{site_url}/tma/?test={test.id}"
+        web_url = f"{site_url}/take-test/{test.id}"
+
+        text = (
+            f"📖 *{test.title}*\n\n"
+            f"ℹ️ Ushbu test kengaytirilgan formatdagi imtihondir (matnlar, bo'limlar yoki audio materiallar mavjud).\n\n"
+            f"Eng qulay va to'liq tajriba uchun quyidagi tugma orqali topshiring:"
+        )
+        buttons = InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton("📱 Mini App orqali topshirish", web_app=WebAppInfo(url=web_app_url))],
+                [InlineKeyboardButton("🌐 Veb-saytda topshirish", url=web_url)],
+                [InlineKeyboardButton("🔙 Boshqa testlar", callback_data="menu_tests")],
+            ]
+        )
+        await query.edit_message_text(text, parse_mode="Markdown", reply_markup=buttons)
+        return
 
     if not questions:
         await query.edit_message_text("❌ Bu testda savollar yo'q.")
@@ -204,32 +237,38 @@ async def _start_quiz(update: Update, context: ContextTypes.DEFAULT_TYPE, test_i
     for q in questions:
         choices = list(q.choices.all())
         random.shuffle(choices)
-        quiz_data["questions"].append({
-            "id": q.id,
-            "text": q.text,
-            "points": q.points,
-            "choices": [
-                {"id": c.id, "text": c.text, "is_correct": c.is_correct}
-                for c in choices
-            ],
-        })
+        quiz_data["questions"].append(
+            {
+                "id": q.id,
+                "text": q.text,
+                "points": q.points,
+                "choices": [
+                    {"id": c.id, "text": c.text, "is_correct": c.is_correct}
+                    for c in choices
+                ],
+            }
+        )
 
     context.user_data[QUIZ_KEY] = quiz_data
+
+    course_title = test.course.title if test.course else "Umumiy"
 
     # Show confirmation
     text = (
         f"🧠 *{test.title}*\n\n"
-        f"📚 Kurs: {test.course.title}\n"
+        f"📚 Kurs: {course_title}\n"
         f"❓ Savollar: *{len(questions)}*\n"
         f"⏱ Vaqt: *{test.time_limit_minutes} daqiqa*\n"
         f"🎯 O'tish: *{test.pass_percentage}%*\n\n"
         f"Testni boshlashga tayyormisiz?"
     )
 
-    buttons = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🚀 Boshlash", callback_data="quiz_confirm")],
-        [InlineKeyboardButton("❌ Bekor qilish", callback_data="menu_main")],
-    ])
+    buttons = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("🚀 Boshlash", callback_data="quiz_confirm")],
+            [InlineKeyboardButton("❌ Bekor qilish", callback_data="menu_main")],
+        ]
+    )
 
     await query.edit_message_text(text, parse_mode="Markdown", reply_markup=buttons)
 
@@ -238,13 +277,17 @@ async def _confirm_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     """Start the quiz — show first question."""
     quiz = context.user_data.get(QUIZ_KEY)
     if not quiz:
-        await update.callback_query.edit_message_text("❌ Quiz topilmadi. /quiz bilan qayta boshlang.")
+        await update.callback_query.edit_message_text(
+            "❌ Quiz topilmadi. /quiz bilan qayta boshlang."
+        )
         return
 
     await _show_question(update, context, quiz["current_idx"])
 
 
-async def _show_question(update: Update, context: ContextTypes.DEFAULT_TYPE, idx: int) -> None:
+async def _show_question(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, idx: int
+) -> None:
     """Show a single question with inline keyboard choices."""
     query = update.callback_query
     quiz = context.user_data.get(QUIZ_KEY)
@@ -256,21 +299,20 @@ async def _show_question(update: Update, context: ContextTypes.DEFAULT_TYPE, idx
     q = quiz["questions"][idx]
     total = quiz["total_questions"]
 
-    text = (
-        f"📝 *Savol {idx + 1}/{total}*\n\n"
-        f"{q['text']}\n"
-    )
+    text = f"📝 *Savol {idx + 1}/{total}*\n\n{q['text']}\n"
 
     # Build choices keyboard
     buttons = []
     labels = ["A", "B", "C", "D"]
     for i, choice in enumerate(q["choices"]):
-        buttons.append([
-            InlineKeyboardButton(
-                f"{labels[i]}. {choice['text'][:50]}",
-                callback_data=f"quiz_answer_{idx}_{i}",
-            )
-        ])
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    f"{labels[i]}. {choice['text'][:50]}",
+                    callback_data=f"quiz_answer_{idx}_{i}",
+                )
+            ]
+        )
 
     await query.edit_message_text(
         text,
@@ -311,6 +353,17 @@ async def _handle_answer(
     quiz["answers"][question_idx] = choice_idx
     if is_correct:
         quiz["correct_count"] += 1
+    else:
+        if "mistakes" not in quiz:
+            quiz["mistakes"] = []
+        quiz["mistakes"].append(
+            {
+                "idx": question_idx + 1,
+                "q_id": q["id"],
+                "c_id": selected["id"],
+                "q_text": q["text"][:50],
+            }
+        )
 
     # Show feedback
     labels = ["A", "B", "C", "D"]
@@ -335,25 +388,136 @@ async def _handle_answer(
         f"📊 Hozirgi hisob: *{quiz['correct_count']}/{quiz['total_questions']}*"
     )
 
-    # Next question or finish
+    # Next question or finish + AI explain button if incorrect
+    buttons_list = []
+    if not is_correct:
+        buttons_list.append(
+            [
+                InlineKeyboardButton(
+                    "💡 Nega bu xato? AI dan so'rash",
+                    callback_data=f"quiz_explain_{q['id']}_{selected['id']}",
+                )
+            ]
+        )
+
     next_idx = question_idx + 1
     if next_idx < quiz["total_questions"]:
-        buttons = InlineKeyboardMarkup([
-            [InlineKeyboardButton("➡️ Keyingi savol", callback_data="quiz_next")],
-        ])
+        buttons_list.append(
+            [InlineKeyboardButton("➡️ Keyingi savol", callback_data="quiz_next")]
+        )
     else:
-        buttons = InlineKeyboardMarkup([
-            [InlineKeyboardButton("📊 Natijani ko'rish", callback_data="quiz_finish")],
-        ])
+        buttons_list.append(
+            [InlineKeyboardButton("📊 Natijani ko'rish", callback_data="quiz_finish")]
+        )
 
     await query.edit_message_text(
         text,
         parse_mode="Markdown",
-        reply_markup=buttons,
+        reply_markup=InlineKeyboardMarkup(buttons_list),
     )
 
 
-async def _show_next_question(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def _handle_explain(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    question_id: int,
+    choice_id: int,
+) -> None:
+    """Fetch and display AI tutor explanation for an incorrect answer."""
+    query = update.callback_query
+
+    user = await _get_or_create_user_async(update)
+    if user:
+        from apps.payments.ai_quota import check_and_consume_ai_quota
+
+        allowed, _err_msg = await _run_db(check_and_consume_ai_quota, user)
+        if not allowed:
+            if query and query.message:
+                await query.message.reply_text(
+                    "⚠️ *Sizning bugungi AI limitingiz tugadi!*\n\n"
+                    "Cheksiz AI tahlili va milliy sertifikat savollarini chuqur o'rganish uchun tarifingizni yangilang.",
+                    parse_mode="Markdown",
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "💳 Tarifni yangilash", callback_data="cb_plans"
+                                )
+                            ]
+                        ]
+                    ),
+                )
+            elif query:
+                try:
+                    await query.answer(
+                        "Bugungi AI limitingiz tugadi. Tarifingizni yangilang!",
+                        show_alert=True,
+                    )
+                except Exception:
+                    pass
+            return
+
+    try:
+        if query:
+            await query.answer("AI tahlili tayyorlanmoqda... 🧠")
+    except Exception:
+        pass
+
+    from apps.tests.ai_tutor import explain_question_mistake
+
+    try:
+        explanation = await _run_db(explain_question_mistake, question_id, choice_id)
+    except Exception as exc:
+        logger.exception("AI explain failed: %s", exc)
+        explanation = None
+
+    if not explanation or "error" in explanation:
+        if query and query.message:
+            await query.message.reply_text(
+                "❌ Tushuntirishni yuklashda xatolik yuz berdi."
+            )
+        return
+
+    topic = explanation.get("topic", "Ona tili va adabiyoti")
+    q_text = explanation.get("question_text", "")
+    sel_ans = explanation.get("selected_answer", "")
+    cor_ans = explanation.get("correct_answer", "")
+    why_wrong = explanation.get("why_wrong", "")
+    correct_rule = explanation.get("correct_rule", "")
+    memory_tip = explanation.get("memory_tip", "")
+    full_explanation = explanation.get("full_explanation")
+
+    if full_explanation:
+        body = full_explanation
+    else:
+        body = (
+            f"❌ *Nega bu javob xato:*\n{why_wrong}\n\n"
+            f"📖 *Qoida:*\n{correct_rule}\n\n"
+            f"🎯 *Eslab qolish uchun maslahat:*\n{memory_tip}"
+        )
+
+    text = (
+        f"💡 *AI REPETITOR TAHLILI*\n\n"
+        f"📚 *Mavzu:* {topic}\n"
+        f"❓ *Savol:* {q_text[:200]}\n\n"
+        f"👤 Tanlangan: {sel_ans}\n"
+        f"✅ To'g'ri javob: *{cor_ans}*\n\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"{body}"
+    )
+
+    try:
+        if query.message:
+            await query.message.reply_text(text, parse_mode="Markdown")
+    except Exception:
+        if query.message:
+            clean_text = text.replace("*", "").replace("`", "").replace("_", "")
+            await query.message.reply_text(clean_text)
+
+
+async def _show_next_question(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
     """Show the next question."""
     quiz = context.user_data.get(QUIZ_KEY)
     if not quiz:
@@ -366,7 +530,9 @@ async def _show_next_question(update: Update, context: ContextTypes.DEFAULT_TYPE
     await _show_question(update, context, next_idx)
 
 
-async def _show_final_results(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def _show_final_results(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
     """Show quiz final results with score and save to database."""
     query = update.callback_query
     quiz = context.user_data.get(QUIZ_KEY)
@@ -383,7 +549,10 @@ async def _show_final_results(update: Update, context: ContextTypes.DEFAULT_TYPE
             saved = await _run_db(_save_quiz_result_sync, user, quiz)
         except Exception:
             # Saving must NEVER break showing the result to the user
-            logger.exception("Quiz result save failed (non-fatal): user=%s", getattr(user, "email", "?"))
+            logger.exception(
+                "Quiz result save failed (non-fatal): user=%s",
+                getattr(user, "email", "?"),
+            )
 
     # --- Prefer official (server-graded) numbers when available ------------
     if saved:
@@ -397,55 +566,122 @@ async def _show_final_results(update: Update, context: ContextTypes.DEFAULT_TYPE
         percentage = round(correct / total * 100, 1) if total > 0 else 0
         passed = percentage >= 60
 
-    # Grade emoji
-    if percentage >= 90:
-        grade = "A+ 🌟"
-    elif percentage >= 80:
-        grade = "A ✨"
-    elif percentage >= 70:
-        grade = "B 💪"
-    elif percentage >= 60:
-        grade = "C 👍"
-    elif percentage >= 50:
-        grade = "D 😐"
-    else:
-        grade = "F 😔"
+    from apps.tests.bmb_grading import calculate_bmb_grade
 
-    status = "✅ O'tdi!" if passed else "❌ O'tmadi"
+    bmb_info = calculate_bmb_grade(percentage)
+    grade = f"{bmb_info['grade']} ({bmb_info['title']})"
+    passed = bmb_info["is_passed"]
+    status = (
+        "✅ Sertifikat beriladi!"
+        if passed
+        else "❌ Sertifikat berilmaydi (Yetarli emas)"
+    )
 
     text = (
-        f"📊 *QUIZ NATIJASI*\n\n"
+        f"📊 *MILLIY SERTIFIKAT QUIZ NATIJASI*\n\n"
         f"📝 Test: *{quiz['test_title']}*\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"✅ To'g'ri: *{correct}/{total}*\n"
         f"📈 Foiz: *{percentage}%*\n"
-        f"🎓 Baho: *{grade}*\n"
+        f"🎖 BMB Daraja: *{grade}*\n"
         f"📋 Holat: {status}\n"
     )
 
     if passed:
         text += (
             f"\n🎉 *Tabriklaymiz!*\n"
-            f"Siz muvaffaqiyatli testdan o'tdingiz!\n"
+            f"Testdan muvaffaqiyatli o'tdingiz! Platforma PDF sertifikatingiz quyida yuklanmoqda... 👇\n"
         )
     else:
+        text += f"\n💡 *Tavsiya:*\nKo'proq mashq qiling va qayta urinib ko'ring!\n"
+
+    mistakes = quiz.get("mistakes", [])
+    if mistakes:
         text += (
-            f"\n💡 *Tavsiya:*\n"
-            f"Ko'proq mashq qiling va qayta urinib ko'ring!\n"
+            f"\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"💡 *XATOLAR TAHLILI ({len(mistakes)} ta xato)*\n"
+            f"AI tushuntirishini ko'rish uchun savol tugmasini bosing:\n"
         )
 
-    buttons = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 Qayta urinish", callback_data=f"quiz_start_{quiz['test_id']}")],
-        [InlineKeyboardButton("📝 Boshqa testlar", callback_data="menu_tests")],
-        [InlineKeyboardButton("📊 Natijalarim", callback_data="menu_results")],
-        [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
-    ])
+    buttons_list = []
+    if mistakes:
+        mistake_btns = []
+        for m in mistakes[:6]:
+            mistake_btns.append(
+                InlineKeyboardButton(
+                    f"💡 {m['idx']}-savol xatosi",
+                    callback_data=f"quiz_explain_{m['q_id']}_{m['c_id']}",
+                )
+            )
+        for i in range(0, len(mistake_btns), 2):
+            buttons_list.append(mistake_btns[i : i + 2])
+
+    buttons_list.extend(
+        [
+            [
+                InlineKeyboardButton(
+                    "🔄 Qayta urinish", callback_data=f"quiz_start_{quiz['test_id']}"
+                )
+            ],
+            [InlineKeyboardButton("📝 Boshqa testlar", callback_data="menu_tests")],
+            [InlineKeyboardButton("📊 Natijalarim", callback_data="menu_results")],
+            [InlineKeyboardButton("🔙 Bosh menyu", callback_data="menu_main")],
+        ]
+    )
 
     await query.edit_message_text(
         text,
         parse_mode="Markdown",
-        reply_markup=buttons,
+        reply_markup=InlineKeyboardMarkup(buttons_list),
     )
+
+    # Agar testdan muvaffaqiyatli o'tgan bo'lsa, sertifikat PDF faylini to'g'ridan-to'g'ri yuborish
+    if passed and user:
+
+        def _get_or_create_cert_pdf():
+            from apps.results.models import Result, Certificate
+            from apps.certificates.services.generation import generate_certificate
+
+            res = (
+                Result.objects.filter(
+                    student=user, test_id=quiz["test_id"], is_passed=True
+                )
+                .order_by("-id")
+                .first()
+            )
+            if not res:
+                return None, None
+            cert = Certificate.objects.filter(result=res).first()
+            if not cert or not cert.file:
+                try:
+                    generate_certificate(res)
+                    cert = Certificate.objects.filter(result=res).first()
+                except Exception:
+                    pass
+            if cert and cert.file:
+                return cert.file.path, cert.certificate_number
+            return None, None
+
+        cert_path, cert_num = await _run_db(_get_or_create_cert_pdf)
+        if cert_path and update.effective_chat:
+            try:
+                import os
+
+                with open(cert_path, "rb") as doc_file:
+                    await context.bot.send_document(
+                        chat_id=update.effective_chat.id,
+                        document=doc_file,
+                        filename=os.path.basename(cert_path)
+                        or f"Sertifikat_{cert_num}.pdf",
+                        caption=(
+                            f"📜 *Tabriklaymiz, {user.first_name}!* 🎉\n\n"
+                            f"Testdan muvaffaqiyatli o'tganingiz uchun platforma sertifikati taqdim etiladi.\n"
+                            f"📋 Sertifikat raqami: *{cert_num}*"
+                        ),
+                        parse_mode="Markdown",
+                    )
+            except Exception:
+                logger.exception("Quiz yakunida sertifikat PDF yuborishda xatolik")
 
     # Clean up quiz state
     context.user_data.pop(QUIZ_KEY, None)
@@ -476,26 +712,42 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
     from django.db.models import F
     from django.utils import timezone
 
-    from apps.tests.models import Test
+    from apps.payments.entitlements import QuotaDenied
+    from apps.tests.models import Test, TestAttempt
     from apps.tests.services import (
         SaveAnswerService,
         StartAttemptService,
         SubmitAttemptService,
     )
 
-    test = Test.objects.filter(id=quiz["test_id"], is_active=True).first()
+    test = Test.objects.filter(id=quiz["test_id"], is_active=True, status="published").first()
     if not test:
-        logger.warning("Quiz save: test %s not found/inactive", quiz.get("test_id"))
+        logger.warning("Quiz save: test %s not found/inactive/unpublished", quiz.get("test_id"))
         return None
 
-    # 1) Start an official attempt
-    try:
-        attempt = StartAttemptService.execute(test_id=test.id, student=user)
-    except ValueError as exc:
-        # e.g. max_attempts reached, active attempt already in progress, or
-        # the user is not a student — nothing we can (or should) record.
-        logger.warning("Quiz save: could not start attempt: %s", exc)
-        return None
+    # 1) Start an official attempt or resume existing in-progress attempt
+    attempt = TestAttempt.objects.filter(test=test, student=user, status="in_progress").first()
+    if not attempt:
+        try:
+            attempt = StartAttemptService.execute(test_id=test.id, student=user)
+        except (QuotaDenied, ValueError) as exc:
+            logger.warning("Quiz save: could not start attempt: %s", exc)
+            last_attempt = (
+                TestAttempt.objects.filter(test=test, student=user)
+                .order_by("-created_at")
+                .first()
+            )
+            if last_attempt and last_attempt.status == "completed":
+                from apps.results.models import Result
+                res = Result.objects.filter(attempt=last_attempt).first()
+                if res:
+                    return {
+                        "correct": res.correct_answers,
+                        "total": res.total_questions,
+                        "percentage": float(res.percentage),
+                        "is_passed": res.is_passed,
+                    }
+            return None
 
     # 2) Record answers + 3) grade through the official pipeline
     try:
@@ -510,7 +762,9 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
                 student=user,
             )
 
-        attempt_result = SubmitAttemptService.execute(attempt_id=attempt.id, student=user)
+        attempt_result = SubmitAttemptService.execute(
+            attempt_id=attempt.id, student=user
+        )
         result_numbers = {
             "correct": attempt_result.correct_answers,
             "total": attempt_result.total_questions,
@@ -523,6 +777,7 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
         logger.warning("Quiz grading failed for attempt=%d: %s", attempt.id, exc)
         try:
             from apps.results.models import Result
+
             result = Result.objects.get(attempt=attempt)
         except Exception:
             return None
@@ -560,6 +815,8 @@ def _save_quiz_result_sync(user: "User", quiz: dict) -> dict | None:
             last_played_at=timezone.now(),
         )
     except Exception:
-        logger.exception("Quiz XP reward failed (non-fatal): user=%s", getattr(user, "email", "?"))
+        logger.exception(
+            "Quiz XP reward failed (non-fatal): user=%s", getattr(user, "email", "?")
+        )
 
     return result_numbers

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
-import { ArenaLobby, arenaSocketUrl, ensureSession } from '../lib/api';
-import { SwordsIcon } from '../components/icons';
-import { getCachedPassword } from '../auth/AuthContext';
-import { useAuth } from '../auth/AuthContext';
+import { ArenaLobby, arenaSocketUrl } from '../lib/api';
+import { SwordsIcon, TrophyIcon } from '../components/icons';
+import { useAuth } from '../auth/authState';
+import TiltCard from '../components/TiltCard';
+import LimitExceededModal from '../components/LimitExceededModal';
 
 /**
  * Arena lobby — mirrors GET /tma/api/arena/ (JWT summary: stats +
- * leaderboard + invites) and the session JSON APIs (POST
+ * leaderboard + invites) and the arena JSON APIs (POST
  * /arena/api/rooms/create/, POST /arena/api/rooms/join/, GET
- * /arena/api/stats|leaderboard|invites/ — all need ensureSession() first).
+ * /arena/api/stats|leaderboard|invites/ — all using JWT).
  *
  * Matchmaking parity with templates/arena/lobby.html: quick match opens a
  * WebSocket to /ws/arena/ and sends {type: "join_queue"}; the server answers
@@ -54,11 +55,14 @@ export default function Arena() {
   const { t } = useLang();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isLeaderboardView = location.pathname.startsWith('/leaderboard');
   const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+  const [limitModalOpen, setLimitModalOpen] = useState(false);
+  const [limitModalMsg, setLimitModalMsg] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [sessionOk, setSessionOk] = useState<boolean | null>(null);
   const [queue, setQueue] = useState<QueueState>('idle');
   const [queueMsg, setQueueMsg] = useState('');
   const [queuePos, setQueuePos] = useState<number | null>(null);
@@ -68,11 +72,6 @@ export default function Arena() {
     ArenaLobby.summary()
       .then(setSummary)
       .catch(() => setSummary(null));
-    if (user) {
-      ensureSession(user.email, getCachedPassword() ?? '')
-        .then(setSessionOk)
-        .catch(() => setSessionOk(false));
-    }
     return () => {
       try {
         queueWs.current?.close();
@@ -81,20 +80,7 @@ export default function Arena() {
       }
       queueWs.current = null;
     };
-  }, [user]);
-
-  const needSession = async (): Promise<boolean> => {
-    if (sessionOk) return true;
-    if (user) {
-      const ok = await ensureSession(user.email, getCachedPassword() ?? '').catch(
-        () => false,
-      );
-      setSessionOk(ok);
-      if (ok) return true;
-    }
-    setMsg(t('arena_session_needed'));
-    return false;
-  };
+  }, []);
 
   const cancelQueue = () => {
     try {
@@ -108,9 +94,12 @@ export default function Arena() {
     setQueuePos(null);
   };
 
-  /** WS matchmaking (legacy lobby parity): join_queue → match_found. */
+  /** WS matchmaking: join_queue → match_found with JWT token in URL. */
   const quickMatch = async () => {
-    if (!(await needSession())) return;
+    if (!user) {
+      setMsg(t('arena_login_needed'));
+      return;
+    }
     if (queue === 'connecting' || queue === 'waiting') return;
     setMsg(null);
     setQueue('connecting');
@@ -149,7 +138,13 @@ export default function Arena() {
         queueWs.current = null;
         setTimeout(() => navigate(`/arena/${roomCode}`), 1500);
       } else if (data.type === 'error') {
-        setMsg(String(data.message ?? 'Error'));
+        const errStr = String(data.message ?? 'Error');
+        if (errStr.includes('LIMIT_EXCEEDED') || errStr.includes('limitingiz tugadi')) {
+          setLimitModalMsg(t('paywall_reason_arena'));
+          setLimitModalOpen(true);
+        } else {
+          setMsg(errStr);
+        }
       }
     };
     sock.onerror = () => {
@@ -162,31 +157,40 @@ export default function Arena() {
       if (settled) return;
       if (ev.code === 4001) {
         setQueue('idle');
-        setSessionOk(false);
         setMsg(t('arena_login_needed'));
         return;
       }
-      // Server closes after match_found redirect delay — only reset when
-      // we never reached the found state.
       setQueue((q) => (q === 'found' ? q : 'idle'));
     };
   };
 
   const createRoom = async () => {
-    if (!(await needSession())) return;
+    if (!user) {
+      setMsg(t('arena_login_needed'));
+      return;
+    }
     setBusy(true);
     try {
       const r = await ArenaLobby.createRoom();
       navigate(`/arena/${r.room_code}`);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Failed.');
+      const errorText = e instanceof Error ? e.message : 'Failed.';
+      if (errorText.includes('LIMIT_EXCEEDED') || errorText.includes('limitingiz tugadi')) {
+        setLimitModalMsg(t('paywall_reason_arena'));
+        setLimitModalOpen(true);
+      } else {
+        setMsg(errorText);
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const joinRoom = async (raw?: string) => {
-    if (!(await needSession())) return;
+    if (!user) {
+      setMsg(t('arena_login_needed'));
+      return;
+    }
     const value = (raw ?? code).trim().toUpperCase();
     if (!value) return;
     setBusy(true);
@@ -194,7 +198,13 @@ export default function Arena() {
       const r = await ArenaLobby.joinRoom(value);
       navigate(`/arena/${r.room_code}`);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Failed.');
+      const errorText = e instanceof Error ? e.message : 'Failed.';
+      if (errorText.includes('LIMIT_EXCEEDED') || errorText.includes('limitingiz tugadi')) {
+        setLimitModalMsg(t('paywall_reason_arena'));
+        setLimitModalOpen(true);
+      } else {
+        setMsg(errorText);
+      }
     } finally {
       setBusy(false);
     }
@@ -203,103 +213,90 @@ export default function Arena() {
   const board = (summary?.leaderboard as BoardRow[] | undefined) ?? [];
   const stats = (summary?.stats as ArenaStats | undefined) ?? {};
   const invites = (summary?.invites as Invite[] | undefined) ?? [];
+  const top3 = board.slice(0, 3);
 
-  return (
-    <div>
-      <h1>
-        <SwordsIcon size={24} className="ico" /> {t('arena')}
-      </h1>
-      <p className="muted">{t('arena_realtime_hint')}</p>
-      {sessionOk === false && <p className="error">{t('arena_session_needed')}</p>}
-      {msg && <p className="error">{msg}</p>}
+  const myStatsCard = (
+    <div className="card stat stat-gradient-amber" style={{ height: '100%', margin: 0 }}>
+      <span className="stat-label">{t('arena_my_stats')}</span>
+      <span className="stat-value">
+        {stats.rating ?? '—'}
+        <small className="muted">
+          {' '}
+          ELO{stats.rank ? ` · #${stats.rank}` : ''}
+        </small>
+      </span>
+      {stats.rating !== undefined && (
+        <div style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {(() => {
+            const r = Number(stats.rating ?? 0);
+            let badge = '🥉 Bronza';
+            let color = '#cd7f32';
+            if (r >= 1800) { badge = '💎 Olmos'; color = '#67e8f9'; }
+            else if (r >= 1500) { badge = '🥇 Oltin'; color = '#fbbf24'; }
+            else if (r >= 1200) { badge = '🥈 Kumush'; color = '#94a3b8'; }
+            return (
+              <span style={{
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                background: 'var(--bg-elevated)',
+                border: `1px solid ${color}`,
+                borderRadius: 20,
+                padding: '3px 10px',
+                letterSpacing: '0.02em',
+              }}>
+                {badge}
+              </span>
+            );
+          })()}
+        </div>
+      )}
+      <p className="muted small">
+        {t('arena_wins')}: {stats.wins ?? '—'} · {t('arena_losses')}:{' '}
+        {stats.losses ?? '—'} · {t('arena_draws')}: {stats.draws ?? '—'}
+      </p>
+      <p className="muted small">
+        {t('arena_streak')}: {stats.current_win_streak ?? '—'} ·{' '}
+        {t('arena_accuracy')}: {stats.accuracy ?? '—'}% · {t('arena_duels')}:{' '}
+        {stats.duels_played ?? '—'}
+      </p>
+      {(stats.xp !== undefined || stats.coins !== undefined) && (
+        <p className="muted small">
+          ⚡ {stats.xp ?? 0} {t('xp')} · 🪙 {stats.coins ?? 0} {t('coins')}
+        </p>
+      )}
+    </div>
+  );
 
-      <div className="grid">
-        <div className="card">
-          <h2>{t('arena_quick_match')}</h2>
-          <p className="muted small">{t('arena_quick_hint')}</p>
-          {queue === 'idle' ? (
-            <button className="btn primary" disabled={busy} onClick={quickMatch}>
-              {t('arena_find_match')}
-            </button>
-          ) : (
-            <>
-              <p className="muted small">
-                {queuePos !== null ? `${t('arena_queue_position')}: ${queuePos} · ` : ''}
-                {queueMsg}
-              </p>
-              <button className="btn sm" onClick={cancelQueue}>
-                {t('cancel')}
-              </button>
-            </>
-          )}
-        </div>
-        <div className="card">
-          <h2>{t('arena_create_room')}</h2>
-          <button className="btn" disabled={busy} onClick={createRoom}>
-            {t('arena_create')}
-          </button>
-          <div className="form">
-            <label>
-              {t('arena_enter_code')}
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="ABC123"
-              />
-            </label>
-            <button className="btn" disabled={busy} onClick={() => joinRoom()}>
-              {t('arena_join')}
-            </button>
-          </div>
-        </div>
-        <div className="card stat">
-          <span className="stat-label">{t('arena_my_stats')}</span>
-          <span className="stat-value">
-            {stats.rating ?? '—'}
-            <small className="muted">
-              {' '}
-              ELO{stats.rank ? ` · #${stats.rank}` : ''}
-            </small>
-          </span>
-          <p className="muted small">
-            {t('arena_wins')}: {stats.wins ?? '—'} · {t('arena_losses')}:{' '}
-            {stats.losses ?? '—'} · {t('arena_draws')}: {stats.draws ?? '—'}
-          </p>
-          <p className="muted small">
-            {t('arena_streak')}: {stats.current_win_streak ?? '—'} ·{' '}
-            {t('arena_accuracy')}: {stats.accuracy ?? '—'}% · {t('arena_duels')}:{' '}
-            {stats.duels_played ?? '—'}
-          </p>
-          {(stats.xp !== undefined || stats.coins !== undefined) && (
-            <p className="muted small">
-              ⚡ {stats.xp ?? 0} {t('xp')} · 🪙 {stats.coins ?? 0} {t('coins')}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <h2>{t('arena_invites')}</h2>
-      {invites.length === 0 ? (
-        <p className="muted small">{t('arena_no_invites')}</p>
-      ) : (
-        <div className="grid">
-          {invites.map((inv) => (
-            <div key={inv.room_code} className="card">
-              <strong style={{ letterSpacing: '0.2em' }}>{inv.room_code}</strong>
-              <p className="muted small">{t('arena_invite_hint')}</p>
-              <button
-                className="btn primary sm"
-                disabled={busy}
-                onClick={() => joinRoom(inv.room_code)}
+  const leaderboardSection = (
+    <>
+      {top3.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          {top3.map((row, idx) => {
+            const medals = ['🥇', '🥈', '🥉'];
+            const borderColors = ['#F59E0B', '#94A3B8', '#D97706'];
+            return (
+              <div
+                key={row.rank ?? idx}
+                className="card flex flex-col items-center text-center p-5"
+                style={{
+                  border: `1.5px solid ${borderColors[idx] ?? '#E2E8F0'}`,
+                  borderRadius: 16,
+                }}
               >
-                {t('arena_join')}
-              </button>
-            </div>
-          ))}
+                <span style={{ fontSize: 32, lineHeight: 1 }}>{medals[idx] ?? '🏅'}</span>
+                <strong className="text-base font-bold text-slate-900 dark:text-white mt-2">
+                  {row.name ?? '—'}
+                </strong>
+                <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  {row.rating ?? '—'} ELO · {row.wins ?? 0} {t('arena_wins')}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      <h2>{t('arena_leaderboard')}</h2>
       <div className="table-wrap">
         <table className="data">
           <thead>
@@ -324,6 +321,155 @@ export default function Arena() {
           </tbody>
         </table>
       </div>
+    </>
+  );
+
+  if (isLeaderboardView) {
+    return (
+      <div>
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+          <div>
+            <h1 className="m-0 flex items-center gap-2">
+              <TrophyIcon size={24} className="ico" /> {t('arena_leaderboard')}
+            </h1>
+            <p className="muted m-0 mt-1">{t('jg_leaderboard_card_desc')}</p>
+          </div>
+          <Link
+            to="/arena"
+            className="btn primary sm"
+            style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <SwordsIcon size={16} className="ico" /> {t('arena_live_duel')} →
+          </Link>
+        </div>
+
+        {msg && <p className="error">{msg}</p>}
+
+        <div className="mb-6">{myStatsCard}</div>
+
+        <h2>🏆 {t('jg_leaderboard_card_title')}</h2>
+        {leaderboardSection}
+
+        {/* Compact Banner to 1v1 Live Arena */}
+        <div
+          className="mt-6 p-4 sm:p-5 rounded-2xl bg-amber-50/90 dark:bg-slate-900/90 border border-amber-500/30 flex items-center justify-between flex-wrap gap-3"
+        >
+          <div>
+            <strong className="text-sm sm:text-base font-bold text-slate-900 dark:text-white block">
+              ⚔️ {t('arena_live_duel')}
+            </strong>
+            <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+              {t('arena_quick_hint')}
+            </span>
+          </div>
+          <Link
+            to="/arena"
+            className="btn primary sm"
+            style={{ textDecoration: 'none' }}
+          >
+            {t('arena_find_match')} →
+          </Link>
+        </div>
+
+        <LimitExceededModal
+          isOpen={limitModalOpen}
+          onClose={() => setLimitModalOpen(false)}
+          message={limitModalMsg}
+          feature="arena"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h1>
+        <SwordsIcon size={24} className="ico" /> {t('arena')}
+      </h1>
+      <p className="muted">{t('arena_realtime_hint')}</p>
+      {msg && <p className="error">{msg}</p>}
+
+      <div className="grid">
+        <TiltCard glare maxTilt={8} scale={1.02} style={{ borderRadius: 'var(--radius)', height: '100%' }}>
+          <div className="card" style={{ height: '100%', margin: 0 }}>
+            <h2>{t('arena_quick_match')}</h2>
+            <p className="muted small">{t('arena_quick_hint')}</p>
+            {queue === 'idle' ? (
+              <button className="btn primary" disabled={busy} onClick={quickMatch}>
+                {t('arena_find_match')}
+              </button>
+            ) : (
+              <>
+                <div className="laser-beam-wrapper" aria-hidden="true" style={{ margin: '10px 0' }}>
+                  <div className="laser-beam-line" />
+                </div>
+                <p className="muted small">
+                  {queuePos !== null ? `${t('arena_queue_position')}: ${queuePos} · ` : ''}
+                  {queueMsg}
+                </p>
+                <button className="btn sm" onClick={cancelQueue}>
+                  {t('cancel')}
+                </button>
+              </>
+            )}
+          </div>
+        </TiltCard>
+        <TiltCard glare maxTilt={8} scale={1.02} style={{ borderRadius: 'var(--radius)', height: '100%' }}>
+          <div className="card" style={{ height: '100%', margin: 0 }}>
+            <h2>{t('arena_create_room')}</h2>
+            <button className="btn" disabled={busy} onClick={createRoom}>
+              {t('arena_create')}
+            </button>
+            <div className="form" style={{ marginTop: 12 }}>
+              <label>
+                {t('arena_enter_code')}
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="ABC123"
+                />
+              </label>
+              <button className="btn" disabled={busy} onClick={() => joinRoom()}>
+                {t('arena_join')}
+              </button>
+            </div>
+          </div>
+        </TiltCard>
+        <TiltCard glare maxTilt={8} scale={1.02} style={{ borderRadius: 'var(--radius)', height: '100%' }}>
+          {myStatsCard}
+        </TiltCard>
+      </div>
+
+      <h2>{t('arena_invites')}</h2>
+      {invites.length === 0 ? (
+        <p className="muted small">{t('arena_no_invites')}</p>
+      ) : (
+        <div className="grid">
+          {invites.map((inv) => (
+            <div key={inv.room_code} className="card">
+              <strong style={{ letterSpacing: '0.2em' }}>{inv.room_code}</strong>
+              <p className="muted small">{t('arena_invite_hint')}</p>
+              <button
+                className="btn primary sm"
+                disabled={busy}
+                onClick={() => joinRoom(inv.room_code)}
+              >
+                {t('arena_join')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h2>{t('arena_leaderboard')}</h2>
+      {leaderboardSection}
+
+      <LimitExceededModal
+        isOpen={limitModalOpen}
+        onClose={() => setLimitModalOpen(false)}
+        message={limitModalMsg}
+        feature="arena"
+      />
     </div>
   );
 }

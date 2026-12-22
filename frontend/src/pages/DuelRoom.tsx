@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
-import { arenaSocketUrl, ensureSession } from '../lib/api';
-import { getCachedPassword, useAuth } from '../auth/AuthContext';
+import { arenaSocketUrl } from '../lib/api';
+import { useAuth } from '../auth/authState';
 import { FlameIcon, SwordsIcon, TrophyIcon } from '../components/icons';
+import { Check, Link as LinkIcon, Send } from 'lucide-react';
+import confetti from 'canvas-confetti';
 import {
   arenaOpponentRows,
   arenaRowOf,
@@ -15,9 +17,8 @@ import type { ArenaScoreRow } from '../lib/essays-arena';
 /**
  * Duel room — real-time 1v1 quiz duel over Django Channels.
  *
- * Auth: the WS consumer uses AuthMiddlewareStack (session cookie only —
- * JWT cannot authenticate a WebSocket), so ensureSession() runs BEFORE the
- * socket is opened; close code 4001 means "not logged in".
+ * Auth: the WS consumer authenticates via SimpleJWT access token in query string
+ * or header; close code 4001 means "not logged in".
  *
  * Protocol (apps/arena/consumers.py + templates/arena/duel_room.html):
  *   → join_room {room_code} · submit_answer {room_code, answer, question_index}
@@ -63,7 +64,7 @@ interface Question {
 
 const OPTS = ['a', 'b', 'c', 'd'] as const;
 const COUNTDOWN_FROM = 3;
-const RECONNECT_DELAY_MS = 3000;
+const BACKOFF_DELAYS = [1000, 2000, 5000];
 const MAX_RECONNECTS = 8;
 
 export default function DuelRoom() {
@@ -94,6 +95,30 @@ export default function DuelRoom() {
   const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
   const [result, setResult] = useState<'win' | 'lose' | 'draw' | ''>('');
   const [rewards, setRewards] = useState({ xp: 0, coins: 0, elo: 0 });
+  const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+  const [opponentGraceSeconds, setOpponentGraceSeconds] = useState(30);
+  const [isReconnecting, setIsReconnecting] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyInviteLink = async () => {
+    const url = `${window.location.origin}/arena/${code}`;
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      /* fallback */
+    }
+  };
 
   const ws = useRef<WebSocket | null>(null);
   const stateRef = useRef<State>('session');
@@ -102,11 +127,14 @@ export default function DuelRoom() {
   const countdownTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const attempts = useRef(0);
   const left = useRef(false);
+  const pingTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const missedPongs = useRef(0);
   stateRef.current = state;
 
   const clearTimers = () => {
     if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
     if (countdownTimer.current) clearInterval(countdownTimer.current);
+    if (pingTimer.current) clearInterval(pingTimer.current);
     reconnectTimer.current = null;
     countdownTimer.current = null;
   };
@@ -136,6 +164,16 @@ export default function DuelRoom() {
         case 'connected':
           setMyId(Number(msg.user_id));
           myIdRef.current = Number(msg.user_id);
+          break;
+        case 'pong':
+          missedPongs.current = 0;
+          break;
+        case 'opponent_disconnected':
+          setOpponentDisconnected(true);
+          setOpponentGraceSeconds(Number(msg.grace_period || 30));
+          break;
+        case 'opponent_reconnected':
+          setOpponentDisconnected(false);
           break;
         case 'room_joined':
           applyPlayers(
@@ -221,10 +259,21 @@ export default function DuelRoom() {
             setResult('draw');
           } else if (winnerId === myIdRef.current) {
             setResult('win');
+            try {
+              confetti({
+                particleCount: 80,
+                spread: 80,
+                origin: { y: 0.55 },
+                colors: ['#F59E0B', '#10B981', '#FBBF24', '#34D399', '#8B5CF6'],
+              });
+            } catch {
+              /* ignore */
+            }
           } else {
             setResult('lose');
           }
           if (countdownTimer.current) clearInterval(countdownTimer.current);
+          setOpponentDisconnected(false);
           setState('gameover');
           break;
         }
@@ -250,7 +299,11 @@ export default function DuelRoom() {
     ws.current = sock;
     sock.onopen = () => {
       attempts.current = 0;
-      setState('waiting');
+      setIsReconnecting(false);
+      missedPongs.current = 0;
+      if (stateRef.current !== 'playing') {
+        setState('waiting');
+      }
       setNotice(t('arena_wait_hint'));
       sock.send(JSON.stringify({ type: 'join_room', room_code: code }));
     };
@@ -275,19 +328,22 @@ export default function DuelRoom() {
       if (attempts.current >= MAX_RECONNECTS) {
         setState('error');
         setNotice(t('arena_ws_error'));
+        setIsReconnecting(false);
         return;
       }
+      const delay = BACKOFF_DELAYS[Math.min(attempts.current, BACKOFF_DELAYS.length - 1)];
       attempts.current += 1;
+      setIsReconnecting(true);
       setNotice(t('arena_reconnecting'));
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       reconnectTimer.current = setTimeout(() => {
         if (!left.current && stateRef.current !== 'gameover') connect();
-      }, RECONNECT_DELAY_MS);
+      }, delay);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, handleMessage, t]);
 
-  // Session gate: the WS consumer accepts session cookies only.
+  // Connect to the room via JWT WebSocket.
   useEffect(() => {
     if (authLoading) return;
     if (!user) {
@@ -295,22 +351,28 @@ export default function DuelRoom() {
       setNotice(t('arena_login_needed'));
       return;
     }
-    let alive = true;
     left.current = false;
-    (async () => {
-      const ok = await ensureSession(user.email, getCachedPassword() ?? '').catch(
-        () => false,
-      );
-      if (!alive) return;
-      if (!ok) {
-        setState('error');
-        setNotice(t('arena_session_needed'));
-        return;
+    connect();
+    if (pingTimer.current) clearInterval(pingTimer.current);
+    pingTimer.current = setInterval(() => {
+      if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+        missedPongs.current += 1;
+        if (missedPongs.current >= 2) {
+          try {
+            ws.current.close();
+          } catch {
+            /* ignore */
+          }
+          return;
+        }
+        try {
+          ws.current.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
+        } catch {
+          /* ignore */
+        }
       }
-      connect();
-    })();
+    }, 15000);
     return () => {
-      alive = false;
       left.current = true;
       clearTimers();
       try {
@@ -326,6 +388,21 @@ export default function DuelRoom() {
       ws.current = null;
     };
   }, [code, user, authLoading, connect, t]);
+
+  // Opponent disconnected grace period countdown
+  useEffect(() => {
+    if (!opponentDisconnected) return;
+    const timer = setInterval(() => {
+      setOpponentGraceSeconds((s) => {
+        if (s <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [opponentDisconnected]);
 
   // Local countdown mirror (server is authoritative).
   useEffect(() => {
@@ -400,121 +477,311 @@ export default function DuelRoom() {
           {t('arena_leave')}
         </button>
       </p>
+      {opponentDisconnected && (
+        <div className="duel-alert is-bad" role="status">
+          <span aria-hidden="true">⚠️</span>
+          <div>
+            <strong>{t('arena_opp_reconnecting').replace('{s}', String(opponentGraceSeconds))}</strong>
+            <p>{t('arena_opp_forfeit_hint')}</p>
+          </div>
+        </div>
+      )}
+      {isReconnecting && (
+        <div className="duel-alert is-warn" role="status">
+          <span aria-hidden="true">⚡</span>
+          <strong>{t('arena_reconnecting')}</strong>
+        </div>
+      )}
       {notice && <p className="muted">{notice}</p>}
 
       {(state === 'session' || state === 'connecting') && (
-        <p className="muted">{t('loading')}</p>
+        <div className="duel-skeleton" aria-busy="true" aria-label={t('loading')}>
+          <div className="dsh-skeleton" style={{ height: 76 }} />
+          <div className="dsh-skeleton-line" style={{ height: 22, width: '70%' }} />
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="dsh-skeleton" style={{ height: 52 }} />
+          ))}
+        </div>
       )}
       {state === 'error' && <p className="error">{notice || t('arena_ws_error')}</p>}
 
       {state === 'waiting' && (
-        <div className="card" style={{ textAlign: 'center', padding: '3rem 1rem' }}>
-          <SwordsIcon size={56} />
-          <h2>{t('arena_waiting')}</h2>
-          <p className="muted">{t('arena_wait_hint')}</p>
+        <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem', maxWidth: 520, margin: '1.5rem auto' }}>
+          <div style={{ marginBottom: 16 }}>
+            <SwordsIcon size={56} />
+          </div>
+          <h2 style={{ marginBottom: 8 }}>{t('arena_waiting')}</h2>
+          <p className="muted" style={{ marginBottom: 20 }}>{t('arena_wait_hint')}</p>
+
+          <div
+            style={{
+              padding: '16px 20px',
+              borderRadius: 12,
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px dashed rgba(255, 255, 255, 0.15)',
+              marginBottom: 20,
+            }}
+          >
+            <span style={{ fontSize: '0.85rem', color: '#94a3b8', display: 'block', marginBottom: 4 }}>
+              Xona kodi:
+            </span>
+            <span
+              style={{
+                fontFamily: 'monospace',
+                fontSize: '1.75rem',
+                fontWeight: 800,
+                letterSpacing: '0.25em',
+                color: 'var(--primary, #38bdf8)',
+              }}
+            >
+              {code}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <button
+              className="btn primary"
+              onClick={copyInviteLink}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px 20px' }}
+            >
+              {copied ? <Check size={18} /> : <LinkIcon size={18} />}
+              {copied ? "Havola nusxalandi! ✅" : "🔗 Do'stni chorlash (Havoladan nusxa olish)"}
+            </button>
+
+            <a
+              href={`https://t.me/share/url?url=${encodeURIComponent(`${window.location.origin}/arena/${code}`)}&text=${encodeURIComponent(`Men bilan 1v1 bilim jangida bellash! Xona kodi: ${code}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                background: '#0284c7',
+                color: '#fff',
+                borderColor: '#0284c7',
+              }}
+            >
+              <Send size={16} />
+              ✈️ Telegram orqali taklif qilish
+            </a>
+          </div>
+
+          <p className="muted small" style={{ marginTop: 20 }}>
+            ⚡ 8 soniya ichida boshqa o'yinchi topilmasa, teng kuchli intellektual sparring bot ulanadi!
+          </p>
         </div>
       )}
 
       {state === 'countdown' && (
         <div className="card" style={{ textAlign: 'center', padding: '3rem 1rem' }}>
-          <div style={{ fontSize: 72, fontWeight: 900, color: '#FACC15' }}>
-            {Math.max(countdown, 1)}
+          <div className={`duel-count${countdown <= 1 ? ' is-go' : ''}`} aria-live="assertive">
+            {countdown <= 0 ? '⚔️' : Math.max(countdown, 1)}
           </div>
-          <p className="muted">{t('arena_starting')}</p>
+          <p className="duel-count__label">
+            {countdown <= 0 ? t('arena_fight') : t('arena_starting')}
+          </p>
+          {p1 && p2 && (
+            <p className="duel-versus">
+              <strong className="is-me">{p1.name}</strong>
+              <span aria-hidden="true">⚔️</span>
+              <strong className="is-opp">{p2.name}</strong>
+            </p>
+          )}
         </div>
       )}
 
       {state === 'playing' && question && (
         <>
-          <div className="card">
-            <div className="score-head">
-              <div className="score-side">
-                <span
-                  className="score-ava"
+          {/* Top 2 Player Cards & Big Scoreboard */}
+          <div className="bento-card" style={{ padding: '20px', borderRadius: 20, marginBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 16 }}>
+              {/* Player 1 Card (You) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
                   style={{
-                    color: '#111111',
-                    background: 'linear-gradient(135deg,#EAB308,#FACC15)',
+                    width: 48,
+                    height: 48,
+                    borderRadius: '50%',
+                    background: 'linear-gradient(135deg, #3B82F6, #1D4ED8)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#FFFFFF',
+                    fontWeight: 900,
+                    fontSize: 16,
+                    boxShadow: '0 0 16px rgba(59, 130, 246, 0.4)',
+                    border: '2px solid rgba(255, 255, 255, 0.2)',
+                    flexShrink: 0,
                   }}
                 >
                   {myName.slice(0, 2).toUpperCase()}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <b style={{ display: 'block', fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{myName}</b>
+                  <span style={{ fontSize: 11, color: 'var(--info-text)', fontWeight: 700 }}>Siz (O'yinchi 1)</span>
+                </div>
+              </div>
+
+              {/* Center: Katta hisob tablosu (4 : 3) */}
+              <div style={{ textAlign: 'center', padding: '6px 20px', borderRadius: 16, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', minWidth: 120 }}>
+                <span className="timer-mono" style={{ fontSize: 32, fontWeight: 900, letterSpacing: '0.08em', color: 'var(--warning-text)' }}>
+                  {myScore} : {otherScore}
                 </span>
-                <span>
-                  <b style={{ display: 'block', fontSize: 13 }}>{myName}</b>
-                  <b style={{ color: '#FACC15' }}>{myScore}</b>
+                <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: timeLeft <= 5 ? '#EF4444' : 'var(--text-secondary)' }}>
+                  ⏱ {timeLeft}s qoldi
                 </span>
               </div>
-              <span className={`timer${timeLeft <= 5 ? ' low' : ''}`}>{timeLeft}s</span>
-              <div className="score-side right">
-                <span>
-                  <b style={{ display: 'block', fontSize: 13 }}>
-                    {oppName}
-                    {isBotDuel ? ` (${t('arena_bot')})` : ''}
+
+              {/* Player 2 Card (Opponent) */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
+                <div style={{ textAlign: 'right', minWidth: 0 }}>
+                  <b style={{ display: 'block', fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {oppName} {isBotDuel ? `(${t('arena_bot')})` : ''}
                   </b>
-                  <b style={{ color: '#e11d48' }}>{otherScore}</b>
-                </span>
-                <span
-                  className="score-ava"
+                  <span style={{ fontSize: 11, color: 'var(--danger-text)', fontWeight: 700 }}>Raqib (O'yinchi 2)</span>
+                </div>
+                <div
                   style={{
-                    color: '#111111',
-                    background: 'linear-gradient(135deg,#A16207,#EAB308)',
+                    width: 48,
+                    height: 48,
+                    borderRadius: '50%',
+                    background: 'linear-gradient(135deg, #EF4444, #B91C1C)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#FFFFFF',
+                    fontWeight: 900,
+                    fontSize: 16,
+                    boxShadow: '0 0 16px rgba(239, 68, 68, 0.4)',
+                    border: '2px solid rgba(255, 255, 255, 0.2)',
+                    flexShrink: 0,
                   }}
                 >
                   {oppName.slice(0, 2).toUpperCase()}
-                </span>
+                </div>
               </div>
             </div>
-            {streak >= 2 && (
-              <p style={{ color: '#f59e0b', fontWeight: 800 }}>
-                <FlameIcon size={14} className="ico" /> x{streak}
-              </p>
-            )}
-            {gained !== null && reveal !== null && (
-              <p className="muted small">
-                +{gained} {t('points')}
-              </p>
-            )}
-            {!opponentAnswered && <p className="muted small">{t('arena_thinking')}</p>}
-          </div>
 
-          <div className="card" style={{ marginTop: 12 }}>
-            <p className="muted small">
-              {t('th_questions')} {total > 0 ? qIndex + 1 : qIndex}/{total} ·{' '}
-              {question.points} {t('points')}
-            </p>
-            <div
-              className="progress"
-              style={{ margin: '8px 0' }}
-              aria-hidden="true"
-            >
+            {/* Pastga kamayib boruvchi taymer chizig'i */}
+            <div style={{ height: 6, width: '100%', background: 'rgba(255, 255, 255, 0.08)', borderRadius: 999, overflow: 'hidden', marginTop: 16 }}>
               <div
                 style={{
-                  width: total > 0 ? `${Math.min(100, ((qIndex + 1) / total) * 100)}%` : '0%',
+                  height: '100%',
+                  width: `${Math.min(100, Math.max(0, (timeLeft / 15) * 100))}%`,
+                  background: timeLeft <= 4 ? '#EF4444' : 'linear-gradient(90deg, #10B981, #F59E0B)',
+                  transition: 'width 1s linear',
                 }}
               />
             </div>
-            <h2>{question.question_text}</h2>
-            <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+
+            {streak >= 2 && (
+              <p className="duel-streak" style={{ marginTop: 8 }}>
+                <FlameIcon size={14} className="ico" /> x{streak} seriya!
+              </p>
+            )}
+            {gained !== null && reveal !== null && (
+              <p className="muted small" style={{ marginTop: 4 }}>
+                +{gained} {t('points')}
+              </p>
+            )}
+            {!opponentAnswered && <p className="muted small" style={{ marginTop: 4 }}>{t('arena_thinking')}</p>}
+          </div>
+
+          {/* Question Card & 4 Fast A, B, C, D Options */}
+          <div className="bento-card" style={{ padding: '24px', borderRadius: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--brand-gold)' }}>
+                {t('arena_question_n').replace('{i}', String(total > 0 ? qIndex + 1 : qIndex)).replace('{n}', String(total))}
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                +{question.points} ball
+              </span>
+            </div>
+
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, lineHeight: 1.5, margin: '0 0 20px', color: 'var(--text-primary)' }}>
+              {question.question_text}
+            </h2>
+
+            {/* 4 Swift Variant Buttons */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {OPTS.map((opt) => {
                 const label = question[`option_${opt}` as keyof Question] as string;
-                const cls =
-                  reveal !== null
-                    ? opt === reveal
-                      ? 'quiz-opt right'
-                      : opt === picked
-                        ? 'quiz-opt wrong'
-                        : 'quiz-opt'
-                    : picked === opt
-                      ? 'quiz-opt picked'
-                      : 'quiz-opt';
+                const isPicked = picked === opt;
+                const isRight = reveal !== null && opt === reveal;
+                const isWrong = reveal !== null && isPicked && opt !== reveal;
+
                 return (
                   <button
                     key={opt}
-                    className={cls}
+                    type="button"
                     disabled={picked !== null || disabled}
                     onClick={() => answer(opt)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: '14px 16px',
+                      borderRadius: 14,
+                      fontSize: 15,
+                      fontWeight: 700,
+                      cursor: picked !== null || disabled ? 'default' : 'pointer',
+                      border: isRight
+                        ? '2px solid #10B981'
+                        : isWrong
+                        ? '2px solid #EF4444'
+                        : isPicked
+                        ? '2px solid #F59E0B'
+                        : '1.5px solid var(--border-subtle)',
+                      background: isRight
+                        ? 'rgba(16, 185, 129, 0.15)'
+                        : isWrong
+                        ? 'rgba(239, 68, 68, 0.15)'
+                        : isPicked
+                        ? 'rgba(245, 158, 11, 0.15)'
+                        : 'var(--bg-elevated)',
+                      color: isRight
+                        ? '#10B981'
+                        : isWrong
+                        ? '#EF4444'
+                        : isPicked
+                        ? '#F59E0B'
+                        : 'var(--text-primary)',
+                      textAlign: 'left',
+                      transition: 'all 0.15s ease',
+                      boxShadow: isRight
+                        ? '0 0 16px rgba(16, 185, 129, 0.3)'
+                        : isPicked
+                        ? '0 0 16px rgba(245, 158, 11, 0.3)'
+                        : 'none',
+                    }}
                   >
-                    <span className="quiz-key">{opt.toUpperCase()}</span>
-                    <span>{label}</span>
+                    <span
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: 8,
+                        background: isRight
+                          ? '#10B981'
+                          : isWrong
+                          ? '#EF4444'
+                          : isPicked
+                          ? '#F59E0B'
+                          : 'var(--border-subtle)',
+                        color: isRight || isWrong || isPicked ? '#FFFFFF' : 'var(--text-secondary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 900,
+                        fontSize: 14,
+                        fontFamily: 'JetBrains Mono, monospace',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {opt.toUpperCase()}
+                    </span>
+                    <span style={{ flex: 1 }}>{label}</span>
                   </button>
                 );
               })}
@@ -535,13 +802,23 @@ export default function DuelRoom() {
           <p className="stat-value">
             {myScore} : {otherScore}
           </p>
-          <p className="muted small">
-            ⚡ +{rewards.xp} {t('xp')} · 🪙 +{rewards.coins} {t('coins')} · ELO{' '}
-            {rewards.elo >= 0 ? `+${rewards.elo}` : rewards.elo}
-          </p>
-          <button className="btn primary" onClick={() => navigate('/arena')}>
-            {t('back')} →
-          </button>
+          <div className="duel-rewards">
+            <span className="duel-reward">⚡ +{rewards.xp} {t('xp')}</span>
+            <span className="duel-reward">🪙 +{rewards.coins} {t('coins')}</span>
+            <span className={`duel-reward is-elo ${rewards.elo >= 0 ? 'is-up' : 'is-down'}`}>
+              ELO {rewards.elo >= 0 ? `▲ +${rewards.elo}` : `▼ ${rewards.elo}`}
+            </span>
+          </div>
+          {result && (
+            <p className={`duel-outcome is-${result}`}>
+              {t(result === 'win' ? 'arena_win_msg' : result === 'lose' ? 'arena_lose_msg' : 'arena_draw_msg')}
+            </p>
+          )}
+          <div className="duel-end-actions">
+            <button className="ui-btn ui-btn--primary" onClick={() => navigate('/arena')}>
+              {t('arena_play_again')}
+            </button>
+          </div>
         </div>
       )}
     </div>

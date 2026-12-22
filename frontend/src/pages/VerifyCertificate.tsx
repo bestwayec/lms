@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import Brand from '../components/Brand';
 import { Link, useParams } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Certificates, apiBlob } from '../lib/api';
+import FooterCredit from '../components/FooterCredit';
 import type { ApiError } from '../lib/api';
 
 interface VerifyResult {
@@ -14,6 +16,8 @@ interface VerifyResult {
   percentage?: string | number;
   issued_at?: string;
   status?: string;
+  kind?: 'grandec_mock';
+  level?: string;
   error?: string;
   anti_fraud?: { verified?: boolean; reason?: string };
 }
@@ -80,9 +84,13 @@ export default function VerifyCertificate() {
   // download the PDF with the JWT Bearer header via apiBlob (a plain <a>
   // href could not send it). Teachers/admins or strangers get no button —
   // the backend download view enforces ownership anyway.
+  //
+  // Only students may read the certificate list at all (MyCertificatesView is
+  // [IsAuthenticated, IsStudent]); this page is public and also opened by
+  // staff, so asking for it as anyone else is a guaranteed 403.
   useEffect(() => {
     setCertId(null);
-    if (!out?.valid || !user || !out.certificate_number) return;
+    if (!out?.valid || !user || user.role !== 'student' || !out.certificate_number) return;
     Certificates.mine()
       .then((page) => {
         const match = page.results.find(
@@ -118,7 +126,7 @@ export default function VerifyCertificate() {
   return (
     <div className="auth-wrap">
       <div className="auth-card" style={{ maxWidth: 32 * 16 }}>
-        <img src="/grandec.png" alt="GRANDEC" className="auth-logo" />
+        <div className="auth-brand"><Brand /></div>
         <h1>{t('cert_verify_title')}</h1>
         <p className="muted">{t('cert_verify_subtitle')}</p>
         <div className="form">
@@ -141,10 +149,11 @@ export default function VerifyCertificate() {
         {err && <p className="error">{err}</p>}
         {out && out.valid && (
           <div className="card" style={{ marginTop: 16, textAlign: 'left' }}>
-            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: '#16a34a' }}>
+            <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 700, color: 'var(--success-text)' }}>
               ✅ {out.certificate_number}
             </p>
             <dl style={{ margin: 0, display: 'grid', gap: 6, fontSize: 14 }}>
+              {out.kind === 'grandec_mock' && <div><dt className="muted small">{t('rash_mock_certificate')}</dt><dd style={{ margin: 0 }}>{out.level}</dd></div>}
               {out.student_name && (
                 <div><dt className="muted small" style={{ display: 'inline' }}>{t('th_student')}: </dt><dd style={{ display: 'inline', margin: 0, fontWeight: 700 }}>{out.student_name}</dd></div>
               )}
@@ -174,7 +183,8 @@ export default function VerifyCertificate() {
         {out && !out.valid && (
           <div className="card" style={{ marginTop: 16 }}>
             <p className="error" style={{ margin: 0 }}>
-              ❌ {out.error || t('cert_verify_not_found')}
+              ❌ {out.status === 'superseded' ? t('rash_certificate_superseded') :
+                out.status === 'revoked' ? t('rash_certificate_revoked') : out.error || t('cert_verify_not_found')}
             </p>
             {out.certificate_number && (
               <p className="muted small" style={{ margin: '8px 0 0' }}>{out.certificate_number}</p>
@@ -184,6 +194,7 @@ export default function VerifyCertificate() {
         <p className="muted" style={{ marginTop: 16 }}>
           <Link to="/">{t('back_home')}</Link>
         </p>
+        <FooterCredit compact />
       </div>
     </div>
   );

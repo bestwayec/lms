@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { translate, useLang } from '../../i18n/LangContext';
+import { ProtectedAudio } from '../../components/ProtectedMedia';
+import { useLang } from '../../i18n/LangContext';
 import { TmaApi, tmaErrorMessage } from './api';
 import type { TmaEssayResult, TmaEssayStart, TmaEssayTopic } from './api';
 import { countWords, formatClock, hapticNotify } from './telegram';
@@ -23,6 +24,10 @@ export default function Essays({
   const [remaining, setRemaining] = useState(0);
   const [result, setResult] = useState<TmaEssayResult | null>(null);
   const [grading, setGrading] = useState(false);
+  const [showAppealModal, setShowAppealModal] = useState(false);
+  const [appealReason, setAppealReason] = useState('');
+  const [appealLoading, setAppealLoading] = useState(false);
+  const [appealError, setAppealError] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const pollRef = useRef<number | null>(null);
   const textRef = useRef('');
@@ -45,9 +50,11 @@ export default function Essays({
     setError(null);
     try {
       const data = await TmaApi.essayTopics();
-      setTopics(data.topics ?? []);
+      const newTopics = data.topics ?? [];
+      setTopics(newTopics);
+
     } catch (e) {
-      setError(tmaErrorMessage(e, t('tma_loading_error')));
+      if (!topics) setError(tmaErrorMessage(e, t('tma_loading_error')));
     }
   };
 
@@ -65,6 +72,37 @@ export default function Essays({
     setPasswordFor(null);
     setView('topics');
     void loadTopics();
+  };
+
+  const handleSubmitAppeal = async () => {
+    if (!result?.id || !appealReason.trim()) return;
+    setAppealLoading(true);
+    setAppealError(null);
+    try {
+      await TmaApi.requestEssayAppeal(result.id, appealReason.trim());
+      setShowAppealModal(false);
+      setResult((prev) => (prev ? { ...prev, appeal_status: 'submitted', appeal_reason: appealReason.trim() } : prev));
+      hapticNotify('success');
+    } catch (e) {
+      setAppealError(tmaErrorMessage(e, t('tma_appeal_submit_error')));
+    } finally {
+      setAppealLoading(false);
+    }
+  };
+
+  const handleWithdrawAppeal = async () => {
+    if (!result?.id || !window.confirm(t('tma_appeal_withdraw_confirm'))) return;
+    setAppealLoading(true);
+    setAppealError(null);
+    try {
+      await TmaApi.withdrawEssayAppeal(result.id);
+      setResult((prev) => (prev ? { ...prev, appeal_status: 'withdrawn' } : prev));
+      hapticNotify('success');
+    } catch (e) {
+      setAppealError(tmaErrorMessage(e, t('tma_appeal_withdraw_error')));
+    } finally {
+      setAppealLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -184,29 +222,44 @@ export default function Essays({
 
   if (view === 'result' && result) {
     const score = result.total_score ?? 0;
+    // Grading provenance from GET /tma/api/essays/<id>/result/ (the backend
+    // reports grading_source/cached for THIS student's own grade only).
+    // Narrowed locally because TmaEssayResult does not declare them yet.
+    const provenance = result as TmaEssayResult & {
+      grading_source?: string;
+      cached?: boolean;
+    };
     return (
       <div className="tma-slide">
         <h2 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 16px' }}>{result.topic_title}</h2>
         {grading || result.status === 'pending' ? (
           <div className="tma-center" style={{ padding: '24px 0' }}>
             <div className="tma-spin" />
-            <p className="tma-muted">{t('tma_grading')}</p>
+            <p className="tma-muted">{t('essay_grading_pending')}</p>
           </div>
         ) : (
           <>
           {result.status === 'error' && (
-            <div className="tma-card" style={{ marginBottom: 16, color: '#f87171' }}>
+            <div className="tma-card" style={{ marginBottom: 16, color: 'var(--danger-text)', background: '#FEF2F2', borderColor: '#FECACA' }}>
+              <b style={{ display: 'block', marginBottom: 4 }}>{t('essay_grading_failed')}</b>
               {result.error || t('tma_loading_error')}
             </div>
           )}
           {result.status !== 'error' && <div className="tma-card" style={{ marginBottom: 16 }}>
+            <p className="tma-h3" style={{ marginBottom: 4 }}>{t('essay_grading_graded')}</p>
             <div className="tma-center" style={{ marginBottom: 12 }}>
               <p style={{ fontSize: 36, fontWeight: 800, margin: 0, color: 'var(--tma-hl)' }}>{score}</p>
               <p className="tma-sub">
-                / {result.max_score ?? 24}
+                / {result.max_score ?? 20}
                 {typeof result.score_percentage === 'number' ? ` · ${Math.round(result.score_percentage)}%` : ''}
               </p>
             </div>
+            {provenance.cached && (
+              <p className="tma-sub" style={{ marginTop: 8 }}>{t('essay_grading_cached')}</p>
+            )}
+            {provenance.grading_source === 'mock' && (
+              <p className="tma-sub" style={{ marginTop: 8 }}>{t('essay_grading_mock')}</p>
+            )}
             {!!result.summary && <p className="tma-muted">{result.summary}</p>}
             {!!result.criteria?.length && (
               <div style={{ marginTop: 12 }}>
@@ -228,6 +281,112 @@ export default function Essays({
               </div>
             )}
           </div>}
+
+          {/* Teacher Review & Voice Feedback */}
+          {result.teacher_final_score !== null && result.teacher_final_score !== undefined && (
+            <div className="tma-card" style={{ marginBottom: 16, background: '#F0FDF4', borderColor: '#BBF7D0' }}>
+              <p style={{ margin: 0, fontWeight: 700, color: '#166534', fontSize: 14 }}>
+                👨‍🏫 {t('tma_teacher_final_score')}: {result.teacher_final_score} / {result.max_score ?? 20}
+              </p>
+              {result.teacher_comments && (
+                <p style={{ margin: '8px 0 0', color: '#14532D', fontSize: 13, lineHeight: 1.5 }}>
+                  <b>{t('tma_teacher_comment_label')}:</b> {result.teacher_comments}
+                </p>
+              )}
+            </div>
+          )}
+
+          {result.has_voice_feedback && (
+            <div className="tma-voice-player">
+              <p style={{ margin: '0 0 6px', fontWeight: 700, fontSize: 13, color: 'var(--tma-ink)' }}>
+                🎙️ {t('tma_teacher_voice_label')}:
+              </p>
+              <ProtectedAudio path={TmaApi.voiceFeedbackUrl(result.id)} />
+            </div>
+          )}
+
+          {/* Reassessment / Appeal Workflow */}
+          {result.status !== 'error' && (
+            <div className="tma-card" style={{ marginBottom: 16 }}>
+              {appealError && <div className="tma-err" style={{ marginBottom: 10 }}>{appealError}</div>}
+              {result.appeal_status === 'submitted' || result.appeal_status === 'under_review' ? (
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ color: 'var(--warning-text)', fontWeight: 700, fontSize: 13 }}>
+                      ⏳ {t('tma_appeal_pending')}
+                    </span>
+                    <button
+                      className="tma-btn tma-btn-card"
+                      style={{ padding: '6px 12px', fontSize: 12, width: 'auto', minHeight: 36 }}
+                      onClick={handleWithdrawAppeal}
+                      disabled={appealLoading}
+                    >
+                      {t('tma_appeal_withdraw')}
+                    </button>
+                  </div>
+                  {result.appeal_reason && (
+                    <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--tma-muted)' }}>
+                      <b>{t('tma_appeal_reason_label')}:</b> {result.appeal_reason}
+                    </p>
+                  )}
+                </div>
+              ) : result.appeal_status === 'resolved' ? (
+                <div>
+                  <span style={{ color: 'var(--success-text)', fontWeight: 700, fontSize: 13 }}>
+                    ✅ {t('tma_appeal_resolved')}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  <button
+                    className="tma-btn tma-btn-card"
+                    style={{ width: '100%', borderColor: '#F59E0B', color: 'var(--warning-text)', fontWeight: 700 }}
+                    onClick={() => {
+                      setAppealError(null);
+                      setShowAppealModal(true);
+                    }}
+                  >
+                    ⚖️ {t('tma_appeal_button')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Appeal Request Modal */}
+          {showAppealModal && (
+            <div className="tma-card" style={{ marginBottom: 16, borderColor: '#F59E0B', background: '#FFFBEB' }}>
+              <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700, color: '#92400E' }}>
+                ⚖️ {t('tma_appeal_modal_title')}
+              </h4>
+              <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--warning-text)' }}>
+                {t('tma_appeal_modal_desc')}
+              </p>
+              {appealError && <div className="tma-err" style={{ marginBottom: 10 }}>{appealError}</div>}
+              <textarea
+                className="tma-textarea"
+                rows={3}
+                placeholder={t('tma_appeal_placeholder')}
+                value={appealReason}
+                onChange={(e) => setAppealReason(e.target.value)}
+              />
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button
+                  className="tma-btn tma-btn-card"
+                  onClick={() => setShowAppealModal(false)}
+                >
+                  {t('tma_cancel') || 'Bekor qilish'}
+                </button>
+                <button
+                  className="tma-btn tma-btn-hl"
+                  disabled={appealLoading || !appealReason.trim()}
+                  onClick={handleSubmitAppeal}
+                >
+                  {appealLoading ? '…' : t('tma_appeal_submit_btn')}
+                </button>
+              </div>
+            </div>
+          )}
           </>
         )}
         <button className="tma-btn tma-btn-card" onClick={exitToTopics}>
@@ -255,7 +414,7 @@ export default function Essays({
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        {error && <p style={{ color: '#f87171', fontSize: 13 }}>{error}</p>}
+        {error && <p style={{ color: 'var(--danger-text)', fontSize: 13, fontWeight: 600 }}>{error}</p>}
         <div className="tma-btn-row">
           <button className="tma-btn tma-btn-card" onClick={exitToTopics}>
             {t('tma_cancel')}
@@ -293,10 +452,10 @@ export default function Essays({
                       <span className="tma-sub">
                         {item.word_limit_min}-{item.word_limit_max} {t('tma_words')} · {item.time_limit_minutes} daqiqa
                       </span>
-                      <StatusBadge topic={item} />
+                      <StatusBadge topic={item} t={t} />
                     </div>
                   </div>
-                  <span style={{ color: '#6b7280', fontSize: 14 }}>→</span>
+                  <span aria-hidden="true" style={{ color: 'var(--tma-muted)', fontSize: 14 }}>→</span>
                 </div>
               </button>
               {passwordFor === item.id && (
@@ -326,11 +485,11 @@ export default function Essays({
   );
 }
 
-function StatusBadge({ topic }: { topic: TmaEssayTopic }) {
+function StatusBadge({ topic, t }: { topic: TmaEssayTopic; t: (key: string) => string }) {
   const st = topic.user_status;
-  if (!st) return <span className="tma-sub">🆕 {translate('tma_new')}</span>;
+  if (!st) return <span className="tma-sub">🆕 {t('tma_new')}</span>;
   if (st.status === 'graded') {
-    return <span style={{ fontSize: 10, color: 'var(--tma-green)' }}>✅ {st.total_score ?? 0}/24</span>;
+    return <span style={{ fontSize: 10, color: 'var(--tma-green)' }}>✅ {st.total_score ?? 0}/20</span>;
   }
   return <span style={{ fontSize: 10, color: 'var(--tma-green)' }}>⏳ {st.status}</span>;
 }

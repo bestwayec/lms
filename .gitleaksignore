@@ -1,0 +1,5 @@
+# False positives: Phase 4R i18n translation key names (`r4_tpl_*_desc`) in frontend/src/lib/phase4rHelpers.ts
+d4365b333132c313b81cca21ee1468aad75cca11:frontend/src/lib/phase4rHelpers.ts:generic-api-key:44
+d4365b333132c313b81cca21ee1468aad75cca11:frontend/src/lib/phase4rHelpers.ts:generic-api-key:70
+d4365b333132c313b81cca21ee1468aad75cca11:frontend/src/lib/phase4rHelpers.ts:generic-api-key:98
+d4365b333132c313b81cca21ee1468aad75cca11:frontend/src/lib/phase4rHelpers.ts:generic-api-key:126
