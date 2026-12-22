@@ -26,6 +26,20 @@
 - **Muhim qarorlar:**
   - Deploy avtomatik bajarilmadi; `.env*`, `*.sqlite3`, `*.bundle`, `grandecnewstep.md` commit qilinmadi; `git push --force` ishlatilmaydi; commit identity `Komiljon Roziyev <kruziyev0@gmail.com>`.
 
+### 4.10. Dependabot PR Tozalash & Redis 8.1 Klient Yangilanishi (2026-12-22)
+- **Maqsad:** Ochiq Dependabot PR'larini ko'rib chiqish, eskirganlarini yopish va xavfsiz `redis` yangilanishini (#80) merge qilish.
+- **Bajarildi:**
+  - `#72`, `#73`, `#74`, `#76`, `#77`, `#78`, `#79` PR'lari `main`da allaqachon qo'llanganligi sababli izoh bilan yopildi va eskirgan Dependabot branch'lari o'chirildi.
+  - `#80` PR'i (`redis>=8.1.0,<9.0`) `requirements/base.txt`dagi conflict `celery>=5.6.3,<5.7.0` va `kombu>=5.6.0,<5.7.0` pinlarini saqlagan holda hal qilindi; merge commit: `0e5bda01b1c84155539984eabe350ca38a7f8047` (author: `Komiljon Roziyev <kruziyev0@gmail.com>`).
+  - Redis 8.2.1 bilan lokal tekshiruv: `pytest -q` (**`2557 passed, 24 skipped, 294 subtests passed, 0 failed`**), Kombu Redis transport hamda `django-redis`/`channels-redis` importlari muvaffaqiyatli.
+  - PR CI: `Test (Pytest & Django)`, `Test (PostgreSQL)`, `Lint`, `Build`, `Nginx Private-Media Verification` — PASS. `security` (Pillow 13.0.0, CVE-2026-137940, fix versiyasi hali yo'q) va `Browser regressions` (11 E2E) `main`da ham mavjud bo'lgan eski yiqilishlar.
+- **Jarayonda:**
+  - Yo'q (ochiq Dependabot PR qolmadi).
+- **Keyingi qadamlar:**
+  - CI'dagi eski `security` va `Browser regressions` yiqilishlarini alohida vazifa sifatida ko'rib chiqish; VPS deploy foydalanuvchi ruxsatidan keyin.
+- **Muhim qarorlar:**
+  - `redis` 8.x klient yangilanishi qabul qilindi; serverdagi Redis image o'zgartirilmadi; deploy bajarilmadi.
+
 ### 4.8. Phase 5 — Full Production Audit, End-to-End Verification, Playwright QA, `_stitch_ref` Cleanup & Release Gate (2026-12-08) — **PHASE 5 & RASH 2.0 PRODUCTION EXCELLENCE — 100% COMPLETE (RELEASE GATE PASSED)**
 - **Maqsad:** `feat/rash-2-0-production-excellence` tarmog‘ini kod, xavfsizlik, RBAC, Rasch matematika, Ingliz tili izolyatsiyasi, Telegram maxfiyligi, barcha 202 ta pytest fayli va jonli Playwright (`1440x900`, `1366x768`, `390x844`) bo‘yicha to‘liq auditdan o‘tkazish, topilgan haqiqiy nuqsonlarni tuzatish, `_stitch_ref/` papkasini tozalash va PR reliz hisobotini tayyorlash.
 - **Bajarildi (6 ta haqiqiy nuqson aniqlandi va tuzatildi, 0 DB migratsiyasi):**
