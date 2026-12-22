@@ -627,22 +627,17 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             return None
         from apps.core.validators import (
             MAX_IMAGE_SIZE,
+            read_uploaded_bytes_capped,
             validate_image_upload,
             validate_safe_image_bytes,
         )
 
         validate_image_upload(value)
-        pos = value.tell() if hasattr(value, "tell") else None
         try:
-            if hasattr(value, "seek"):
-                value.seek(0)
-            raw = value.read(MAX_IMAGE_SIZE + 1)
+            raw = read_uploaded_bytes_capped(value, max_bytes=MAX_IMAGE_SIZE)
             validate_safe_image_bytes(raw, max_bytes=MAX_IMAGE_SIZE)
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
-        finally:
-            if hasattr(value, "seek"):
-                value.seek(pos or 0)
         return value
 
     def validate_target_band(self, value):

@@ -150,6 +150,66 @@ def has_safe_raster_magic(raw_bytes: bytes) -> bool:
     return is_jpeg or is_png or is_webp
 
 
+class UploadTooLargeError(ValueError):
+    """Raised when an uploaded file exceeds its configured byte limit (HTTP 413)."""
+
+    def __init__(self, max_bytes: int, message: str | None = None):
+        self.max_bytes = max_bytes
+        mb = max(1, max_bytes // (1024 * 1024))
+        super().__init__(message or f"Fayl hajmi {mb} MB dan oshmasligi kerak.")
+
+
+def read_uploaded_bytes_capped(
+    uploaded_file,
+    *,
+    max_bytes: int = MAX_IMAGE_SIZE,
+    chunk_size: int = 64 * 1024,
+) -> bytes:
+    """Read an uploaded Django file in chunks, aborting immediately if size > max_bytes.
+
+    Prevents memory exhaustion from spoofed or missing Content-Length headers.
+    Rewinds the file pointer back to 0 when seekable so downstream storage works.
+    Raises ``UploadTooLargeError`` (suitable for HTTP 413) if the cap is exceeded.
+    """
+    declared_size = getattr(uploaded_file, "size", None)
+    if declared_size is not None and declared_size > max_bytes:
+        raise UploadTooLargeError(max_bytes)
+
+    if hasattr(uploaded_file, "seek"):
+        try:
+            uploaded_file.seek(0)
+        except (OSError, ValueError):
+            pass
+
+    buf = bytearray()
+    total = 0
+    try:
+        if hasattr(uploaded_file, "chunks"):
+            for chunk in uploaded_file.chunks(chunk_size=chunk_size):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise UploadTooLargeError(max_bytes)
+                buf.extend(chunk)
+        else:
+            while True:
+                chunk = uploaded_file.read(chunk_size)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise UploadTooLargeError(max_bytes)
+                buf.extend(chunk)
+    finally:
+        if hasattr(uploaded_file, "seek"):
+            try:
+                uploaded_file.seek(0)
+            except (OSError, ValueError):
+                pass
+    return bytes(buf)
+
+
 def validate_safe_image_bytes(
     raw_bytes: bytes,
     *,
@@ -164,13 +224,12 @@ def validate_safe_image_bytes(
       2. Explicit magic-byte allowlist (JPEG/PNG/WEBP, optional PDF; blocks TIFF).
       3. Pillow ``MAX_IMAGE_PIXELS`` + ``verify()`` + format allowlist.
     Returns detected format name (e.g. ``"JPEG"``, ``"PNG"``, ``"WEBP"``, ``"PDF"``).
-    Raises ``ValueError`` on any validation failure.
+    Raises ``UploadTooLargeError`` on size overflow or ``ValueError`` on format failure.
     """
     if not raw_bytes:
         raise ValueError("Rasm fayli bo'sh bo'lishi mumkin emas.")
     if len(raw_bytes) > max_bytes:
-        mb = max(1, max_bytes // (1024 * 1024))
-        raise ValueError(f"Rasm hajmi {mb} MB dan oshmasligi kerak.")
+        raise UploadTooLargeError(max_bytes)
     if raw_bytes[:4] in _TIFF_MAGIC_PREFIXES:
         raise ValueError("TIFF formati xavfsizlik sababli qabul qilinmaydi. JPG, PNG yoki WEBP yuklang.")
     if allow_pdf and raw_bytes[:5] == b"%PDF-":
@@ -195,5 +254,6 @@ def validate_safe_image_bytes(
     if width <= 0 or height <= 0 or width * height > max_pixels:
         raise ValueError("Rasm o'lchami ruxsat etilgan maksimal pikseldan oshib ketdi.")
     return fmt
+
 
 

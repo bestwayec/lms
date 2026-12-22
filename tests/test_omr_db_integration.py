@@ -111,7 +111,7 @@ def test_non_image_file_is_rejected(client, mc_test):
 def test_file_size_limit(client, mc_test, settings):
     settings.OMR_MAX_UPLOAD_BYTES = 1024
     res = client.post(SCAN_URL, {"image": sheet_photo(), "test_id": mc_test.id}, format="multipart")
-    assert res.status_code == 400
+    assert res.status_code == 413
     assert res.json()["code"] == "file_too_large"
 
 

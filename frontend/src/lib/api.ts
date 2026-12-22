@@ -257,6 +257,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (res.status === 401 || redirectedToLogin(res)) {
     clearTokens();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('grandec:auth-expired', { detail: { path, status: res.status } }));
+    }
     throw new AuthExpiredError();
   }
   if (!res.ok) {

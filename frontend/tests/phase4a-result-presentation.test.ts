@@ -189,4 +189,33 @@ describe('Phase 4A result presentation & 5-state vs English isolation', () => {
     assert.equal(omittedFlag.rasch.scoringState, 'CALIBRATED_GRANDEC_MOCK');
     assert.equal(omittedFlag.rasch.isOfficialEquivalent, false);
   });
+
+  it('derives A+..C and NC (<46) grades and builds Nima uchun [Daraja]? breakdown for RASH subjects only', () => {
+    const cases: Array<[number, string]> = [
+      [72.5, 'A+'],
+      [65.0, 'A'],
+      [60.0, 'B+'],
+      [55.0, 'B'],
+      [50.0, 'C+'],
+      [46.0, 'C'],
+      [41.2, 'NC'],
+    ];
+
+    for (const [score, expectedGrade] of cases) {
+      const pres = resolveScoringPresentation({
+        test_subject: 'chemistry',
+        scoring_state: 'CALIBRATED_GRANDEC_MOCK',
+        rasch_score: score,
+        score: 30,
+        max_score: 45,
+      });
+      assert.ok(pres.rasch);
+      assert.equal(pres.rasch.level, expectedGrade);
+      assert.ok(pres.rasch.whyGrade);
+      assert.equal(pres.rasch.whyGrade.title, `Nima uchun ${expectedGrade}?`);
+      assert.match(pres.rasch.whyGrade.formula, /T = 50 \+ 10/);
+      assert.match(pres.rasch.whyGrade.thresholds, /NC < 46/);
+    }
+  });
 });
+

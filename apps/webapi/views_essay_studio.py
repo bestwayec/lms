@@ -149,11 +149,19 @@ def essay_ocr_view(request: Request) -> Response:
     max_bytes = int(getattr(settings, "ESSAY_IMAGE_MAX_BYTES", 10 * 1024 * 1024))
     if len(files) > max_pages:
         return Response({"error": "too_many_pages", "code": "too_many_pages", "max": max_pages}, status=status.HTTP_400_BAD_REQUEST)
+    from apps.core.validators import UploadTooLargeError, read_uploaded_bytes_capped
+
+    page_payloads: list[bytes] = []
     for f in files:
-        if f.size > max_bytes:
-            return Response({"error": "file_too_large", "code": "file_too_large", "max_bytes": max_bytes}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
         if not str(getattr(f, "content_type", "") or "").lower().startswith("image/"):
             return Response({"error": "not_an_image", "code": "not_an_image"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            page_payloads.append(read_uploaded_bytes_capped(f, max_bytes=max_bytes))
+        except UploadTooLargeError:
+            return Response(
+                {"error": "file_too_large", "code": "file_too_large", "max_bytes": max_bytes},
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
 
     from apps.payments.entitlements import get_effective_entitlement
 
@@ -179,7 +187,7 @@ def essay_ocr_view(request: Request) -> Response:
         )
 
     try:
-        result = extract_text([f.read() for f in files])
+        result = extract_text(page_payloads)
     except OCRValidationError as exc:
         refund_feature_cap(request.user, "ocr")
         return Response({"error": str(exc), "code": "invalid_image"}, status=status.HTTP_400_BAD_REQUEST)

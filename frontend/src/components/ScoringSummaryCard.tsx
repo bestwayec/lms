@@ -102,7 +102,10 @@ function RaschHighlightBlock({
         <span className={TONE_CLASS[rasch.tone]}>{t(rasch.badgeKey)}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {rasch.level && (
-            <span className="st-pill st-pill--gold" style={{ fontSize: compact ? 12 : 14, fontWeight: 800 }}>
+            <span
+              className={`st-pill ${rasch.level === 'NC' ? 'st-pill--danger' : 'st-pill--gold'}`}
+              style={{ fontSize: compact ? 12 : 14, fontWeight: 800 }}
+            >
               RASH: {rasch.level}
             </span>
           )}
@@ -120,11 +123,25 @@ function RaschHighlightBlock({
         }}
       >
         {rasch.level && (
-          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--st-emerald-soft)', border: '1px solid var(--st-emerald-border)' }}>
+          <div
+            style={{
+              padding: '14px 16px',
+              borderRadius: 14,
+              background: rasch.level === 'NC' ? 'var(--st-danger-soft, rgba(239, 68, 68, 0.1))' : 'var(--st-emerald-soft)',
+              border: `1px solid ${rasch.level === 'NC' ? 'var(--st-danger-border, rgba(239, 68, 68, 0.35))' : 'var(--st-emerald-border)'}`,
+            }}
+          >
             <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--st-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               RASH Daraja
             </span>
-            <strong className="st-font-mono tabular-nums" style={{ fontSize: compact ? 22 : 28, lineHeight: 1.15, color: 'var(--st-emerald-text)' }}>
+            <strong
+              className="st-font-mono tabular-nums"
+              style={{
+                fontSize: compact ? 22 : 28,
+                lineHeight: 1.15,
+                color: rasch.level === 'NC' ? 'var(--st-danger)' : 'var(--st-emerald-text)',
+              }}
+            >
               {rasch.level}
             </strong>
           </div>
@@ -139,6 +156,11 @@ function RaschHighlightBlock({
               {rasch.scaledScore.toFixed(1)}
               {rasch.maxScaledScore ? ` / ${rasch.maxScaledScore}` : ''}
             </strong>
+            {!compact && (
+              <span style={{ display: 'block', marginTop: 2, fontSize: 10.5, fontWeight: 600, color: 'var(--st-text-muted)' }}>
+                T = 50 + 10·Z
+              </span>
+            )}
           </div>
         )}
 
@@ -186,6 +208,39 @@ function RaschHighlightBlock({
                 transition: 'width 260ms var(--ease-ui)',
               }}
             />
+          </div>
+        </div>
+      )}
+
+      {!compact && rasch.whyGrade && (
+        <div
+          style={{
+            padding: '12px 14px',
+            borderRadius: 12,
+            background: 'var(--st-bg-elevated)',
+            border: '1px solid var(--st-border-subtle)',
+            display: 'grid',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <strong style={{ fontSize: 13.5, color: 'var(--st-text-primary)' }}>
+              🎯 {rasch.whyGrade.title}
+            </strong>
+            <span className="st-font-mono" style={{ fontSize: 11, fontWeight: 700, color: 'var(--st-text-muted)' }}>
+              {rasch.whyGrade.formula}
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--st-text-secondary)' }}>
+            {rasch.whyGrade.summary}
+          </p>
+          {rasch.whyGrade.nextGradeHint && (
+            <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: 'var(--st-emerald-text)' }}>
+              {rasch.whyGrade.nextGradeHint}
+            </p>
+          )}
+          <div className="st-font-mono" style={{ fontSize: 11, color: 'var(--st-text-muted)', paddingTop: 4, borderTop: '1px solid var(--st-border-subtle)' }}>
+            {rasch.whyGrade.thresholds}
           </div>
         </div>
       )}

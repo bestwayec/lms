@@ -102,11 +102,15 @@ class TelegramMiniAppService:
             logger.warning("TMA initData hash mismatch")
             return None
 
-        # Check auth_date (allow up to 5m clock skew and up to 24h freshness)
+        # Check mandatory auth_date (allow up to 5m clock skew and up to 24h freshness)
+        raw_auth_date = parsed.get("auth_date")
+        if raw_auth_date is None or not str(raw_auth_date).strip():
+            logger.warning("Missing auth_date in init_data")
+            return None
         try:
-            auth_date = int(parsed.get("auth_date", 0))
-        except (ValueError, TypeError):
-            logger.warning("Invalid auth_date in init_data")
+            auth_date = int(raw_auth_date)
+        except (TypeError, ValueError) as exc:
+            logger.warning("Invalid auth_date in init_data: %s", exc)
             return None
         age = time.time() - auth_date
         if auth_date <= 0 or age < -300 or age > TMA_DATA_MAX_AGE:

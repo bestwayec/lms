@@ -49,6 +49,7 @@ export interface ResultPresentationInput {
   rasch_score?: number | string | null;
   max_rasch_score?: number | string | null;
   rasch_grade?: string | null;
+  rasch_explanation?: string | null;
   rash_assessment?: RaschAssessmentPayload | null;
   english_skills?: EnglishSkillsPayload | null;
   question_details?: Array<{
@@ -94,6 +95,14 @@ export interface EnglishSkillsPresentation {
   sections: EnglishSectionEntry[];
 }
 
+export interface RaschWhyGradeInfo {
+  title: string;
+  summary: string;
+  formula: string;
+  nextGradeHint: string | null;
+  thresholds: string;
+}
+
 export interface RaschMetricsPresentation {
   scoringState: ScoringState;
   badgeKey: string;
@@ -107,6 +116,7 @@ export interface RaschMetricsPresentation {
   personSe: number | null;
   objectiveStd: number | null;
   essayStd: number | null;
+  whyGrade: RaschWhyGradeInfo | null;
 }
 
 export interface ResultPresentation {
@@ -366,6 +376,60 @@ function buildEnglishSkills(input: ResultPresentationInput): EnglishSkillsPresen
   return { bandScore, cefrLevel, sections };
 }
 
+const RASCH_GRADE_TIERS: Array<{ grade: string; min: number }> = [
+  { grade: 'A+', min: 70 },
+  { grade: 'A', min: 65 },
+  { grade: 'B+', min: 60 },
+  { grade: 'B', min: 55 },
+  { grade: 'C+', min: 50 },
+  { grade: 'C', min: 46 },
+];
+
+export function deriveRaschGrade(scaledScore: number | null): string | null {
+  if (scaledScore === null || !Number.isFinite(scaledScore)) return null;
+  for (const tier of RASCH_GRADE_TIERS) {
+    if (scaledScore >= tier.min) return tier.grade;
+  }
+  return 'NC';
+}
+
+function buildWhyGradeBreakdown(
+  level: string | null,
+  scaledScore: number | null,
+  theta: number | null,
+  customExplanation?: string | null,
+): RaschWhyGradeInfo | null {
+  if (!level && scaledScore === null) return null;
+  const resolvedLevel = (level || deriveRaschGrade(scaledScore) || 'NC').trim();
+  const scoreLabel = scaledScore !== null ? scaledScore.toFixed(1) : '—';
+  const thetaLabel =
+    theta !== null ? `${theta >= 0 ? '+' : ''}${theta.toFixed(2)}` : null;
+
+  let nextGradeHint: string | null = null;
+  if (scaledScore !== null) {
+    const higher = [...RASCH_GRADE_TIERS].reverse().find((tier) => tier.min > scaledScore);
+    if (higher) {
+      const gap = Math.max(0.1, higher.min - scaledScore);
+      nextGradeHint = `Keyingi ${higher.grade} darajasiga (${higher.min}+ ball) yana ${gap.toFixed(1)} ball qoldi.`;
+    } else {
+      nextGradeHint = 'Eng yuqori A+ (70+ ball) darajasiga erishildi!';
+    }
+  }
+
+  const defaultSummary =
+    resolvedLevel === 'NC'
+      ? `1PL Rasch shkalasi bo‘yicha natijangiz ${scoreLabel} ball (< 46 ball) bo‘lgani sababli sertifikat darajasi (NC) berilmadi.`
+      : `1PL Rasch modeli asosida savollarning qiyinlik darajasi hisobga olinib, natijangiz ${scoreLabel} ball${thetaLabel ? ` (θ = ${thetaLabel})` : ''} deb baholandi va ${resolvedLevel} darajasiga mos keldi.`;
+
+  return {
+    title: `Nima uchun ${resolvedLevel}?`,
+    summary: (customExplanation && customExplanation.trim()) || defaultSummary,
+    formula: 'T = 50 + 10 · Z (1PL Rasch JMLE)',
+    nextGradeHint,
+    thresholds: 'A+ ≥ 70 · A ≥ 65 · B+ ≥ 60 · B ≥ 55 · C+ ≥ 50 · C ≥ 46 · NC < 46',
+  };
+}
+
 function buildRaschMetrics(input: ResultPresentationInput): RaschMetricsPresentation {
   const scoringState = normalizeScoringState(input);
   const meta = SCORING_STATE_META[scoringState];
@@ -375,7 +439,9 @@ function buildRaschMetrics(input: ResultPresentationInput): RaschMetricsPresenta
   const scaledScore = finiteNum(input.rash_assessment?.score ?? input.rasch_score);
   const maxScaledRaw = finiteNum(input.max_rasch_score);
   const maxScaledScore = maxScaledRaw && maxScaledRaw > 0 ? maxScaledRaw : scaledScore !== null ? 75 : null;
-  const levelRaw = input.rash_assessment?.level || input.rasch_grade || null;
+  const levelRaw = input.rash_assessment?.level || input.rasch_grade || deriveRaschGrade(scaledScore);
+  const level = levelRaw ? String(levelRaw) : null;
+  const theta = finiteNum(input.rash_assessment?.theta);
 
   return {
     scoringState,
@@ -385,11 +451,12 @@ function buildRaschMetrics(input: ResultPresentationInput): RaschMetricsPresenta
     isOfficialEquivalent,
     scaledScore,
     maxScaledScore,
-    level: levelRaw ? String(levelRaw) : null,
-    theta: finiteNum(input.rash_assessment?.theta),
+    level,
+    theta,
     personSe: finiteNum(input.rash_assessment?.person_se),
     objectiveStd: finiteNum(input.rash_assessment?.objective_standardized),
     essayStd: finiteNum(input.rash_assessment?.essay_standardized),
+    whyGrade: buildWhyGradeBreakdown(level, scaledScore, theta, input.rasch_explanation),
   };
 }
 

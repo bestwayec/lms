@@ -265,6 +265,7 @@ def payment_receipt_upload_view(request):
     if not receipt_image:
         return Response({"detail": "To'lov cheki rasmi yuklanishi shart."}, status=400)
 
+    from apps.core.validators import UploadTooLargeError
     from apps.payments.services import (
         validate_and_hash_receipt_image,
         notify_admin_new_receipt,
@@ -272,6 +273,8 @@ def payment_receipt_upload_view(request):
 
     try:
         image_hash, _raw_bytes = validate_and_hash_receipt_image(receipt_image)
+    except UploadTooLargeError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
     except ValueError as exc:
         return Response({"detail": str(exc)}, status=400)
 
@@ -405,8 +408,26 @@ def verify_receipt_view(request):
 
     plan_type = request.data.get("plan_type") or request.data.get("plan") or "starter"
 
+    from apps.core.validators import (
+        MAX_IMAGE_SIZE,
+        UploadTooLargeError,
+        read_uploaded_bytes_capped,
+        validate_safe_image_bytes,
+    )
+
     try:
-        image_bytes = receipt_image.read()
+        image_bytes = read_uploaded_bytes_capped(receipt_image, max_bytes=MAX_IMAGE_SIZE)
+        validate_safe_image_bytes(image_bytes, max_bytes=MAX_IMAGE_SIZE)
+    except UploadTooLargeError as exc:
+        return Response(
+            {"detail": str(exc)},
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    except ValueError as exc:
+        return Response(
+            {"detail": str(exc)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     except Exception as e:
         return Response(
             {"detail": f"Faylni o'qishda xatolik: {e}"},

@@ -349,3 +349,87 @@ class TestPreDeployAuditRegressions:
         student.profile.refresh_from_db()
         assert student.profile.english_track == Profile.EnglishTrack.IELTS_GENERAL
         assert student.profile.exam_target == "ielts"
+
+    def test_chunked_upload_cap_returns_413_across_endpoints(self, settings):
+        from apps.core.validators import UploadTooLargeError, read_uploaded_bytes_capped
+
+        # Spoofed declared size=10 with actual 100-byte stream must still raise UploadTooLargeError.
+        class _SpoofedFile:
+            size = 10
+            name = "spoof.jpg"
+
+            def __init__(self, payload: bytes):
+                self._buf = io.BytesIO(payload)
+
+            def seek(self, pos: int):
+                self._buf.seek(pos)
+
+            def chunks(self, chunk_size: int = 32):
+                while True:
+                    c = self._buf.read(chunk_size)
+                    if not c:
+                        break
+                    yield c
+
+        with pytest.raises(UploadTooLargeError):
+            read_uploaded_bytes_capped(_SpoofedFile(b"x" * 100), max_bytes=50, chunk_size=16)
+
+        student = User.objects.create_user(
+            email="cap413_student@example.test", password="Password123!", role="student"
+        )
+        client = APIClient()
+        client.force_authenticate(user=student)
+
+        # Oversized upload to CRM receipt scanner returns 413
+        oversized = SimpleUploadedFile("big.jpg", b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024 + 64), content_type="image/jpeg")
+        resp_crm = client.post("/api/v1/payments/scan-receipt/", {"receipt": oversized}, format="multipart")
+        assert resp_crm.status_code == 413
+
+        # Oversized upload to verify-receipt returns 413
+        oversized2 = SimpleUploadedFile("big2.jpg", b"\xff\xd8\xff" + b"0" * (5 * 1024 * 1024 + 64), content_type="image/jpeg")
+        resp_verify = client.post("/api/v1/subscriptions/verify-receipt/", {"receipt_image": oversized2}, format="multipart")
+        assert resp_verify.status_code == 413
+
+        # Oversized upload to OMR scan returns 413
+        settings.OMR_MAX_UPLOAD_BYTES = 1024
+        oversized_omr = SimpleUploadedFile("omr.jpg", b"\xff\xd8\xff" + b"0" * 2048, content_type="image/jpeg")
+        resp_omr = client.post("/api/v1/tests/scan-omr/", {"image": oversized_omr}, format="multipart")
+        assert resp_omr.status_code == 413
+
+    def test_tma_init_data_enforces_hmac_and_mandatory_24h_auth_date(self, settings):
+        import hashlib
+        import hmac
+        import json
+        import time
+        from urllib.parse import urlencode
+
+        from apps.telegram_app.services import TelegramMiniAppService
+
+        token = "123456:TEST_BOT_TOKEN_SECRET"
+        settings.TELEGRAM_BOT_TOKEN = token
+
+        def _sign(params: dict[str, str]) -> str:
+            dcs = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
+            secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+            sig = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
+            return urlencode({**params, "hash": sig})
+
+        user_json = json.dumps({"id": 998877, "first_name": "Ali"})
+
+        # 1. Valid fresh initData passes
+        fresh = _sign({"auth_date": str(int(time.time())), "user": user_json})
+        res = TelegramMiniAppService.validate_init_data(fresh, bot_token=token)
+        assert res is not None and res["id"] == 998877
+
+        # 2. Missing auth_date rejected even with valid HMAC
+        missing_date = _sign({"user": user_json})
+        assert TelegramMiniAppService.validate_init_data(missing_date, bot_token=token) is None
+
+        # 3. Non-integer auth_date rejected cleanly
+        bad_date = _sign({"auth_date": "not-a-number", "user": user_json})
+        assert TelegramMiniAppService.validate_init_data(bad_date, bot_token=token) is None
+
+        # 4. Expired (>24h) auth_date rejected
+        expired = _sign({"auth_date": str(int(time.time()) - 90000), "user": user_json})
+        assert TelegramMiniAppService.validate_init_data(expired, bot_token=token) is None
+

@@ -311,17 +311,21 @@ def scan_receipt_view(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    from apps.core.validators import MAX_IMAGE_SIZE, validate_safe_image_bytes
+    from apps.core.validators import (
+        MAX_IMAGE_SIZE,
+        UploadTooLargeError,
+        read_uploaded_bytes_capped,
+        validate_safe_image_bytes,
+    )
 
-    if getattr(receipt_file, "size", 0) and receipt_file.size > MAX_IMAGE_SIZE:
-        return Response(
-            {"error": "Chek rasmi hajmi 5 MB dan oshmasligi kerak."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
-    img_bytes = receipt_file.read(MAX_IMAGE_SIZE + 1)
     try:
+        img_bytes = read_uploaded_bytes_capped(receipt_file, max_bytes=MAX_IMAGE_SIZE)
         validate_safe_image_bytes(img_bytes, max_bytes=MAX_IMAGE_SIZE)
+    except UploadTooLargeError as exc:
+        return Response(
+            {"status": "rejected", "error": str(exc), "message": str(exc)},
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
     except ValueError as exc:
         return Response(
             {"status": "rejected", "error": str(exc), "message": str(exc)},

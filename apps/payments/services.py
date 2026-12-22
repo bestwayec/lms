@@ -44,20 +44,19 @@ def validate_and_hash_receipt_image(file_or_bytes: Any) -> tuple[str, bytes]:
     Returns (image_hash, raw_bytes).
     Raises ValueError on validation failure.
     """
+    from apps.core.validators import UploadTooLargeError, read_uploaded_bytes_capped
+
     if hasattr(file_or_bytes, "read"):
-        raw_bytes = file_or_bytes.read()
-        if hasattr(file_or_bytes, "seek"):
-            file_or_bytes.seek(0)
+        raw_bytes = read_uploaded_bytes_capped(file_or_bytes, max_bytes=MAX_RECEIPT_FILE_SIZE)
     elif isinstance(file_or_bytes, (bytes, bytearray)):
         raw_bytes = bytes(file_or_bytes)
+        if len(raw_bytes) > MAX_RECEIPT_FILE_SIZE:
+            raise UploadTooLargeError(MAX_RECEIPT_FILE_SIZE)
     else:
         raise ValueError("Rasm formati noto'g'ri.")
 
     if not raw_bytes:
         raise ValueError("To'lov cheki fayli bo'sh bo'lishi mumkin emas.")
-
-    if len(raw_bytes) > MAX_RECEIPT_FILE_SIZE:
-        raise ValueError("Fayl hajmi 5MB dan oshmasligi kerak.")
 
     # Magic bytes verification:
     # JPEG: starts with \xff\xd8\xff

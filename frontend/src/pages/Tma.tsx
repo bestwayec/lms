@@ -110,6 +110,13 @@ export default function Tma() {
   }, [loading]);
 
   const lastProfileRefreshRef = useRef<number>(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  useEffect(() => {
+    const onExpired = () => setSessionExpired(true);
+    window.addEventListener('grandec:auth-expired', onExpired);
+    return () => window.removeEventListener('grandec:auth-expired', onExpired);
+  }, []);
 
   // Refresh header stats cleanly (forced after exam exit; throttled >= 30s on tab switches).
   const refreshProfile = useCallback((force = false) => {
@@ -339,6 +346,60 @@ export default function Tma() {
               </button>
             </div>
           </nav>
+        )}
+        {sessionExpired && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('tma_session_expired_title', 'Sessiya muddati tugadi')}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              background: 'rgba(10, 15, 28, 0.86)',
+              backdropFilter: 'blur(8px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <div className="tma-auth-card" style={{ maxWidth: 360, width: '100%', textAlign: 'center', padding: '24px 20px' }}>
+              <div style={{ fontSize: 36, marginBottom: 8 }}>🔒</div>
+              <h2 style={{ fontSize: 19, fontWeight: 800, margin: '0 0 8px' }}>
+                {t('tma_session_expired_title', 'Sessiya muddati tugadi')}
+              </h2>
+              <p className="tma-muted" style={{ fontSize: '0.9rem', marginBottom: 18, lineHeight: 1.5 }}>
+                {t('tma_session_expired_body', 'Xavfsizlik uchun kirish muddati yakunlandi. Davom etish uchun ilovani qayta yuklang.')}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <button
+                  type="button"
+                  className="tma-btn tma-btn-hl"
+                  onClick={() => window.location.reload()}
+                  style={{ width: '100%' }}
+                >
+                  🔄 {t('tma_retry', 'Qayta yuklash')}
+                </button>
+                <a
+                  className="tma-btn tma-btn-card"
+                  href={`https://t.me/${BOT_USERNAME}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: 44,
+                    textDecoration: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  {t('tma_open_in_bot', 'Telegram botga o‘tish')}
+                </a>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

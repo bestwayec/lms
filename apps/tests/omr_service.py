@@ -73,22 +73,23 @@ def validate_image(image_file) -> tuple[bytes, str]:
     resolution, aspect ratio of a page, and that the picture is mostly light
     paper rather than a dark screen or a uniform blank frame.
     """
-    max_bytes = settings.OMR_MAX_UPLOAD_BYTES
-    if image_file.size and image_file.size > max_bytes:
-        raise OmrError(
-            "file_too_large",
-            _("Rasm hajmi %(mb)s MB dan oshmasligi kerak.") % {"mb": max_bytes // (1024 * 1024)},
-        )
-    image_file.seek(0)
-    data = image_file.read()
-    image_file.seek(0)
-    if len(data) > max_bytes:
-        raise OmrError(
-            "file_too_large",
-            _("Rasm hajmi %(mb)s MB dan oshmasligi kerak.") % {"mb": max_bytes // (1024 * 1024)},
-        )
+    from apps.core.validators import (
+        MAX_IMAGE_PIXELS,
+        UploadTooLargeError,
+        configure_pillow_safety,
+        has_safe_raster_magic,
+        read_uploaded_bytes_capped,
+    )
 
-    from apps.core.validators import MAX_IMAGE_PIXELS, configure_pillow_safety, has_safe_raster_magic
+    max_bytes = settings.OMR_MAX_UPLOAD_BYTES
+    try:
+        data = read_uploaded_bytes_capped(image_file, max_bytes=max_bytes)
+    except UploadTooLargeError:
+        raise OmrError(
+            "file_too_large",
+            _("Rasm hajmi %(mb)s MB dan oshmasligi kerak.") % {"mb": max(1, max_bytes // (1024 * 1024))},
+            http_status=413,
+        )
 
     if not has_safe_raster_magic(data):
         raise OmrError("bad_format", _("Faqat JPG, PNG yoki WEBP rasm yuklang."))
@@ -105,7 +106,7 @@ def validate_image(image_file) -> tuple[bytes, str]:
     if fmt not in ALLOWED_FORMATS:
         raise OmrError("bad_format", _("Faqat JPG, PNG yoki WEBP rasm yuklang."))
     if img.size[0] * img.size[1] > MAX_IMAGE_PIXELS:
-        raise OmrError("file_too_large", _("Rasm o'lchami juda katta."))
+        raise OmrError("file_too_large", _("Rasm o'lchami juda katta."), http_status=413)
 
     w, h = img.size
     short, long_ = sorted((w, h))

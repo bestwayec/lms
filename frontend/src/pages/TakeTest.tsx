@@ -862,14 +862,31 @@ export default function TakeTest() {
 
   // Fast CBT hotkeys: Arrow keys to navigate, A/B/C/D or 1/2/3/4 to pick choices
   useEffect(() => {
-    if (!singleMode || !attempt?.questions?.length || submitting || confirmOpen || result) {
+    const anyModalOpen =
+      confirmOpen ||
+      exitConfirmOpen ||
+      takeoverModalOpen ||
+      paletteSheetOpen ||
+      showPeriodicModal ||
+      showSolubilityModal ||
+      showCalculatorModal;
+    if (!singleMode || !attempt?.questions?.length || submitting || anyModalOpen || result) {
       return;
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || activeEl?.isContentEditable) {
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        activeEl?.isContentEditable ||
+        activeEl?.getAttribute('role') === 'textbox'
+      ) {
         return;
       }
 
@@ -906,7 +923,22 @@ export default function TakeTest() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [singleMode, attempt, currentQIndex, submitting, confirmOpen, result, pick, toggleFlag]);
+  }, [
+    singleMode,
+    attempt,
+    currentQIndex,
+    submitting,
+    confirmOpen,
+    exitConfirmOpen,
+    takeoverModalOpen,
+    paletteSheetOpen,
+    showPeriodicModal,
+    showSolubilityModal,
+    showCalculatorModal,
+    result,
+    pick,
+    toggleFlag,
+  ]);
 
   const editText = (q: Question, text: string) => {
     const cur = answers[q.id] ?? emptyEntry();
@@ -1991,13 +2023,36 @@ export default function TakeTest() {
             >
               <div
                 style={{
-                  fontWeight: 700,
-                  fontSize: 12,
-                  color: 'var(--success-text)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
                   marginBottom: 4,
                 }}
               >
-                💡 {t('take_practice_explanation')}
+                <span
+                  style={{
+                    fontWeight: 700,
+                    fontSize: 12,
+                    color: 'var(--success-text)',
+                  }}
+                >
+                  💡 {t('take_practice_explanation')}
+                </span>
+                <Link
+                  to={`/learning?subject=${encodeURIComponent(attempt.subject || 'all')}#mistakes`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: 'var(--info-text)',
+                    textDecoration: 'none',
+                  }}
+                >
+                  📓 {t('dsh_mistakes_cta', 'Xatolar daftari')} →
+                </Link>
               </div>
               <p
                 style={{
