@@ -1591,6 +1591,22 @@ class SocraticTutorExplainView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # The tutor prompt embeds the correct answer, so the caller must already
+        # be allowed to see this question's key. Without this any signed-in
+        # student could enumerate question ids and read the whole answer bank.
+        if not is_platform_admin(request.user):
+            released = (
+                Result.objects.filter(test__questions__id=question.id)
+                .filter(Q(attempt__student=request.user) | Q(course__teacher=request.user))
+                .select_related("test", "course")
+                .first()
+            )
+            if released is None or not _can_review_answers(request.user, released):
+                return Response(
+                    {"error": "Ruxsat etilmagan.", "code": "forbidden"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         # Quota check
         allowed, quota_err = check_and_consume_ai_quota(request.user)
         if not allowed:

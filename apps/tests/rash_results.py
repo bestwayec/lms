@@ -140,6 +140,10 @@ def update_rash_result(attempt_id, *, calibration_override=None):
     package = package_for(attempt.test)
     if not package or not package.is_released or attempt.is_preview or attempt.voided_at:
         return None
+    # A study-mode run shows every explanation up front, so it can never produce
+    # an official calibrated score or a certificate.
+    if attempt.mode == TestAttempt.Mode.PRACTICE:
+        return None
     result = Result.objects.filter(attempt=attempt).first()
     if result is None:
         return None

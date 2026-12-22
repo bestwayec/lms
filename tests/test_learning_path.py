@@ -111,7 +111,13 @@ def test_historical_english_profile_takes_precedence_over_stored_subject(student
     client = _client(student)
     question = setup["released"][1][0]
     test = question.test
-    ReviewCard.objects.create(student=student, question=question, subject="uzbek", due_at=timezone.now())
+    # Submitting now syncs the Mistake Notebook, so the card may already exist;
+    # what matters here is that its stored subject is the stale, wrong one.
+    ReviewCard.objects.update_or_create(
+        student=student,
+        question=question,
+        defaults={"subject": "uzbek", "due_at": timezone.now()},
+    )
     Test.objects.filter(pk=test.pk).update(subject="uzbek", exam_type=Test.ExamType.IELTS_ACADEMIC)
 
     uzbek = client.get("/api/v1/subjects/uzbek/center/").json()
@@ -129,3 +135,36 @@ def test_historical_english_profile_takes_precedence_over_stored_subject(student
     assert retest.exam_type == Test.ExamType.GENERAL
     test.refresh_from_db()
     assert test.subject == "uzbek"
+
+
+def test_submit_feeds_mistake_notebook(student, setup):
+    """Mistakes are banked when the attempt is submitted, not only once /learning is opened."""
+    released = [q for q, _right, _wrong in setup["released"]]
+    hidden = [q for q, _right, _wrong in setup["hidden"]]
+
+    # Two of the three released answers were wrong; the withheld test contributes none.
+    assert set(ReviewCard.objects.filter(student=student).values_list("question_id", flat=True)) == {
+        released[1].pk,
+        released[2].pk,
+    }
+    assert not ReviewCard.objects.filter(question__in=hidden).exists()
+
+
+def test_practice_attempt_feeds_notebook_when_results_are_withheld(student, setup):
+    """Practice mode reveals every explanation inline, so its mistakes stay reviewable."""
+    hidden = [q for q, _right, _wrong in setup["hidden"]]
+    attempt = TestAttempt.objects.create(
+        test=hidden[0].test,
+        student=student,
+        status=TestAttempt.Status.IN_PROGRESS,
+        mode=TestAttempt.Mode.PRACTICE,
+        study_mode=TestAttempt.Mode.PRACTICE,
+    )
+    for question, _right, wrong in setup["hidden"]:
+        StudentAnswer.objects.create(attempt=attempt, question=question).selected_choices.add(wrong)
+
+    SubmitAttemptService.execute(attempt.pk, student)
+
+    assert set(
+        ReviewCard.objects.filter(student=student, question__in=hidden).values_list("question_id", flat=True)
+    ) == {q.pk for q in hidden}

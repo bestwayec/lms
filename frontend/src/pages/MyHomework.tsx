@@ -81,7 +81,7 @@ export default function MyHomework() {
         navigate(`/tests/${hw.action_id}${startRes.attempt_id ? `?attempt=${startRes.attempt_id}` : ''}`);
       } else if (hw.content_type === 'essay' && hw.action_id) {
         // Navigate to essay writer
-        navigate(`/essays/${hw.action_id}/write`);
+        navigate(`/essays/write/${hw.action_id}`);
       } else if (hw.content_type === 'vocabulary' && hw.action_id) {
         navigate(`/vocabulary/packs/${hw.action_id}`);
       } else {

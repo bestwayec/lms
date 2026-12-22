@@ -15,6 +15,7 @@ interface Queue {
     student: string;
     topic: string | null;
     final_score: number;
+    display_max?: number;
     reviewed_at: string;
   }[];
 }
@@ -179,7 +180,7 @@ export default function EssayTeacherQueue() {
                   <tr key={r.submission_id}>
                     <td>{r.student}</td>
                     <td>{r.topic ?? '—'}</td>
-                    <td>{r.final_score}/24</td>
+                    <td>{r.final_score}/{r.display_max ?? 24}</td>
                     <td className="muted small">
                       {r.reviewed_at.slice(0, 16).replace('T', ' ')}
                     </td>

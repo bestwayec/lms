@@ -876,7 +876,11 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
         if getattr(obj, "mode", None) == "practice":
             return False
         test = getattr(obj, "test", None)
-        return bool(getattr(test, "is_strict_mode", False)) if test else False
+        if not test:
+            return False
+        # `Test.save()` keeps the two flags in sync, but bulk `queryset.update()`
+        # paths bypass it, so read both — mirroring AttemptSerializer above.
+        return bool(getattr(test, "is_strict_mode", False) or getattr(test, "strict_anti_cheat", False))
 
     def get_remaining_seconds(self, obj: TestAttempt) -> int | None:
         return getattr(obj, "remaining_seconds", None)

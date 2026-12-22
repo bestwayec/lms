@@ -838,7 +838,8 @@ def _find_reviewer_for_student(student, submission: EssaySubmission | None = Non
            Ona tili teacher rather than a Math teacher.
          - Fall back to any active group's active teacher.
       3. If student is not in any group -> return the first admin user.
-      4. Fallback -> return first active teacher.
+      4. Otherwise -> return None; an unrelated teacher must never be granted
+         review rights over a student's essay.
     """
     from django.contrib.auth import get_user_model
     from apps.courses.models import StudentGroup
@@ -881,8 +882,10 @@ def _find_reviewer_for_student(student, submission: EssaySubmission | None = Non
     if admin_user:
         return admin_user
 
-    # Fallback: find any teacher
-    return User.objects.filter(role="teacher", is_active=True).first()
+    # Never hand the essay to an unrelated teacher: `assigned_reviewer` alone
+    # grants full review rights (see can_review_submission), so leave it unset
+    # and let the submission wait for an admin to route it.
+    return None
 
 
 def can_review_submission(user, submission: EssaySubmission) -> bool:

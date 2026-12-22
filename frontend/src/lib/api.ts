@@ -3646,6 +3646,7 @@ export const TeacherEssays = {
         student: string;
         topic: string | null;
         final_score: number;
+        display_max?: number;
         reviewed_at: string;
       }[];
     }>('/api/v1/essays/teacher/queue/'),

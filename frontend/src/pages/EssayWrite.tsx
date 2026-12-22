@@ -164,6 +164,12 @@ export default function EssayWrite() {
         };
         const submissions = subsRes.submissions ?? [];
         const asSubmission = submissions.find((s) => String(s.id) === String(id));
+        if (asSubmission && asSubmission.topic_id == null) {
+          // A custom (own-topic) essay has no startable topic. Falling back to
+          // `id` would silently start whichever topic happens to share that number.
+          if (!cancelled) navigate(`/essays/result/${asSubmission.id}`, { replace: true });
+          return;
+        }
         const topicIdToStart = asSubmission?.topic_id ?? id;
         if (!cancelled) {
           // Initialize unprotected topics and discover protected topics. The
@@ -178,7 +184,7 @@ export default function EssayWrite() {
       }
     })();
     return () => { cancelled = true; };
-  }, [id, start]);
+  }, [id, start, navigate]);
 
   // Server autosave (debounced, best-effort) + local draft (always).
   const queueAutosave = useCallback(

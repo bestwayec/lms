@@ -642,7 +642,7 @@ def _action_target(hw: Homework) -> tuple[str, int | None]:
     if hw.content_type == Homework.ContentType.TEST and hw.test_id:
         return f"/tests/{hw.test_id}", hw.test_id
     if hw.content_type == Homework.ContentType.ESSAY and hw.essay_topic_id:
-        return f"/essays/{hw.essay_topic_id}/write", hw.essay_topic_id
+        return f"/essays/write/{hw.essay_topic_id}", hw.essay_topic_id
     if hw.content_type == Homework.ContentType.VOCABULARY and hw.vocabulary_pack_id:
         return f"/vocabulary/packs/{hw.vocabulary_pack_id}", hw.vocabulary_pack_id
     return "", None

@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import time
+from decimal import Decimal
 from urllib.parse import urlencode
 
 import pytest
@@ -19,6 +20,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.gamification import get_user_streak_info, record_user_activity
 from apps.courses.models import Category, Course
+from apps.results.models import Result
 from apps.tests.ai_tutor import generate_socratic_explanation
 from apps.tests.models import Choice, Question, Test, TestAttempt
 
@@ -320,6 +322,42 @@ class TestDeepSeekSocraticTutor:
 
         client = APIClient()
         client.force_authenticate(user=user)
+
+        # The tutor prompt embeds the correct answer, so a student with no
+        # released result for this question must be refused — otherwise any
+        # signed-in user could enumerate question ids and read the answer bank.
+        blocked = client.post(
+            "/api/tests/socratic-tutor/",
+            {
+                "question_id": q.id,
+                "selected_choice_id": wrong.id,
+                "user_answer": wrong.text,
+            },
+            format="json",
+        )
+        assert blocked.status_code == status.HTTP_403_FORBIDDEN
+        assert blocked.data.get("code") == "forbidden"
+
+        attempt = TestAttempt.objects.create(
+            student=user,
+            test=test,
+            status=TestAttempt.Status.COMPLETED,
+        )
+        Result.objects.create(
+            attempt=attempt,
+            student=user,
+            test=test,
+            course=course,
+            total_questions=1,
+            correct_answers=0,
+            wrong_answers=1,
+            unanswered=0,
+            score=Decimal("0.00"),
+            max_score=Decimal("1.00"),
+            percentage=Decimal("0.00"),
+            is_passed=False,
+            time_taken_seconds=25,
+        )
 
         resp = client.post(
             "/api/tests/socratic-tutor/",

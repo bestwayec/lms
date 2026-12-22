@@ -1505,7 +1505,31 @@ class SubmitAttemptService:
                     sync_homework_for_attempt(attempt_id)
         except Exception:
             logger.exception("Homework sync after submit failed: attempt=%s", attempt_id)
+        SubmitAttemptService._sync_mistake_notebook(attempt_id, student)
         return outcome
+
+    @staticmethod
+    def _sync_mistake_notebook(attempt_id: int, student: Any) -> None:
+        """Turn this attempt's wrong answers into Mistake Notebook (Xatolar daftari) cards.
+
+        Scoped to the attempt's own subject so a submit never rescans the whole
+        history. Like the homework sync, a failure is logged and never affects
+        the grade that was just computed.
+        """
+        try:
+            from apps.tests import learning_service
+            from apps.tests.rash_architecture import assessment_subject
+
+            attempt = (
+                TestAttempt.objects.filter(pk=attempt_id, student=student)
+                .select_related("test")
+                .first()
+            )
+            if attempt is None or attempt.is_preview or attempt.voided_at is not None:
+                return
+            learning_service.sync_review_cards(student, assessment_subject(attempt.test))
+        except Exception:
+            logger.exception("Mistake notebook sync after submit failed: attempt=%s", attempt_id)
 
     @staticmethod
     def _execute(

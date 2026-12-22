@@ -28,6 +28,7 @@ from apps.tests.models import (
     RashExamPackage,
     ReadingPassage,
     Test,
+    TestAttempt,
 )
 from apps.tests.rash_policy import RUBRIC_VERSION, package_for
 
@@ -95,6 +96,28 @@ def assessment_subject_filter(subject: str, prefix: str = "") -> Q:
     matching_subject = Q(**{f"{prefix}subject": subject})
     english_profile = Q(**{f"{prefix}exam_type__in": ENGLISH_EXAM_TYPES})
     return matching_subject | english_profile if subject == "english" else matching_subject & ~english_profile
+
+
+def answers_released_filter(attempt_prefix: str = "") -> Q:
+    """Whether the correct answers of an attempt are already visible to its student.
+
+    ``attempt_prefix`` is the relation path to the attempt from the filtered
+    queryset (``""`` on ``TestAttempt``, ``"attempt__"`` on ``StudentAnswer``).
+
+    A test that publishes results at once releases them on submission. A
+    practice attempt releases every explanation inline while it is still open,
+    so its mistakes are reviewable even when the test withholds its key.
+    """
+    return Q(**{f"{attempt_prefix}test__show_results_immediately": True}) | Q(
+        **{f"{attempt_prefix}mode": TestAttempt.Mode.PRACTICE}
+    )
+
+
+def answers_released(attempt) -> bool:
+    """Instance-level twin of :func:`answers_released_filter`."""
+    return bool(getattr(attempt.test, "show_results_immediately", False)) or (
+        getattr(attempt, "mode", None) == TestAttempt.Mode.PRACTICE
+    )
 
 
 def resolve_uzbek_rash_mode(

@@ -41,6 +41,8 @@ def _require_teacher(user) -> None:
 
 
 def _pending_for(user):
+    from apps.courses.models import StudentGroup
+
     base = (
         EssaySubmission.objects.filter(
             status=EssaySubmission.Status.PENDING_TEACHER,
@@ -49,9 +51,24 @@ def _pending_for(user):
         .annotate(has_ai_criteria=Exists(EssayCriterionScore.objects.filter(submission_id=OuterRef("pk"))))
     )
     if not is_platform_admin(user):
+        # Mirror can_review_submission exactly. A queue card that the detail view
+        # would reject wastes the teacher's click and looks like a broken app, so
+        # the unassigned branch also honours assignment ownership, ACTIVE group
+        # membership and the student's PRIVATE visibility choice.
+        unassigned = Q(assigned_reviewer__isnull=True)
         base = base.filter(
             Q(assigned_reviewer=user)
-            | Q(assigned_reviewer__isnull=True, student__student_groups__teacher=user)
+            | (unassigned & Q(assignment__group__teacher=user))
+            | (unassigned & Q(assignment__group__isnull=True, assignment__assigned_by=user))
+            | (
+                unassigned
+                & Q(
+                    assignment__isnull=True,
+                    student__student_groups__teacher=user,
+                    student__student_groups__status=StudentGroup.Status.ACTIVE,
+                )
+                & ~Q(group_visibility=EssaySubmission.GroupVisibility.PRIVATE)
+            )
         ).distinct()
     return base
 
@@ -138,6 +155,9 @@ def teacher_queue_view(request):
                     or r.submission.student.email,
                     "topic": _essay_display_topic(r.submission)[0],
                     "final_score": float(r.final_score),
+                    # BMB /20, IELTS /9, multilevel /16 and RASH /24 all share this
+                    # list, so the scale must travel with the score.
+                    "display_max": detect_submission_rubric(r.submission)[1],
                     "reviewed_at": r.reviewed_at.isoformat(),
                 }
                 for r in reviewed
@@ -412,6 +432,23 @@ def student_improve_view(request, submission_id: int):
             {"ok": False, "error": "Esse hali baholanmagan — yaxshilash mumkin emas."},
             status=400,
         )
+
+    # Same gate as the session twin in apps/essays/views.py: a cached rewrite is
+    # free, a fresh AI generation costs one unit of the daily quota.
+    if not getattr(submission, "improved_content", None):
+        from apps.payments.ai_quota import check_and_consume_ai_quota
+
+        allowed, err_msg = check_and_consume_ai_quota(request.user)
+        if not allowed:
+            return Response(
+                {
+                    "ok": False,
+                    "error": err_msg,
+                    "code": "quota_exceeded",
+                    "redirect_url": "/pricing/",
+                },
+                status=429,
+            )
 
     from apps.essays.services import generate_improved_essay
 

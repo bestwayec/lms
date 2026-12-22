@@ -22,7 +22,12 @@ from rest_framework.views import APIView
 
 from apps.tests.ai_tutor import _detect_question_topic
 from apps.tests.models import Choice, Question, ReadingPassage, StudentAnswer, Test, TestAttempt
-from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter
+from apps.tests.rash_architecture import (
+    answers_released,
+    answers_released_filter,
+    assessment_subject,
+    assessment_subject_filter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +107,7 @@ class GenerateRetestView(APIView):
         if (
             attempt.status not in RELEASED_STATUSES
             or attempt.is_preview
-            or not attempt.test.show_results_immediately
+            or not answers_released(attempt)
             or not hasattr(attempt, "result")
         ):
             return Response({"code": "result_not_released"}, status=status.HTTP_403_FORBIDDEN)
@@ -220,8 +225,7 @@ class MistakeVaultView(APIView):
             result__isnull=False,
             is_preview=False,
             voided_at__isnull=True,
-            test__show_results_immediately=True,
-        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
+        ).filter(answers_released_filter()).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(assessment_subject_filter(subject, "test__"))
         if raw_test_id.isdigit():
@@ -379,9 +383,8 @@ class MistakeVaultView(APIView):
             attempt__result__isnull=False,
             attempt__is_preview=False,
             attempt__voided_at__isnull=True,
-            attempt__test__show_results_immediately=True,
             is_correct=True,
-        ).exclude(attempt__access_source="revision")
+        ).filter(answers_released_filter("attempt__")).exclude(attempt__access_source="revision")
         if subject:
             released_correct_qs = released_correct_qs.filter(assessment_subject_filter(subject, "attempt__test__"))
         correct_count = released_correct_qs.values("question_id").distinct().count()
@@ -434,9 +437,8 @@ class MistakeItemActionView(APIView):
             result__isnull=False,
             is_preview=False,
             voided_at__isnull=True,
-            test__show_results_immediately=True,
             test__questions__id=question_id,
-        ).exclude(access_source="revision").select_related("test").first()
+        ).filter(answers_released_filter()).exclude(access_source="revision").select_related("test").first()
         if authorized_attempt is None:
             return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
 
@@ -490,9 +492,8 @@ class MistakeRecordReviewView(APIView):
             result__isnull=False,
             is_preview=False,
             voided_at__isnull=True,
-            test__show_results_immediately=True,
             test__questions__id=question_id,
-        ).exclude(access_source="revision").select_related("test").first()
+        ).filter(answers_released_filter()).exclude(access_source="revision").select_related("test").first()
         if authorized_attempt is None:
             return Response({"detail": "Savol topilmadi yoki ko'rishga ruxsat yo'q."}, status=404)
 
@@ -560,8 +561,7 @@ class RetryMistakesView(APIView):
             result__isnull=False,
             is_preview=False,
             voided_at__isnull=True,
-            test__show_results_immediately=True,
-        ).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
+        ).filter(answers_released_filter()).exclude(access_source="revision").select_related("test").order_by("-completed_at", "-pk")
         if subject:
             released_attempts = released_attempts.filter(assessment_subject_filter(subject, "test__"))
         if test_id_filter:

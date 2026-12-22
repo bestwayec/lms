@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.results.models import Result
 from apps.tests.models import Choice, LearningGoal, Question, ReviewCard, StudentAnswer, Test, TestAttempt
-from apps.tests.rash_architecture import assessment_subject, assessment_subject_filter
+from apps.tests.rash_architecture import answers_released_filter, assessment_subject, assessment_subject_filter
 
 RELEASED = (TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT)
 REVIEWABLE_TYPES = (
@@ -38,8 +38,7 @@ def released_answers(student, subject: str = ""):
         attempt__is_preview=False,
         attempt__voided_at__isnull=True,
         attempt__result__isnull=False,
-        attempt__test__show_results_immediately=True,
-    ).exclude(attempt__access_source="revision")
+    ).filter(answers_released_filter("attempt__")).exclude(attempt__access_source="revision")
     return qs.filter(assessment_subject_filter(subject, "attempt__test__")) if subject else qs
 
 
