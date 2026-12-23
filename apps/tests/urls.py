@@ -205,6 +205,21 @@ urlpatterns = [
         views_omr.ConfirmOMRView.as_view(),
         name="scan-omr-confirm",
     ),
+    path(
+        "scan-omr/batch/",
+        views_omr.TitulBatchScanView.as_view(),
+        name="scan-omr-batch",
+    ),
+    path(
+        "scan-omr/batch/<str:batch_id>/item/<int:item_index>/",
+        views_omr.TitulBatchItemUpdateView.as_view(),
+        name="scan-omr-batch-item-update",
+    ),
+    path(
+        "scan-omr/batch/<str:batch_id>/report/<str:fmt>/",
+        views_omr.TitulBatchReportView.as_view(),
+        name="scan-omr-batch-report",
+    ),
     # -- AI Document-to-Test Converter & Adaptive Re-test --------------------
     path(
         "ai-convert-document/",

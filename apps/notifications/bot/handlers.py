@@ -5551,6 +5551,10 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             group_id = _safe_callback_int(data, prefix="texcel_")
             if group_id is not None:
                 await teacher_group_excel_callback(update, context, group_id)
+        elif data.startswith("tpdf_"):
+            group_id = _safe_callback_int(data, prefix="tpdf_")
+            if group_id is not None:
+                await teacher_group_pdf_callback(update, context, group_id)
         elif data == "menu_mock_join":
             context.user_data["awaiting_mock_code"] = True
             text = (
@@ -6303,19 +6307,179 @@ async def omr_scan_prompt_handler(
 
 
 async def omr_photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """A sheet photo sent to the bot is not graded here (no review step)."""
-    if not update.message or not update.message.photo:
+    """Handle OMR / Titul sheet photos (single, album <=10, or PDF) sent to the bot.
+
+    - Teachers with an active Titul test in ``context.user_data["titul_test_id"]``
+      can send photos/albums/PDF directly for Zero-Disk batch scanning (stores
+      ``telegram_file_id``, tracks live ``⏳ done/total`` progress, cleans temp files
+      in ``finally``, recalculates 1PL Rasch, and sends 2-page PDF + 2-sheet Excel).
+    - Students are directed to the interactive review page so unread marks are never guessed.
+    """
+    msg = update.message
+    if not msg or (not msg.photo and not msg.document):
         return False
 
-    caption = (update.message.caption or "").lower()
-    is_omr = context.user_data.get("omr_state") == "awaiting_photo" or any(
-        w in caption for w in ("titul", "omr", "varaq", "answer sheet")
+    is_pdf_doc = bool(
+        msg.document
+        and (
+            (msg.document.mime_type or "").lower() == "application/pdf"
+            or (msg.document.file_name or "").lower().endswith(".pdf")
+        )
+    )
+    if msg.document and not is_pdf_doc:
+        return False
+
+    caption = (msg.caption or "").lower()
+    titul_test_id = context.user_data.get("titul_test_id")
+    is_omr = (
+        context.user_data.get("omr_state") == "awaiting_photo"
+        or bool(titul_test_id)
+        or any(w in caption for w in ("titul", "omr", "varaq", "answer sheet"))
     )
     if not is_omr:
         return False
 
+    user = await _get_or_create_user_async(update)
+    is_teacher = bool(
+        user
+        and (
+            getattr(user, "is_superuser", False)
+            or getattr(user, "role", "") in ("teacher", "admin", "center_admin", "superadmin")
+        )
+    )
+
+    if is_teacher and titul_test_id:
+        from apps.tests.models import Test
+        from apps.tests.titul_omr import (
+            ALBUM_MAX_PHOTOS,
+            PDF_MAX_PAGES,
+            cleanup_temp_paths,
+            process_titul_batch,
+            render_pdf_pages,
+        )
+        from apps.tests.titul_rasch import MODE_MILLIY_45
+        from apps.tests.titul_reports import (
+            generate_titul_excel_report,
+            generate_titul_pdf_report,
+        )
+        from apps.tests.views_omr import _build_answer_key_from_test, _teacher_owns_test
+
+        test = await _run_db(
+            lambda: Test.objects.select_related("course").filter(pk=titul_test_id).first()
+        )
+        if not test or not _teacher_owns_test(user, test):
+            await msg.reply_text("🚫 Bu test topilmadi yoki sizga tegishli emas.")
+            return True
+
+        # Album collection (up to ALBUM_MAX_PHOTOS = 10)
+        media_group_id = getattr(msg, "media_group_id", None)
+        if media_group_id and msg.photo:
+            albums = context.user_data.setdefault("titul_albums", {})
+            bucket = albums.setdefault(str(media_group_id), [])
+            if len(bucket) >= ALBUM_MAX_PHOTOS:
+                await msg.reply_text(
+                    f"⚠️ Albomda ko'pi bilan {ALBUM_MAX_PHOTOS} ta rasm qabul qilinadi. "
+                    "Ko'proq varaqlar uchun PDF yuboring."
+                )
+                return True
+            bucket.append(msg.photo[-1].file_id)
+
+        temp_paths: list[str] = []
+        progress_msg = await msg.reply_text("⏳ 0/1 — Titul varaq tahlil qilinmoqda...")
+        try:
+            tg_file_id = msg.document.file_id if is_pdf_doc else msg.photo[-1].file_id
+            tg_file = await (msg.document.get_file() if is_pdf_doc else msg.photo[-1].get_file())
+            raw_bytes = bytes(await tg_file.download_as_bytearray())
+
+            if is_pdf_doc:
+                pdf_pngs = await _run_db(lambda: render_pdf_pages(raw_bytes, max_pages=PDF_MAX_PAGES))
+                pages = [
+                    {
+                        "source_name": f"{msg.document.file_name or 'batch.pdf'}#p{i}",
+                        "image_bytes": png_b,
+                        "mime_type": "image/png",
+                        "telegram_file_id": tg_file_id,
+                    }
+                    for i, png_b in enumerate(pdf_pngs, start=1)
+                ]
+            else:
+                pages = [
+                    {
+                        "source_name": f"tg_{tg_file_id[:12]}.jpg",
+                        "image_bytes": raw_bytes,
+                        "mime_type": "image/jpeg",
+                        "telegram_file_id": tg_file_id,
+                    }
+                ]
+
+            total_pages = len(pages)
+            await progress_msg.edit_text(f"⏳ 0/{total_pages} — 1PL Rasch skanerlash boshlandi...")
+
+            answer_key = await _run_db(lambda: _build_answer_key_from_test(test))
+            mode = str(context.user_data.get("titul_mode") or MODE_MILLIY_45)
+            state = await _run_db(
+                lambda: process_titul_batch(
+                    exam_id=f"test:{test.id}",
+                    owner_user_id=user.id,
+                    pages=pages,
+                    answer_key=answer_key,
+                    mode=mode,
+                    subject=getattr(test, "subject", "uzbek") or "uzbek",
+                    temp_paths_to_clean=temp_paths,
+                )
+            )
+            scored = state["scored"]
+            await progress_msg.edit_text(
+                f"✅ {total_pages}/{total_pages} yakunlandi! "
+                f"O'quvchilar: {scored['cohort_size']} | "
+                f"O'rtacha: {scored['summary']['average']:.1f}"
+            )
+            title = f"GRAND EDUCATION — {test.title}"
+            subtitle = f"O'quvchilar: {scored['cohort_size']} | 1PL Rasch JMLE"
+            pdf_bytes = await _run_db(
+                lambda: generate_titul_pdf_report(
+                    title=title,
+                    subtitle=subtitle,
+                    results=scored["results"],
+                    item_stats=scored["item_stats"],
+                )
+            )
+            xlsx_bytes = await _run_db(
+                lambda: generate_titul_excel_report(
+                    title=title,
+                    subtitle=subtitle,
+                    results=scored["results"],
+                    item_stats=scored["item_stats"],
+                )
+            )
+            import io
+
+            chat_id = update.effective_chat.id if update.effective_chat else update.effective_user.id
+            pdf_io = io.BytesIO(pdf_bytes)
+            pdf_io.name = f"Titul_{test.id}_hisobot.pdf"
+            await context.bot.send_document(
+                chat_id=chat_id,
+                document=pdf_io,
+                filename=pdf_io.name,
+                caption="📄 2 sahifali 1PL Rasch guruh hisoboti (PDF).",
+            )
+            xlsx_io = io.BytesIO(xlsx_bytes)
+            xlsx_io.name = f"Titul_{test.id}_hisobot.xlsx"
+            await context.bot.send_document(
+                chat_id=chat_id,
+                document=xlsx_io,
+                filename=xlsx_io.name,
+                caption="📊 2 varaqli Excel hisoboti (Natijalar + Savollar tahlili).",
+            )
+        except Exception as exc:
+            logger.warning("Teacher bot titul scan failed: %s", exc)
+            await progress_msg.edit_text(f"⚠️ Titul skanerlashda xatolik: {exc}")
+        finally:
+            cleanup_temp_paths(temp_paths)
+        return True
+
     context.user_data.pop("omr_state", None)
-    await update.message.reply_text(
+    await msg.reply_text(
         "Javoblar varaqasi botda baholanmaydi: natijadan oldin aniqlangan "
         "javoblarni tasdiqlash kerak. Iltimos, saytda yuklang:\n"
         f"{OMR_SITE_URL}",
@@ -7512,6 +7676,11 @@ async def _send_group_card(update: Update, context, user, group) -> None:
                     "📊 Excel hisobot (.xlsx)", callback_data=f"texcel_{group.id}"
                 ),
                 InlineKeyboardButton(
+                    "📄 PDF hisobot (2 sahifa)", callback_data=f"tpdf_{group.id}"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
                     "📝 Esse natijalari", callback_data=f"ters_{group.id}"
                 ),
             ],
@@ -7922,6 +8091,60 @@ async def teacher_group_excel_callback(
     if query:
         await query.answer("Excel hisobot tayyorlanmoqda...")
     await _send_group_excel_document(update, context, group)
+
+
+async def _send_group_pdf_document(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, group
+) -> None:
+    """Generate and send the 2-Page Uzbek PDF Group Report (Zero-Disk in-memory BytesIO)."""
+    buf = None
+    try:
+        import io
+        from apps.courses.group_service import export_group_to_pdf, report_filename
+
+        pdf_bytes = await _run_db(export_group_to_pdf, group)
+        buf = io.BytesIO(pdf_bytes)
+        filename = report_filename(group, "pdf")
+        buf.name = filename
+        chat_id = (
+            update.effective_chat.id if update.effective_chat else update.effective_user.id
+        )
+        await context.bot.send_document(
+            chat_id=chat_id,
+            document=buf,
+            filename=filename,
+            caption=f"📄 *{group.name}* guruhi 2 sahifali tahliliy PDF hisoboti (KPI + savollar grafigi).",
+            parse_mode="Markdown",
+        )
+    except Exception as exc:
+        logger.exception("Error sending group pdf: %s", exc)
+        await send_reply(
+            update,
+            f"⚠️ *{group.name}* guruhi PDF hisobotini tayyorlashda xatolik yuz berdi.",
+            parse_mode="Markdown",
+        )
+    finally:
+        if buf is not None:
+            buf.close()
+
+
+@require_role("TEACHER")
+async def teacher_group_pdf_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, group_id: int
+) -> None:
+    """Handle tpdf_<id> callback with strict teacher group ownership."""
+    query = update.callback_query
+    user = await _get_or_create_user_async(update)
+    group = await _load_managed_group(user, group_id)
+    if not group:
+        if query:
+            await query.answer(
+                "Guruh topilmadi yoki sizga tegishli emas.", show_alert=True
+            )
+        return
+    if query:
+        await query.answer("2 sahifali PDF hisobot tayyorlanmoqda...")
+    await _send_group_pdf_document(update, context, group)
 
 
 @require_role("TEACHER")

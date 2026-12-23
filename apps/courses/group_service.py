@@ -963,173 +963,74 @@ def export_group_to_excel(group: StudentGroup) -> bytes:
 
 
 def export_group_to_pdf(group: StudentGroup) -> bytes:
-    """Guruh hisobotini chiroyli PDF formatida yaratadi (ReportLab)."""
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import cm
-    from reportlab.platypus import (
-        Paragraph,
-        SimpleDocTemplate,
-        Spacer,
-        Table,
-        TableStyle,
-    )
-
-    analytics = get_group_full_analytics(group)
-
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=landscape(A4),
-        leftMargin=1.5 * cm,
-        rightMargin=1.5 * cm,
-        topMargin=1.5 * cm,
-        bottomMargin=1.5 * cm,
-    )
-
-    styles = getSampleStyleSheet()
-
-    title_style = ParagraphStyle(
-        "DocTitle",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=18,
-        leading=22,
-        textColor=colors.HexColor("#0F172A"),
-    )
-    meta_style = ParagraphStyle(
-        "DocMeta",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=10,
-        leading=14,
-        textColor=colors.HexColor("#475569"),
-    )
-    th_style = ParagraphStyle(
-        "TH",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=9,
-        leading=11,
-        textColor=colors.white,
-        alignment=1,  # center
-    )
-    td_style = ParagraphStyle(
-        "TD",
-        parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8.5,
-        leading=11,
-        textColor=colors.HexColor("#1E293B"),
-    )
-    td_bold = ParagraphStyle(
-        "TDBold",
-        parent=td_style,
-        fontName="Helvetica-Bold",
-        alignment=1,
-    )
-
-    story = []
-
-    # Sarlavha
-    story.append(
-        Paragraph(
-            f"GRAND EDUCATION — {group.name.upper()} GURUHI HISOBOTI", title_style
-        )
-    )
-    story.append(Spacer(1, 4))
+    """Guruh hisobotini 2 sahifali zamonaviy PDF formatida yaratadi (ReportLab + matplotlib Agg, DejaVuSans)."""
     from django.utils import timezone
 
-    meta_text = (
-        f"<b>Ustoz:</b> {analytics['teacher_name']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>Guruh kodi:</b> {analytics['invite_code']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>Jami o'quvchilar:</b> {analytics['total_students']} nafar &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>O'rtacha ball:</b> {analytics['group_avg_percentage']}% ({analytics['group_bmb_grade']}) &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>Sana:</b> {timezone.localtime(timezone.now()).strftime('%d.%m.%Y')}"
-    )
-    story.append(Paragraph(meta_text, meta_style))
-    story.append(Spacer(1, 14))
+    from apps.tests.models import StudentAnswer
+    from apps.tests.titul_reports import generate_titul_pdf_report
 
-    # BMB darajalar taqsimot paneli
-    bmb = analytics["bmb_distribution"]
-    bmb_summary = (
-        f"<b>BMB Sertifikat Darajalari Taqsimoti:</b> &nbsp;&nbsp;"
-        f"<b>A+ (Maksimal):</b> {bmb['A+']} nafar &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>A:</b> {bmb['A']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>B+:</b> {bmb['B+']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>B:</b> {bmb['B']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>C+:</b> {bmb['C+']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>C:</b> {bmb['C']} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"<b>Yetarli emas:</b> {bmb['Fail']}"
-    )
-    story.append(Paragraph(bmb_summary, meta_style))
-    story.append(Spacer(1, 10))
+    analytics = get_group_full_analytics(group)
+    student_ids = list(group.students.values_list("id", flat=True))
 
-    # Jadval
-    table_data = [
-        [
-            Paragraph("№", th_style),
-            Paragraph("O'quvchi F.I.Sh.", th_style),
-            Paragraph("Email", th_style),
-            Paragraph("Testlar", th_style),
-            Paragraph("O'rtacha %", th_style),
-            Paragraph("BMB Daraja", th_style),
-            Paragraph("Esselar", th_style),
-            Paragraph("Esse bali", th_style),
-            Paragraph("Oxirgi faollik", th_style),
-        ]
+    # Build per-question accuracy breakdown from the group's completed attempts (for bar chart + 3-col difficulty)
+    item_stats: list[dict[str, Any]] = []
+    if student_ids:
+        ans_rows = (
+            StudentAnswer.objects.filter(
+                attempt__student_id__in=student_ids,
+                attempt__status__in=("completed", "timeout"),
+            )
+            .select_related("question")
+            .only("is_correct", "question__position", "question_id")
+            .order_by("question__position", "question_id")[:2000]
+        )
+        by_pos: dict[str, list[int]] = {}
+        for ans in ans_rows:
+            pos_key = str(getattr(ans.question, "position", None) or ans.question_id)
+            bucket = by_pos.setdefault(pos_key, [0, 0])
+            bucket[1] += 1
+            if ans.is_correct:
+                bucket[0] += 1
+        for k, (corr, tot) in sorted(by_pos.items(), key=lambda kv: (int(kv[0]) if kv[0].isdigit() else 99999, kv[0]))[:55]:
+            item_stats.append(
+                {
+                    "key": k,
+                    "correct": corr,
+                    "wrong": tot - corr,
+                    "total": tot,
+                    "accuracy_pct": round((corr / tot) * 100.0, 1) if tot else 0.0,
+                }
+            )
+
+    ranked_rows = [
+        {
+            "rank": item["rank"],
+            "student_name": item["full_name"],
+            "variant": "—",
+            "raw_correct": item["tests_taken"],
+            "total_items": max(item["tests_taken"], 1) if item["tests_taken"] else 0,
+            "percentage": item["avg_test_pct"],
+            "rasch_score": item["avg_test_pct"],
+            "grade": "NC" if item["bmb_grade"] in ("Fail", "—", "") else item["bmb_grade"],
+            "progress_delta": None,
+        }
+        for item in analytics["students"]
     ]
 
-    for item in analytics["students"]:
-        table_data.append(
-            [
-                Paragraph(str(item["rank"]), td_bold),
-                Paragraph(item["full_name"], td_style),
-                Paragraph(item["email"], td_style),
-                Paragraph(str(item["tests_taken"]), td_bold),
-                Paragraph(f"{item['avg_test_pct']}%", td_bold),
-                Paragraph(item["bmb_grade"], td_bold),
-                Paragraph(str(item["essays_written"]), td_bold),
-                Paragraph(f"{item['avg_essay_score']}", td_bold),
-                Paragraph(item["last_active"], td_style),
-            ]
-        )
-
-    col_widths = [
-        1.2 * cm,
-        5.5 * cm,
-        4.5 * cm,
-        1.8 * cm,
-        2.4 * cm,
-        2.6 * cm,
-        1.8 * cm,
-        2.2 * cm,
-        4.0 * cm,
-    ]
-    t = Table(table_data, colWidths=col_widths, repeatRows=1)
-    t.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                (
-                    "ROWBACKGROUNDS",
-                    (0, 1),
-                    (-1, -1),
-                    [colors.white, colors.HexColor("#F8FAFC")],
-                ),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
+    subtitle = (
+        f"Ustoz: {analytics['teacher_name']}  |  Guruh kodi: {analytics['invite_code']}  |  "
+        f"O'quvchilar: {analytics['total_students']} nafar  |  "
+        f"Sana: {timezone.localtime(timezone.now()).strftime('%d.%m.%Y')}"
+    )
+    return generate_titul_pdf_report(
+        title=f"GRAND EDUCATION — {group.name.upper()} GURUHI HISOBOTI",
+        subtitle=subtitle,
+        results=ranked_rows,
+        item_stats=item_stats,
+        score_label="O'rtacha ball (%)",
+        score_field="percentage",
     )
 
-    story.append(t)
-    doc.build(story)
-    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------------

@@ -324,6 +324,17 @@ urlpatterns = [
     # -- OMR Answer Sheet Auto-Scanner -----------------------------------
     path("tests/scan-omr/", views_omr.ScanOMRView.as_view(), name="tests-scan-omr"),
     path("tests/scan-omr/confirm/", views_omr.ConfirmOMRView.as_view(), name="tests-scan-omr-confirm"),
+    path("tests/scan-omr/batch/", views_omr.TitulBatchScanView.as_view(), name="tests-scan-omr-batch"),
+    path(
+        "tests/scan-omr/batch/<str:batch_id>/item/<int:item_index>/",
+        views_omr.TitulBatchItemUpdateView.as_view(),
+        name="tests-scan-omr-batch-item-update",
+    ),
+    path(
+        "tests/scan-omr/batch/<str:batch_id>/report/<str:fmt>/",
+        views_omr.TitulBatchReportView.as_view(),
+        name="tests-scan-omr-batch-report",
+    ),
     # -- AI Speaking Simulator -------------------------------------------
     path("speaking/", include("apps.speaking.urls")),
     # -- Gamification, Daily Goals & Streak ------------------------------

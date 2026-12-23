@@ -1,15 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Camera, CheckCircle2, RefreshCw, ScanLine } from 'lucide-react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  ScanLine,
+  Upload,
+} from 'lucide-react';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useSubject } from '../lib/useSubject';
 import {
+  canTeach,
   OmrApi,
   type ApiError,
   type OmrAvailableTest,
   type OmrMarkStatus,
   type OmrReviewItem,
   type OmrScanReview,
+  type TitulBatchScanResponse,
 } from '../lib/api';
 
 const ACCEPT = 'image/jpeg,image/png,image/webp';
@@ -27,6 +39,8 @@ const STATUS_BADGE: Record<OmrMarkStatus, string> = {
  * marks are never filled in automatically.
  */
 export default function ScanOMR() {
+  const { user } = useAuth();
+  const isTeacher = canTeach(user);
   const { t } = useLang();
   const navigate = useNavigate();
   const subject = useSubject();
@@ -35,6 +49,18 @@ export default function ScanOMR() {
     subjectRef.current = subject;
   }, [subject]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const batchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [teacherMode, setTeacherMode] = useState<'single' | 'batch'>('single');
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchGradingMode, setBatchGradingMode] = useState<'milliy_45' | 'dtm_100'>('milliy_45');
+  const [batchResult, setBatchResult] = useState<TitulBatchScanResponse | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchErr, setBatchErr] = useState<string | null>(null);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editVariant, setEditVariant] = useState('1');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const [tests, setTests] = useState<OmrAvailableTest[]>([]);
   const [testLoadError, setTestLoadError] = useState(false);
@@ -62,6 +88,8 @@ export default function ScanOMR() {
     setPreviewUrl(null);
     setReview(null);
     setError(null);
+    setBatchResult(null);
+    setBatchErr(null);
   }
 
   useEffect(() => {
@@ -92,6 +120,63 @@ export default function ScanOMR() {
     const e = err as ApiError;
     if (e?.code) return t(`omr_err_${e.code}`, e.message);
     return e instanceof Error ? e.message : t('omr_err_scan_failed');
+  };
+
+  const handleBatchScan = async () => {
+    if (!testId || !selectedIsVisible || batchFiles.length === 0) return;
+    setBatchBusy(true);
+    setBatchErr(null);
+    const fd = new FormData();
+    fd.append('test_id', String(testId));
+    fd.append('mode', batchGradingMode);
+    fd.append('subject', subject);
+    for (const f of batchFiles) {
+      fd.append('files', f);
+    }
+    try {
+      const res = await OmrApi.scanBatch(fd);
+      setBatchResult(res);
+    } catch (err) {
+      setBatchErr(errorText(err));
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleSaveBatchOverride = async (itemIndex: number) => {
+    if (!batchResult) return;
+    setSavingEdit(true);
+    setBatchErr(null);
+    try {
+      const updated = await OmrApi.updateBatchItem(batchResult.batch_id, itemIndex, {
+        student_name: editName,
+        variant: editVariant,
+      });
+      setBatchResult({ ...batchResult, scored: updated.scored });
+      setEditingIdx(null);
+    } catch (err) {
+      setBatchErr(errorText(err));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDownloadBatchReport = async (fmt: 'pdf' | 'xlsx') => {
+    if (!batchResult) return;
+    setBatchErr(null);
+    try {
+      const blob = await OmrApi.downloadBatchReport(batchResult.batch_id, fmt);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Titul_${batchResult.batch_id}_hisobot.${fmt}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setBatchErr(errorText(err));
+    }
   };
 
   const pickFile = (selected: File | undefined) => {
@@ -176,9 +261,214 @@ export default function ScanOMR() {
       <header className="omr-head">
         <h1>{t('omr_title')}</h1>
         <p className="muted">{t('omr_subtitle')}</p>
+        {isTeacher && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn sm ${teacherMode === 'single' ? 'primary' : 'ghost'}`}
+              onClick={() => setTeacherMode('single')}
+            >
+              1 ta varaq
+            </button>
+            <button
+              type="button"
+              className={`btn sm ${teacherMode === 'batch' ? 'primary' : 'ghost'}`}
+              onClick={() => setTeacherMode('batch')}
+            >
+              Guruh / PDF (1PL Rasch)
+            </button>
+          </div>
+        )}
       </header>
 
-      {!review && (
+      {isTeacher && teacherMode === 'batch' && (
+        <section className="card omr-card" style={{ display: 'grid', gap: 14 }}>
+          <h2>Guruhli Titul Varaq Skaneri (Albom / PDF → 1PL Rasch)</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            <select
+              className="omr-input"
+              aria-label={t('omr_choose_test', 'Testni tanlang')}
+              value={testId ?? ''}
+              onChange={(e) => setTestId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">{t('omr_choose_test', 'Testni tanlang')}</option>
+              {filteredTests.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title} · {x.total_questions} savol
+                </option>
+              ))}
+            </select>
+            <select
+              className="omr-input"
+              aria-label="Baholash rejimi"
+              value={batchGradingMode}
+              onChange={(e) => setBatchGradingMode(e.target.value as 'milliy_45' | 'dtm_100')}
+            >
+              <option value="milliy_45">Milliy Sertifikat (1PL Rasch JMLE)</option>
+              <option value="dtm_100">100% DTM / Maxsus rejim</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="omr-drop"
+            onClick={() => batchInputRef.current?.click()}
+          >
+            <Upload size={24} aria-hidden />
+            <strong>
+              {batchFiles.length > 0
+                ? `${batchFiles.length} ta fayl tanlandi`
+                : 'JPG/PNG rasmlar (10 tagacha) yoki ko‘p sahifali PDF (100 sahifagacha) tanlang'}
+            </strong>
+            <span className="muted small">Avtomatik 1PL Rasch qayta hisoblash + 2 sahifali PDF & 2 varaqli Excel</span>
+          </button>
+          <input
+            ref={batchInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            hidden
+            onChange={(e) => setBatchFiles(Array.from(e.target.files ?? []))}
+          />
+
+          {batchErr && (
+            <div className="omr-error" role="alert">
+              <AlertCircle size={16} aria-hidden />
+              <span>{batchErr}</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn primary omr-wide"
+            disabled={!selectedIsVisible || batchFiles.length === 0 || batchBusy}
+            onClick={handleBatchScan}
+          >
+            {batchBusy ? <RefreshCw size={16} className="animate-spin" /> : <ScanLine size={16} />}
+            {batchBusy ? 'Skanerlanmoqda va Rasch hisoblanmoqda...' : 'Partiyani skanerlash'}
+          </button>
+
+          {batchResult && (
+            <div style={{ display: 'grid', gap: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <strong>
+                    Natijalar ({batchResult.scored.cohort_size} o‘quvchi) · O‘rtacha: {batchResult.scored.summary.average.toFixed(1)} · Mediana: {batchResult.scored.summary.median.toFixed(1)}
+                  </strong>
+                  {batchResult.scored.small_group_stabilized && (
+                    <span className="badge blue" style={{ marginLeft: 8 }}>N&lt;20 stabilizator</span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    onClick={() => void handleDownloadBatchReport('pdf')}
+                  >
+                    <FileText size={14} /> 2 sahifali PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={() => void handleDownloadBatchReport('xlsx')}
+                  >
+                    <FileSpreadsheet size={14} /> 2 varaqli Excel (.xlsx)
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                      <th style={{ padding: '6px 8px' }}>№</th>
+                      <th style={{ padding: '6px 8px' }}>O‘quvchi</th>
+                      <th style={{ padding: '6px 8px' }}>Var.</th>
+                      <th style={{ padding: '6px 8px' }}>To‘g‘ri</th>
+                      <th style={{ padding: '6px 8px' }}>Ball</th>
+                      <th style={{ padding: '6px 8px' }}>Daraja</th>
+                      <th style={{ padding: '6px 8px' }}>Tahrir</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {batchResult.scored.results.map((r) => (
+                      <tr key={r.index} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td style={{ padding: '6px 8px', fontWeight: 700 }}>{r.rank}</td>
+                        <td style={{ padding: '6px 8px' }}>
+                          {editingIdx === r.index ? (
+                            <input
+                              className="omr-input"
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              aria-label="O'quvchi ismi"
+                              style={{ minWidth: 160 }}
+                            />
+                          ) : (
+                            r.student_name
+                          )}
+                        </td>
+                        <td style={{ padding: '6px 8px' }}>
+                          {editingIdx === r.index ? (
+                            <input
+                              className="omr-input"
+                              value={editVariant}
+                              onChange={(e) => setEditVariant(e.target.value)}
+                              aria-label="Variant"
+                              style={{ width: 52 }}
+                            />
+                          ) : (
+                            r.variant
+                          )}
+                        </td>
+                        <td style={{ padding: '6px 8px' }}>{r.raw_correct}/{r.total_items}</td>
+                        <td style={{ padding: '6px 8px', fontWeight: 700 }}>{r.rasch_score.toFixed(1)}</td>
+                        <td style={{ padding: '6px 8px' }}>
+                          <span className={`badge ${r.grade === 'NC' ? 'rose' : 'green'}`}>{r.grade}</span>
+                        </td>
+                        <td style={{ padding: '6px 8px' }}>
+                          {editingIdx === r.index ? (
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn sm primary"
+                                disabled={savingEdit}
+                                onClick={() => void handleSaveBatchOverride(r.index)}
+                              >
+                                Saqlash
+                              </button>
+                              <button
+                                type="button"
+                                className="btn sm ghost"
+                                onClick={() => setEditingIdx(null)}
+                              >
+                                Bekor
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn sm ghost"
+                              onClick={() => {
+                                setEditingIdx(r.index);
+                                setEditName(r.student_name);
+                                setEditVariant(r.variant);
+                              }}
+                            >
+                              ✏️ Tahrirlash
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {(!isTeacher || teacherMode === 'single') && !review && (
         <div className="omr-grid">
           <section className="card omr-card">
             <h2>{t('omr_step_test')}</h2>

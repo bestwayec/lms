@@ -108,18 +108,30 @@ def transform_ability_to_scale(
     return scaled
 
 
+def _safe_finite_float(value: Any, default: float = 0.0) -> float:
+    """Coerce *value* to a finite float, returning *default* on NaN/Inf/invalid."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
 def logistic(x: float) -> float:
     """Numerically stable sigmoid 1 / (1 + exp(-x)) for any finite float."""
-    if x >= 0:
-        z = math.exp(-x)
+    val = _safe_finite_float(x, 0.0)
+    if val >= 0:
+        z = math.exp(-min(val, 500.0))
         return 1.0 / (1.0 + z)
-    z = math.exp(x)
+    z = math.exp(max(val, -500.0))
     return z / (1.0 + z)
 
 
 def rasch_1pl_prob(theta: float, difficulty: float) -> float:
     """1PL Rasch item characteristic probability: P(X=1 | theta, b) = 1 / (1 + exp(b - theta))."""
-    return logistic(float(theta) - float(difficulty))
+    return logistic(_safe_finite_float(theta, 0.0) - _safe_finite_float(difficulty, 0.0))
 
 
 def estimate_1pl_ability(

@@ -3748,6 +3748,66 @@ export interface OmrConfirmResponse {
   xp_earned: number;
 }
 
+export interface TitulBatchStudentResult {
+  index: number;
+  rank: number;
+  student_id: number | null;
+  student_name: string;
+  variant: string;
+  raw_correct: number;
+  raw_wrong: number;
+  blank_count: number;
+  total_items: number;
+  percentage: number;
+  rasch_score: number;
+  theta: number | null;
+  grade: string;
+  progress_delta?: number | null;
+  wrong_items: string[];
+  answers: Record<string, string>;
+  why_grade?: {
+    title: string;
+    summary: string;
+    next_grade_hint: string;
+    formula: string;
+    thresholds: string;
+  };
+}
+
+export interface TitulBatchScoredPayload {
+  mode: string;
+  subject: string;
+  cohort_size: number;
+  total_items: number;
+  small_group_stabilized: boolean;
+  results: TitulBatchStudentResult[];
+  item_stats: Array<{
+    key: string;
+    correct: number;
+    wrong: number;
+    total: number;
+    accuracy_pct: number;
+    band: string;
+  }>;
+  summary: {
+    total_students: number;
+    average: number;
+    highest: number;
+    median: number;
+    grade_distribution: Record<string, number>;
+  };
+}
+
+export interface TitulBatchScanResponse {
+  ok: boolean;
+  batch_id: string;
+  mode: string;
+  subject: string;
+  progress: { done: number; total: number; label: string };
+  scored: TitulBatchScoredPayload;
+  errors: Array<{ page: number; source_name: string; error: string }>;
+}
+
 export const OmrApi = {
   getAvailableTests: () =>
     api<{ ok: boolean; count: number; tests: OmrAvailableTest[] }>('/api/v1/tests/scan-omr/'),
@@ -3761,6 +3821,36 @@ export const OmrApi = {
       method: 'POST',
       body: JSON.stringify({ test_id: testId, answers }),
     }),
+  scanBatch: (formData: FormData) =>
+    api<TitulBatchScanResponse>('/api/v1/tests/scan-omr/batch/', {
+      method: 'POST',
+      body: formData,
+    }),
+  updateBatchItem: (
+    batchId: string,
+    itemIndex: number,
+    payload: { student_name?: string; variant?: string; answers?: Record<string, string> },
+  ) =>
+    api<{ ok: boolean; batch_id: string; scored: TitulBatchScoredPayload }>(
+      `/api/v1/tests/scan-omr/batch/${encodeURIComponent(batchId)}/item/${itemIndex}/`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    ),
+  downloadBatchReport: async (batchId: string, fmt: 'pdf' | 'xlsx'): Promise<Blob> => {
+    const { access } = getTokens();
+    const headers: Record<string, string> = {};
+    if (access) headers.Authorization = `Bearer ${access}`;
+    const res = await fetch(
+      `${API_BASE}/api/v1/tests/scan-omr/batch/${encodeURIComponent(batchId)}/report/${fmt}/`,
+      { method: 'GET', credentials: 'same-origin', headers },
+    );
+    if (!res.ok) {
+      throw new Error(`Hisobotni yuklab bo'lmadi (${res.status}).`);
+    }
+    return res.blob();
+  },
 };
 
 // -- AI Speaking Simulator --------------------------------------------------
