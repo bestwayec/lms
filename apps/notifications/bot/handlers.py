@@ -6316,17 +6316,19 @@ async def omr_photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     - Students are directed to the interactive review page so unread marks are never guessed.
     """
     msg = update.message
-    if not msg or (not msg.photo and not msg.document):
+    photo = getattr(msg, "photo", None) if msg else None
+    doc = getattr(msg, "document", None) if msg else None
+    if not msg or (not photo and not doc):
         return False
 
     is_pdf_doc = bool(
-        msg.document
+        doc
         and (
-            (msg.document.mime_type or "").lower() == "application/pdf"
-            or (msg.document.file_name or "").lower().endswith(".pdf")
+            (getattr(doc, "mime_type", None) or "").lower() == "application/pdf"
+            or (getattr(doc, "file_name", None) or "").lower().endswith(".pdf")
         )
     )
-    if msg.document and not is_pdf_doc:
+    if doc and not is_pdf_doc:
         return False
 
     caption = (msg.caption or "").lower()
@@ -6368,34 +6370,35 @@ async def omr_photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) 
             lambda: Test.objects.select_related("course").filter(pk=titul_test_id).first()
         )
         if not test or not _teacher_owns_test(user, test):
-            await msg.reply_text("🚫 Bu test topilmadi yoki sizga tegishli emas.")
+            from .bot_i18n import bt
+
+            await msg.reply_text(bt("omr_test_forbidden"))
             return True
 
         # Album collection (up to ALBUM_MAX_PHOTOS = 10)
         media_group_id = getattr(msg, "media_group_id", None)
-        if media_group_id and msg.photo:
+        if media_group_id and photo:
             albums = context.user_data.setdefault("titul_albums", {})
             bucket = albums.setdefault(str(media_group_id), [])
             if len(bucket) >= ALBUM_MAX_PHOTOS:
-                await msg.reply_text(
-                    f"⚠️ Albomda ko'pi bilan {ALBUM_MAX_PHOTOS} ta rasm qabul qilinadi. "
-                    "Ko'proq varaqlar uchun PDF yuboring."
-                )
+                from .bot_i18n import bt
+
+                await msg.reply_text(bt("omr_album_limit", limit=ALBUM_MAX_PHOTOS))
                 return True
-            bucket.append(msg.photo[-1].file_id)
+            bucket.append(photo[-1].file_id)
 
         temp_paths: list[str] = []
         progress_msg = await msg.reply_text("⏳ 0/1 — Titul varaq tahlil qilinmoqda...")
         try:
-            tg_file_id = msg.document.file_id if is_pdf_doc else msg.photo[-1].file_id
-            tg_file = await (msg.document.get_file() if is_pdf_doc else msg.photo[-1].get_file())
+            tg_file_id = doc.file_id if is_pdf_doc else photo[-1].file_id
+            tg_file = await (doc.get_file() if is_pdf_doc else photo[-1].get_file())
             raw_bytes = bytes(await tg_file.download_as_bytearray())
 
             if is_pdf_doc:
                 pdf_pngs = await _run_db(lambda: render_pdf_pages(raw_bytes, max_pages=PDF_MAX_PAGES))
                 pages = [
                     {
-                        "source_name": f"{msg.document.file_name or 'batch.pdf'}#p{i}",
+                        "source_name": f"{doc.file_name or 'batch.pdf'}#p{i}",
                         "image_bytes": png_b,
                         "mime_type": "image/png",
                         "telegram_file_id": tg_file_id,
@@ -8083,9 +8086,9 @@ async def teacher_group_excel_callback(
     group = await _load_managed_group(user, group_id)
     if not group:
         if query:
-            await query.answer(
-                "Guruh topilmadi yoki sizga tegishli emas.", show_alert=True
-            )
+            from .bot_i18n import bt
+
+            await query.answer(bt("assignment_group_missing"), show_alert=True)
         return
 
     if query:
@@ -8117,10 +8120,12 @@ async def _send_group_pdf_document(
             parse_mode="Markdown",
         )
     except Exception as exc:
+        from .bot_i18n import bt
+
         logger.exception("Error sending group pdf: %s", exc)
         await send_reply(
             update,
-            f"⚠️ *{group.name}* guruhi PDF hisobotini tayyorlashda xatolik yuz berdi.",
+            bt("group_pdf_error", group=group.name),
             parse_mode="Markdown",
         )
     finally:
@@ -8138,9 +8143,9 @@ async def teacher_group_pdf_callback(
     group = await _load_managed_group(user, group_id)
     if not group:
         if query:
-            await query.answer(
-                "Guruh topilmadi yoki sizga tegishli emas.", show_alert=True
-            )
+            from .bot_i18n import bt
+
+            await query.answer(bt("assignment_group_missing"), show_alert=True)
         return
     if query:
         await query.answer("2 sahifali PDF hisobot tayyorlanmoqda...")

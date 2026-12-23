@@ -51,7 +51,10 @@ def validate_and_hash_receipt_image(file_or_bytes: Any) -> tuple[str, bytes]:
     elif isinstance(file_or_bytes, (bytes, bytearray)):
         raw_bytes = bytes(file_or_bytes)
         if len(raw_bytes) > MAX_RECEIPT_FILE_SIZE:
-            raise UploadTooLargeError(MAX_RECEIPT_FILE_SIZE)
+            raise UploadTooLargeError(
+                MAX_RECEIPT_FILE_SIZE,
+                message="Fayl hajmi 5MB dan oshmasligi kerak.",
+            )
     else:
         raise ValueError("Rasm formati noto'g'ri.")
 

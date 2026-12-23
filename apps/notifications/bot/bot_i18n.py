@@ -155,6 +155,22 @@ T: dict[str, dict[str, str]] = {
         "ru": "Откройте личный чат с ботом, чтобы получить отчёт.",
         "en": "Start a private chat with the bot to receive the report.",
     },
+    # ---- titul OMR & group PDF reports -------------------------------------
+    "omr_test_forbidden": {
+        "uz": "🚫 Bu test topilmadi yoki sizga tegishli emas.",
+        "ru": "🚫 Этот тест не найден или недоступен вам.",
+        "en": "🚫 This test was not found or does not belong to you.",
+    },
+    "omr_album_limit": {
+        "uz": "⚠️ Albomda ko'pi bilan {limit} ta rasm qabul qilinadi. Ko'proq varaqlar uchun PDF yuboring.",
+        "ru": "⚠️ В альбоме принимается не более {limit} фото. Для большего числа листов отправьте PDF.",
+        "en": "⚠️ At most {limit} photos are accepted in an album. Send a PDF for more sheets.",
+    },
+    "group_pdf_error": {
+        "uz": "⚠️ *{group}* guruhi PDF hisobotini tayyorlashda xatolik yuz berdi.",
+        "ru": "⚠️ Не удалось подготовить PDF-отчёт для группы *{group}*.",
+        "en": "⚠️ Could not generate the PDF report for classroom *{group}*.",
+    },
     # ---- generic -----------------------------------------------------------
     "error_try_later": {"uz": "⚠️ Xatolik yuz berdi. Iltimos, keyinroq urinib ko'ring.", "ru": "⚠️ Произошла ошибка. Попробуйте позже.", "en": "⚠️ Something went wrong. Please try again later."},
 }

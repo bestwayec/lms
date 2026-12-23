@@ -256,7 +256,10 @@ class ReceiptVerifierAntiFraudTests(TestCase):
     @patch("apps.subscriptions.services.receipt_verifier.scan_receipt_vision")
     def test_api_verify_receipt_endpoint(self, mock_scan):
         """POST /api/v1/subscriptions/verify-receipt/ processes file upload."""
+        import io
+
         from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
 
         mock_scan.return_value = {
             "is_valid": True,
@@ -268,9 +271,10 @@ class ReceiptVerifierAntiFraudTests(TestCase):
             "is_success": True,
         }
 
-        file_content = b"fake_image_file_bytes_for_api_test"
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color=(255, 255, 255)).save(buf, format="JPEG")
         uploaded = SimpleUploadedFile(
-            "receipt.jpg", file_content, content_type="image/jpeg"
+            "receipt.jpg", buf.getvalue(), content_type="image/jpeg"
         )
 
         response = self.client.post(
