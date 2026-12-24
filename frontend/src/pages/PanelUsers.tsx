@@ -85,7 +85,7 @@ export default function PanelUsers() {
   const options = {
     role: data?.roles.map((r) => [r.value, r.label]) ?? [],
     status: [['active', t('panel_active')], ['blocked', t('panel_blocked')], ['anonymized', t('ar_anonymized')]],
-    plan: [['free', 'Free'], ['pro', 'PRO'], ['premium', 'Premium']],
+    plan: [['free', 'Bepul'], ['pro', 'PRO'], ['premium', 'Premium']],
     center: data?.centers?.map((center) => [String(center.id), center.name]) ?? [],
     subject: subjects.map((subject) => [subject, t(`subject_${subject}`, subject)]),
     joined: [['today', t('panel_joined_today')], ['7d', t('panel_joined_7d')], ['30d', t('panel_joined_30d')]],
@@ -266,7 +266,7 @@ export default function PanelUsers() {
                       {t(user.is_system_account ? 'next93_system' : user.anonymized_at ? 'ar_anonymized' : user.is_active ? 'panel_active' : 'panel_blocked')}
                     </span>
                   </span>
-                  <span role="cell">{user.plan?.toUpperCase() || 'FREE'}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
+                  <span role="cell">{!user.plan || user.plan.toLowerCase() === 'free' ? 'Bepul' : user.plan.toUpperCase()}{user.subscription_expires_at && <small>{formatDate(user.subscription_expires_at)}</small>}</span>
                   <span className="pu-row__joined" role="cell"><small>{formatDate(user.date_joined)}</small></span>
                   <div className="pu-row__actions" role="cell">
                     <div className="pu-row__desktop-actions">

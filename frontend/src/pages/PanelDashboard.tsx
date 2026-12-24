@@ -25,9 +25,11 @@ import {
   PenLine as PenLineIcon,
   ReceiptText,
   ScrollText as ScrollTextIcon,
+  Settings,
   Target as TargetIcon,
   Users as UsersIcon,
 } from 'lucide-react';
+import { isFeatureEnabled } from '../lib/featureFlags';
 
 const SUBJECTS = ['uzbek', 'chemistry', 'biology', 'law', 'english'] as const;
 const EXAM_TARGET_KEYS = ['national_certificate', 'attestation', 'ielts', 'multilevel', 'undecided'] as const;
@@ -245,15 +247,21 @@ export default function PanelDashboard() {
     },
   ];
 
+  const showEnterprise = isFeatureEnabled('enterpriseOrg');
   const quickActions = [
     { to: '/panel/tests/new', label: t('panel_action_new_test'), Icon: FilePlus2 },
-    { to: '/panel/tests/smart-create', label: t('panel_action_smart_test', 'Smart test (JSON/AI)'), Icon: FileTextIcon },
+    { to: '/panel/tests', label: t('panel_nav_tests', 'Barcha testlar'), Icon: FileTextIcon },
+    { to: '/panel/topics', label: t('panel_nav_essays_rubrics', 'Esse va rubrikalar'), Icon: PenLineIcon },
+    { to: '/panel/billing', label: t('panel_nav_billing', "Obuna va to'lovlar"), Icon: CreditCard },
+    { to: '/panel/settings', label: t('panel_nav_ai_system', 'AI va tizim'), Icon: Settings },
     { to: '/panel/rash-admin', label: t('panel_nav_rash_admin', 'RASH Admin'), Icon: FlaskConical },
-    { to: '/panel/topics', label: t('panel_action_new_topic'), Icon: PenLineIcon },
-    { to: '/panel/resources', label: t('rc_title'), Icon: FolderOpen },
-    { to: '/panel/branches', label: t('branches'), Icon: FolderOpenIcon },
-    { to: '/panel/tuition', label: t('tuition_title'), Icon: CreditCard },
-    { to: '/panel/billing', label: t('panel_nav_billing', "Obunalar va to'lovlar"), Icon: CreditCard },
+    ...(showEnterprise
+      ? [
+          { to: '/panel/resources', label: t('rc_title'), Icon: FolderOpen },
+          { to: '/panel/branches', label: t('branches'), Icon: FolderOpenIcon },
+          { to: '/panel/tuition', label: t('tuition_title'), Icon: CreditCard },
+        ]
+      : []),
     { to: '/panel/feedback', label: t('fbi_title'), Icon: MessageSquare },
   ];
 

@@ -305,6 +305,96 @@ export function classifyPlanProtectionBadges(plan: {
 export const RASH_CALIBRATION_SUBJECTS = ['uzbek', 'chemistry', 'biology', 'law'] as const;
 export type RashCalibrationSubject = (typeof RASH_CALIBRATION_SUBJECTS)[number];
 
+export const UZ_MODEL_LABELS: Record<string, string> = {
+  'accounts.user': 'Foydalanuvchi hisoblari',
+  'accounts.profile': 'Foydalanuvchi profili',
+  'accounts.teacherprofile': 'Ustoz profili',
+  'accounts.telegramlinkchallenge': 'Telegram bog‘lash so‘rovlari',
+  'accounts.telegram_identity': 'Telegram bog‘lanmasi',
+  'accounts.administrativeauditevent': 'Ma’muriy audit yozuvlari',
+  'accounts.educationalxpevent': 'XP faollik tarixi',
+  'accounts.user_groups': 'Foydalanuvchi guruh huquqlari',
+  'accounts.user_user_permissions': 'Maxsus ruxsatlar',
+  'accounts.teacherfeaturegrant': 'Ustoz imtiyoz ruxsatlari',
+  'courses.course': 'Kurslar',
+  'courses.studentgroup': 'O‘quv guruhlari',
+  'courses.enrollment': "A'zoliklar",
+  'courses.groupenrollment': "Guruh a'zoliklari",
+  'courses.classroom_membership': "Sinfxona a'zoliklari",
+  'courses.homework': 'Uyga vazifalar',
+  'courses.homeworksubmission': 'Topshirilgan vazifalar',
+  'tests.test': 'Imtihon testlari',
+  'tests.question': 'Test savollari',
+  'tests.choice': 'Javob variantlari',
+  'tests.testattempt': 'Test urinishlari',
+  'tests.studentanswer': "O'quvchi javoblari",
+  'tests.gapresponse': 'Bo‘shliq javoblari',
+  'tests.matchingresponse': 'Moslashtirish javoblari',
+  'tests.reviewcard': 'Takrorlash kartalari',
+  'tests.learninggoal': "O'quv maqsadlari",
+  'tests.rashcalibration': 'Rasch kalibrlash yozuvlari',
+  'tests.rashresultrevision': 'Rasch qayta hisoblash tarixi',
+  'results.result': 'Imtihon natijalari',
+  'results.resultsectionscore': 'Bo‘lim ballari',
+  'results.certificate': 'Sertifikatlar',
+  'results.manualassessmentresult': 'Qo‘lda kiritilgan natijalar',
+  'essays.essaysubmission': 'Esse topshiriqlari',
+  'essays.aievaluation': 'AI esse baholari',
+  'essays.teacherreview': 'Ustoz esse tekshiruvlari',
+  'essays.essaycriterionscore': 'Esse mezon ballari',
+  'payments.usersubscription': 'Obunalar',
+  'payments.subscriptionusage': 'Obuna sarfi',
+  'payments.subscriptionoverride': 'Maxsus obuna huquqlari',
+  'payments.teachersponsorship': 'Ustoz homiyliklari',
+  'payments.telegramorder': 'Telegram buyurtmalari',
+  'payments.paymenthistory': "To'lov tarixi",
+  'payments.paymentrequest': "To'lov so'rovlari",
+  'payments.paymentreceipt': "To'lov cheklari",
+  'payments.entitlementauditlog': 'Huquqlar audit jurnali',
+  'subscriptions.paymentreceipt': "To'lov cheklari",
+  'subscriptions.fraudlog': 'Xavfsizlik tekshiruvlari',
+  'tuition.studenttuitionagreement': 'Kurs shartnomalari',
+  'tuition.courseinvoice': 'Kurs hisob-fakturalari',
+  'tuition.coursepayment': "Kurs to'lovlari",
+  'tuition.studenttuition': "O'quv to'lovlari",
+  'tuition.paymentreminderlog': 'To‘lov eslatmalari',
+  'tuition.tuitionauditlog': "To'lov audit jurnali",
+  'attendance.attendancerecord': 'Davomat yozuvlari',
+  'attendance.attendanceauditlog': 'Davomat audit jurnali',
+  'attendance.notificationpreference': 'Bildirishnoma sozlamalari',
+  'attendance.classroomobservation': 'Dars kuzatuvlari',
+  'notifications.pushsubscription': 'Push obunalari',
+  'notifications.telegramauthtoken': 'Telegram kirish tokenlari',
+  'token_blacklist.outstandingtoken': 'Faol sessiya tokenlari',
+  'token_blacklist.blacklistedtoken': 'Bekor qilingan sessiya tokenlari',
+  'weekly_reports.weeklystudentreport': "Haftalik o'quvchi hisobotlari",
+  'weekly_reports.weeklygroupreport': 'Haftalik guruh hisobotlari',
+  'weekly_reports.weeklyreportdelivery': 'Haftalik hisobot yetkazishlari',
+  'speaking.speakingsubmission': 'Speaking topshiriqlari',
+  'arena.arenaroom': 'Arena xonalari',
+  'arena.arenaplayer': 'Arena ishtirokchilari',
+  'arena.arenaanswerlog': 'Arena javob tarixi',
+  'arena.tournamentparticipant': 'Turnir ishtirokchilari',
+  'games.usergamescore': "O'yin natijalari",
+  'games.usergamecompletion': "Yakunlangan o'yinlar",
+  'games.userbadge': 'Nishonlar',
+  'games.userchallenge': 'Topshiriqlar',
+  'vocabulary.grammarattempt': 'Grammatika urinishlari',
+  'vocabulary.studentwordmistake': "Lug'at xatolari",
+  'admin.logentry': 'Admin tizim jurnali',
+};
+
+/**
+ * Translate raw Django model keys (`app_label.model`) to clean Uzbek labels.
+ * Falls back to `fallback` if it does not look like a raw `app.model` key.
+ */
+export function formatModelLabelUz(modelKey: string, fallback?: string): string {
+  const normalized = (modelKey || '').trim().toLowerCase();
+  if (UZ_MODEL_LABELS[normalized]) return UZ_MODEL_LABELS[normalized];
+  if (fallback && !/^[a-z_]+\.[a-z0-9_.]+$/i.test(fallback.trim())) return fallback;
+  return normalized.split('.').pop()?.replace(/_/g, ' ') || modelKey;
+}
+
 export function isRaschEligibleSubject(
   subject?: string | null,
   isEnglish?: boolean | null,

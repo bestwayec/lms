@@ -349,7 +349,24 @@ export default function TakeTest() {
   const [showPeriodicModal, setShowPeriodicModal] = useState(false);
   const [showSolubilityModal, setShowSolubilityModal] = useState(false);
   const [showCalculatorModal, setShowCalculatorModal] = useState(false);
-  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [currentQIndex, setCurrentQIndex] = useState<number>(() => {
+    if (typeof window === 'undefined' || !attemptId) return 0;
+    try {
+      const savedIdx = Number(localStorage.getItem(`cbt_q_index_${attemptId}`));
+      return Number.isInteger(savedIdx) && savedIdx >= 0 ? savedIdx : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [eliminated, setEliminated] = useState<Record<number, number[]>>(() => {
+    if (typeof window === 'undefined' || !attemptId) return {};
+    try {
+      const raw = localStorage.getItem(`cbt_eliminated_${attemptId}`);
+      return raw ? (JSON.parse(raw) as Record<number, number[]>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [flagged, setFlagged] = useState<Record<number, boolean>>({});
   const [visited, setVisited] = useState<Record<number, boolean>>({});
   const activePartRef = useRef<Record<number, 'a' | 'b'>>({});
@@ -366,12 +383,36 @@ export default function TakeTest() {
     setRemaining(seconds);
   }, []);
 
-  // Track which questions the candidate has actually opened (for 4-state palette).
+  // Track which questions the candidate has actually opened (for 4-state palette)
+  // and persist exact question index for reload / Telegram Mini App resume.
   useEffect(() => {
     const q = attempt?.questions?.[currentQIndex];
     if (!q) return;
     setVisited((prev) => (prev[q.id] ? prev : { ...prev, [q.id]: true }));
-  }, [attempt, currentQIndex]);
+    try {
+      localStorage.setItem(`cbt_q_index_${attemptId}`, String(currentQIndex));
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [attempt, currentQIndex, attemptId]);
+
+  const toggleEliminate = useCallback(
+    (questionId: number, choiceId: number) => {
+      setEliminated((prev) => {
+        const current = prev[questionId] ?? [];
+        const exists = current.includes(choiceId);
+        const nextList = exists ? current.filter((id) => id !== choiceId) : [...current, choiceId];
+        const next = { ...prev, [questionId]: nextList };
+        try {
+          localStorage.setItem(`cbt_eliminated_${attemptId}`, JSON.stringify(next));
+        } catch {
+          /* ignore storage errors */
+        }
+        return next;
+      });
+    },
+    [attemptId],
+  );
   const submittedRef = useRef(false);
   const [isMobile, setIsMobile] = useState<boolean>(
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -1961,23 +2002,58 @@ export default function TakeTest() {
               >
                 {q.choices.map((c, ci) => {
                   const on = a.choices.includes(c.id);
+                  const isEliminated = !on && (eliminated[q.id] ?? []).includes(c.id);
                   const letter = String.fromCharCode(65 + ci);
                   return (
-                    <button
+                    <div
                       key={c.id}
-                      type="button"
-                      disabled={finished || submitting}
-                      className={`quiz-opt exam-opt${on ? ' picked' : ''}`}
-                      aria-pressed={on}
-                      onClick={() => pick(q, c.id)}
+                      style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}
                     >
-                      <span className="quiz-key exam-opt-key" aria-hidden="true">
-                        {letter}
-                      </span>
-                      <span className="exam-opt-text">
-                        <FormulaText text={cleanChoiceText(c.text, letter)} />
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={finished || submitting}
+                        className={`quiz-opt exam-opt${on ? ' picked' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => {
+                          if (isEliminated) toggleEliminate(q.id, c.id);
+                          pick(q, c.id);
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          opacity: isEliminated ? 0.45 : 1,
+                          textDecoration: isEliminated ? 'line-through' : 'none',
+                        }}
+                      >
+                        <span className="quiz-key exam-opt-key" aria-hidden="true">
+                          {letter}
+                        </span>
+                        <span className="exam-opt-text">
+                          <FormulaText text={cleanChoiceText(c.text, letter)} />
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={finished || submitting}
+                        onClick={() => toggleEliminate(q.id, c.id)}
+                        aria-label={`${letter} variantni chizib tashlash`}
+                        aria-pressed={isEliminated}
+                        title={isEliminated ? 'Variantni qaytarish' : 'Variantni chiqarib tashlash'}
+                        style={{
+                          flexShrink: 0,
+                          width: 38,
+                          borderRadius: 10,
+                          border: `1px solid ${isEliminated ? 'var(--danger-border, #fca5a5)' : 'var(--border-subtle, var(--border))'}`,
+                          background: isEliminated ? 'var(--danger-bg, rgba(239,68,68,0.1))' : 'var(--bg-surface, var(--card))',
+                          color: isEliminated ? 'var(--danger-text, #dc2626)' : 'var(--text-muted, var(--muted))',
+                          cursor: 'pointer',
+                          fontSize: 13,
+                          fontWeight: 700,
+                        }}
+                      >
+                        ⊘
+                      </button>
+                    </div>
                   );
                 })}
               </div>

@@ -16,7 +16,12 @@ import { useLang } from '../../i18n/LangContext';
 import { formatDisplayName, initialsOf } from '../../lib/displayName';
 import { useTheme } from '../../theme/themeState';
 import Brand from '../Brand';
-import { ALL_PANEL_NAV_ITEMS, PANEL_NAV_GROUPS, panelNavItemActive, resolveActivePanelItem } from './panelNav';
+import {
+  getVisiblePanelNavGroups,
+  getVisiblePanelNavItems,
+  panelNavItemActive,
+  resolveActivePanelItem,
+} from './panelNav';
 
 const COLLAPSE_KEY = 'lms_panel_sidebar_collapsed';
 
@@ -48,12 +53,15 @@ export default function AdminCommandShell() {
   const activeItem = resolveActivePanelItem(pathname);
   const pageTitle = activeItem ? t(activeItem.labelKey, activeItem.labelFallback) : t('panel_dashboard', 'Admin paneli');
 
+  const visibleGroups = useMemo(() => getVisiblePanelNavGroups(), []);
+  const visibleItems = useMemo(() => getVisiblePanelNavItems(), []);
+
   const commands = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const rows = ALL_PANEL_NAV_ITEMS.map((item) => ({
+    const rows = visibleItems.map((item) => ({
       item,
       label: t(item.labelKey, item.labelFallback),
-      group: PANEL_NAV_GROUPS.find((g) => g.items.includes(item)),
+      group: visibleGroups.find((g) => g.items.includes(item)),
     }));
     if (!q) return rows;
     return rows.filter(
@@ -63,7 +71,7 @@ export default function AdminCommandShell() {
         r.item.labelFallback.toLowerCase().includes(q) ||
         r.item.labelKey.toLowerCase().includes(q),
     );
-  }, [query, t]);
+  }, [query, t, visibleGroups, visibleItems]);
 
   // Close transient UI on navigation. Adjusting during render shuts the overlays
   // in the same pass as the new route, so no stale menu flashes and no extra
@@ -156,7 +164,7 @@ export default function AdminCommandShell() {
         </div>
 
         <nav className="side-nav panel-sidebar__nav" aria-label={t('panel_shell_nav', 'Panel bo‘limlari')}>
-          {PANEL_NAV_GROUPS.map((group) => (
+          {visibleGroups.map((group) => (
             <div className="side-group panel-side-group" key={group.id}>
               <p className="side-section">{t(group.titleKey, group.titleFallback)}</p>
               {group.items.map((item) => {

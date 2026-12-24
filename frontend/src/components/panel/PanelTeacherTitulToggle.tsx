@@ -11,7 +11,8 @@ interface GrantState {
 
 /**
  * 1-click Admin toggle for Teacher Titul (OMR) access.
- * Calls /api/v1/panel/teachers/<id>/grants/ and records every change in AuditLog.
+ * Displays an instant status badge ("Titul: Faol" / "Titul: O'chiq") and calls
+ * /api/v1/panel/teachers/<id>/grants/, recording every change in AuditLog.
  */
 export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: number }) {
   const [grant, setGrant] = useState<GrantState | null>(null);
@@ -53,8 +54,23 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
     }
   }
 
+  const isOn = Boolean(grant?.is_effective);
+
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <span
+        className={`st-pill ${isOn ? 'st-pill--emerald' : ''}`}
+        style={{
+          fontSize: 11,
+          fontWeight: 700,
+          whiteSpace: 'nowrap',
+          background: isOn ? undefined : 'var(--bg-elevated)',
+          color: isOn ? undefined : 'var(--text-muted)',
+          border: isOn ? undefined : '1px solid var(--border-subtle)',
+        }}
+      >
+        {isOn ? 'Titul: Faol' : "Titul: O'chiq"}
+      </span>
       <input
         type="number"
         min={0}
@@ -62,16 +78,17 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
         value={limit}
         onChange={(e) => setLimit(e.target.value)}
         className="input"
-        style={{ width: 68, minHeight: 30, fontSize: 12, padding: '2px 6px' }}
+        style={{ width: 66, minHeight: 30, fontSize: 12, padding: '2px 6px' }}
         aria-label="Oylik Titul skan limiti"
       />
       <button
         type="button"
-        className={`btn sm ${grant?.is_effective ? 'primary' : 'secondary'}`}
+        className={`btn sm ${isOn ? 'secondary' : 'primary'}`}
         disabled={saving}
         onClick={() => void toggle()}
+        style={{ whiteSpace: 'nowrap' }}
       >
-        {saving ? '...' : grant?.is_effective ? 'Titul: Ochiq' : 'Titul: Yopiq'}
+        {saving ? '...' : isOn ? "O'chirish" : 'Yoqish'}
       </button>
     </div>
   );

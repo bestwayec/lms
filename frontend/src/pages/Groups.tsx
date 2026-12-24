@@ -13,6 +13,7 @@ import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
 import { Bell, Check, Copy, Eye, Send, ShieldCheck } from 'lucide-react';
 import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
+import GroupRaschPanel from '../components/teacher/GroupRaschPanel';
 import AssignDialog from '../components/studio/AssignDialog';
 import { StudioApi, type RashLibraryEntry, type StudioListItem } from '../lib/studio';
 import { RashApi } from '../lib/rash';
@@ -71,7 +72,7 @@ export default function Groups() {
   const [groupQuery, setGroupQuery] = useState('');
   const [groupStatus, setGroupStatus] = useState('');
   const [groupSubject, setGroupSubject] = useState('');
-  const [groupTabs, setGroupTabs] = useState<Record<number, 'members' | 'history' | 'analytics' | 'attendance' | 'telegram' | 'tests' | 'lessons' | 'assignments' | 'reports' | 'settings'>>({});
+  const [groupTabs, setGroupTabs] = useState<Record<number, 'rasch' | 'members' | 'history' | 'analytics' | 'attendance' | 'telegram' | 'tests' | 'lessons' | 'assignments' | 'reports' | 'settings'>>({});
   const [groupAttendance, setGroupAttendance] = useState<Record<string, 'present' | 'absent' | 'late' | 'excused'>>({});
   const [analyticsData, setAnalyticsData] = useState<Record<number, import('../lib/api').GroupFullAnalyticsResponse>>({});
   const [analyticsLoading, setAnalyticsLoading] = useState<number | null>(null);
@@ -847,6 +848,13 @@ export default function Groups() {
                     <div className="group-workspace__tabs st-chip-row">
                       <button
                         type="button"
+                        className={`st-chip ${tab === 'rasch' ? 'is-active' : ''}`}
+                        onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'rasch' }))}
+                      >
+                        Guruh imtihonlari va Rasch
+                      </button>
+                      <button
+                        type="button"
                         className={`st-chip ${tab === 'members' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'members' }))}
                       >
@@ -888,6 +896,7 @@ export default function Groups() {
                         </button>
                       ))}
                     </div>
+                    {tab === 'rasch' && <GroupRaschPanel groupId={g.id} />}
                     {(tab === 'tests' || tab === 'lessons' || tab === 'assignments') && <ClassroomContent groupId={g.id} tab={tab} />}
                     {tab === 'reports' && <div className="group-workspace__tabs">
                       <a href={School.exportExcelUrl(g.id)} target="_blank" rel="noreferrer" className="btn sm">Excel (.xlsx)</a>

@@ -451,11 +451,8 @@ def panel_teachers_view(request):
     if request.method == "POST":
         return _assign_teacher(request, is_global=is_global, scope_ids=scope_ids)
 
-    # GET
+    # GET — Show actual teachers and accounts leading groups (hide pure Admin accounts)
     teacher_filter = Q(role="teacher") | Q(managed_groups__isnull=False)
-    if is_global:
-        # Platform admins can also lead groups, so they stay assignable (legacy contract).
-        teacher_filter |= Q(role="admin") | Q(is_superuser=True)
     teachers = User.objects.filter(teacher_filter, anonymized_at__isnull=True)
     if scope_ids is not None:
         teachers = teachers.filter(branch_id__in=scope_ids)

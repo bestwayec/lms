@@ -1,28 +1,21 @@
-import { workspaceLanding } from '../lib/routeTitle';
 import { AnimatePresence, motion } from 'framer-motion';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useTheme } from '../theme/themeState';
 import { useLang } from '../i18n/LangContext';
-import { canReviewEssays, canTeach, isPlatformAdmin } from '../lib/api';
+import { canTeach, isPlatformAdmin } from '../lib/api';
 import { useCapabilities } from '../lib/entitlements';
-import { useSubject } from '../lib/useSubject';
+import { getVisiblePanelNavGroups } from './panel/panelNav';
 import {
-  BarChartIcon,
   CameraIcon,
-  CreditCardIcon,
-  CrownIcon,
   FileTextIcon,
   FolderOpenIcon,
   HomeIcon,
   MoonIcon,
   PenLineIcon,
-  ShieldCheckIcon,
   SparklesIcon,
   SunIcon,
-  SwordsIcon,
   TrophyIcon,
-  UsersIcon,
   XIcon,
 } from './icons';
 
@@ -51,13 +44,12 @@ export default function MobileNavDrawer({
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { t } = useLang();
-  const activeSubject = useSubject();
 
   const isDark = resolvedTheme === 'dark';
   const isTeacher = canTeach(user);
   const isAdmin = isPlatformAdmin(user);
-  const isReviewer = canReviewEssays(user);
   const { caps } = useCapabilities();
+  const visibleAdminGroups = getVisiblePanelNavGroups();
 
   const linkStyle = ({ isActive }: { isActive: boolean }) => ({
     display: 'flex',
@@ -183,95 +175,50 @@ export default function MobileNavDrawer({
             <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
               {workspace === 'admin' && isAdmin && (
                 <>
-                  <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--danger-text)' }}>
-                    {t('drawer_admin_panel')}
-                  </p>
-                  <NavLink to="/panel" end style={linkStyle} onClick={onClose}>
-                    <ShieldCheckIcon size={18} style={{ color: 'var(--danger-text)' }} />
-                    <span>{t('panel_dashboard', 'Admin Panel')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/users" style={linkStyle} onClick={onClose}>
-                    <UsersIcon size={18} />
-                    <span>{t('users', 'Foydalanuvchilar')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/teachers" style={linkStyle} onClick={onClose}>
-                    <UsersIcon size={18} />
-                    <span>{t('manage_teachers', "O'qituvchilar")}</span>
-                  </NavLink>
-                  <NavLink to="/enterprise" style={linkStyle} onClick={onClose}>
-                    <HomeIcon size={18} />
-                    <span>{t('enterprise_title', "O'quv Markazlari")}</span>
-                  </NavLink>
-                  <NavLink to="/panel/groups" style={linkStyle} onClick={onClose}>
-                    <FolderOpenIcon size={18} />
-                    <span>{t('groups', 'Guruhlar')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/tests" style={linkStyle} onClick={onClose}>
-                    <FileTextIcon size={18} />
-                    <span>{t('all_tests_control', 'Barcha Testlar')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/tuition" style={linkStyle} onClick={onClose}>
-                    <CreditCardIcon size={18} />
-                    <span>{t('tuition_title', "To'lovlar")}</span>
-                  </NavLink>
-                  <NavLink to="/panel/billing" style={linkStyle} onClick={onClose}>
-                    <CreditCardIcon size={18} /> <span>{t('bl_title')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/subscriptions" style={linkStyle} onClick={onClose}>
-                    <CreditCardIcon size={18} /> <span>{t('nav_panel_subscriptions')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/results" style={linkStyle} onClick={onClose}>
-                    <PenLineIcon size={18} /> <span>{t('nav_panel_results')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/resources" style={linkStyle} onClick={onClose}>
-                    <PenLineIcon size={18} /> <span>{t('rc_title', 'Resource Center')}</span>
-                  </NavLink>
-                  <NavLink to="/panel/feedback" style={linkStyle} onClick={onClose}>
-                    <PenLineIcon size={18} />
-                    <span>{t('fbi_title', 'Fikrlar')}</span>
-                  </NavLink>
+                  {visibleAdminGroups.map((group) => (
+                    <div key={group.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <p style={{ margin: '10px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
+                        {t(group.titleKey, group.titleFallback)}
+                      </p>
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <NavLink key={item.to} to={item.to} end={item.end} style={linkStyle} onClick={onClose}>
+                            <Icon size={18} aria-hidden="true" />
+                            <span>{t(item.labelKey, item.labelFallback)}</span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  ))}
                 </>
               )}
 
               {workspace === 'teacher' && isTeacher && (
                 <>
                   <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
-                    {t('nav_sec_teacher')}
+                    {t('nav_sec_teacher', 'Ustoz kabineti')}
                   </p>
-                  <NavLink to={workspaceLanding(workspace, user)} end style={linkStyle} onClick={onClose}>
+                  <NavLink to="/teacher" end style={linkStyle} onClick={onClose}>
                     <HomeIcon size={18} />
-                    <span>{t('teacher_cabinet', "O'qituvchi Kabineti")}</span>
+                    <span>Ustoz paneli</span>
                   </NavLink>
                   <NavLink to="/groups" style={linkStyle} onClick={onClose}>
                     <FolderOpenIcon size={18} />
-                    <span>{t('tf_groups')}</span>
+                    <span>Guruhlarim</span>
                   </NavLink>
                   <NavLink to="/teacher/studio" style={linkStyle} onClick={onClose}>
                     <SparklesIcon size={18} />
-                    <span>{t('studio_title')}</span>
+                    <span>Imtihonlarim</span>
                   </NavLink>
-                  <NavLink to="/teacher/rash-builder" style={linkStyle} onClick={onClose}>
+                  <NavLink to="/teacher/essays" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
-                    <span>RASH Test</span>
+                    <span>Esse navbati</span>
                   </NavLink>
-                  <NavLink to="/analytics" style={linkStyle} onClick={onClose}>
-                    <BarChartIcon size={18} />
-                    <span>{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
-                  </NavLink>
-                  {caps?.can_use_titul_omr && (
+                  {caps?.can_use_titul_omr === true && (
                     <NavLink to="/teacher/titul" style={linkStyle} onClick={onClose}>
                       <CameraIcon size={18} />
-                      <span>{t('titul_scanner', 'Titul / OMR')}</span>
-                    </NavLink>
-                  )}
-                  <NavLink to="/teacher/finance" style={linkStyle} onClick={onClose}>
-                    <CreditCardIcon size={18} />
-                    <span>{t('tuition_title')}</span>
-                  </NavLink>
-                  {isReviewer && (
-                    <NavLink to="/teacher/essays" style={linkStyle} onClick={onClose}>
-                      <PenLineIcon size={18} />
-                      <span>{t('nav_review_queue')}</span>
+                      <span>Titul (OMR)</span>
                     </NavLink>
                   )}
                 </>
@@ -280,51 +227,23 @@ export default function MobileNavDrawer({
               {workspace === 'student' && (
                 <>
                   <p style={{ margin: '8px 0 4px', fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
-                    {t('nav_sec_main')}
+                    {t('nav_sec_main', 'Asosiy menyu')}
                   </p>
-                  <NavLink to={workspaceLanding(workspace, user)} style={linkStyle} onClick={onClose}>
+                  <NavLink to="/dashboard/student" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><HomeIcon size={18} /></span>
-                    <span>{t('nav_home')}</span>
+                    <span>Bosh sahifa</span>
                   </NavLink>
                   <NavLink to="/tests" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--success-text)' }}><FileTextIcon size={18} /></span>
-                    <span>{t('nav_tests')}</span>
+                    <span>Imtihonlar</span>
                   </NavLink>
                   <NavLink to="/essays" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--info-text)' }}><PenLineIcon size={18} /></span>
-                    <span>{t('nav_essays')}</span>
-                  </NavLink>
-                  <NavLink to="/arena" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: 'var(--danger-text)' }}><SwordsIcon size={18} /></span>
-                    <span>{t('nav_arena')}</span>
-                  </NavLink>
-                  <NavLink to="/groups" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: 'var(--info-text)' }}><UsersIcon size={18} /></span>
-                    <span>{t('my_group_ranking', 'Guruhim va Reyting')}</span>
-                  </NavLink>
-                  <NavLink to="/tests/scan-omr" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: '#8B5CF6' }}><CameraIcon size={18} /></span>
-                    <span>{t('nav_omr')}</span>
+                    <span>AI Esse</span>
                   </NavLink>
                   <NavLink to="/results" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><TrophyIcon size={18} /></span>
-                    <span>{t('nav_results')}</span>
-                  </NavLink>
-                  <NavLink to="/my-homework" style={linkStyle} onClick={onClose}>
-                    <FileTextIcon size={18} /> <span>{t('my_homework_title')}</span>
-                  </NavLink>
-                  <NavLink to="/learning" style={linkStyle} onClick={onClose}>
-                    <SparklesIcon size={18} /> <span>{t('lp_title')}</span>
-                  </NavLink>
-                  <NavLink to={`/${activeSubject}`} style={linkStyle} onClick={onClose}>
-                    <SparklesIcon size={18} /> <span>{t('rash2_subject_centers')}</span>
-                  </NavLink>
-                  <NavLink to="/leaderboard" style={linkStyle} onClick={onClose}>
-                    <TrophyIcon size={18} /> <span>{t('bnav_leaderboard')}</span>
-                  </NavLink>
-                  <NavLink to="/subscribe" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: 'var(--warning-text)' }}><CrownIcon size={18} /></span>
-                    <span>{t('drawer_plans')}</span>
+                    <span>Natijalarim</span>
                   </NavLink>
                 </>
               )}

@@ -142,12 +142,24 @@ export default function PanelTests() {
   };
 
   const removeSingle = (test: TestItem) => {
+    const attempts = test.attempts_count || test.results_count || 0;
+    const assignments = test.assignments_count || 0;
+
+    // Empty, zero-attempt tests can be quickly removed or archived with minimal friction
+    // (full server-side audit logging remains intact).
+    if (attempts === 0 && assignments === 0 && test.status !== 'published') {
+      setSingleConfirm({
+        test,
+        mode: 'delete',
+        message: t('panel_test_delete_confirm_msg').replace('{title}', test.title),
+      });
+      return;
+    }
+
     if (isPlatformAdmin(user)) {
       setImpactTarget(test);
       return;
     }
-    const attempts = test.attempts_count || test.results_count || 0;
-    const assignments = test.assignments_count || 0;
 
     if (attempts > 0 || assignments > 0 || test.status === 'published') {
       const msg = attempts > 0

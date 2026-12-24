@@ -1,32 +1,37 @@
 /**
- * apps/frontend/src/lib/featureFlags.ts
+ * frontend/src/lib/featureFlags.ts
  *
- * Feature flags for Phase 4 — Minimal Startup UI.
+ * Feature flags — Minimal Startup UI & Enterprise Clutter Gate.
  *
- * Unfinished / legacy pages (Arena, OMR, Learning Path, Smart Authoring 3.0,
- * duplicate KPI grids, etc.) are hidden behind these flags. Default: OFF.
+ * Non-essential / legacy / enterprise pages (Arena, OMR, Learning Path,
+ * Subject Centers, Group Ranking, Enterprise Org/Branches/Resources/Tuition,
+ * Smart Authoring 3.0, duplicate KPI grids, etc.) are OFF by default.
  *
  * Flags can be overridden via localStorage key `grandec_feature_flags`
- * (JSON object) for local testing, or via the `GRANDec_FEATURE_FLAGS` env
- * variable at build time.
+ * (JSON object) for local testing or tests.
  */
 
 const STORAGE_KEY = 'grandec_feature_flags';
 
 const DEFAULTS: Record<string, boolean> = {
-  // Unfinished / legacy — hidden by default
-  arena: false,            // 1v1 Arena duel
-  omr: false,              // OMR Titul Scanner
-  learningPath: false,     // Learning Path
-  smartAuthoring3: false,  // Smart Authoring 3.0 (legacy)
-  duplicateKpiGrids: false,// Duplicate KPI grid cards
-  repeatedConverterBanners:false, // Repeated AI Converter / Jonli Tablo banners
-  blankChart: false,       // Blank axisless chart
+  // Unfinished / legacy / clutter — hidden by default
+  arena: false,                    // 1v1 Arena duel
+  omr: false,                      // Student-visible OMR Titul Scanner
+  learningPath: false,             // Learning Path
+  subjectCenters: false,           // Subject Hub / Fan markazlari
+  groupRanking: false,             // Student Guruhim va Reyting
+  games: false,                    // Mini-games
+  enterpriseOrg: false,            // O'quv markazlari, Filiallar, Resurslar markazi, Kurs to'lovlari
+  smartAuthoring3: false,          // Smart Authoring 3.0 (legacy)
+  duplicateKpiGrids: false,        // Duplicate KPI grid cards
+  repeatedConverterBanners: false, // Repeated AI Converter / Jonli Tablo banners
+  blankChart: false,               // Blank axisless chart
 
-  // Stable pages — always ON
+  // Stable core pillars — always ON
   dashboard: true,
   tests: true,
   essays: true,
+  results: true,
   profile: true,
   teacher: true,
   teacherGroups: true,
@@ -42,15 +47,17 @@ const DEFAULTS: Record<string, boolean> = {
 function readFlags(): Record<string, boolean> {
   const flags = { ...DEFAULTS };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        Object.assign(flags, parsed);
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          Object.assign(flags, parsed);
+        }
       }
     }
   } catch {
-    // Ignore malformed storage — use defaults
+    // Ignore malformed or unavailable storage — use defaults
   }
   return flags;
 }
@@ -74,7 +81,9 @@ export function isFeatureEnabled(key: string): boolean {
 export function resetFeatureFlags(): void {
   flags = null;
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_KEY);
+    }
   } catch {
     // ignore
   }
@@ -84,7 +93,9 @@ export function resetFeatureFlags(): void {
 export function setFeatureFlag(key: string, enabled: boolean): void {
   getFeatureFlags()[key] = enabled;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(getFeatureFlags()));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(getFeatureFlags()));
+    }
   } catch {
     // ignore
   }

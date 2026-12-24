@@ -110,6 +110,7 @@ const PanelResources = lazyPage(() => import('./pages/PanelResources'));
 const PanelResults = lazyPage(() => import('./pages/PanelResults'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
 const PanelRashAdmin = lazyPage(() => import('./pages/PanelRashAdmin'));
+const PanelSettings = lazyPage(() => import('./pages/PanelSettings'));
 const AdminCommandShell = lazyPage(() => import('./components/panel/AdminCommandShell'));
 const RashBuilderPage = lazyPage(() => import('./pages/RashBuilderPage'));
 const StudentGroupDetail = lazyPage(() => import('./pages/StudentGroupDetail'));
@@ -402,6 +403,7 @@ function AnimatedRoutes() {
                   (one left sidebar + top command header). */}
               <Route element={<AdminCommandShell />}>
                 <Route path="/panel" element={<PanelDashboard />} />
+                <Route path="/panel/settings" element={<PanelSettings />} />
                 <Route path="/panel/rash" element={<Navigate to="/panel/rash-admin" replace />} />
                 <Route path="/panel/rash-admin" element={<PanelRashAdmin />} />
                 {/* Legacy /control-panel/* mount → /panel/* */}

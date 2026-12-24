@@ -9,6 +9,21 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.16. Clean UX, Student Target Picker, CBT Upgrades & Group 1PL Rasch (2026-12-24)
+- **Maqsad:** `main` (`v5.18.0`, post-PR #174) dan toza `feat/grandec-clean-ux-target-group-rasch` tarmog'ida 4 asosiy ustun bo'yicha navigatsiyani tozalash, jonli UI xatolarini tuzatish, Student Target Picker va zamonaviy Dashboard, CBT Runner yaxshilashlari hamda katta guruhlar uchun 1PL Rasch kalibrlash va Excel eksportini qo'shish.
+- **Bajarildi:**
+  - Part 1: Admin (`panelNav.ts`, `AdminCommandShell.tsx`, `Layout.tsx`, `MobileNavDrawer.tsx`) da 8 ta aniq bo'lim, yagona `Obuna va to'lovlar` havolasi, `enterpriseOrg: false` flag va yangi `PanelSettings.tsx` (`/panel/settings`); Student menyusida qat'iy 4 ta band (`Bosh sahifa`, `Imtihonlar`, `AI Esse`, `Natijalarim`); Teacher menyusida 5 tagacha band (`Titul (OMR)` faqat `can_use_titul_omr === true` da). `PanelBranches`, `PanelTeachers`/`PanelTeacherTitulToggle`, `PanelConfirmationSection`, `ImpactPreviewDeleteModal`, `PermanentDeletionReview`, `PanelUsers`, `PanelResources`, `PanelTests`, `PanelDashboard` hamda `views_branches.py`/`admin_accounts.py` dagi barcha jonli UI va quota/model-label xatolari tuzatildi.
+  - Part 2: Zero-migration `GET/PATCH /api/v1/auth/target/` (`views_target.py`), boyitilgan `GET /api/v1/dashboard/` (`student_target`, `available_exams`, `accuracy_percentage`, `latest_rasch_grade`, yangilangan `Profile` so'rovi), `TargetPickerModal.tsx` va qayta loyihalangan `Dashboard.tsx`.
+  - Part 3: `Tests.tsx` da noto'g'ri `Sinf testi` nishoni olib tashlandi; `TestDetail.tsx` start kartasi soddalashtirildi; `TakeTest.tsx` ga MCQ Option Eliminator va `currentQIndex` auto-save/resume qo'shildi.
+  - Part 4: `apps/tests/group_rasch_service.py`, `apps/webapi/views_group_rasch.py` va `GroupRaschPanel.tsx` (`Groups.tsx` ichida): guruhga imtihon ochish, jonli progress, bir tugma bilan guruh bo'ylab 1PL Rasch JMLE kalibrlash (`1..35` + `36a..45b`, `score==0` xavfsiz), `"Nega shu daraja?"` va 3 varaqli formula-xavfsiz `.xlsx` eksport (qat'iy egasi-ustoz `403` RBAC).
+  - Testlar va tekshiruvlar: `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0`), `ruff check .` (`All checks passed!`), `pytest` (`41/41 PASS`, jumladan 30 o'quvchi × 55 savol 1PL Rasch + RBAC + Target API + clean teacher roster), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`, 266 fayl), `npm test` (`120/120 PASS`), `npm run build` (`3.98s`).
+- **Jarayonda:**
+  - `feat/grandec-clean-ux-target-group-rasch` push va PR #175 CI monitoring.
+- **Keyingi qadamlar:**
+  - PR #175 barcha GitHub Actions checklari yashil bo'lgach `main` ga merge va foydalanuvchi ruxsati bilan deploy.
+- **Muhim qarorlar:**
+  - DB migratsiyasi qo'shilmadi; `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` saqlab qolindi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmasdan qoldirildi.
+
 ### 4.15. Full Green CI Preparation — All 18 OMR Fixtures, Quota Enforcement, Squash & Security (2026-12-24)
 - **Maqsad:** PR #174 dagi `Test (PostgreSQL)`, `Test (Pytest & Django)` (barcha 18 ta legacy OMR/Titul `403`) va `Security` (`gitleaks` tarixiy `4a212de` + `pillow 13.0.0 CVE-2026-137940`) yiqilishlarini to'liq hal qilib, 7/7 CI ga olib chiqish.
 - **Bajarildi:**
