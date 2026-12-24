@@ -52,7 +52,7 @@ python-slugify>=8.0,<9.0           # Slug generation
 python-dateutil>=2.9.0.post0,<3.0          # Date utilities
 google-auth>=2.58.0,<3.0          # Verify Google-signed OpenID Connect ID tokens
 openpyxl>=3.1.5,<4.0              # Excel report generation for teachers; Smart Import XLSX
-pypdf>=6.0,<7.0                   # Smart Import: selectable-text PDF (no OCR)
+pypdf>=7.2.0,<8.0                  # Smart Import: selectable-text PDF (CVE-2026-150312 fix)
 matplotlib>=3.9,<4.0              # Agg backend charts for 2-page Uzbek PDF group reports
 pypdfium2>=4.30,<5.0              # Multi-page PDF Titul Varaq batch rendering (PDF_MAX_PAGES=100)
 
