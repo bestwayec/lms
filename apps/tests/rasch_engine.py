@@ -52,6 +52,14 @@ class RaschEngine:
     MIN_WEIGHT: float = 0.5
     MAX_WEIGHT: float = 10.0
 
+    #: Minimum number of completed (non-preview) attempts required before
+    #: full Rasch calibration is trusted. Below this, prior/default weighted
+    #: scoring is used and labeled "Dastlabki hisob".
+    RASCH_CALIBRATION_THRESHOLD: int = 25
+
+    #: Label used when scoring falls back to prior/default weights.
+    PRELIMINARY_LABEL: str = "Dastlabki hisob"
+
     @classmethod
     def calculate_probability(cls, correct_attempts: int, total_attempts: int) -> float:
         """
@@ -94,6 +102,43 @@ class RaschEngine:
         return round(clamped, 2)
 
     @classmethod
+    def count_completed_attempts(cls, test_id: int) -> int:
+        """Total completed (non-preview) attempts for a test."""
+        from apps.tests.models import TestAttempt
+
+        return TestAttempt.objects.filter(
+            test_id=test_id,
+            is_preview=False,
+            status__in=[
+                TestAttempt.Status.COMPLETED,
+                TestAttempt.Status.TIMEOUT,
+            ],
+        ).count()
+
+    @classmethod
+    def is_calibrated(cls, test_id: int) -> bool:
+        """True when the test has enough completed attempts for full Rasch calibration."""
+        return cls.count_completed_attempts(test_id) >= cls.RASCH_CALIBRATION_THRESHOLD
+
+    @classmethod
+    def _prior_weight(cls, q: Any) -> float:
+        """Static/prior weight for a question (used below calibration threshold)."""
+        return float(q.points) if q.points and q.points > 0 else cls.DEFAULT_BASELINE
+
+    @classmethod
+    def _calibrated_weight(cls, q: Any, logit_i: float) -> float:
+        """Dynamic Rasch weight for a question (used at/above calibration threshold)."""
+        baseline = float(q.points) if q.points and q.points > 0 else cls.DEFAULT_BASELINE
+        return cls.calculate_dynamic_weight(logit_i, baseline=baseline)
+
+    @classmethod
+    def weight_for_question(cls, q: Any, *, use_prior: bool, logit_i: float = 0.0) -> float:
+        """Return the weight to use for a question based on calibration mode."""
+        if use_prior:
+            return cls._prior_weight(q)
+        return cls._calibrated_weight(q, logit_i)
+
+    @classmethod
     def grade_from_percentage(cls, percentage: float | Decimal) -> str:
         """
         Map legacy dynamic-weighted practice percentage to an internal GRANDEC practice band:
@@ -126,11 +171,21 @@ class RaschEngine:
         correct_questions_with_weights: list[tuple[int, float, float]],
         total_questions: int,
         student_rasch_score: float,
+        preliminary: bool = False,
     ) -> str:
         """
         Generate pedagogical explanation string:
         correct_questions_with_weights: list of (position, weight, logit)
         """
+        # When below the calibration threshold, label clearly as preliminary.
+        if preliminary:
+            return (
+                f"{cls.PRELIMINARY_LABEL}: ushbu test uchun hali yetarlicha "
+                f"urinish (min {cls.RASCH_CALIBRATION_THRESHOLD} ta) jamlanmagan, "
+                f"shuning uchun statik ball (har bir savolning noto‘g‘ri/to‘g‘ri balli) "
+                f"foydalanilgan. Rasch kalibratsiya so‘ng yangilanadi."
+            )
+
         # Filter questions that were significantly difficult (beta > 0 and weight >= 2.5)
         hard_correct = [
             (pos, w, logit)
@@ -212,14 +267,21 @@ class RaschEngine:
             )
         )
         stats_by_qid = {r["question_id"]: (r["total"], r["correct"]) for r in agg_rows}
+        is_cal = cls.is_calibrated(test_id)
+        use_prior = not is_cal
 
         for q in questions:
             total_n, correct_c = stats_by_qid.get(q.id, (0, 0))
             p_i = cls.calculate_probability(correct_c, total_n)
             logit_i = cls.calculate_logit(p_i)
-            # Use Question points as baseline if set, otherwise default
-            baseline = float(q.points) if q.points and q.points > 0 else cls.DEFAULT_BASELINE
-            weight_i = cls.calculate_dynamic_weight(logit_i, baseline=baseline)
+
+            # Below the calibration threshold use prior/static weights so
+            # noisy Rasch logits (from too few attempts) don't distort scores.
+            weight_i = (
+                cls._prior_weight(q)
+                if use_prior
+                else cls._calibrated_weight(q, logit_i)
+            )
 
             q.total_attempts = total_n
             q.correct_attempts = correct_c
@@ -249,6 +311,8 @@ class RaschEngine:
                 }
                 for q in questions
             ],
+            "calibration_mode": "preliminary" if not is_cal else "calibrated",
+            "rasch_calibrated": is_cal,
         }
 
     @classmethod
@@ -281,6 +345,8 @@ class RaschEngine:
             "questions_updated": stats_result["questions_updated"],
             # Historical attempts are immutable snapshots: never re-scored.
             "attempts_updated": 0,
+            "calibration_mode": stats_result.get("calibration_mode"),
+            "rasch_calibrated": stats_result.get("rasch_calibrated"),
             "scoring_state": SCORING_STATE_EXPERIMENTAL_DYNAMIC_WEIGHTED,
             "scoring_tier": SCORING_TIER_DYNAMIC_PRACTICE,
             "official_national_equivalence": False,
@@ -413,8 +479,17 @@ class RaschEngine:
                 "rasmiy davlat imtihoni (BMB) sertifikat bali hisoblanmaydi. "
             )
 
+        # Infer calibration threshold from the already-loaded question attempt
+        # counters so submission avoids an extra SELECT COUNT(*) query.
+        max_q_attempts = max(
+            (int(getattr(q, "total_attempts", 0) or 0) for q in all_questions),
+            default=0,
+        )
+        is_preliminary = max_q_attempts < cls.RASCH_CALIBRATION_THRESHOLD
+
         explanation = exp_prefix + cls.generate_explanation(
-            correct_questions, len(all_questions), earned_rasch
+            correct_questions, len(all_questions), earned_rasch,
+            preliminary=is_preliminary,
         )
 
         return RaschOutcome(

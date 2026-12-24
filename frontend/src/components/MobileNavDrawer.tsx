@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useTheme } from '../theme/themeState';
 import { useLang } from '../i18n/LangContext';
 import { canReviewEssays, canTeach, isPlatformAdmin } from '../lib/api';
+import { useCapabilities } from '../lib/entitlements';
 import { useSubject } from '../lib/useSubject';
 import {
   BarChartIcon,
@@ -56,6 +57,7 @@ export default function MobileNavDrawer({
   const isTeacher = canTeach(user);
   const isAdmin = isPlatformAdmin(user);
   const isReviewer = canReviewEssays(user);
+  const { caps } = useCapabilities();
 
   const linkStyle = ({ isActive }: { isActive: boolean }) => ({
     display: 'flex',
@@ -256,6 +258,12 @@ export default function MobileNavDrawer({
                     <BarChartIcon size={18} />
                     <span>{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
                   </NavLink>
+                  {caps?.can_use_titul_omr && (
+                    <NavLink to="/teacher/titul" style={linkStyle} onClick={onClose}>
+                      <CameraIcon size={18} />
+                      <span>{t('titul_scanner', 'Titul / OMR')}</span>
+                    </NavLink>
+                  )}
                   <NavLink to="/teacher/finance" style={linkStyle} onClick={onClose}>
                     <CreditCardIcon size={18} />
                     <span>{t('tuition_title')}</span>

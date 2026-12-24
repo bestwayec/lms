@@ -121,7 +121,7 @@ export default function EssayTeacherQueue() {
       <header className="st-card" style={{ padding: '18px 20px', marginBottom: 16 }}>
         <h1 style={{ margin: 0 }}>{t('teacher_queue')}</h1>
         <p className="muted small" style={{ margin: '4px 0 12px' }}>
-          {t('td_essay_queue_hint', '2 bosishda tezkor tekshiruv: talaba matni va AI mezon ballari yonma-yon.')}
+          {t('td_essay_queue_hint', "2 bosishda tezkor tekshiruv: o'quvchi matni va AI mezon ballari yonma-yon.")}
         </p>
         <div className="st-chip-row">
           <button

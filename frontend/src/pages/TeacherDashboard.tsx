@@ -11,6 +11,8 @@ import {
   type WeeklyReportRow,
 } from '../lib/api';
 import AnalyticsChart from '../components/AnalyticsChart';
+import { formatDateDMY, formatDateTimeDMY } from '../lib/dateFormat';
+import { isFeatureEnabled } from '../lib/featureFlags';
 import AttendancePanel from '../components/AttendancePanel';
 import { UsersIcon } from '../components/icons';
 import {
@@ -371,7 +373,7 @@ export default function TeacherDashboard() {
                     {req.student_name} <span className="muted small font-normal">({req.student_email})</span>
                   </div>
                   <div className="muted small" style={{ marginTop: 2 }}>
-                    Guruh: <strong style={{ color: 'var(--info-text)' }}>{req.group_name}</strong> · Sana: {req.created_at ? new Date(req.created_at).toLocaleDateString() : 'Yaqinda'}
+                    Guruh: <strong style={{ color: 'var(--info-text)' }}>{req.group_name}</strong> · Sana: {req.created_at ? formatDateDMY(req.created_at) : 'Yaqinda'}
                   </div>
                 </div>
 
@@ -638,12 +640,7 @@ export default function TeacherDashboard() {
             {data.assignments.slice(0, 8).map((hw) => {
               const due = new Date(hw.due_date);
               const isOverdue = hw.is_overdue;
-              const dueLabel = due.toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              });
+              const dueLabel = formatDateTimeDMY(due);
               const deepCmd = hw.test_id
                 ? formatTelegramDeepLinks('test', hw.test_id)
                 : hw.essay_topic_id
@@ -843,7 +840,8 @@ export default function TeacherDashboard() {
         </section>
       )}
 
-      {/* 🌟 USTOZ BOSHQARUV PANELINING ASOSIY 2 TA FOKUSI */}
+      {/* 🌟 USTOZ BOSHQARUV PANELINING ASOSIY 2 TA FOKUSI (legacy bannerlar flag ortida) */}
+      {isFeatureEnabled('smartAuthoring3') && (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '16px', marginBottom: '20px', marginTop: '16px' }}>
         {/* FOKUS 1: YANGI TEST YARATISH */}
         <div className="st-card st-focus-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 20 }}>
@@ -888,6 +886,7 @@ export default function TeacherDashboard() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Stat cards — parity with teacher_dashboard.html stat cards that the
           /teacher/ endpoint exposes (students, published tests, essay topics). */}
@@ -930,7 +929,7 @@ export default function TeacherDashboard() {
       </div>
 
       {/* 📡 Jonli Tablo & Classroom QR Proyektor (Stage 5) */}
-      {(activeMode === 'live' || activeMode === 'converter') && (
+      {isFeatureEnabled('repeatedConverterBanners') && (activeMode === 'live' || activeMode === 'converter') && (
         <div
           className="card bento-card"
           style={{
@@ -1060,7 +1059,7 @@ export default function TeacherDashboard() {
                                 {item.bmb_grade} ({item.bmb_title})
                               </span>
                             </td>
-                            <td className="muted small">{item.date ? new Date(item.date).toLocaleDateString() : '—'}</td>
+                            <td className="muted small">{item.date ? formatDateDMY(item.date) : '—'}</td>
                           </tr>
                         ))}
                       </tbody>

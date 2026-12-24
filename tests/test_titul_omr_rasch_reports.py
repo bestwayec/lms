@@ -380,6 +380,14 @@ class TestTitulBatchApiAndTeacherIdor:
         teacher_b = User.objects.create_user(
             email="titul_tb@example.test", password="Password123!", role="teacher"
         )
+        from apps.accounts.models import TeacherFeatureGrant
+
+        for t_user in (teacher_a, teacher_b):
+            TeacherFeatureGrant.objects.create(
+                teacher=t_user,
+                feature=TeacherFeatureGrant.Feature.TITUL_OMR,
+                is_active=True,
+            )
         student = User.objects.create_user(
             email="titul_stu@example.test", password="Password123!", role="student"
         )

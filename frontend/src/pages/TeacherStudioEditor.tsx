@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { formatTimeHM } from '../lib/dateFormat';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1032,7 +1033,7 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
             <div className="muted small">
               {recoverableDraft.meta?.title ? `"${recoverableDraft.meta.title}" · ` : ''}
               {recoverableDraft.blocks?.length ? `${recoverableDraft.blocks.length} ta guruh · ` : ''}
-              {new Date(recoverableDraft.timestamp).toLocaleTimeString()}
+              {formatTimeHM(recoverableDraft.timestamp)}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>

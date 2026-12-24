@@ -7,6 +7,7 @@ import {
   type HomeworkOfficialResult,
 } from '../lib/school';
 import { downloadPrivateFile } from '../lib/api';
+import { formatDateTimeDMY } from '../lib/dateFormat';
 import {
   BookOpen,
   Calendar,
@@ -570,7 +571,7 @@ export default function MyHomework() {
                       }}
                     >
                       <Calendar size={13} />
-                      {dueDateObj.toLocaleDateString()} {dueDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {formatDateTimeDMY(dueDateObj)}
                     </span>
                     {hw.time_limit > 0 && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>

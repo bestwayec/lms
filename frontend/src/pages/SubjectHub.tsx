@@ -6,6 +6,7 @@ import SubjectCentersNav from '../components/SubjectCentersNav';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
 import { RashApi } from '../lib/rash';
+import { formatDateDMY } from '../lib/dateFormat';
 import { areaLabelKey, getSubjectConfig, type RashSubject } from '../lib/subjectConfig';
 
 const PeriodicTableModal = lazy(() => import('../components/PeriodicTableModal'));
@@ -219,7 +220,7 @@ export default function SubjectHub({ subject = 'uzbek' }: { subject?: RashSubjec
                 <h2 id="hub-latest-rash" style={{ margin: '0 0 4px' }}>{t('hub_latest_rash', 'Oxirgi RASH natijasi')}</h2>
                 {latestRash ? (
                   <p className="small muted" style={{ margin: 0 }}>
-                    {latestRash.title} · {new Date(latestRash.calculated_at).toLocaleDateString()}
+                    {latestRash.title} · {formatDateDMY(latestRash.calculated_at)}
                   </p>
                 ) : (
                   <p className="small muted" style={{ margin: 0 }}>
@@ -478,7 +479,7 @@ export default function SubjectHub({ subject = 'uzbek' }: { subject?: RashSubjec
                     {data.essays.assignments.map((a) => (
                       <li key={a.id}>
                         <Link to={`/essays/studio/${a.topic_id}`}>{a.title}</Link>
-                        <span className="muted small">{a.due_at ? new Date(a.due_at).toLocaleDateString() : t('uzc_no_due', 'No deadline')}</span>
+                        <span className="muted small">{a.due_at ? formatDateDMY(a.due_at) : t('uzc_no_due', 'No deadline')}</span>
                       </li>
                     ))}
                   </ul>
@@ -519,7 +520,7 @@ export default function SubjectHub({ subject = 'uzbek' }: { subject?: RashSubjec
                       <li key={h.result_id}>
                         <Link to={`/results/${h.result_id}`}>{h.title}</Link>
                         <span className="small">
-                          <strong>{h.calibrated_score?.toFixed(2)}</strong> ({h.rash_level || '—'}) · {new Date(h.calculated_at).toLocaleDateString()}
+                          <strong>{h.calibrated_score?.toFixed(2)}</strong> ({h.rash_level || '—'}) · {formatDateDMY(h.calculated_at)}
                         </span>
                       </li>
                     ))}
@@ -534,7 +535,7 @@ export default function SubjectHub({ subject = 'uzbek' }: { subject?: RashSubjec
                     <li key={h.result_id}>
                       <Link to={`/results/${h.result_id}`}>{h.title}</Link>
                       <span className="muted small">
-                        {Math.round(h.percentage)}% (raw) · {new Date(h.calculated_at).toLocaleDateString()}
+                        {Math.round(h.percentage)}% (raw) · {formatDateDMY(h.calculated_at)}
                       </span>
                     </li>
                   ))}

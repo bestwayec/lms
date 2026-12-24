@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 
 type TabKey = 'subscriptions' | 'receipts' | 'sponsorships' | 'vouchers';
 
@@ -73,15 +74,10 @@ interface VoucherRow {
 }
 
 function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return iso.slice(0, 10);
-  }
+  return formatDateDMY(iso);
 }
 
-export default function PanelSubscriptions() {
+export default function PanelSubscriptions({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useLang();
   const { user } = useAuth();
   const toast = useToast();
@@ -262,11 +258,13 @@ export default function PanelSubscriptions() {
   ];
 
   return (
-    <div className="st-page">
-      <div className="st-page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h1 className="st-page-title">{t('nav_panel_subscriptions')}</h1>
-        </div>
+    <div className={embedded ? '' : 'st-page'}>
+      <div className="st-page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: embedded ? 12 : undefined }}>
+        {!embedded ? (
+          <div>
+            <h1 className="st-page-title">{t('nav_panel_subscriptions')}</h1>
+          </div>
+        ) : <div />}
         {isSuper && (
           <button
             type="button"
@@ -317,7 +315,7 @@ export default function PanelSubscriptions() {
           >
             <option value="">{t('all')}</option>
             <option value="active">{t('panel_active')}</option>
-            <option value="expired">Expired</option>
+            <option value="expired">Muddati tugagan</option>
             <option value="revoked">{t('s2_revoke')}</option>
           </select>
         </div>
@@ -356,11 +354,11 @@ export default function PanelSubscriptions() {
               <thead>
                 <tr>
                   <th style={{ width: 40 }} />
-                  <th>User</th>
-                  <th>Plan</th>
-                  <th>Status</th>
-                  <th>Expires</th>
-                  <th>Actions</th>
+                  <th>Foydalanuvchi</th>
+                  <th>Tarif</th>
+                  <th>Holat</th>
+                  <th>Tugash sanasi</th>
+                  <th>Amallar</th>
                 </tr>
               </thead>
               <tbody>
@@ -376,7 +374,13 @@ export default function PanelSubscriptions() {
                     <td><span className="badge indigo">{s.plan_name || s.plan_type}</span></td>
                     <td>
                       <span className={`badge ${s.computed_state === 'active' ? 'green' : s.computed_state === 'revoked' ? 'rose' : 'amber'}`}>
-                        {s.computed_state}
+                        {s.computed_state === 'active'
+                          ? 'Faol'
+                          : s.computed_state === 'expired'
+                            ? 'Muddati tugagan'
+                            : s.computed_state === 'revoked'
+                              ? 'Bekor qilingan'
+                              : s.computed_state}
                       </span>
                     </td>
                     <td>{s.no_expiry ? t('s2_no_expiry') : fmtDate(s.expires_at)}</td>
@@ -385,11 +389,13 @@ export default function PanelSubscriptions() {
                         {isSuper && (
                           <>
                             <button type="button" className="btn secondary sm" style={{ minHeight: 38 }} onClick={() => void extendSub(s.id, 30)}>
-                              {t('s2_extend_30')}
+                              {s.computed_state === 'expired' ? 'Uzaytirish / Qayta faollashtirish' : t('s2_extend_30')}
                             </button>
-                            <button type="button" className="btn secondary sm" style={{ minHeight: 38 }} onClick={() => void revokeSub(s.id)}>
-                              <ShieldOff size={14} aria-hidden /> {t('s2_revoke')}
-                            </button>
+                            {s.computed_state !== 'expired' && (
+                              <button type="button" className="btn secondary sm" style={{ minHeight: 38 }} onClick={() => void revokeSub(s.id)}>
+                                <ShieldOff size={14} aria-hidden /> {t('s2_revoke')}
+                              </button>
+                            )}
                             <button type="button" className="btn danger sm" style={{ minHeight: 38 }} onClick={() => void deleteSingle(s.id)}>
                               <Trash2 size={14} aria-hidden />
                             </button>
@@ -407,7 +413,7 @@ export default function PanelSubscriptions() {
         receipts.length === 0 ? <EmptyState title={t('s2_empty')} /> : (
           <div className="card" style={{ overflowX: 'auto' }}>
             <table className="table tabular-nums" style={{ width: '100%', minWidth: 620 }}>
-              <thead><tr><th style={{ width: 40 }} /><th>Ref</th><th>User</th><th>Plan</th><th>UZS</th><th>Status</th><th>Date</th><th /></tr></thead>
+              <thead><tr><th style={{ width: 40 }} /><th>Ref</th><th>Foydalanuvchi</th><th>Tarif</th><th>UZS</th><th>Holat</th><th>Sana</th><th /></tr></thead>
               <tbody>
                 {receipts.map((r) => (
                   <tr key={r.id}>
@@ -429,7 +435,7 @@ export default function PanelSubscriptions() {
         sponsorships.length === 0 ? <EmptyState title={t('s2_empty')} /> : (
           <div className="card" style={{ overflowX: 'auto' }}>
             <table className="table tabular-nums" style={{ width: '100%', minWidth: 600 }}>
-              <thead><tr><th style={{ width: 40 }} /><th>Student</th><th>Group</th><th>Active</th><th>Expires</th><th /></tr></thead>
+              <thead><tr><th style={{ width: 40 }} /><th>O'quvchi</th><th>Guruh</th><th>Faol</th><th>Tugash sanasi</th><th /></tr></thead>
               <tbody>
                 {sponsorships.map((sp) => (
                   <tr key={sp.id}>
@@ -449,7 +455,7 @@ export default function PanelSubscriptions() {
         vouchers.length === 0 ? <EmptyState title={t('s2_empty')} /> : (
           <div className="card" style={{ overflowX: 'auto' }}>
             <table className="table tabular-nums" style={{ width: '100%', minWidth: 580 }}>
-              <thead><tr><th style={{ width: 40 }} /><th>Code</th><th>Plan</th><th>Days</th><th>Status</th><th>Expires</th><th /></tr></thead>
+              <thead><tr><th style={{ width: 40 }} /><th>Kod</th><th>Tarif</th><th>Kunlar</th><th>Holat</th><th>Tugash sanasi</th><th /></tr></thead>
               <tbody>
                 {vouchers.map((v) => (
                   <tr key={v.id}>

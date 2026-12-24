@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, Download, Share2, Send, FileText, Copy, Check } from 'lucide-react';
 import { useToast } from '../context/toastState';
 import { useTranslation } from '../i18n/useTranslation';
+import { formatDateDMY } from '../lib/dateFormat';
 
 export interface ScoreCardModalProps {
   isOpen: boolean;
@@ -342,7 +343,7 @@ export default function ScoreCardModal({
   telegramShareUrl = '',
   pdfUrl = '',
 }: ScoreCardModalProps) {
-  const [fallbackDate] = useState(() => new Date().toLocaleDateString());
+  const [fallbackDate] = useState(() => formatDateDMY(new Date()));
   const date = propDate || fallbackDate;
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);

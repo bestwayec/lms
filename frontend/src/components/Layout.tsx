@@ -8,6 +8,7 @@ import {
   type StreakInfoResponse,
 } from '../lib/api';
 import PlanBadge from './PlanBadge';
+import { useCapabilities } from '../lib/entitlements';
 import { resolveStudentAllowedSubjects, useSubject } from '../lib/useSubject';
 import { formatDisplayName, initialsOf } from '../lib/displayName';
 import {
@@ -101,6 +102,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/games', 'games'],
   ['/teacher/rash-builder', 'rash_builder_simple_title'],
   ['/teacher/studio', 'studio_title'],
+  ['/teacher/titul', 'titul_scanner'],
   ['/teacher/ai-converter', 'nav_converter'],
   ['/teacher/essays', 'teacher_queue'],
   ['/teacher/finance', 'tuition_title'],
@@ -178,6 +180,7 @@ export default function Layout() {
   const pageTitle = titleKey ? t(titleKey) : 'GRANDEC';
 
   const isAdmin = isPlatformAdmin(user);
+  const { caps } = useCapabilities();
   const { locked: studentTrackLocked, allowedSubjects: studentAllowedSubjects } =
     resolveStudentAllowedSubjects(user, activeSubject);
   const showSubjectSwitcher =
@@ -340,9 +343,11 @@ export default function Layout() {
               <NavLink to="/analytics" className={linkClass} onClick={close} title={t('nav_analytics_results', 'Analitika & Natijalar')}>
                 <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
               </NavLink>
-              <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
-                <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
-              </NavLink>
+              {caps?.can_use_titul_omr && (
+                <NavLink to="/teacher/titul" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul / OMR')}>
+                  <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul / OMR')}</span>
+                </NavLink>
+              )}
               <NavLink to="/teacher/finance" className={linkClass} onClick={close} title={t('tuition_title', "To'lov va Davomat")}>
                 <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lov va Davomat")}</span>
               </NavLink>

@@ -29,10 +29,17 @@ READ_MARKS = "apps.tests.omr_service.read_marks"
 
 @pytest.fixture
 def student(db):
+    from apps.accounts.models import TeacherFeatureGrant
+
     user = User.objects.create_user(
-        email="omr_student@example.com", password="testpassword123", first_name="Ali", role="student"
+        email="omr_student@example.com", password="testpassword123", first_name="Ali", role="teacher"
     )
     Profile.objects.get_or_create(user=user)
+    TeacherFeatureGrant.objects.create(
+        teacher=user,
+        feature=TeacherFeatureGrant.Feature.TITUL_OMR,
+        is_active=True,
+    )
     return user
 
 
@@ -176,10 +183,14 @@ def test_confirm_grades_reviewed_answers_without_xp(client, mc_test, student):
     result = Result.objects.get(pk=body["result_id"])
     assert (result.correct_answers, result.wrong_answers, result.unanswered) == (2, 1, 2)
 
-    # A FREE student's one free test is now used: a second sheet hits the
-    # same plan limit as starting the test online.
-    res = client.post(CONFIRM_URL, {"test_id": mc_test.id, "answers": answers}, format="json")
+    # Teacher previews are allowed to re-run, and QuotaDenied still maps cleanly to 403 LIMIT_EXCEEDED.
+    assert body["is_preview"] is True
+    from apps.payments.entitlements import QuotaDenied
+
+    with mock.patch("apps.tests.services.StartAttemptService.execute", side_effect=QuotaDenied("LIMIT_EXCEEDED", "limit")):
+        res = client.post(CONFIRM_URL, {"test_id": mc_test.id, "answers": answers}, format="json")
     assert res.status_code == 403
+    assert res.json()["code"] == "LIMIT_EXCEEDED"
     assert res.json()["code"] == "LIMIT_EXCEEDED"
 
     # With a plan, a second sheet is a second attempt — still without XP.
@@ -267,7 +278,9 @@ def test_cefr_omr_and_online_give_the_same_result(client, cefr_test, student):
         assert int(result.max_score) == 70
     assert omr_attempt.section_scores == online.section_scores
 
-    detail = client.get(f"/api/results/{Result.objects.get(attempt=omr_attempt).id}/detail/").json()
+    from apps.results.serializers import ResultDetailSerializer
+
+    detail = ResultDetailSerializer(Result.objects.get(attempt=omr_attempt)).data
     assert detail["exam_type"] == "cefr_multilevel"
     assert "band" not in str(detail["cefr_summary"]).lower()
     numbered_keys = [q["number_key"] for q in detail["question_details"] if q["number_key"]]

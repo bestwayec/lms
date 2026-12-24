@@ -9,6 +9,8 @@ import TeacherRoute from './components/TeacherRoute';
 import NotForAdminRoute from './components/NotForAdminRoute';
 import type { ComponentType } from 'react';
 
+import { isFeatureEnabled } from './lib/featureFlags';
+
 // Keep the public/auth shell small. Feature pages load only when visited,
 // avoiding a full LMS bundle on the landing page.
 const lazyPage = (load: () => Promise<{ default: ComponentType }>) => lazy(load);
@@ -100,11 +102,11 @@ const TmaRashResult = lazyPage(() => import('./pages/tma/RashResult'));
 const JoinGroup = lazyPage(() => import('./pages/JoinGroup'));
 const ReferralRedirect = lazyPage(() => import('./pages/ReferralRedirect'));
 const TeacherStudio = lazyPage(() => import('./pages/TeacherStudio'));
+const TeacherTitul = lazyPage(() => import('./pages/TeacherTitul'));
 const TeacherStudioEditor = lazyPage(() => import('./pages/TeacherStudioEditor'));
 const TeacherStudioResults = lazyPage(() => import('./pages/TeacherStudioResults'));
 const PanelBranches = lazyPage(() => import('./pages/PanelBranches'));
 const PanelResources = lazyPage(() => import('./pages/PanelResources'));
-const PanelSubscriptions = lazyPage(() => import('./pages/PanelSubscriptions'));
 const PanelResults = lazyPage(() => import('./pages/PanelResults'));
 const PanelTeachers = lazyPage(() => import('./pages/PanelTeachers'));
 const PanelRashAdmin = lazyPage(() => import('./pages/PanelRashAdmin'));
@@ -239,11 +241,19 @@ function AnimatedRoutes() {
                 </ErrorBoundary>
               }
             />
-            <Route path="/tests/scan-omr" element={<ScanOMR />} />
-            <Route path="/scan-omr" element={<Navigate to="/tests/scan-omr" replace />} />
-            <Route path="/titul-scanner" element={<TitulScanner />} />
+            {/* OMR Titul Scanner — behind feature flag (unfinished) */}
+            {isFeatureEnabled('omr') && (
+              <>
+                <Route path="/tests/scan-omr" element={<ScanOMR />} />
+                <Route path="/scan-omr" element={<Navigate to="/tests/scan-omr" replace />} />
+                <Route path="/titul-scanner" element={<TitulScanner />} />
+              </>
+            )}
             <Route path="/results" element={<Results />} />
-            <Route path="/learning" element={<LearningPath />} />
+            {/* Learning Path — behind feature flag (unfinished) */}
+            {isFeatureEnabled('learningPath') && (
+              <Route path="/learning" element={<LearningPath />} />
+            )}
             {/* Legacy /results/<id>/ deep link */}
             <Route path="/results/:id" element={<Results />} />
             <Route path="/certificates" element={<MyCertificates />} />
@@ -296,16 +306,31 @@ function AnimatedRoutes() {
                 </ErrorBoundary>
               }
             />
-            {/* Arena */}
-            <Route path="/arena" element={<Arena />} />
-            <Route
-              path="/arena/:code"
-              element={
-                <ErrorBoundary titleKey="error_boundary_duel_title" backTo="/arena" backKey="error_boundary_home">
-                  <DuelRoom />
-                </ErrorBoundary>
-              }
-            />
+            {/* Arena — behind feature flag (unfinished) */}
+            {isFeatureEnabled('arena') && (
+              <>
+                <Route path="/arena" element={<Arena />} />
+                <Route
+                  path="/arena/:code"
+                  element={
+                    <ErrorBoundary titleKey="error_boundary_duel_title" backTo="/arena" backKey="error_boundary_home">
+                      <DuelRoom />
+                    </ErrorBoundary>
+                  }
+                />
+              </>
+            )}
+            {/* Games — behind feature flag (unfinished) */}
+            {isFeatureEnabled('games') && (
+              <>
+                <Route path="/games" element={<Games />} />
+                <Route path="/games/leaderboard" element={<Navigate to="/games" replace />} />
+                <Route path="/games/imlo-mina" element={<Navigate to="/games/imlo_mina" replace />} />
+                <Route path="/games/gazal-puzzle" element={<Navigate to="/games/gazal_puzzle" replace />} />
+                <Route path="/games/lugat-match" element={<Navigate to="/games/lugat_match" replace />} />
+                <Route path="/games/:slug" element={<PlayGame />} />
+              </>
+            )}
             {/* Tournaments (Sunday Live League) */}
             <Route path="/tournaments" element={<Tournaments />} />
             <Route path="/tournaments/:id/live" element={<TournamentLive />} />
@@ -313,13 +338,6 @@ function AnimatedRoutes() {
             {/* Enterprise (B2B SaaS Learning Centers Hub) */}
             <Route path="/enterprise" element={<EnterpriseDashboard />} />
             <Route path="/enterprise/dashboard" element={<EnterpriseDashboard />} />
-            {/* Games (kebab-case = legacy Django slugs) */}
-            <Route path="/games" element={<Games />} />
-            <Route path="/games/leaderboard" element={<Navigate to="/games" replace />} />
-            <Route path="/games/imlo-mina" element={<Navigate to="/games/imlo_mina" replace />} />
-            <Route path="/games/gazal-puzzle" element={<Navigate to="/games/gazal_puzzle" replace />} />
-            <Route path="/games/lugat-match" element={<Navigate to="/games/lugat_match" replace />} />
-            <Route path="/games/:slug" element={<PlayGame />} />
             {/* Billing (legacy /subscribe/* shapes) */}
             <Route element={<NotForAdminRoute />}>
               <Route path="/plans" element={<Plans />} />
@@ -342,6 +360,7 @@ function AnimatedRoutes() {
               <Route path="/teacher/rash-builder" element={<RashBuilderPage />} />
               <Route path="/teacher/rash-builder/:testId" element={<RashBuilderPage />} />
               <Route path="/teacher/studio" element={<TeacherStudio />} />
+              <Route path="/teacher/titul" element={<TeacherTitul />} />
               <Route path="/teacher/studio/new" element={<TeacherStudioEditor />} />
               <Route path="/teacher/studio/:id/edit" element={<TeacherStudioEditor />} />
               <Route path="/teacher/studio/:id/results" element={<TeacherStudioResults />} />
@@ -413,7 +432,7 @@ function AnimatedRoutes() {
                 <Route path="/panel/groups/manage/:managedGroupId" element={<Groups />} />
                 <Route path="/panel/tuition" element={<PanelTuition />} />
                 <Route path="/panel/billing" element={<PanelBilling />} />
-                <Route path="/panel/subscriptions" element={<PanelSubscriptions />} />
+                <Route path="/panel/subscriptions" element={<Navigate to="/panel/billing" replace />} />
                 <Route path="/panel/results" element={<PanelResults />} />
                 <Route path="/panel/users" element={<PanelUsers />} />
               </Route>

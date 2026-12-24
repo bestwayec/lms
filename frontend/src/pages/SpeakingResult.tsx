@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { SpeakingApi, type SpeakingSubmissionDetail } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 
 export default function SpeakingResult() {
   const { t: tr } = useLang();
@@ -156,7 +157,7 @@ export default function SpeakingResult() {
             {sub.topic_title}
           </h1>
           <span className="muted small">
-            Davomiyligi: {sub.duration_seconds} soniya · Sana: {new Date(sub.created_at).toLocaleDateString()}
+            Davomiyligi: {sub.duration_seconds} soniya · Sana: {formatDateDMY(sub.created_at)}
           </span>
         </div>
 

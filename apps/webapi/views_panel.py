@@ -30,7 +30,8 @@ from apps.accounts.services.admin_accounts import (
     revoke_account_sessions,
     verify_account_removal_review_token,
 )
-from apps.essays.models import EssaySubmission, EssayTopic
+from apps.essays.ai_router import AIRouterService
+from apps.essays.models import AIConfig, AICallLog, EssaySubmission, EssayTopic
 from apps.organizations.models import CenterBranch, LearningCenter
 from apps.payments.models import EntitlementAuditLog, PaymentHistory, PaymentReceipt, PaymentRequest, SubscriptionPlan, UserSubscription
 from apps.tests.admin_test_service import (
@@ -98,6 +99,9 @@ def dashboard_view(request):
         .values_list("role")
         .annotate(c=Count("id"))
         .values_list("role", "c")
+    )
+    role_counts_all = dict(
+        User.objects.values_list("role").annotate(c=Count("id")).values_list("role", "c")
     )
     today = timezone.localdate()
     now = timezone.now()
@@ -193,6 +197,11 @@ def dashboard_view(request):
             ).count(),
             "role_breakdown": [
                 {"key": key, "count": role_counts.get(key, 0)}
+                for key in ("student", "teacher", "parent", "admin")
+            ],
+            "role_breakdown_scope": "active",
+            "role_breakdown_all": [
+                {"key": key, "count": role_counts_all.get(key, 0)}
                 for key in ("student", "teacher", "parent", "admin")
             ],
             "subject_breakdown": subject_breakdown,
@@ -732,6 +741,18 @@ def test_status_view(request, test_id: int):
     new_status = str(request.data.get("status", "")).strip()
     if new_status not in {c[0] for c in Test.Status.choices}:
         return Response({"detail": "Invalid status."}, status=400)
+
+    # Guard: block publishing if question_count == 0 or missing answer keys.
+    if new_status == Test.Status.PUBLISHED:
+        from apps.tests.access import TestAccessService
+
+        publish_ok = TestAccessService.can_publish(test)
+        if not publish_ok.allowed:
+            return Response(
+                {"detail": publish_ok.banner or "Testni e'lon bo'lovolmaydi."},
+                status=400,
+            )
+
     test.status = new_status
     test.save()  # keeps is_active in sync (same as HTML view)
     if new_status == Test.Status.PUBLISHED and test.assigned_group_id:
@@ -2569,3 +2590,201 @@ def user_retire_service_account_view(request, user_id: int):
             replacement_email=request.data.get("replacement_email"),
         )
     return Response(outcome)
+
+
+# ---------------------------------------------------------------------------
+# Panel: AI Config & Test Connection
+# ---------------------------------------------------------------------------
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes([IsPanelAdmin])
+def panel_ai_config_view(request):
+    """
+    GET /api/v1/panel/ai-config/ — Admin-editable AI configuration.
+    PATCH /api/v1/panel/ai-config/ — Update AI config (model slugs, timeout, limit).
+
+    DB values override .env. Read env fallback when DB field is empty.
+    """
+    config = AIConfig.get_solo()
+
+    if request.method == "GET":
+        return Response(
+            {
+                "id": config.id,
+                "ai_text_primary": config.ai_text_primary,
+                "ai_essay_primary": config.ai_essay_primary,
+                "ai_vision_ocr": config.ai_vision_ocr,
+                "ai_fallback_models": config.ai_fallback_models,
+                "ai_timeout_seconds": config.ai_timeout_seconds,
+                "ai_daily_limit": config.ai_daily_limit,
+                "text_primary_effective": config.text_primary,
+                "essay_primary_effective": config.essay_primary,
+                "vision_ocr_effective": config.vision_ocr,
+                "fallback_models_effective": config.fallback_models,
+                "timeout_seconds_effective": config.timeout_seconds,
+                "daily_limit_effective": config.daily_limit,
+                "updated_at": config.updated_at,
+            }
+        )
+
+    # PATCH
+    data = request.data if isinstance(request.data, dict) else {}
+    updatable = (
+        "ai_text_primary",
+        "ai_essay_primary",
+        "ai_vision_ocr",
+        "ai_fallback_models",
+        "ai_timeout_seconds",
+        "ai_daily_limit",
+    )
+    changed = {}
+    for field in updatable:
+        if field in data:
+            value = data[field]
+            if field == "ai_fallback_models":
+                if not isinstance(value, list):
+                    return Response(
+                        {"detail": "ai_fallback_models must be a list of model slugs."},
+                        status=400,
+                    )
+                value = [str(m).strip() for m in value if str(m).strip()]
+            elif field in ("ai_timeout_seconds", "ai_daily_limit"):
+                try:
+                    value = int(value)
+                    if value < 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return Response(
+                        {"detail": f"{field} must be a non-negative integer."},
+                        status=400,
+                    )
+            setattr(config, field, value)
+            changed[field] = value
+
+    if not changed:
+        return Response({"detail": "No updatable fields provided."}, status=400)
+
+    config.updated_by = request.user
+    config.save(update_fields=list(changed.keys()) + ["updated_by"])
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=request.user.pk,
+        subject_id=0,
+        action="ai_config.updated",
+        reason="Admin updated AI router configuration",
+        details=changed,
+    )
+
+    return Response(
+        {
+            "detail": "AI konfiguratsiyasi yangilandi.",
+            "changed": changed,
+            "text_primary_effective": config.text_primary,
+            "essay_primary_effective": config.essay_primary,
+            "vision_ocr_effective": config.vision_ocr,
+            "fallback_models_effective": config.fallback_models,
+            "timeout_seconds_effective": config.timeout_seconds,
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsPanelAdmin])
+def panel_ai_test_connection_view(request):
+    """
+    POST /api/v1/panel/ai-config/test-connection/ — Ping the configured AI
+    model to verify it responds. Returns latency and model used.
+    """
+    config = AIConfig.get_solo()
+    task_type = str(request.data.get("task_type", "text_generation")).strip()
+    if task_type not in dict(AICallLog.TaskType.choices):
+        task_type = "text_generation"
+
+    router = AIRouterService(task_type=task_type, config=config)
+    try:
+        result = router.chat(
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are a helpful assistant. Reply with a short JSON object: {\"ok\": true}.",
+                },
+                {
+                    "role": "user",
+                    "content": "Connection test. Reply only with JSON.",
+                },
+            ],
+            max_tokens=50,
+            temperature=0,
+        )
+    finally:
+        router.close()
+
+    if result.success:
+        return Response(
+            {
+                "detail": "Ulanish muvaffaqiyatli.",
+                "model_used": result.model_used,
+                "fallback_used": result.fallback_used,
+                "latency_ms": result.latency_ms,
+                "prompt_tokens": result.prompt_tokens,
+                "completion_tokens": result.completion_tokens,
+                "status_code": result.status_code,
+            }
+        )
+
+    return Response(
+        {
+            "detail": "Ulanish amalga oshirmadi.",
+            "error_code": result.error_code,
+            "error_message": result.error_message,
+            "model_used": result.model_used,
+            "attempt_count": result.attempt_count,
+        },
+        status=502,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsPanelAdmin])
+def panel_ai_call_logs_view(request):
+    """
+    GET /api/v1/panel/ai-call-logs/ — Recent AI call audit logs (zero PII).
+    Query params: limit (default 50), task_type, status.
+    """
+    try:
+        limit = min(200, max(1, int(request.GET.get("limit", 50))))
+    except (TypeError, ValueError):
+        limit = 50
+
+    qs = AICallLog.objects.all()
+    task_type = request.GET.get("task_type")
+    if task_type:
+        qs = qs.filter(task_type=task_type)
+    status = request.GET.get("status")
+    if status:
+        qs = qs.filter(status=status)
+
+    logs = qs.order_by("-created_at")[:limit]
+    return Response(
+        {
+            "results": [
+                {
+                    "id": log.id,
+                    "created_at": log.created_at,
+                    "task_type": log.task_type,
+                    "model_used": log.model_used,
+                    "fallback_used": log.fallback_used,
+                    "fallback_model": log.fallback_model,
+                    "latency_ms": log.latency_ms,
+                    "status": log.status,
+                    "error_code": log.error_code,
+                    "prompt_tokens": log.prompt_tokens,
+                    "completion_tokens": log.completion_tokens,
+                    "total_tokens": log.total_tokens,
+                }
+                for log in logs
+            ],
+            "count": logs.count(),
+        }
+    )

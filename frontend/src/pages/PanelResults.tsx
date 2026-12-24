@@ -210,12 +210,12 @@ export default function PanelResults() {
             <thead>
               <tr>
                 <th style={{ width: 40 }} />
-                <th>Student</th>
+                <th>O'quvchi</th>
                 <th>Test</th>
-                <th>Score</th>
+                <th>Ball</th>
                 <th>RASH</th>
-                <th>Status</th>
-                <th>Actions</th>
+                <th>Holat</th>
+                <th>Amallar</th>
               </tr>
             </thead>
             <tbody>

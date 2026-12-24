@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { apiBlob, Certificates } from '../lib/api';
 import { listCertsPage, num, type CertListItem } from '../lib/testing';
+import { formatDateDMY } from '../lib/dateFormat';
 
 /**
  * Student certificates — GET /api/certificates/my-certificates/ (JWT),
@@ -127,7 +128,7 @@ export default function MyCertificates() {
             <span className="muted small">
               {t('date')}:{' '}
               {c.issued_at
-                ? new Date(String(c.issued_at)).toLocaleDateString()
+                ? formatDateDMY(String(c.issued_at))
                 : '—'}
               {' · '}
               <span className="badge green">{String(c.status ?? '')}</span>

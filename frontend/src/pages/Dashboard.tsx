@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CalendarDays, Flame, Settings, Target } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import { formatDateDMY } from '../lib/dateFormat';
 import {
   AuthExpiredError,
   DashboardApi,
@@ -54,7 +55,7 @@ function examGoalLabel(subject: string, examTarget: string, englishTrack?: strin
  */
 export default function Dashboard() {
   const { user } = useAuth();
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const navigate = useNavigate();
   const subject = useSubject();
   const tier = useTier();
@@ -115,16 +116,8 @@ export default function Dashboard() {
 
   const dateLabel = useMemo(() => {
     const now = new Date();
-    try {
-      return now.toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-GB' : 'uz-UZ', {
-        day: 'numeric',
-        month: 'long',
-        weekday: 'long',
-      });
-    } catch {
-      return now.toLocaleDateString();
-    }
-  }, [lang]);
+    return formatDateDMY(now);
+  }, []);
 
   const goalQuestions = useMemo(() => {
     const fromApi = Number(data?.daily_goal?.goal_questions);

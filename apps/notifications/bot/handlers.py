@@ -6295,7 +6295,15 @@ OMR_SITE_URL = "https://grandec.uz/tests/scan-omr"
 async def omr_scan_prompt_handler(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Point the user to the site: OMR results need a review step there."""
+    """Gate OMR / Titul behind EntitlementService (Admin-granted teachers/admins only)."""
+    from apps.notifications.bot.entitlement_gate import bot_can_use_titul
+
+    user = await _get_or_create_user_async(update)
+    allowed, denied_msg = await sync_to_async(bot_can_use_titul)(user)
+    if not allowed:
+        await send_reply(update, denied_msg)
+        return
+
     text = (
         "📷 <b>Javoblar varaqasini tekshirish</b>\n\n"
         "Varaq endi saytda tekshiriladi: test tanlanadi, rasm o'qiladi, "
@@ -6342,6 +6350,13 @@ async def omr_photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         return False
 
     user = await _get_or_create_user_async(update)
+    from apps.notifications.bot.entitlement_gate import bot_can_use_titul
+
+    titul_allowed, titul_denied_msg = await sync_to_async(bot_can_use_titul)(user)
+    if not titul_allowed:
+        await send_reply(update, titul_denied_msg)
+        return True
+
     is_teacher = bool(
         user
         and (

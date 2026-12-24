@@ -290,6 +290,9 @@ test('student direct URLs cannot enter teacher or global admin routes', async ({
 });
 
 test('teacher dashboard loads without student onboarding', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('grandec_feature_flags', JSON.stringify({ repeatedConverterBanners: true }));
+  });
   const errors = await mockApp(page, { role: 'teacher', onboarded: false });
   await page.goto('/dashboard');
   await expect(page.locator('.error-boundary')).toHaveCount(0);
@@ -310,6 +313,9 @@ test('unlimited platform admin pricing route redirects to the panel', async ({ p
 });
 
 test('teacher live controls use the created test identity and canonical QR route', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('grandec_feature_flags', JSON.stringify({ repeatedConverterBanners: true }));
+  });
   const errors = await mockApp(page, { role: 'teacher' });
   const created = { ok: true, test_id: 1007, mock_code: 'LOCAL7', title: 'Local fixture exam', questions_count: 4, time_limit: 60, passing_score: 50 };
   await page.route('**/api/tests/mock/create/', (route) => route.fulfill({ json: created }));
@@ -358,6 +364,9 @@ test('subject changes only after server confirmation and preserves goal on failu
 
 for (const width of [375, 1440]) {
   test(`OMR lists only the active subject and requires explicit test selection at ${width}px`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('grandec_feature_flags', JSON.stringify({ omr: true }));
+    });
     await mockApp(page);
     await page.route('**/api/v1/tests/scan-omr/', (route) => route.fulfill({ json: { ok: true, count: 2, tests: [
       { id: 1, title: 'English test', mock_code: '', exam_type: 'cefr', subject: 'english', total_questions: 10, time_limit_minutes: 30 },

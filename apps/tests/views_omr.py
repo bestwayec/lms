@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 
 from apps.core.ai_health import record_ai_failure, record_ai_success
 from apps.payments.ai_quota import consume_feature_cap, refund_feature_cap
+from apps.webapi.permissions_entitlements import RequiresTitulPermission
 
 from .numbering import number_questions
 from .omr_service import OmrError, confirm_sheet, omr_tests_queryset, scan_sheet
@@ -41,7 +42,7 @@ class ScanOMRView(APIView):
       - `test_id`: int, or `mock_code`: str
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, RequiresTitulPermission]
     parser_classes = [MultiPartParser, FormParser]
 
     def get_throttles(self):
@@ -73,13 +74,35 @@ class ScanOMRView(APIView):
         image_file = request.FILES.get("image")
         if not image_file:
             return _error(OmrError("image_required", "Javoblar varaqasi rasmini yuklang."))
-        taken = {"cap": False}
+        taken = {"cap": False, "grant": None}
 
         def take_daily_scan() -> None:
+            from apps.payments.entitlement_service import EntitlementService
+
+            grant = EntitlementService.get_titul_grant(request.user)
+            if grant is not None and not getattr(request.user, "is_superuser", False):
+                if not grant.consume_scan(1):
+                    raise OmrError("daily_limit", "Oylik Titul skanerlash limiti tugadi.", 429)
+                taken["grant"] = grant
             allowed, limit = consume_feature_cap(request.user, "omr")
             if not allowed:
+                if taken["grant"] is not None:
+                    g = taken["grant"]
+                    g.scans_used_this_month = max(0, int(g.scans_used_this_month or 0) - 1)
+                    g.save(update_fields=["scans_used_this_month", "updated_at"])
+                    taken["grant"] = None
                 raise OmrError("daily_limit", "Bugungi skaner limiti tugadi. Ertaga qayta urinib ko'ring.", 429)
             taken["cap"] = True
+
+        def _refund_scan() -> None:
+            if taken["cap"]:
+                refund_feature_cap(request.user, "omr")
+                taken["cap"] = False
+            if taken["grant"] is not None:
+                g = taken["grant"]
+                g.scans_used_this_month = max(0, int(g.scans_used_this_month or 0) - 1)
+                g.save(update_fields=["scans_used_this_month", "updated_at"])
+                taken["grant"] = None
 
         try:
             result = scan_sheet(
@@ -91,15 +114,13 @@ class ScanOMRView(APIView):
             )
         except OmrError as exc:
             if exc.code == "scanner_unavailable":
-                # The reader itself failed: not the student's scan, so give it back.
-                if taken["cap"]:
-                    refund_feature_cap(request.user, "omr")
+                # The reader itself failed: not the user's scan, so give it back.
+                _refund_scan()
                 record_ai_failure("omr", exc)
             return _error(exc)
         except Exception as exc:
             logger.exception("OMR scan failed")
-            if taken["cap"]:
-                refund_feature_cap(request.user, "omr")
+            _refund_scan()
             record_ai_failure("omr", exc)
             return _error(OmrError("scan_failed", "Varaqni tahlil qilib bo'lmadi. Qayta urinib ko'ring.", 500))
         record_ai_success("omr")
@@ -112,7 +133,7 @@ class ConfirmOMRView(APIView):
     Answers were reviewed by the student; grading uses the online pipeline.
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, RequiresTitulPermission]
     parser_classes = [JSONParser]
     throttle_scope = "omr-confirm"
 
@@ -183,7 +204,7 @@ class TitulBatchScanView(APIView):
         - ``variant_2_key``: optional JSON dict for Variant 2 cross-variant validation
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, RequiresTitulPermission]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def post(self, request: Request) -> Response:
@@ -324,7 +345,7 @@ class TitulBatchItemUpdateView(APIView):
     PATCH /api/v1/tests/scan-omr/batch/<batch_id>/item/<item_index>/
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, RequiresTitulPermission]
     parser_classes = [JSONParser]
 
     def patch(self, request: Request, batch_id: str, item_index: int) -> Response:
@@ -366,7 +387,7 @@ class TitulBatchReportView(APIView):
     GET /api/v1/tests/scan-omr/batch/<batch_id>/report/<fmt>/  (fmt = pdf | xlsx)
     """
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, RequiresTitulPermission]
 
     def get(self, request: Request, batch_id: str, fmt: str) -> Response:
         from django.http import HttpResponse

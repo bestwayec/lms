@@ -13,6 +13,7 @@ from . import (
     views_reports,
     views_tuition,
     views_essays,
+    views_essay_rubrics,
     views_games,
     views_panel,
     views_parents,
@@ -31,6 +32,9 @@ from . import (
     views_teacher_english,
     views_resources,
     views_admin_stage2,
+    views_ai_analysis,
+    views_teacher_grants,
+    views_titul,
 )
 from apps.organizations import views as views_enterprise
 from apps.tests import (
@@ -290,6 +294,46 @@ urlpatterns = [
         name="webapi-results-practice-mistakes",
     ),
     path(
+        "results/<int:result_id>/ai-analysis/",
+        views_ai_analysis.result_ai_analysis_view,
+        name="webapi-results-ai-analysis",
+    ),
+    path(
+        "auth/capabilities/",
+        views_teacher_grants.auth_capabilities_view,
+        name="webapi-auth-capabilities",
+    ),
+    path(
+        "panel/teachers/<int:teacher_id>/grants/",
+        views_teacher_grants.panel_teacher_grants_view,
+        name="webapi-panel-teacher-grants",
+    ),
+    path(
+        "bmb/profiles/",
+        views_titul.bmb_profiles_view,
+        name="webapi-bmb-profiles",
+    ),
+    path(
+        "tests/<int:test_id>/titul-pdf/",
+        views_titul.titul_pdf_view,
+        name="webapi-test-titul-pdf",
+    ),
+    path(
+        "tests/<int:test_id>/titul-bulk-entry/",
+        views_titul.titul_bulk_entry_view,
+        name="webapi-test-titul-bulk-entry",
+    ),
+    path(
+        "tests/<int:test_id>/export-excel/",
+        views_titul.titul_export_excel_view,
+        name="webapi-test-export-excel",
+    ),
+    path(
+        "tests/<int:test_id>/titul-recalculate/",
+        views_titul.titul_recalculate_view,
+        name="webapi-test-titul-recalculate",
+    ),
+    path(
         "rash/teacher/workspace/",
         views_rash_admin.rash_teacher_workspace_view,
         name="rash-teacher-workspace",
@@ -475,6 +519,18 @@ urlpatterns = [
     # Superadmin Resource Center (platform-wide management, dependency-aware deletion)
     path("panel/resources/", views_resources.resource_catalogue_view, name="panel-resources"),
     path("panel/media-cleanup/", views_resources.media_cleanup_report_view, name="panel-media-cleanup"),
+    # -- AI Config & Test Connection ---------------------------------------
+    path("panel/ai-config/", views_panel.panel_ai_config_view, name="panel-ai-config"),
+    path(
+        "panel/ai-config/test-connection/",
+        views_panel.panel_ai_test_connection_view,
+        name="panel-ai-test-connection",
+    ),
+    path(
+        "panel/ai-call-logs/",
+        views_panel.panel_ai_call_logs_view,
+        name="panel-ai-call-logs",
+    ),
     path("panel/resources/search/", views_resources.resource_search_view, name="panel-resource-search"),
     path("panel/resources/<str:resource>/", views_resources.resource_list_view, name="panel-resource-list"),
     path("panel/resources/<str:resource>/bulk-review/", views_resources.resource_bulk_review_view, name="panel-resource-bulk-review"),
@@ -1151,6 +1207,37 @@ urlpatterns = [
         "essays/<int:submission_id>/request-review/",
         views_essays.student_request_review_view,
         name="essays-student-request-review",
+    ),
+    # -- Dynamic Essay Rubrics (Admin CRUD + Prompt Preview + AI Grading) --
+    path(
+        "panel/essay-rubrics/",
+        views_essay_rubrics.panel_essay_rubrics_view,
+        name="panel-essay-rubrics",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/",
+        views_essay_rubrics.panel_essay_rubric_detail_view,
+        name="panel-essay-rubric-detail",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/preview-prompt/",
+        views_essay_rubrics.panel_essay_rubric_preview_prompt_view,
+        name="panel-essay-rubric-preview-prompt",
+    ),
+    path(
+        "panel/essay-rubrics/<int:rubric_id>/test-grade/",
+        views_essay_rubrics.panel_essay_rubric_test_grade_view,
+        name="panel-essay-rubric-test-grade",
+    ),
+    path(
+        "essays/rubrics/",
+        views_essay_rubrics.essay_rubrics_list_view,
+        name="essays-rubrics-list",
+    ),
+    path(
+        "essays/rubrics/<int:rubric_id>/grade/",
+        views_essay_rubrics.essay_rubric_grade_view,
+        name="essays-rubric-grade",
     ),
     # -- 👨‍👩‍👧 Ota-onalar nazorati (Parent Monitoring) -------------------------
     path(

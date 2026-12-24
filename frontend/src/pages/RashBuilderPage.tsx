@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { formatTimeHM } from '../lib/dateFormat';
 import {
   ChevronDown,
   ChevronRight,
@@ -315,7 +316,7 @@ export default function RashBuilderPage() {
     const handle = window.setTimeout(() => {
       try {
         localStorage.setItem(storageKey, JSON.stringify(manifest));
-        setAutosaveAt(new Date().toLocaleTimeString());
+        setAutosaveAt(formatTimeHM(new Date()));
       } catch {
         // storage full
       }

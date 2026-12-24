@@ -4,6 +4,7 @@ import { Alert, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { api, BillingApi, type PaymentReceiptItem } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
+import PanelSubscriptions from './PanelSubscriptions';
 
 type Plan = {
   id: number; name: string; plan_type: string; description: string; price_monthly: string; price_yearly: string;
@@ -16,7 +17,7 @@ type Payment = {
 };
 type PaymentPage = { results: Payment[]; methods: string[]; completed_totals: Record<string, string>; page: number; total_pages: number; total: number };
 
-type Tab = 'plans' | 'payments' | 'receipts' | 'vouchers';
+type Tab = 'subscriptions' | 'plans' | 'payments' | 'receipts' | 'vouchers';
 
 type VoucherItem = {
   id: number; code_suffix: string; plan_code: string; duration_days: number | null;
@@ -25,10 +26,10 @@ type VoucherItem = {
   created_at: string;
 };
 
-/** Platform billing: plan catalogue, verified payment history, UZS receipts, and promo vouchers. */
+/** Platform billing: subscriptions/sponsorships, plan catalogue, verified payment history, UZS receipts, and promo vouchers. */
 export default function PanelBilling() {
   const { t } = useLang();
-  const [tab, setTab] = useState<Tab>('plans');
+  const [tab, setTab] = useState<Tab>('subscriptions');
   return (
     <div className="pu-page">
       <header className="gx-page-header">
@@ -39,13 +40,13 @@ export default function PanelBilling() {
         </div>
       </header>
       <div className="g-tabs" role="tablist" aria-label={t('bl_title')}>
-        {(['plans', 'payments', 'receipts', 'vouchers'] as const).map((key) => (
+        {(['subscriptions', 'plans', 'payments', 'receipts', 'vouchers'] as const).map((key) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key}
             className={`g-tab${tab === key ? ' is-active' : ''}`} onClick={() => setTab(key)}
-          >{t(`bl_tab_${key}`)}</button>
+          >{key === 'subscriptions' ? 'Obunalar va homiylik' : t(`bl_tab_${key}`)}</button>
         ))}
       </div>
-      {tab === 'plans' ? <Plans /> : tab === 'payments' ? <Payments /> : tab === 'receipts' ? <Receipts /> : <Vouchers />}
+      {tab === 'subscriptions' ? <PanelSubscriptions embedded /> : tab === 'plans' ? <Plans /> : tab === 'payments' ? <Payments /> : tab === 'receipts' ? <Receipts /> : <Vouchers />}
     </div>
   );
 }

@@ -13,7 +13,6 @@ import {
   MessageSquare,
   PenLine,
   ReceiptText,
-  RefreshCcw,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -86,8 +85,7 @@ export const PANEL_NAV_GROUPS: PanelNavGroup[] = [
     titleFallback: 'Moliya',
     items: [
       { to: '/panel/tuition', labelKey: 'panel_nav_tuition', labelFallback: "To'lovlar (UZS)", icon: ReceiptText, isActive: (p) => p.startsWith('/panel/tuition') },
-      { to: '/panel/subscriptions', labelKey: 'panel_nav_subscriptions', labelFallback: 'Obunalar', icon: CreditCard, isActive: (p) => p.startsWith('/panel/subscriptions') },
-      { to: '/panel/billing', labelKey: 'panel_nav_billing', labelFallback: "Oylik to'lov", icon: RefreshCcw, isActive: (p) => p.startsWith('/panel/billing') },
+      { to: '/panel/billing', labelKey: 'panel_nav_billing', labelFallback: "Obunalar va to'lovlar", icon: CreditCard, isActive: (p) => p.startsWith('/panel/billing') || p.startsWith('/panel/subscriptions') },
     ],
   },
   {
