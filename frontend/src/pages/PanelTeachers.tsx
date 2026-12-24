@@ -8,6 +8,7 @@ import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, TeacherManagementApi, type TeacherManagementItem } from '../lib/api';
 import { STUDIO_SUBJECTS } from '../lib/studio';
+import PanelTeacherTitulToggle from '../components/panel/PanelTeacherTitulToggle';
 
 type Teacher = TeacherManagementItem;
 type Branch = NonNullable<Teacher['branch']>;
@@ -113,6 +114,7 @@ export default function PanelTeachers() {
               <div><dt>{t('panel_total_students', 'Students')}</dt><dd>{teacher.students_count}</dd></div>
             </dl>
             <span className={`badge ${teacher.is_active ? 'green' : 'rose'}`}>{statusLabel(teacher)}</span>
+            {platformAdmin && <PanelTeacherTitulToggle teacherId={teacher.id} />}
             <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={17} aria-hidden /></span>}
               items={[
                 { id: 'details', label: t('next93_teacher_details'), onClick: () => setDialog({ kind: 'details', teacher }) },

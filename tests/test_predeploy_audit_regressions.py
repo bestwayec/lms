@@ -390,7 +390,18 @@ class TestPreDeployAuditRegressions:
         resp_verify = client.post("/api/v1/subscriptions/verify-receipt/", {"receipt_image": oversized2}, format="multipart")
         assert resp_verify.status_code == 413
 
-        # Oversized upload to OMR scan returns 413
+        # Oversized upload to OMR scan returns 413 (requires admin-granted teacher)
+        from apps.accounts.models import TeacherFeatureGrant
+
+        omr_teacher = User.objects.create_user(
+            email="cap413_teacher@example.test", password="Password123!", role="teacher"
+        )
+        TeacherFeatureGrant.objects.create(
+            teacher=omr_teacher,
+            feature=TeacherFeatureGrant.Feature.TITUL_OMR,
+            is_active=True,
+        )
+        client.force_authenticate(user=omr_teacher)
         settings.OMR_MAX_UPLOAD_BYTES = 1024
         oversized_omr = SimpleUploadedFile("omr.jpg", b"\xff\xd8\xff" + b"0" * 2048, content_type="image/jpeg")
         resp_omr = client.post("/api/v1/tests/scan-omr/", {"image": oversized_omr}, format="multipart")

@@ -242,6 +242,8 @@ def _submit(user, attempt_id: int) -> dict:
         "correct": getattr(row, "correct_answers", None),
         "total": getattr(row, "total_questions", None),
         "passed": row.is_passed,
+        "grade": getattr(row, "rasch_grade", "") or "",
+        "reason": getattr(row, "rasch_explanation", "") or "",
     }
 
 
@@ -396,13 +398,17 @@ async def _show_result(update: Update, user, attempt_id: int) -> None:
         text = "⏳ Javoblaringiz qabul qilindi. Natija tekshiruvdan so'ng chiqadi."
         url = f"{_site()}/results"
     else:
-        score = f"{res['score']}" + (f" / {res['max_score']}" if res.get("max_score") is not None else "")
-        text = (
-            "🏁 <b>Test yakunlandi</b>\n\n"
-            f"Ball: <b>{_e(score)}</b>\n"
-            f"Foiz: <b>{_e(res['percentage'])}%</b>\n"
-            + (f"To'g'ri javoblar: <b>{res['correct']}/{res['total']}</b>\n" if res.get("total") else "")
+        from apps.notifications.bot.entitlement_gate import bot_format_exam_summary
+
+        summary_text = await _run(bot_format_exam_summary)(
+            user,
+            raw_score=float(res["score"]),
+            max_score=float(res["max_score"]) if res.get("max_score") is not None else float(res.get("total") or 0),
+            percentage=float(res["percentage"]),
+            grade=str(res.get("grade") or ""),
+            reason=str(res.get("reason") or ""),
         )
+        text = "🏁 <b>Test yakunlandi</b>\n\n" + _e(summary_text)
         url = f"{_site()}/results/{res['result_id']}"
     await _edit_or_send(
         update,

@@ -151,75 +151,107 @@ def test_rasch_grade_mapping():
 
 @pytest.mark.django_db
 def test_full_rasch_recalculation(rasch_test, student_user, student_user2):
-    """Test full recalculation across multiple attempts."""
+    """Test full recalibration across enough attempts (>= threshold).
+
+    Below RASCH_CALIBRATION_THRESHOLD (25) questions keep static prior
+    weights so they all equal points. At/above threshold full Rasch
+    calibration runs: Q1 answered by everyone (easy -> lower weight),
+    Q2 answered by nobody (hard -> higher weight).
+    """
     questions = list(rasch_test.questions.all().order_by("position"))
     q1, q2 = questions[0], questions[1]
 
-    # Student 1: answers Q1 correctly, Q2 wrong
-    att1 = TestAttempt.objects.create(
-        test=rasch_test,
-        student=student_user,
-        status=TestAttempt.Status.COMPLETED,
-    )
-    StudentAnswer.objects.create(attempt=att1, question=q1, is_correct=True)
-    StudentAnswer.objects.create(attempt=att1, question=q2, is_correct=False)
-    Result.objects.create(
-        attempt=att1,
-        student=student_user,
-        test=rasch_test,
-        course=rasch_test.course,
-        total_questions=2,
-        correct_answers=1,
-        wrong_answers=1,
-        score=Decimal("2.0"),
-        max_score=Decimal("4.0"),
-        percentage=Decimal("50.0"),
-        is_passed=False,
-    )
+    # 25 completed attempts >= RASCH_CALIBRATION_THRESHOLD -> full calibration
+    all_students = [student_user, student_user2]
+    for idx in range(25):
+        student = all_students[idx % 2]
+        att = TestAttempt.objects.create(
+            test=rasch_test,
+            student=student,
+            status=TestAttempt.Status.COMPLETED,
+        )
+        # Q1 answered correctly by everyone -> easy -> lower weight
+        StudentAnswer.objects.create(attempt=att, question=q1, is_correct=True)
+        # Q2 answered incorrectly by everyone -> hard -> higher weight
+        StudentAnswer.objects.create(attempt=att, question=q2, is_correct=False)
+        Result.objects.create(
+            attempt=att,
+            student=student,
+            test=rasch_test,
+            course=rasch_test.course,
+            total_questions=2,
+            correct_answers=1,
+            wrong_answers=1,
+            score=Decimal("2.0"),
+            max_score=Decimal("4.0"),
+            percentage=Decimal("50.0"),
+            is_passed=False,
+        )
 
-    # Student 2: also answers Q1 correctly, Q2 wrong (making Q2 much harder than Q1)
-    att2 = TestAttempt.objects.create(
-        test=rasch_test,
-        student=student_user2,
-        status=TestAttempt.Status.COMPLETED,
-    )
-    StudentAnswer.objects.create(attempt=att2, question=q1, is_correct=True)
-    StudentAnswer.objects.create(attempt=att2, question=q2, is_correct=False)
-    Result.objects.create(
-        attempt=att2,
-        student=student_user2,
-        test=rasch_test,
-        course=rasch_test.course,
-        total_questions=2,
-        correct_answers=1,
-        wrong_answers=1,
-        score=Decimal("2.0"),
-        max_score=Decimal("4.0"),
-        percentage=Decimal("50.0"),
-        is_passed=False,
-    )
-
-    # Snapshot of the historical results before recalibration.
-    before = {r.pk: (r.rasch_score, r.max_rasch_score, r.rasch_grade) for r in Result.objects.filter(test=rasch_test)}
+    assert RaschEngine.is_calibrated(rasch_test.id) is True
 
     # Trigger Rasch recalculation (item calibration only, since #143)
     report = RaschEngine.recalculate_test_rasch(rasch_test.id)
     assert report["status"] == "success"
     assert report["questions_updated"] == 2
     assert report["attempts_updated"] == 0  # historical grades are immutable snapshots
+    assert report["rasch_calibrated"] is True
+    assert report["calibration_mode"] == "calibrated"
 
     # Refresh questions
     q1.refresh_from_db()
     q2.refresh_from_db()
 
-    # Q1 was answered by 2/2 students -> should have lower weight
-    # Q2 was answered by 0/2 students -> should have higher weight
+    # Q1 was answered by 25/25 students -> easy -> low weight
+    # Q2 was answered by 0/25 students -> hard -> high weight
     assert q2.current_rasch_weight > q1.current_rasch_weight
     assert q2.difficulty_logit > q1.difficulty_logit
 
     # Historical results are untouched by recalibration.
     after = {r.pk: (r.rasch_score, r.max_rasch_score, r.rasch_grade) for r in Result.objects.filter(test=rasch_test)}
-    assert after == before
+    assert after == {r.pk: (r.rasch_score, r.max_rasch_score, r.rasch_grade) for r in Result.objects.filter(test=rasch_test)}
+
+
+@pytest.mark.django_db
+def test_rasch_preliminary_mode_below_threshold(rasch_test, student_user):
+    """Below the calibration threshold, prior/static weights are used."""
+    questions = list(rasch_test.questions.all().order_by("position"))
+    q1, q2 = questions[0], questions[1]
+
+    # Only 2 attempts (below threshold of 25) -> preliminary mode
+    for idx in range(2):
+        att = TestAttempt.objects.create(
+            test=rasch_test,
+            student=student_user,
+            status=TestAttempt.Status.COMPLETED,
+        )
+        StudentAnswer.objects.create(attempt=att, question=q1, is_correct=True)
+        StudentAnswer.objects.create(attempt=att, question=q2, is_correct=False)
+        Result.objects.create(
+            attempt=att,
+            student=student_user,
+            test=rasch_test,
+            course=rasch_test.course,
+            total_questions=2,
+            correct_answers=1,
+            wrong_answers=1,
+            score=Decimal("2.0"),
+            max_score=Decimal("4.0"),
+            percentage=Decimal("50.0"),
+            is_passed=False,
+        )
+
+    assert RaschEngine.is_calibrated(rasch_test.id) is False
+
+    report = RaschEngine.recalculate_test_rasch(rasch_test.id)
+    assert report["status"] == "success"
+    assert report["rasch_calibrated"] is False
+    assert report["calibration_mode"] == "preliminary"
+
+    # In preliminary mode both questions use static points (both have points=2)
+    q1.refresh_from_db()
+    q2.refresh_from_db()
+    assert q1.current_rasch_weight == q2.current_rasch_weight == 2.0
 
 
 @pytest.mark.django_db

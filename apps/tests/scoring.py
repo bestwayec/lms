@@ -176,10 +176,21 @@ def blank_is_correct(
             case_sensitive=case_sensitive,
             numeric_tolerance=numeric_tolerance,
         )
-    return any(
+    if any(
         answers_match(str(response_text or ""), str(a), case_sensitive=case_sensitive)
         for a in accepted
-    )
+    ):
+        return True
+    if not case_sensitive:
+        from apps.tests.bmb_normalizers import answers_match as bmb_answers_match
+
+        return bmb_answers_match(
+            str(response_text or ""),
+            [str(a) for a in accepted],
+            subject=subj or "ona_tili",
+            numeric_tolerance=1e-4 if numeric_tolerance is None else float(numeric_tolerance),
+        )
+    return False
 
 
 @dataclass(frozen=True)
@@ -393,7 +404,7 @@ def aggregate(
 def parse_matching_matrix(value: str) -> dict[str, str]:
     """Normalize the legacy numbered-pair response used by matrix items."""
     pairs = {}
-    entries = [entry.strip() for entry in value.replace("|", ",").split(",") if entry.strip()]
+    entries = [entry.strip() for entry in value.replace("|", ",").replace(";", ",").split(",") if entry.strip()]
     for index, entry in enumerate(entries, 1):
         if "-" in entry:
             key, option = entry.split("-", 1)

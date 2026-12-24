@@ -52,6 +52,7 @@ class Test(models.Model):
 
     class Status(models.TextChoices):
         DRAFT = "draft", _("Qoralama")
+        REVIEW = "review", _("Ko'rib chiqilmoqda")
         PUBLISHED = "published", _("E'lon qilingan")
         ARCHIVED = "archived", _("Arxivlangan")
 

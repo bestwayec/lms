@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { PaymentsApi, type PaymentReceiptItem } from '../lib/api';
+import { formatDateTimeDMY } from '../lib/dateFormat';
 import UZSPaymentTabs from '../components/UZSPaymentTabs';
 
 type PlanId = 'starter' | 'pro' | 'premium';
@@ -11,7 +12,7 @@ export default function Subscribe() {
   const { planId } = useParams();
   const [searchParams] = useSearchParams();
   const planQuery = searchParams.get('plan');
-  const { t, lang } = useLang();
+  const { t } = useLang();
 
   const isPlan = (v: string | null): v is PlanId =>
     v === 'starter' || v === 'pro' || v === 'premium';
@@ -149,13 +150,7 @@ export default function Subscribe() {
                         {r.plan} {t('sub_tariff_label')} — {Number(r.amount).toLocaleString()} {t('sub_per_month').split('/')[0].trim()}
                       </strong>
                       <span className="muted small" style={{ display: 'block' }}>
-                        {new Date(r.created_at).toLocaleDateString(lang === 'ru' ? 'ru-RU' : lang === 'en' ? 'en-US' : 'uz-UZ', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatDateTimeDMY(r.created_at)}
                         · {t('sub_source_label')} {r.source.toUpperCase()}
                       </span>
                       {r.admin_note && (

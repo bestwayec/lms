@@ -4,6 +4,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { TeacherEssays, canReviewEssays, isPlatformAdmin } from '../lib/api';
+import { formatTimeHM } from '../lib/dateFormat';
 import { PencilIcon } from '../components/icons';
 import InlineEssayHighlighter from '../components/InlineEssayHighlighter';
 import type { EssayInlineAnnotation, TeacherEssayDetail } from '../lib/api';
@@ -137,7 +138,7 @@ export default function EssayTeacherReview() {
             comments,
           }),
         );
-        setDraftSavedAt(new Date().toLocaleTimeString());
+        setDraftSavedAt(formatTimeHM(new Date()));
       } catch {
         // storage unavailable
       }

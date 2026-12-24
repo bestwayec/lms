@@ -28,6 +28,15 @@ from django.utils.translation import gettext_lazy as _
 VALID_CRITERION_IDS = set(range(1, 13))  # {1, 2, ..., 12}
 
 
+def default_rubric_scale_descriptors() -> list[dict]:
+    """Default band descriptors for a dynamic rubric criterion (0–3, 4–7, 8–10)."""
+    return [
+        {"min": 0, "max": 3, "label": "Past", "description": "Kamqarli bajarilgan."},
+        {"min": 4, "max": 7, "label": "O'rta", "description": "Qoniqarli, lekin kamtarilarga ega."},
+        {"min": 8, "max": 10, "label": "Yuqori", "description": "A'lo, to'liq va sodoq bajarilgan."},
+    ]
+
+
 def is_password_hashed(value: str) -> bool:
     """True when `value` already looks like a Django password hash.
 
@@ -158,6 +167,15 @@ class EssayTopic(models.Model):
         ),
     )
     is_active = models.BooleanField(_("faolmi"), default=True)
+    dynamic_rubric = models.ForeignKey(
+        "EssayRubric",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="topics",
+        verbose_name=_("dinamik baholash rubrikasi"),
+        help_text=_("Ixtiyoriy: dinamik mezonlar va few-shot namunalar bilan AI baholash qoidasi."),
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -272,7 +290,9 @@ class EssaySubmission(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", _("Qoralama")
         PENDING = "pending", _("Baholanmoqda")
+        AI_PENDING = "ai_pending", _("AI baholash kutilyapti")
         GRADED = "graded", _("Baholandi")
+        AI_GRADED = "ai_graded", _("AI baholagan")
         ERROR = "error", _("Xatolik")
         # Legacy statuses (kept for backward compatibility)
         AI_EVALUATED = "ai_evaluated", _("AI baholadi")
@@ -284,7 +304,7 @@ class EssaySubmission(models.Model):
     # conditional update honouring this map — never assign .status blindly.
     STATUS_TRANSITIONS: dict[str, frozenset[str]] = {
         Status.DRAFT: frozenset(
-            {Status.PENDING, Status.PENDING_TEACHER, Status.GRADED, Status.ERROR}
+            {Status.PENDING, Status.AI_PENDING, Status.PENDING_TEACHER, Status.GRADED, Status.ERROR}
         ),
         Status.PENDING: frozenset(
             {
@@ -292,6 +312,12 @@ class EssaySubmission(models.Model):
                 Status.ERROR,
                 Status.PENDING_TEACHER,
             }
+        ),
+        Status.AI_PENDING: frozenset(
+            {Status.AI_GRADED, Status.ERROR, Status.PENDING_TEACHER}
+        ),
+        Status.AI_GRADED: frozenset(
+            {Status.PENDING_TEACHER, Status.GRADED, Status.TEACHER_REVIEWED}
         ),
         Status.ERROR: frozenset({Status.DRAFT}),
         Status.PENDING_TEACHER: frozenset(
@@ -707,6 +733,7 @@ class EssaySubmission(models.Model):
             return None
         if self.status in (
             self.Status.GRADED,
+            self.Status.AI_GRADED,
             self.Status.AI_EVALUATED,
             self.Status.TEACHER_REVIEWED,
         ):
@@ -1430,3 +1457,461 @@ class EssayCriterionScore(models.Model):
             raise ValidationError(
                 f"Ball {self.score} yaroqsiz (maksimal: {max_s}). Ruxsat etilgan ballar: {self.VALID_SCORES}"
             )
+
+
+# ---------------------------------------------------------------------------
+# AIConfig  (admin-editable AI router configuration, overrides .env)
+# ---------------------------------------------------------------------------
+
+
+class AIConfig(models.Model):
+    """
+    Admin-editable AI configuration stored in the database, overriding .env.
+
+    This is the single source of truth for OpenRouter model selection:
+    AI_TEXT_PRIMARY, AI_ESSAY_PRIMARY, AI_VISION_OCR, AI_FALLBACK_MODELS,
+    AI_TIMEOUT_SECONDS, AI_DAILY_LIMIT.
+
+    Only one row is expected (singleton pattern enforced by application logic).
+    Admins can swap model slugs without redeploying, then click "Test connection"
+    to verify the new model works before it is used by the AI router.
+    """
+
+    class Provider(models.TextChoices):
+        OPENROUTER = "openrouter", _("OpenRouter")
+        GROQ = "groq", _("Groq")
+
+    # -- Singleton -----------------------------------------------------------
+    is_active = models.BooleanField(
+        _("faol"), default=True, help_text=_("Faqat bitta faol konfiguratsiya bo'ladi.")
+    )
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_config_updates",
+        verbose_name=_("yangilangan foydalanuvchi"),
+    )
+
+    # -- Primary models (env fallback when DB value is empty) ----------------
+    ai_text_primary = models.CharField(
+        _("AI matn modeli (primary)"),
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=_(
+            "OpenRouter model slug (masalan: nemotron-3-ultra). "
+            ".env: AI_TEXT_PRIMARY. Bo'sh bo'lsa .env'dan o'qiladi."
+        ),
+    )
+    ai_essay_primary = models.CharField(
+        _("AI esse modeli (primary)"),
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=_(
+            "Essе baholash uchun OpenRouter model slug. "
+            ".env: AI_ESSAY_PRIMARY (yoki ESSAY_DYNAMIC_AI_MODEL)."
+        ),
+    )
+    ai_vision_ocr = models.CharField(
+        _("AI vision/OCR modeli"),
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=_(
+            "OCR va tasvir tahlili uchun OpenRouter model slug. "
+            ".env: AI_VISION_OCR."
+        ),
+    )
+
+    # -- Fallback chain (ordered, DB overrides env) --------------------------
+    ai_fallback_models = models.JSONField(
+        _("AI fallback model zanjiri"),
+        default=list,
+        blank=True,
+        help_text=_(
+            "OpenRouter model sluglar ro'yxati (tartiblangan). "
+            ".env: AI_FALLBACK_MODELS. Bo'sh bo'lfaql beacon faqat primary ishlatiladi."
+        ),
+    )
+
+    # -- Timeouts / limits ----------------------------------------------------
+    ai_timeout_seconds = models.PositiveIntegerField(
+        _("AI so'rov timeouti (soniya)"),
+        default=30,
+        help_text=_(
+            "OpenRouter so'rovi uchun READ timeout (sekundda). "
+            ".env: AI_TIMEOUT_SECONDS."
+        ),
+    )
+    ai_daily_limit = models.PositiveIntegerField(
+        _("kunlik AI so'rov chegarasi"),
+        default=0,
+        help_text=_(
+            "Kuniga mahall AI so'rovlar soni. 0 = chegara yo'q. "
+            ".env: AI_DAILY_LIMIT."
+        ),
+    )
+
+    class Meta:
+        verbose_name = _("AI konfiguratsiyasi")
+        verbose_name_plural = _("AI konfiguratsiyasi")
+
+    def __str__(self) -> str:
+        return f"AIConfig ({self.pk}) — yangilangan {self.updated_at:%d.%m.%Y %H:%M}"
+
+    @classmethod
+    def get_solo(cls) -> "AIConfig":
+        """Return the active singleton config, creating defaults if none exist."""
+        obj = cls.objects.filter(is_active=True).order_by("-updated_at").first()
+        if obj is None:
+            obj = cls.objects.create(is_active=True)
+        return obj
+
+    @property
+    def text_primary(self) -> str:
+        """DB value or env fallback."""
+        from django.conf import settings as _s
+
+        return (
+            self.ai_text_primary
+            or getattr(_s, "AI_TEXT_PRIMARY", "")
+            or getattr(_s, "AI_EVALUATION_MODEL", "")
+            or ""
+        )
+
+    @property
+    def essay_primary(self) -> str:
+        """DB value or env fallback (bridges ESSAY_DYNAMIC_AI_MODEL)."""
+        from django.conf import settings as _s
+
+        return (
+            self.ai_essay_primary
+            or getattr(_s, "AI_ESSAY_PRIMARY", "")
+            or getattr(_s, "ESSAY_DYNAMIC_AI_MODEL", "")
+            or getattr(_s, "OPENROUTER_AI_MODEL", "")
+            or ""
+        )
+
+    @property
+    def vision_ocr(self) -> str:
+        """DB value or env fallback."""
+        from django.conf import settings as _s
+
+        return (
+            self.ai_vision_ocr
+            or getattr(_s, "AI_VISION_OCR", "")
+            or getattr(_s, "OPENROUTER_VISION_MODEL", "")
+            or ""
+        )
+
+    @property
+    def fallback_models(self) -> list[str]:
+        """DB value or env fallback."""
+        from django.conf import settings as _s
+
+        if self.ai_fallback_models:
+            return [str(m).strip() for m in self.ai_fallback_models if str(m).strip()]
+        env_fallbacks = getattr(_s, "AI_FALLBACK_MODELS", []) or []
+        return [str(m).strip() for m in env_fallbacks if str(m).strip()]
+
+    @property
+    def timeout_seconds(self) -> int:
+        from django.conf import settings as _s
+
+        return self.ai_timeout_seconds or getattr(
+            _s, "AI_TIMEOUT_SECONDS", 30
+        )
+
+    @property
+    def daily_limit(self) -> int:
+        from django.conf import settings as _s
+
+        return self.ai_daily_limit or getattr(_s, "AI_DAILY_LIMIT", 0)
+
+
+# ---------------------------------------------------------------------------
+# AICallLog  (zero-PII audit log for every outbound AI call)
+# ---------------------------------------------------------------------------
+
+
+class AICallLog(models.Model):
+    """
+    Audit log of every outbound AI router call.
+
+    Zero PII: never stores student names, emails, phone numbers or Telegram IDs.
+    Fields: task_type, model_used, fallback_used, latency_ms, status,
+    error_code, prompt_tokens, completion_tokens.
+    """
+
+    class Status(models.TextChoices):
+        OK = "ok", _("Muvaffaqiyat")
+        ERROR = "error", _("Xatolik")
+        RATE_LIMITED = "rate_limited", _("Chegara tugagan")
+        FALLBACK = "fallback", _("Fallback modelga o'tildi")
+
+    class TaskType(models.TextChoices):
+        ESSAY_GRADING = "essay_grading", _("Esse baholash")
+        ESSAY_RESULT_ANALYSIS = "essay_result_analysis", _("Esse natija tahlili")
+        EXAM_RESULT_ANALYSIS = "exam_result_analysis", _("Imtihon natija tahlili")
+        TEXT_GENERATION = "text_generation", _("Matn yaratish")
+        VISION_OCR = "vision_ocr", _("Vision / OCR")
+
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True, db_index=True)
+    task_type = models.CharField(
+        _("vazifa turi"),
+        max_length=32,
+        choices=TaskType.choices,
+        db_index=True,
+    )
+    model_used = models.CharField(
+        _("ishlatilgan model"),
+        max_length=255,
+        db_index=True,
+        help_text=_("Asl modelsi (fallbackdan oldin)."),
+    )
+    fallback_used = models.BooleanField(
+        _("fallback ishlatildi"),
+        default=False,
+        help_text=_("Asl model ishlamagan holda fallback modelga o'tilganmi."),
+    )
+    fallback_model = models.CharField(
+        _("fallback model"),
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=_("Agar fallback bo'lsa, qaysi model ishlatildi."),
+    )
+    latency_ms = models.PositiveIntegerField(
+        _("javob vaqti (ms)"),
+        help_text=_("So'rovdan javob gacha o'tgan vaqt (millisekundda)."),
+    )
+    status = models.CharField(
+        _("holat"),
+        max_length=16,
+        choices=Status.choices,
+        db_index=True,
+    )
+    error_code = models.CharField(
+        _("xatolik kodi"),
+        max_length=32,
+        blank=True,
+        default="",
+        help_text=_("HTTP status yoki provider xato kodi (masalan: 429, 500, 400)."),
+    )
+    prompt_tokens = models.PositiveIntegerField(
+        _("prompt tokenlar"),
+        default=0,
+        help_text=_("Kirish tokenlari soni (PII-siz)."),
+    )
+    completion_tokens = models.PositiveIntegerField(
+        _("javob tokenlar"),
+        default=0,
+        help_text=_("Chiqish tokenlari soni (PII-siz)."),
+    )
+    total_tokens = models.PositiveIntegerField(
+        _("jami tokenlar"),
+        default=0,
+        help_text=_("prompt_tokens + completion_tokens."),
+    )
+
+    class Meta:
+        verbose_name = _("AI so'rov logi")
+        verbose_name_plural = _("AI so'rov loglari")
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["task_type", "status", "created_at"]),
+            models.Index(fields=["model_used", "created_at"]),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.get_task_type_display()} — {self.model_used} "
+            f"({self.get_status_display()}, {self.latency_ms}ms)"
+        )
+
+    def save(self, *args, **kwargs):
+        if not self.total_tokens:
+            self.total_tokens = self.prompt_tokens + self.completion_tokens
+        super().save(*args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# EssayRubric  (admin-editable dynamic essay grading rubric)
+# ---------------------------------------------------------------------------
+
+
+class EssayRubric(models.Model):
+    """
+    Admin-editable dynamic essay grading rubric.
+
+    Defines criteria, max scores, scale descriptors and few-shot samples
+    used by the AI rubric grader. One rubric can be shared across many
+    EssayTopic rows via EssayTopic.dynamic_rubric.
+    """
+
+    class Subject(models.TextChoices):
+        UZBEK = "uzbek", _("Ona tili va adabiyot")
+        ENGLISH = "english", _("Ingliz tili")
+        GENERAL = "general", _("Umumiy")
+
+    class Language(models.TextChoices):
+        UZ = "uz", _("O'zbekcha")
+        EN = "en", _("English")
+        RU = "ru", _("Русский")
+
+    name = models.CharField(_("rubrika nomi"), max_length=150)
+    slug = models.SlugField(_("kalit (slug)"), max_length=80, unique=True)
+    subject = models.CharField(
+        _("fan / yo'nalish"),
+        max_length=20,
+        choices=Subject.choices,
+        default=Subject.UZBEK,
+        db_index=True,
+    )
+    description = models.TextField(_("tavsif"), blank=True, default="")
+    system_instructions = models.TextField(
+        _("qo'shimcha AI ko'rsatmalari"),
+        blank=True,
+        default="",
+        help_text=_(
+            "System prompt ichidagi rubrikaga oid qo'shimcha qoidalar "
+            "(Prompt Caching uchun o'zgarmas qism)."
+        ),
+    )
+    language = models.CharField(
+        _("izoh tili"),
+        max_length=10,
+        choices=Language.choices,
+        default=Language.UZ,
+    )
+    include_corrected_essay_default = models.BooleanField(
+        _("tahrirlangan esseni sukut bo'yicha qaytarish"),
+        default=False,
+        help_text=_(
+            "Yoqilganda — foydalanuvchi tarifi tekshirilmagan hollarda ham "
+            "corrected_essay qaytariladi."
+        ),
+    )
+    version = models.PositiveIntegerField(_("versiya"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True, db_index=True)
+    is_default = models.BooleanField(_("asosiy rubrikami"), default=False, db_index=True)
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_essay_rubrics",
+        verbose_name=_("yaratgan admin"),
+    )
+
+    class Meta:
+        verbose_name = _("Dinamik esse rubrikasi")
+        verbose_name_plural = _("Dinamik esse rubrikalari")
+        ordering = ["-is_default", "-updated_at"]
+        indexes = [
+            models.Index(
+                fields=["subject", "is_active", "is_default"],
+                name="idx_rubric_subj_act_def",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} (v{self.version})"
+
+
+class EssayRubricCriterion(models.Model):
+    """Individual criterion within a dynamic essay rubric."""
+
+    rubric = models.ForeignKey(
+        EssayRubric,
+        on_delete=models.CASCADE,
+        related_name="criteria",
+        verbose_name=_("rubrika"),
+    )
+    code = models.SlugField(
+        _("mezon kodi"),
+        max_length=40,
+        help_text=_(
+            "JSON javobidagi barqaror kalit, masalan: topic_coverage, grammar."
+        ),
+    )
+    name = models.CharField(_("mezon nomi"), max_length=150)
+    description = models.TextField(_("tavsif / ko'rsatma"), blank=True, default="")
+    max_score = models.DecimalField(
+        _("maksimal ball"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("10.00"),
+        validators=[MinValueValidator(Decimal("0.50")), MaxValueValidator(Decimal("100.00"))],
+    )
+    scale_descriptors = models.JSONField(
+        _("baholash shkalasi (0–3, 4–7, 8–10)"),
+        default=default_rubric_scale_descriptors,
+        blank=True,
+        help_text=_(
+            "JSON ro'yxat: [{\"min\": 0, \"max\": 3, \"label\": \"Past\", \"description\": \"...\"}, ...]"
+        ),
+    )
+    order = models.PositiveSmallIntegerField(_("tartib"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True)
+
+    class Meta:
+        verbose_name = _("Rubrika mezoni")
+        verbose_name_plural = _("Rubrika mezonlari")
+        ordering = ["order", "pk"]
+        unique_together = ("rubric", "code")
+        indexes = [
+            models.Index(fields=["rubric", "code"], name="uniq_rubric_criterion_code"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.rubric.slug} / {self.code}"
+
+
+class EssayRubricSample(models.Model):
+    """Few-shot calibration sample essay for a dynamic rubric."""
+
+    class ScoreLevel(models.TextChoices):
+        LOW = "low", _("Past (0–3)")
+        MID = "mid", _("O'rta (4–7)")
+        HIGH = "high", _("Yuqori (8–10)")
+
+    rubric = models.ForeignKey(
+        EssayRubric,
+        on_delete=models.CASCADE,
+        related_name="samples",
+        verbose_name=_("rubrika"),
+    )
+    title = models.CharField(_("namuna sarlavhasi"), max_length=150)
+    score_level = models.CharField(
+        _("daraja"),
+        max_length=20,
+        choices=ScoreLevel.choices,
+        default=ScoreLevel.HIGH,
+    )
+    essay_text = models.TextField(_("namuna esse matni"))
+    expected_scores = models.JSONField(
+        _("kutilgan ballar (JSON)"),
+        default=dict,
+        blank=True,
+        help_text=_('Masalan: {"topic_coverage": 9, "grammar": 8}'),
+    )
+    expected_feedback = models.TextField(
+        _("kutilgan izoh"), blank=True, default=""
+    )
+    order = models.PositiveSmallIntegerField(_("tartib"), default=1)
+    is_active = models.BooleanField(_("faolmi"), default=True)
+
+    class Meta:
+        verbose_name = _("Namuna esse (few-shot)")
+        verbose_name_plural = _("Namuna esselar (few-shot)")
+        ordering = ["order", "pk"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.get_score_level_display()})"

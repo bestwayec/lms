@@ -2020,6 +2020,8 @@ class SubmitAttemptService:
                 corr_a = correct_parts[0] if len(correct_parts) > 0 else ""
                 corr_b = correct_parts[1] if len(correct_parts) > 1 else ""
 
+                from apps.tests.bmb_normalizers import score_multipart_open_item
+
                 def _eval_subpart(given: str, expected: str) -> bool:
                     if not given or not expected:
                         return False
@@ -2034,10 +2036,20 @@ class SubmitAttemptService:
                             case_sensitive=case_sensitive,
                             numeric_tolerance=_parse_tol(cfg),
                         )
-                    return any(
+                    if any(
                         _answers_match(given, opt, case_sensitive=case_sensitive)
                         for opt in opts
-                    )
+                    ):
+                        return True
+                    if not case_sensitive:
+                        mp = score_multipart_open_item(
+                            {"p": given},
+                            {"p": opts},
+                            subject=getattr(test, "subject", None) or "ona_tili",
+                            part_points=1.0,
+                        )
+                        return bool(mp["parts"].get("p"))
+                    return False
 
                 a_ok = _eval_subpart(stud_a, corr_a)
                 b_ok = _eval_subpart(stud_b, corr_b)
@@ -2079,10 +2091,12 @@ class SubmitAttemptService:
                     is_correct = _evaluate_text_answer(student_text, [correct_text]) if correct_text else False
                     earned = qmax if is_correct else Decimal("0")
                 else:
-                    matched = sum(1 for k, v in corr_pairs.items() if stud_pairs.get(k) == v)
-                    total_p = len(corr_pairs)
-                    earned = (Decimal(str(matched)) / Decimal(str(total_p))) * qmax
-                    is_correct = (matched == total_p)
+                    from apps.tests.bmb_normalizers import score_matching_item
+
+                    match_res = score_matching_item(stud_pairs, corr_pairs, max_points=float(qmax))
+                    matched = int(match_res["correct"])
+                    earned = Decimal(str(match_res["score"]))
+                    is_correct = bool(match_res["is_full"])
                     if pcm:
                         category_scores[question.id] = matched
 

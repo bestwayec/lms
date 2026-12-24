@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import { formatDateDMY } from '../lib/dateFormat';
 import {
   CheckIcon,
   ClockIcon,
@@ -989,7 +990,7 @@ export default function TeacherGradebook() {
             <div style={{ fontSize: 11, color: '#666666' }}>{t(modeMeta.badgeKey)}</div>
           </div>
           <div style={{ textAlign: 'right', fontSize: 11, color: '#333333' }}>
-            <div><b>Sana:</b> {data?.created_at || new Date().toLocaleDateString('uz-UZ')}</div>
+            <div><b>Sana:</b> {data?.created_at || formatDateDMY(new Date())}</div>
             <div><b>Test kodi:</b> {data?.mock_code || `#TEST-${id}`}</div>
             <div><b>Tizim:</b> grandec.uz</div>
           </div>

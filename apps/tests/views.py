@@ -112,6 +112,27 @@ def _my_status_map(user, tests) -> dict[int, dict[str, Any]]:
             },
         )
     for a in (
+        TestAttempt.objects.filter(
+            student=user,
+            test_id__in=ids,
+            status__in=(TestAttempt.Status.PENDING_GRADING, TestAttempt.Status.COMPLETED, TestAttempt.Status.TIMEOUT),
+            is_preview=False,
+            trial_part__isnull=True,
+        )
+        .order_by("test_id", "-started_at", "-id")
+        .values("test_id", "id", "status", "score", "percentage")
+    ):
+        out.setdefault(
+            a["test_id"],
+            {
+                "state": "pending_grading" if a["status"] == TestAttempt.Status.PENDING_GRADING else "done",
+                "attempt_id": a["id"],
+                "percentage": float(a["percentage"] or 0),
+                "correct": None,
+                "total": None,
+            },
+        )
+    for a in (
         TestAttempt.objects.filter(student=user, test_id__in=ids, status=TestAttempt.Status.IN_PROGRESS, is_preview=False)
         .select_related("test")
         .order_by("-started_at")

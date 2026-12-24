@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Certificates, apiBlob } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import FooterCredit from '../components/FooterCredit';
 import type { ApiError } from '../lib/api';
 
@@ -167,7 +168,7 @@ export default function VerifyCertificate() {
                 <div><dt className="muted small" style={{ display: 'inline' }}>{t('score')}: </dt><dd style={{ display: 'inline', margin: 0, fontWeight: 700 }}>{String(out.percentage)}%</dd></div>
               )}
               {out.issued_at && (
-                <div><dt className="muted small" style={{ display: 'inline' }}>{t('date')}: </dt><dd style={{ display: 'inline', margin: 0 }}>{new Date(out.issued_at).toLocaleDateString()}</dd></div>
+                <div><dt className="muted small" style={{ display: 'inline' }}>{t('date')}: </dt><dd style={{ display: 'inline', margin: 0 }}>{formatDateDMY(out.issued_at)}</dd></div>
               )}
               {out.status && (
                 <div><dt className="muted small" style={{ display: 'inline' }}>{t('status')}: </dt><dd style={{ display: 'inline', margin: 0 }}>{out.status}</dd></div>

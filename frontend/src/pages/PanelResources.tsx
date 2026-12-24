@@ -11,6 +11,7 @@ import {
   type ResourceCatalogueItem,
   type ResourceRow,
 } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import {
   REVIEW_TOKEN_TTL_SECONDS,
   computeTokenRemainingSeconds,
@@ -43,7 +44,7 @@ const REAUTH_ACTIONS: Record<string, string> = {
 
 function formatField(value: ResourceRow['fields'][string], limit?: number): string {
   if (value && typeof value === 'object') return value.label;
-  if (typeof value === 'string' && ISO_DATE.test(value)) return new Date(value).toLocaleDateString();
+  if (typeof value === 'string' && ISO_DATE.test(value)) return formatDateDMY(value);
   if (typeof value === 'boolean') return value ? '✓' : '—';
   return String(value ?? '—').slice(0, limit);
 }

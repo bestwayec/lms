@@ -327,7 +327,7 @@ export default function InlineEssayHighlighter({
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
             <div style={{ background: 'rgba(0, 0, 0, 0.3)', padding: '8px 12px', borderRadius: 8 }}>
-              <span style={{ fontSize: 11, color: '#94A3B8', display: 'block' }}>Talaba yozgan:</span>
+              <span style={{ fontSize: 11, color: '#94A3B8', display: 'block' }}>O'quvchi yozgan:</span>
               <span style={{ fontSize: 14, fontWeight: 700, color: '#FCA5A5', textDecoration: 'line-through' }}>
                 {activeError.word}
               </span>

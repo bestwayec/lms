@@ -4,6 +4,7 @@ import { useLang } from '../i18n/LangContext';
 import { Panel } from '../lib/api';
 import { num, str } from '../lib/billingPanelGames';
 import { AwardIcon, LockIcon } from '../components/icons';
+import PanelEssayRubricsCard from '../components/panel/PanelEssayRubricsCard';
 
 interface TopicForm {
   title: string;
@@ -338,6 +339,7 @@ export default function PanelTopics() {
           </table>
         </div>
       )}
+      <PanelEssayRubricsCard />
     </div>
   );
 }

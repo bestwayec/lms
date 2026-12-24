@@ -286,9 +286,22 @@ def _read(rows=None):
     return reader
 
 
+def _titul_teacher(email, monthly_scan_limit=None):
+    from apps.accounts.models import TeacherFeatureGrant
+
+    u = _user(email, "teacher")
+    TeacherFeatureGrant.objects.create(
+        teacher=u,
+        feature=TeacherFeatureGrant.Feature.TITUL_OMR,
+        is_active=True,
+        monthly_scan_limit=monthly_scan_limit,
+    )
+    return u
+
+
 @pytest.mark.django_db
 def test_omr_scan_daily_cap_blocks_before_any_vision_call(omr_test):
-    student = _user("omr_cap@example.test")
+    student = _titul_teacher("omr_cap@example.test", monthly_scan_limit=3)
     with patch("apps.tests.omr_service.read_marks", side_effect=_read()) as vision:
         codes = [_api(student).post(SCAN_URL, {"image": _sheet(), "test_id": omr_test.id}, format="multipart").status_code for _ in range(4)]
     assert codes[:3] == [200, 200, 200] and codes[3] == 429  # FREE: 3 scans a day
@@ -297,7 +310,7 @@ def test_omr_scan_daily_cap_blocks_before_any_vision_call(omr_test):
 
 @pytest.mark.django_db
 def test_omr_images_rejected_for_free_do_not_use_a_scan(omr_test):
-    student = _user("omr_free_reject@example.test")
+    student = _titul_teacher("omr_free_reject@example.test")
     junk = SimpleUploadedFile("x.png", b"not an image", content_type="image/png")
     for _ in range(5):
         assert _api(student).post(SCAN_URL, {"image": junk, "test_id": omr_test.id}, format="multipart").status_code == 400
@@ -310,7 +323,7 @@ def test_omr_images_rejected_for_free_do_not_use_a_scan(omr_test):
 def test_omr_reader_outage_returns_the_scan_and_is_not_a_default_answer(omr_test):
     from apps.tests.omr_service import OmrError
 
-    student = _user("omr_out@example.test")
+    student = _titul_teacher("omr_out@example.test")
     boom = OmrError("scanner_unavailable", "down", 422)
     with patch("apps.tests.omr_service.read_marks", side_effect=boom):
         for _ in range(5):
@@ -342,7 +355,7 @@ def test_omr_does_not_list_or_read_tests_the_student_cannot_open(omr_test):
         for idx, letter in enumerate("AB", start=1):
             Choice.objects.create(question=q, text=f"Option {letter}", is_correct=(letter == "A"), position=idx)
 
-    outsider, member = _user("omr_out2@example.test"), _user("omr_member@example.test")
+    outsider, member = _titul_teacher("omr_out2@example.test"), _titul_teacher("omr_member@example.test")
     group.students.add(member)
     listed = lambda u: {t["title"] for t in _api(u).get(SCAN_URL).json()["tests"]}  # noqa: E731
     assert listed(outsider) == {"Open"}
@@ -357,7 +370,7 @@ def test_omr_scan_grades_nothing_and_a_mostly_unreadable_sheet_is_refused(omr_te
     from apps.results.models import Result
     from apps.tests.models import TestAttempt
 
-    student = _user("omr_proof@example.test")
+    student = _titul_teacher("omr_proof@example.test")
     with patch("apps.tests.omr_service.read_marks", side_effect=_read()):
         ok = _api(student).post(SCAN_URL, {"image": _sheet(), "test_id": omr_test.id}, format="multipart")
     body = ok.json()

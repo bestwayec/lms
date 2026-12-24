@@ -10,15 +10,15 @@ import {
 } from '../src/components/panel/panelNav.ts';
 
 describe('AdminCommandShell panel navigation architecture', () => {
-  it('exposes 16 unique admin sections grouped in 4 areas', () => {
+  it('exposes 15 unique admin sections grouped in 4 areas', () => {
     assert.equal(PANEL_NAV_GROUPS.length, 4);
-    assert.equal(ALL_PANEL_NAV_ITEMS.length, 16);
+    assert.equal(ALL_PANEL_NAV_ITEMS.length, 15);
 
     const routes = ALL_PANEL_NAV_ITEMS.map((item) => item.to);
-    assert.equal(new Set(routes).size, 16, 'panel nav routes must be unique');
+    assert.equal(new Set(routes).size, 15, 'panel nav routes must be unique');
 
     const labelKeys = ALL_PANEL_NAV_ITEMS.map((item) => item.labelKey);
-    assert.equal(new Set(labelKeys).size, 16, 'panel nav label keys must be unique');
+    assert.equal(new Set(labelKeys).size, 15, 'panel nav label keys must be unique');
 
     for (const group of PANEL_NAV_GROUPS) {
       assert.ok(group.items.length > 0, `${group.id} group must not be empty`);

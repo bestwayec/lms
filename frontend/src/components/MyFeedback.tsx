@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLang } from '../i18n/LangContext';
 import { FeedbackApi, type MyFeedbackItem } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 
 /** "Mening fikrlarim": what the signed-in user sent, its status and any admin reply. */
 export default function MyFeedback() {
@@ -26,7 +27,7 @@ export default function MyFeedback() {
             <div className="myfb-head">
               <span className="fbi-stars" aria-label={`${f.rating} / 5`}>{'★'.repeat(f.rating)}{'☆'.repeat(5 - f.rating)}</span>
               <span className="badge">{t(`fbi_status_${f.status}`)}</span>
-              <span className="muted small">{new Date(f.created_at).toLocaleDateString()}</span>
+              <span className="muted small">{formatDateDMY(f.created_at)}</span>
             </div>
             <p>{f.message}</p>
             {f.admin_reply && (

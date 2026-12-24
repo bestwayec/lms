@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Billing, type BillingEntitlement, type UsageBucket } from '../lib/api';
+import { formatTimeHM } from '../lib/dateFormat';
 
 /**
  * Small usage/plan widget for the student dashboard and subscription pages.
@@ -31,7 +32,7 @@ function clockTime(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return formatTimeHM(d);
 }
 
 function planLabel(e: BillingEntitlement, t: (k: string) => string): string {

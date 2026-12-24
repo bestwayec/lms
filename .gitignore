@@ -98,3 +98,8 @@ frontend/public/__qa/
 # Browser regression artifacts
 frontend/test-results/
 frontend/playwright-report/
+frontend/e2e-real/
+frontend/test-results-real/
+
+# Local private voice/media files (never commit)
+private_speaking/

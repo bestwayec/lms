@@ -7,6 +7,7 @@ import { Alert, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import { useLang } from '../i18n/LangContext';
 import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import { useAuth } from '../auth/authState';
 import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
@@ -1041,7 +1042,7 @@ export default function Groups() {
                                           </span>
                                         </td>
                                         <td>{st.essays_count} ta ({st.avg_essay_score} b.)</td>
-                                        <td className="muted small">{st.last_active ? new Date(st.last_active).toLocaleDateString() : '—'}</td>
+                                        <td className="muted small">{st.last_active ? formatDateDMY(st.last_active) : '—'}</td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -1121,7 +1122,7 @@ export default function Groups() {
                                     {r.grading_status === 'graded'
                                       ? `${r.score} / ${r.max_score} (${r.percentage}%)`
                                       : 'Baholash kutilmoqda'}{' '}
-                                    <span style={{ opacity: 0.6 }}>• {new Date(r.calculated_at).toLocaleDateString()}</span>
+                                    <span style={{ opacity: 0.6 }}>• {formatDateDMY(r.calculated_at)}</span>
                                   </li>
                                 ))}
                               </ul>
@@ -1648,7 +1649,7 @@ export default function Groups() {
           <div className="pu-form">
             {subModal.student.has_pro && subModal.student.subscription_expires_at && (
               <p className="muted small">
-                Joriy tarif: <strong>{(subModal.student.subscription_plan || 'PRO').toUpperCase()}</strong> ({new Date(subModal.student.subscription_expires_at).toLocaleDateString()} gacha)
+                Joriy tarif: <strong>{(subModal.student.subscription_plan || 'PRO').toUpperCase()}</strong> ({formatDateDMY(subModal.student.subscription_expires_at)} gacha)
               </p>
             )}
             <label>
@@ -1878,8 +1879,8 @@ function ClassroomContent({ groupId, tab }: { groupId: number; tab: ContentTab }
             <div className="group-workspace__item-main">
               <strong>{item.lesson__title || item.title}</strong>
               <span className="muted small">{t(`pt_status_${item.status}`, item.status)}
-                {item.start_date && ` · ${t('lesson_opens')} ${new Date(item.start_date).toLocaleDateString()}`}
-                {item.due_date && ` · ${new Date(item.due_date).toLocaleDateString()}`}
+                {item.start_date && ` · ${t('lesson_opens')} ${formatDateDMY(item.start_date)}`}
+                {item.due_date && ` · ${formatDateDMY(item.due_date)}`}
                 {item.has_attachment && ` · ${t('lesson_has_file')}`}</span>
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

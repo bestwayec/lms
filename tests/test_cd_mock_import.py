@@ -40,6 +40,8 @@ def pdf_answer_key() -> dict[str, dict[int, str]]:
         tok = tokens[i]
         if tok in ("LISTENING", "READING"):
             section = tok
+        elif section and (m := re.fullmatch(r"(\d+)\s+(.+)", tok)):
+            keys.setdefault(section, {})[int(m.group(1))] = m.group(2).strip()
         elif section and tok.isdigit() and i + 1 < len(tokens) and not re.fullmatch(r"\d+|PART \d+", tokens[i + 1]):
             keys.setdefault(section, {})[int(tok)] = tokens[i + 1]
             i += 1

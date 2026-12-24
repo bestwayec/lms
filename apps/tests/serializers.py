@@ -442,6 +442,7 @@ class TestListSerializer(serializers.ModelSerializer):
     """Test list serializer — lightweight, serveralarda ishlatiladi."""
 
     cefr_scale = serializers.SerializerMethodField()
+    preview_banner = serializers.SerializerMethodField()
 
     total_questions = serializers.IntegerField(read_only=True)
     course_title = serializers.CharField(
@@ -495,6 +496,8 @@ class TestListSerializer(serializers.ModelSerializer):
             "strict_anti_cheat",
             "auto_archive_on_completion",
             "is_active",
+            "status",
+            "preview_banner",
             "created_at",
         ]
 
@@ -518,6 +521,17 @@ class TestListSerializer(serializers.ModelSerializer):
 
     def get_section_names(self, obj: Test) -> list[str]:
         return [s.name for s in obj.sections.all()]
+
+    def get_preview_banner(self, obj: Test) -> str:
+        """Banner shown to staff viewing draft/review/archived tests."""
+        from apps.tests.access import TestAccessService
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        result = TestAccessService.can_view(user, obj)
+        if result.code in ("DRAFT", "REVIEW", "ARCHIVED"):
+            return result.banner
+        return ""
 
     def get_my_status(self, obj: Test) -> dict[str, Any]:
         """The caller's own state for this test (filled per page by TestListView)."""
@@ -546,6 +560,7 @@ class TestDetailSerializer(serializers.ModelSerializer):
     cefr_scale = serializers.SerializerMethodField()
     free_trial = serializers.SerializerMethodField()
     has_cd_structure = serializers.SerializerMethodField()
+    preview_banner = serializers.SerializerMethodField()
 
     class Meta:
         model = Test
@@ -586,6 +601,8 @@ class TestDetailSerializer(serializers.ModelSerializer):
             "questions",
             "sections",
             "passages",
+            "status",
+            "preview_banner",
         ]
 
     def get_subject(self, obj: Test) -> str:
@@ -666,6 +683,17 @@ class TestDetailSerializer(serializers.ModelSerializer):
 
     def get_passages(self, obj: Test) -> list[dict[str, Any]]:
         return _passages_payload(obj)
+
+    def get_preview_banner(self, obj: Test) -> str:
+        """Banner shown to staff viewing draft/review/archived tests."""
+        from apps.tests.access import TestAccessService
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None) if request else None
+        result = TestAccessService.can_view(user, obj)
+        if result.code in ("DRAFT", "REVIEW", "ARCHIVED"):
+            return result.banner
+        return ""
 
 
 # ---------------------------------------------------------------------------

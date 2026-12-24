@@ -902,3 +902,100 @@ class EducationalXPEvent(models.Model):
     def __str__(self) -> str:
         return f"{self.user} — {self.event_type} (+{self.xp_amount} XP)"
 
+
+class TeacherFeatureGrant(models.Model):
+    """Admin-controlled per-teacher feature permission (e.g. Titul/OMR scanning).
+
+    Titul/OMR is NEVER auto-enabled for regular teachers or students. Only a
+    platform admin may grant or revoke access, with optional expiry and monthly
+    scan quota. Every mutation is recorded in ``AdministrativeAuditEvent``.
+    """
+
+    class Feature(models.TextChoices):
+        TITUL_OMR = "titul_omr", _("Titul / OMR skanerlash")
+
+    teacher = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="feature_grants",
+    )
+    feature = models.CharField(
+        max_length=40,
+        choices=Feature.choices,
+        default=Feature.TITUL_OMR,
+        db_index=True,
+    )
+    is_active = models.BooleanField(default=True, db_index=True)
+    granted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="granted_teacher_features",
+    )
+    expires_at = models.DateTimeField(null=True, blank=True)
+    monthly_scan_limit = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=_("Oylik maksimal skan soni (bo'sh = cheksiz)."),
+    )
+    scans_used_this_month = models.PositiveIntegerField(default=0)
+    scans_period_month = models.CharField(max_length=7, blank=True, default="")
+    allowed_subjects = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_teacher_feature_grant"
+        unique_together = (("teacher", "feature"),)
+        ordering = ["-updated_at"]
+
+    def _current_month(self, now=None) -> str:
+        from django.utils import timezone
+
+        return (now or timezone.now()).strftime("%Y-%m")
+
+    def effective_scans_used(self, now=None) -> int:
+        if self.scans_period_month != self._current_month(now):
+            return 0
+        return int(self.scans_used_this_month or 0)
+
+    def is_effective(self, now=None, *, check_quota: bool = False) -> bool:
+        from django.utils import timezone
+
+        ref = now or timezone.now()
+        if not self.is_active:
+            return False
+        if self.expires_at is not None and self.expires_at <= ref:
+            return False
+        if check_quota and self.monthly_scan_limit is not None:
+            if self.effective_scans_used(ref) >= self.monthly_scan_limit:
+                return False
+        return True
+
+    def consume_scan(self, amount: int = 1, now=None) -> bool:
+        """Atomically increment monthly scan usage if within quota."""
+        from django.db import transaction
+        from django.utils import timezone
+
+        ref = now or timezone.now()
+        cur_month = self._current_month(ref)
+        with transaction.atomic():
+            locked = TeacherFeatureGrant.objects.select_for_update().get(pk=self.pk)
+            if not locked.is_effective(ref):
+                return False
+            used = locked.effective_scans_used(ref)
+            if locked.monthly_scan_limit is not None and used + amount > locked.monthly_scan_limit:
+                return False
+            locked.scans_period_month = cur_month
+            locked.scans_used_this_month = used + amount
+            locked.save(update_fields=["scans_period_month", "scans_used_this_month", "updated_at"])
+            self.scans_period_month = locked.scans_period_month
+            self.scans_used_this_month = locked.scans_used_this_month
+            return True
+
+    def __str__(self) -> str:
+        state = "active" if self.is_active else "revoked"
+        return f"{self.teacher_id}:{self.feature} ({state})"
+

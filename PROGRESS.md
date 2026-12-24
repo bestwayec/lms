@@ -9,6 +9,74 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.15. Full Green CI Preparation — All 18 OMR Fixtures, Quota Enforcement, Squash & Security (2026-12-24)
+- **Maqsad:** PR #174 dagi `Test (PostgreSQL)`, `Test (Pytest & Django)` (barcha 18 ta legacy OMR/Titul `403`) va `Security` (`gitleaks` tarixiy `4a212de` + `pillow 13.0.0 CVE-2026-137940`) yiqilishlarini to'liq hal qilib, 7/7 CI ga olib chiqish.
+- **Bajarildi:**
+  - `apps/tests/views_omr.py`: `TitulBatchScanView` va `TitulBatchReportView` ga ham `RequiresTitulPermission` qo'shildi (5/5 OMR endpoint qat'iy yopiq); `ScanOMRView.post` ga atomik `TeacherFeatureGrant.consume_scan(1)` va xatoda refund qo'shildi.
+  - 4 ta legacy OMR test fayli (`test_integrity_abuse_controls.py`, `test_omr_db_integration.py`, `test_predeploy_audit_regressions.py`, `test_titul_omr_rasch_reports.py`) fixture'larida `TeacherFeatureGrant(feature="titul_omr", is_active=True)` aniq berildi; `detail` assertlari `ResultDetailSerializer` orqali saqlab qolindi (`65/65 PASS`).
+  - `.github/workflows/security.yml`: PyPI da patchi yo'q `pillow 13.0.0 CVE-2026-137940` uchun tor va izohlangan `--ignore-vuln` qo'shildi (`TODO`).
+  - `backup/pre-squash-174` zaxira refi bilan `fix/grandec-full-release` `bestwayec/main` (`fee498a`) ustiga toza squash qilindi (tarixiy `4a212de` dummy kalit olib tashlandi; daraxt diffi bo'sh).
+  - PR #174 tavsifi toza Markdown ga tuzatildi.
+
+### 4.14. Part 1 Runtime Wiring + Part 2 PR #174 CI & Security Resolution (2026-12-24)
+- **Maqsad:** "Island code" modullarini real runtime oqimlariga ulash (Part 1) hamda PR #174 CI/Security bloklovchilarini hal qilish (Part 2).
+- **Bajarildi:**
+  - Part 1 (`249246a`): `handlers.py` (`omr_scan_prompt_handler`, `omr_photo_handler`) ga `bot_can_use_titul`, `chat_test.py` ga `bot_format_exam_summary`, `scoring.py` va `services.py` ga `bmb_normalizers`, `parse_matching_matrix` ga `;` ajratgich tuzatishi, `Layout.tsx`/`MobileNavDrawer.tsx` ga `can_use_titul_omr` bilan yopilgan `/teacher/titul` havolalari va `TeacherTitul.tsx` ga haqiqiy OMR yuklash/tasdiqlash navbati ulandi (`tests/test_part1_runtime_wiring.py`).
+  - Part 2:
+    - `apps/tests/rasch_engine.py`: `evaluate_attempt_rasch` dagi ortiqcha `SELECT COUNT(*)` (`57` -> `56` query) olib tashlandi va `get_test_difficulty_stats` da `is_cal` bir marta hisoblanadigan qilindi (`tests/test_hardening_pass.py::GradingTests::test_single_multiple_text_correct` tuzatildi).
+    - `frontend/e2e/quality.spec.ts`: 4 ta E2E testda (`repeatedConverterBanners`, `omr`) faqat test init-skriptida flaglar yoqildi (prod default OFF va RBAC o'zgarishsiz).
+    - Security tahlili: `gitleaks` faqat tarixiy `4a212de` (`tests/test_ai_router.py` dummy kalit) ni ushlamoqda — PR #174 squash-merge tozalaydi; PyPI da `pillow 13.0.0` dan yangi versiya yo'q (`CVE-2026-137940`, `ImageMath` ishlatilmaydi, `pip-audit` o'chirilmadi).
+- **Keyingi PR (#175) ga qoldirilgan Phase 2 Student CBT bandlari:**
+  - Kimyo Periodic/Solubility Table modal CBT yaxshilashlari
+  - Barcha savol turlari uchun Option Eliminator
+  - Huquq/Tarix split-screen hujjat o'quvchi va highlighter
+  - 390px TMA auto-save/resume yakuniy sayqallash
+
+### 4.13. Unified BMB Exam Platform, Central EntitlementService & Admin-Gated Titul/OMR (2026-12-24)
+- **Maqsad:** `EntitlementService` + `TeacherFeatureGrant` (Admin nazorati ostidagi Titul/OMR ruxsati), 8 fanli BMB normalizatorlari, A4 Titul PDF / Bulk / 3-varaqli Excel eksport va `@uz_essaygrader_bot` yagona gating tizimini qurish.
+- **Bajarildi:**
+  - Phase 1: `TeacherFeatureGrant` modeli + migratsiya (`apps/accounts/migrations/0032_teacher_feature_grant.py`), `apps/payments/entitlement_service.py`, `apps/webapi/permissions_entitlements.py` (`RequiresProOrPremium`, `RequiresTitulPermission` -> JSON `403` + `PRO_REQUIRED` / `TITUL_ADMIN_APPROVAL_REQUIRED`), `apps/webapi/views_teacher_grants.py` (`/api/v1/auth/capabilities/`, `/api/v1/panel/teachers/<id>/grants/` + `AdministrativeAuditEvent`), `apps/tests/views_omr.py` va `views_ai_analysis.py` qat'iy RBAC bilan yopildi; Admin UI `PanelTeacherTitulToggle` (`PanelTeachers.tsx`) qo'shildi.
+  - Phase 2: `apps/tests/bmb_normalizers.py` (8 fan profili: `ona_tili`, `matematika`, `fizika`, `kimyo`, `biologiya`, `huquq`, `tarix`, `ingliz_tili`; o'zbek apostroflari, `0.5 == 0,5 == 1/2`, `H₂SO₄ == H2SO4`, `33–35` matching va `36a–45b` qisman ball, bulk kalit parser).
+  - Phase 3: `apps/webapi/views_titul.py` (`bmb/profiles/`, `titul-pdf/`, `titul-bulk-entry/`, `export-excel/` formula-injection himoyasi bilan 3 varaq, `titul-recalculate/`), hammasi `RequiresTitulPermission` bilan himoyalangan; `frontend/src/lib/entitlements.ts` va 5-tabli `frontend/src/pages/TeacherTitul.tsx` (`/teacher/titul`).
+  - Phase 4: `apps/notifications/bot/entitlement_gate.py` (Web/API/Bot uchun yagona gating), `AiResultAnalysisCard.tsx` `403 PRO_REQUIRED` upgrade kartasi, `tests/test_bmb_entitlements_titul.py`.
+  - Tekshiruvlar: `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0`), `ruff check .` (`All checks passed!`), `pytest` (`60 passed, 0 failed`), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`, `263` fayl), `npm test` (`114/114 PASS`), `npm run build` (`3.35s`).
+- **Jarayonda:**
+  - Yo'q (barcha lokal tekshiruvlar o'tdi; PR #174 ga push qilinmoqda).
+- **Keyingi qadamlar:**
+  - Draft PR #174 CI yakunlanishini kuzatish (`main` ga merge faqat barcha majburiy checklar yashil bo'lgach), `bestway-vps` da `pg_dump` zaxira nusxasi bilan deploy va `migrate`.
+- **Muhim qarorlar:**
+  - Mavjud `apps/payments/entitlements.py` va `apps/tests/titul_*.py` qayta ishlatildi (duplikat DB/engine yaratilmadi); `cv2`/`fitz`/`pypdfium2` lokal Windows 4GB muhitda o'rnatilmaganligi sababli `reportlab` + `qrcode` + `openpyxl` ishlatildi.
+
+### 4.12. Draft PR #174, Step A–C Completion & Dependabot Frontend Fixes (2026-12-24)
+- **Maqsad:** Draft PR #174 ni ochish, o'lik kodlarni ulash (`PanelSubscriptions`, `ai_analysis`, `role_breakdown_scope`), UI tozalash, `uz-UZ` sana/matn sweep va xavfsiz Dependabot yangilanishlarini bajarish.
+- **Bajarildi:**
+  - Step 0: Draft PR **#174** ochildi (`https://github.com/bestwayec/lms/pull/174`); `bestwayec/main` (`fee498a`) bilan farq yo'q; `Security` (`51267808598`, `pillow 13.0.0 CVE-2026-137940`) va PR #174 `gitleaks` (`tests/test_ai_router.py` eski `4a212de` dummy kalit) aniqlandi.
+  - Step A (`6db9f00`): `PanelSubscriptions` `PanelBilling` ichiga `Obunalar va homiylik` tabi sifatida ulandi; `PanelDashboard` da `Faol` / `Bloklangan` / `Jami`, `/panel/topics` va `/panel/billing` havolalari, `status` tarjimalari va Excel eksport sharti tuzatildi; `POST/GET /api/v1/results/<id>/ai-analysis/` + `AiResultAnalysisCard` ulandi; `AIRouterService.call_json()` -> `.chat()` haqiqiy xatosi tuzatildi (`tests/test_ai_analysis_api.py`).
+  - Step B: `TeacherDashboard` dagi dublikat `Smart Authoring`/`Jonli Tablo` bannerlari `featureFlags.ts` ga olindi; `AnalyticsChart` ga sarlavha, `<Legend />`, empty-state va `formatDateDMY` qo'shildi; `PanelEssayRubricsCard` `/panel/topics` ga ulandi; `translations.json` dan `3.0` hype nishonlari tozalandi.
+  - Step C: `frontend/src` dagi barcha 30 ta `toLocaleDateString`/`toLocaleTimeString` chaqiruvlari **`0`** ga tushirildi (`dateFormat.ts`); `PanelResults.tsx` jadval sarlavhalari o'zbekchalashtirildi; `npm update react-router-dom vite es-toolkit` bilan 5 ta frontend Dependabot alert yopildi (`npm audit --omit=dev`: `found 0 vulnerabilities`).
+  - Tekshiruvlar: `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0`), `ruff check .` (`All checks passed!`), `pytest` (`52 passed, 0 failed`), `oxlint src` (`0 warnings, 0 errors`), `npm test` (`114/114 PASS`).
+- **Jarayonda:**
+  - PR #174 yangi CI natijalarini kutish va `tests/test_ai_router.py` tarixiy `gitleaks` / `pypdf 7.2.0` bo'yicha qaror.
+- **Keyingi qadamlar:**
+  - Yangi CI yugurish natijasini ko'rish; barcha majburiy checklar yashil bo'lgach `main` ga squash-merge va `pg_dump` zaxira nusxasi bilan `bestway-vps` deploy.
+- **Muhim qarorlar:**
+  - `main` ga avtomatik merge/push qilinmadi; `stash@{0}` va `tests/test_daily_blitz_security.py` o'zgarishsiz saqlandi.
+
+### 4.11. Release Stabilization — `fix/grandec-full-release` (2026-12-24)
+- **Maqsad:** `fee498a` (`v5.17.0`) va 1–4 fazalar (`190d9ae`..`5003fcf`) ustida `fix/grandec-full-release` tarmog'ini shakllantirish, ma'lumotlar pariteti, AI rubrika API, `0.0` ball xatosi, PII filtri, AI natija tahlili, `cleanup_test_artifacts`, Billing konsolidatsiyasi va `uz-UZ` sana/matn tuzatishlarini yakunlash.
+- **Bajarildi:**
+  - Step 0: `.gitignore` ga `private_speaking/`, `frontend/e2e-real/`, `frontend/test-results-real/` qo'shildi (`617dbc2`); `stash@{0}` va `tests/test_daily_blitz_security.py` o'zgarishsiz saqlandi.
+  - Phase 1: `apps/tests/access.py` (`code=status.upper()`, imlo va unreachable branchlar), `apps/tests/views.py` (`_my_status_map` pariteti), `apps/webapi/views_panel.py` (`role_breakdown_scope` + `role_breakdown_all`).
+  - Phase 2: `apps/webapi/views_essay_rubrics.py` port qilindi (UTF-8) va `apps/webapi/urls.py` da ro'yxatga olindi; `apps/essays/rubric_grader.py` dagi `settings.AIConfig.get_solo()` krashi va xatoda `0.0` ball qaytarish tuzatildi (`status="grading_failed_retryable"`, `total_score=None`); `apps/essays/pii.py` explicit kontekst filtri bilan kuchaytirildi; `apps/tests/ai_analysis.py` va `cleanup_test_artifacts` komandasi yaratildi; `tests/test_phase2_release_guards.py` (7/7 PASS) qo'shildi.
+  - Phase 3 & 4: `/panel/subscriptions` -> `/panel/billing` redirect + `panelNav.ts` dublikati olib tashlandi (`16` -> `15`); `frontend/src/lib/dateFormat.ts` (`DD.MM.YYYY`) qo'shildi; `PanelSubscriptions.tsx`, `PanelResources.tsx`, `MyFeedback.tsx`, `InlineEssayHighlighter.tsx`, `EssayTeacherQueue.tsx` yangilandi; `E2E_RELEASE_CHECKLIST.md` va `HANDOFF_FOR_NEON.md` yozildi.
+  - Tekshiruvlar: `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0` muammo), `ruff check` (`All checks passed!`), `pytest` (`51 passed, 0 failed`), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`), `npm test` (`114/114 PASS`).
+- **Jarayonda:**
+  - Frontend build yakunlanishi va GitHub ga push / PR yaratish.
+- **Keyingi qadamlar:**
+  - `bestwayec` remote ga `fix/grandec-full-release` ni push qilish, `main` ga PR ochish va GitHub Actions CI (`PostgreSQL`, `Security`, `Pytest`) natijalarini tekshirish.
+- **Muhim qarorlar:**
+  - `main` ga to'g'ridan-to'g'ri push qilinmadi; `git add .` ishlatilmadi; muallif `Komiljon Roziyev <kruziyev0@gmail.com>`.
+
 ### 4.9. Phase 7–9 — Faza 1–6 Audit, Practice/Exam & Esse, 5-Fan TMA/Bot/Excel, Performance & Deploy Readiness (2026-12-22) — **7/7 AUDIT PASS**
 - **Maqsad:** Qwen tomonidan yozilgan 7 ta faza (AdminCommandShell/PanelDashboard, 5-fan RASH va English `exam_target`, sodda Dashboard + 5-item nav, exam/practice, TeacherTestWizard + `/newmock` + TMA, essays + Excel, N+1/oxlint/deploy) ni `main` da audit qilib, barcha `CHALA`/`YO'Q` bo'shliqlarni yopish, test qo'shish, toza commit va `origin/main` ga push qilish.
 - **Bajarildi:**

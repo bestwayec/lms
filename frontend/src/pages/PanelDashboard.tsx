@@ -235,7 +235,7 @@ export default function PanelDashboard() {
     },
     {
       key: 'reviews',
-      to: '/teacher/essays',
+      to: '/panel/topics',
       label: t('panel_kpi_reviews', 'Tekshiruv kutilmoqda'),
       value: num(essays.awaiting_review),
       sub: t('panel_kpi_reviews_sub', '{ai} AI baholayapti · {essays} esse')
@@ -253,7 +253,7 @@ export default function PanelDashboard() {
     { to: '/panel/resources', label: t('rc_title'), Icon: FolderOpen },
     { to: '/panel/branches', label: t('branches'), Icon: FolderOpenIcon },
     { to: '/panel/tuition', label: t('tuition_title'), Icon: CreditCard },
-    { to: '/panel/subscriptions', label: t('nav_panel_subscriptions'), Icon: CreditCard },
+    { to: '/panel/billing', label: t('panel_nav_billing', "Obunalar va to'lovlar"), Icon: CreditCard },
     { to: '/panel/feedback', label: t('fbi_title'), Icon: MessageSquare },
   ];
 
@@ -374,10 +374,12 @@ export default function PanelDashboard() {
               <p>{t('panel_dash_groups_attendance_sub')}</p>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <a href="/api/v1/panel/attendance/export/" download className="btn sm secondary">
-                <DownloadIcon size={14} />
-                <span>{t('panel_dash_attendance_excel')}</span>
-              </a>
+              {groups.length > 0 && (
+                <a href="/api/v1/panel/attendance/export/" download className="btn sm secondary">
+                  <DownloadIcon size={14} />
+                  <span>{t('panel_dash_attendance_excel')}</span>
+                </a>
+              )}
               <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={openGroupModal}>
                 + {t('panel_dash_new_group')}
               </button>
@@ -398,12 +400,9 @@ export default function PanelDashboard() {
           ) : groups.length === 0 ? (
             <div className="text-center py-6">
               <h3 style={{ marginTop: 0 }}>{t('panel_dash_no_groups')}</h3>
-              <p className="muted" style={{ maxWidth: 440, margin: '8px auto 16px' }}>
+              <p className="muted" style={{ maxWidth: 440, margin: '8px auto 0' }}>
                 {t('panel_dash_no_groups_hint')}
               </p>
-              <button type="button" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" onClick={openGroupModal}>
-                + {t('panel_dash_new_group')}
-              </button>
             </div>
           ) : (
             <div className="table-wrap" style={{ overflowX: 'auto' }}>
@@ -474,7 +473,7 @@ export default function PanelDashboard() {
                         </td>
                         <td>
                           <span style={{ fontWeight: 700 }}>
-                            {Number(g.monthly_fee || 400000).toLocaleString()} UZS
+                            {String(Math.round(Number(g.monthly_fee || 400000))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} UZS
                           </span>
                         </td>
                       </tr>
@@ -510,14 +509,22 @@ export default function PanelDashboard() {
               {roles.length === 0 ? (
                 <span className="muted small">—</span>
               ) : (
-                roles.map((r) => (
-                  <span key={r.key} className="pc-role-chip">
-                    {t(`role_${r.key}`, r.key) !== `role_${r.key}` ? t(`role_${r.key}`, r.key) : r.key}
-                    <b>{r.count}</b>
+                <>
+                  {roles.map((r) => (
+                    <span key={r.key} className="pc-role-chip">
+                      {t(`role_${r.key}`, r.key) !== `role_${r.key}` ? t(`role_${r.key}`, r.key) : r.key}
+                      <b>{r.count}</b>
+                    </span>
+                  ))}
+                  <span className="pc-role-chip" style={{ opacity: 0.85 }}>
+                    Bloklangan <b>{num(users.blocked)}</b>
                   </span>
-                ))
+                </>
               )}
             </div>
+            <p className="muted small" style={{ margin: '8px 0 0' }}>
+              Faol: <strong>{num(users.active)}</strong> · Bloklangan: <strong>{num(users.blocked)}</strong> · Jami: <strong>{num(users.total)}</strong>
+            </p>
             <dl className="grid grid-cols-2 gap-2 mt-4 mb-0" style={{ fontSize: '0.8rem' }}>
               <div className="rounded-lg border px-3 py-2" style={{ borderColor: 'var(--border-subtle, var(--border))' }}>
                 <dt className="muted small">{t('panel_platform')} · {t('tests')}</dt>
@@ -580,7 +587,19 @@ export default function PanelDashboard() {
                           </td>
                           <td><span className="badge">{t(`subject_${subj}`, subj)}</span></td>
                           <td className="tabular-nums">{str(x.q_count ?? '', '—')}</td>
-                          <td><span className="badge">{str(x.status)}</span></td>
+                          <td>
+                            <span className="badge">
+                              {str(x.status) === 'draft'
+                                ? 'Qoralama'
+                                : str(x.status) === 'review'
+                                  ? 'Tekshiruvda'
+                                  : str(x.status) === 'published'
+                                    ? 'Nashr qilingan'
+                                    : str(x.status) === 'archived'
+                                      ? 'Arxivlangan'
+                                      : str(x.status)}
+                            </span>
+                          </td>
                           <td>
                             <div className="flex gap-1 flex-wrap">
                               <Link className="btn sm ghost" to={`/panel/tests/${id}/edit`}>{t('edit', 'Tahrirlash')}</Link>

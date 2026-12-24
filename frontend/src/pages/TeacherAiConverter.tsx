@@ -6,6 +6,7 @@ import { useLang } from '../i18n/LangContext';
 import { downloadPrivateFile, type ApiError } from '../lib/api';
 import { ASSESSMENT_CATEGORIES, STUDIO_SUBJECTS, StudioApi, type AssessmentCategory, type StudioBlock } from '../lib/studio';
 import { Conversion, TestsApi, type ConversionJob, type ConversionMode } from '../lib/testing';
+import { formatDateDMY } from '../lib/dateFormat';
 import '../styles/converter.css';
 
 const ACCEPT = '.pdf,.docx,.txt,.csv,.tsv,.xlsx,.json,.jpg,.jpeg,.png,.webp';
@@ -283,7 +284,7 @@ export default function TeacherAiConverter() {
         </div>}
         {jobs.length ? <ul className="gx-converter__history">{jobs.map((item) => <li key={item.id}>
           <button className="btn secondary" type="button" aria-pressed={job?.id === item.id} disabled={Boolean(busy) || reviewPending}
-            onClick={() => void openJob(item.id)}>#{item.id} · {t(`next10_job_${item.status}`)} · {new Date(item.updated_at).toLocaleDateString()}</button>
+            onClick={() => void openJob(item.id)}>#{item.id} · {t(`next10_job_${item.status}`)} · {formatDateDMY(item.updated_at)}</button>
         </li>)}</ul> : <p>{t('next10_no_jobs')}</p>}
       </aside>
     </div>

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Camera, Clock, FileText, Lock, PenLine, RotateCcw, Search } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { AuthExpiredError, Essays } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
 import { essayKind, essayStatus, filterMyEssays, filterTopics, scoreLabel, type EssayKind, type MineFilter } from '../lib/essays';
 import { useSubject } from '../lib/useSubject';
 
@@ -109,7 +110,7 @@ export default function EssayTopics() {
 
   const visibleSubs = useMemo(() => filterMyEssays(subs, mineFilter), [subs, mineFilter]);
 
-  const dateOf = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(lang) : '');
+  const dateOf = (iso?: string | null) => (iso ? formatDateDMY(iso, '') : '');
 
   const topicAction = (tp: Topic) => {
     const st = tp.user_status;
