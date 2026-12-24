@@ -66,7 +66,14 @@ class PanelGroupsAndAttendanceTests(TestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         teacher_emails = [t["email"] for t in res.data["results"]]
         self.assertIn("teacher_panel_test@grandec.uz", teacher_emails)
-        self.assertIn("admin_panel_test@grandec.uz", teacher_emails)
+        self.assertNotIn("admin_panel_test@grandec.uz", teacher_emails)
+
+        res_with_admins = self.client.get(
+            "/api/v1/panel/teachers/?include_admins=1", HTTP_HOST="localhost"
+        )
+        self.assertEqual(res_with_admins.status_code, status.HTTP_200_OK)
+        all_emails = [t["email"] for t in res_with_admins.data["results"]]
+        self.assertIn("admin_panel_test@grandec.uz", all_emails)
 
     def test_panel_attendance_overview_and_export(self):
         group = StudentGroup.objects.create(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Clock,
   Hash,
   RotateCcw,
+  Settings,
   Sparkles,
   Target,
   TrendingUp,
@@ -23,6 +24,9 @@ import { formatDisplayName } from '../lib/displayName';
 import { useSubject } from '../lib/useSubject';
 import { daysLeft, useEntitlement, useTier } from '../lib/useTier';
 import TargetPickerModal, { type StudentTargetData } from '../components/TargetPickerModal';
+
+const GoalModal = lazy(() => import('../components/GoalModal'));
+const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
 
 interface AvailableExamItem {
   id: number;
@@ -72,6 +76,12 @@ export default function Dashboard() {
   const [failedSubject, setFailedSubject] = useState<string | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<PaymentReceiptItem | null>(null);
   const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+
+  const role = (user?.role || '').toLowerCase();
+  const isStudent = !(role === 'teacher' || role === 'admin' || role === 'superadmin' || role === 'center_admin' || user?.is_superuser);
+  const onboardingOpen = Boolean(isStudent && user && !onboardingDismissed && user.onboarding_completed === false);
 
   const data = loaded?.subject === subject ? loaded.data : null;
   const failed = failedSubject === subject;
@@ -158,7 +168,7 @@ export default function Dashboard() {
         <>
           {/* 1) Hero Target Card */}
           <section
-            className="shome-hero"
+            className="shome-hero shome-target"
             aria-labelledby="shome-hero-title"
             style={{ ['--shome-accent' as string]: accent }}
           >
@@ -168,7 +178,7 @@ export default function Dashboard() {
                 <h1 id="shome-hero-title" className="shome-hero__title">
                   {target.subject_label} · {target.exam_type_label}
                 </h1>
-                <div className="shome-hero__chips">
+                <div className="shome-hero__chips shome-target__actions">
                   <span className="shome-chip shome-chip--target">
                     <Target size={14} aria-hidden="true" />
                     <span>Maqsad: <strong>{target.target_grade}</strong></span>
@@ -181,10 +191,18 @@ export default function Dashboard() {
                     <Sparkles size={13} aria-hidden="true" />
                     <span>Maqsadni o‘zgartirish</span>
                   </button>
+                  <button
+                    type="button"
+                    className="shome-chip shome-chip--action"
+                    onClick={() => setGoalModalOpen(true)}
+                  >
+                    <Settings size={13} aria-hidden="true" />
+                    <span>Kunlik reja</span>
+                  </button>
                 </div>
               </div>
 
-              <div className="shome-hero__cta-wrap">
+              <div className="shome-hero__cta-wrap shome-target__actions">
                 <Link to={startExamRoute} className="st-btn-3d st-btn-3d--emerald shome-hero__cta">
                   <span>{startExamLabel}</span>
                   <ArrowRight size={17} aria-hidden="true" />
@@ -195,14 +213,16 @@ export default function Dashboard() {
 
           {/* 2) Compact Progress Summary */}
           <section className="shome-metrics" aria-label="Qisqa natijalar xulosasi">
-            <div className="shome-metric">
+            <div className="shome-metric shome-level">
               <span className="shome-metric__label">
                 <Award size={14} aria-hidden="true" /> Oxirgi Rasch daraja
               </span>
-              <strong className="shome-metric__value">{latestGrade || '—'}</strong>
-              <span className="shome-metric__sub">
-                {data.rash_best?.score != null ? `T-ball: ${data.rash_best.score.toFixed(1)}` : `${data.indicators?.tests_taken ?? 0} ta imtihon`}
-              </span>
+              <strong className="shome-metric__value shome-level__value">{latestGrade || '—'}</strong>
+              {data.rash_best?.score != null ? (
+                <span className="shome-metric__sub shome-level__note">T-ball: {data.rash_best.score.toFixed(1)}</span>
+              ) : (data.indicators?.tests_taken ?? 0) > 0 ? (
+                <span className="shome-metric__sub shome-level__note">{data.indicators?.tests_taken} ta imtihon</span>
+              ) : null}
             </div>
 
             <div className="shome-metric">
@@ -309,6 +329,30 @@ export default function Dashboard() {
           <span>{t('dsh_expiry').replace('{n}', String(days))}</span>
           <Link to="/subscribe" className="ui-btn ui-btn--sm">{t('dsh_expiry_renew')}</Link>
         </div>
+      )}
+
+      {onboardingOpen && (
+        <Suspense fallback={null}>
+          <OnboardingModal
+            isOpen={onboardingOpen}
+            onClose={() => setOnboardingDismissed(true)}
+            onSuccess={() => setOnboardingDismissed(true)}
+          />
+        </Suspense>
+      )}
+
+      {goalModalOpen && (
+        <Suspense fallback={null}>
+          <GoalModal
+            isOpen={goalModalOpen}
+            onClose={() => setGoalModalOpen(false)}
+            onSaved={() => { load(); }}
+            currentExam={data?.daily_goal?.target_exam || user?.target_exam || user?.exam_target}
+            currentGrade={data?.daily_goal?.target_grade || user?.target_grade}
+            currentQuestions={Number(data?.daily_goal?.goal_questions || user?.daily_goal_minutes || 30)}
+            subject={subject}
+          />
+        </Suspense>
       )}
 
       {targetModalOpen && (
