@@ -56,10 +56,15 @@ export default function PanelTeachers() {
   }, [showError, showSuccess, t]);
 
   const query = search.trim().toLocaleLowerCase();
-  const teachers = (data?.results || []).filter((teacher) =>
-    (!query || [teacher.name, teacher.email, teacher.branch?.name].some((name) => name?.toLocaleLowerCase().includes(query))) &&
-    (!branch || String(teacher.branch?.id) === branch) && (!subject || teacher.subject === subject),
-  );
+  const teachers = (data?.results || []).filter((teacher) => {
+    // Hide pure Admin accounts unless explicitly active teachers or leading groups.
+    const isPureAdmin = (teacher.role === 'admin' || teacher.role === 'superadmin') && teacher.groups_count === 0;
+    if (isPureAdmin) return false;
+    return (
+      (!query || [teacher.name, teacher.email, teacher.branch?.name].some((name) => name?.toLocaleLowerCase().includes(query))) &&
+      (!branch || String(teacher.branch?.id) === branch) && (!subject || teacher.subject === subject)
+    );
+  });
   const labelSubject = (value: string) => t(`studio_subject_${value}`, value);
   const statusLabel = (teacher: Teacher) => t(teacher.is_active ? 'panel_active' : 'panel_blocked');
   const current = dialog && 'teacher' in dialog ? dialog.teacher : undefined;
@@ -114,7 +119,7 @@ export default function PanelTeachers() {
               <div><dt>{t('panel_total_students', 'Students')}</dt><dd>{teacher.students_count}</dd></div>
             </dl>
             <span className={`badge ${teacher.is_active ? 'green' : 'rose'}`}>{statusLabel(teacher)}</span>
-            {platformAdmin && <PanelTeacherTitulToggle teacherId={teacher.id} />}
+            {platformAdmin && teacher.is_active && <PanelTeacherTitulToggle teacherId={teacher.id} />}
             <Dropdown trigger={<span className="btn sm" aria-label={t('pt_col_actions')}><Ellipsis size={17} aria-hidden /></span>}
               items={[
                 { id: 'details', label: t('next93_teacher_details'), onClick: () => setDialog({ kind: 'details', teacher }) },

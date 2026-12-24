@@ -186,8 +186,7 @@ test('empty dashboard uses no invented scores or active days', async ({ page }) 
   await expect(page.locator('.shome-level').first().locator('.shome-level__value')).toHaveText('—');
   await expect(page.locator('.shome-level').first().locator('.shome-level__note')).toHaveCount(0);
   await expect(page.locator('.shome-chip--streak')).toHaveCount(0);
-  await expect(page.locator('.shome-today__bar')).toHaveAttribute('aria-valuenow', '0');
-  await expect(page.locator('.shome-today__top')).toContainText('0/30');
+  await expect(page.getByRole('link', { name: /Imtihonni boshlash/i }).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -224,7 +223,7 @@ for (const theme of ['light', 'dark']) {
       if ([375, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath(`dashboard-${theme}-${width}.png`), fullPage: true });
     }
     await page.screenshot({ path: testInfo.outputPath(`dashboard-${theme}.png`), fullPage: true });
-    await page.getByRole('button', { name: /Maqsadni o['‘]zgartirish/i }).first().click();
+    await page.getByRole('button', { name: /Kunlik reja/i }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Eslatma vaqti' })).toBeVisible();
     await expect(page).toHaveURL(/dashboard/);
@@ -244,7 +243,7 @@ test('legacy local completion flags cannot hide a server-required onboarding flo
 test('goal edit rejection stays open, retry persists one plan without introduction', async ({ page }) => {
   const errors = await mockApp(page);
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: /Maqsadni o['‘]zgartirish/i }).click();
+  await page.getByRole('button', { name: /Kunlik reja/i }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   const reminder = page.getByRole('dialog').getByRole('combobox', { name: 'Eslatma vaqti' });
   await reminder.selectOption('morning');

@@ -227,48 +227,54 @@ export default function TestDetail() {
               </span>
             )}
           </div>
-          <div className="card" style={{ marginTop: 12 }}>
-            <p className="muted small">
+          <div className="st-card" style={{ marginTop: 14, padding: 20, display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              {detail.subject && (
+                <span className="st-pill st-pill--indigo">
+                  {t(`subject_${detail.subject}`, detail.subject)}
+                </span>
+              )}
+              {detail.exam_type && (
+                <span className="st-pill">{detail.exam_type.replace(/_/g, ' ')}</span>
+              )}
+              {detail.subject !== 'english' && !detail.exam_type?.includes('ielts') && !detail.exam_type?.includes('cefr') && (
+                <span className="st-pill st-pill--emerald">1PL Rasch</span>
+              )}
+              {detail.total_questions >= 40 && detail.subject !== 'english' && (
+                <span className="st-pill st-pill--amber">1–35 · 36a–45b</span>
+              )}
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>
               {t('test_attempts_label')}: {maxAttempts === 0 || unlimitedForStaff ? t('test_attempts_unlimited') : maxAttempts}
               {unlimitedForStaff && maxAttempts > 0 && ` (${t('test_attempts_unlimited_staff')})`}
               {attemptsLeft !== null && ` · ${t('test_attempts_left')}: ${attemptsLeft}`}
               {myAttempts !== null && myAttempts > 0 && ` · ${t('test_my_attempts')}: ${myAttempts}`}
             </p>
             {attemptsLeft === 0 && (
-              <p className="error">{t('test_no_attempts_left')}</p>
+              <p className="error" style={{ margin: 0 }}>{t('test_no_attempts_left')}</p>
             )}
-          </div>
-          <div className="toolbar" style={{ marginTop: 12 }}>
-            <button
-              className="btn primary"
-              onClick={() => setModeModalOpen(true)}
-              disabled={starting || attemptsLeft === 0}
-            >
-              {starting ? t('loading') : t('start_test')}
-            </button>
-            <Link className="btn ghost" to="/results">
-              {t('my_results')}
-            </Link>
-            {(user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'center_admin') && (
-              <Link
-                className="btn"
-                to={`/tests/${id}/gradebook`}
-                style={{
-                  background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-                  color: '#FFFFFF',
-                  fontWeight: 800,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  borderRadius: 10,
-                  textDecoration: 'none',
-                  padding: '8px 16px',
-                  boxShadow: '0 2px 8px rgba(245, 158, 11, 0.3)',
-                }}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="st-btn-3d st-btn-3d--emerald"
+                onClick={() => setModeModalOpen(true)}
+                disabled={starting || attemptsLeft === 0}
               >
-                <span>📊</span> {t('x_view_gradebook')}
+                {starting ? t('loading') : 'Imtihonni boshlash →'}
+              </button>
+              <Link className="btn ghost" to="/results">
+                {t('my_results')}
               </Link>
-            )}
+              {(user?.role === 'teacher' || user?.role === 'admin' || user?.role === 'center_admin') && (
+                <Link
+                  className="btn secondary"
+                  to={`/tests/${id}/gradebook`}
+                  style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  {t('x_view_gradebook')}
+                </Link>
+              )}
+            </div>
           </div>
         </>
       )}

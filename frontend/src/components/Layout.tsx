@@ -24,34 +24,22 @@ import FooterCredit from './FooterCredit';
 import MobileNavDrawer from './MobileNavDrawer';
 import MobileProfileDrawer from './MobileProfileDrawer';
 import SubjectSwitcher from './SubjectSwitcher';
+import { getVisiblePanelNavGroups, panelNavItemActive } from './panel/panelNav';
 import {
-  BarChartIcon,
   CameraIcon,
-  CreditCardIcon,
   FileTextIcon,
   FolderOpenIcon,
   HomeIcon,
   LayoutDashboardIcon,
   LogOutIcon,
-  MailIcon,
-  MicIcon,
   PenLineIcon,
-  ScrollTextIcon,
-  ShieldCheckIcon,
   SparklesIcon,
-  SwordsIcon,
-  TargetIcon,
   TrophyIcon,
-  UserIcon,
-  UserPlusIcon,
-  UsersIcon,
 } from './icons';
 import Brand from './Brand';
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `nav-link side-link${isActive ? ' active' : ''}`;
-
-const OWN_TEST_ITEMS = ['/tests/create', '/tests/scan-omr'];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -74,8 +62,9 @@ const PAGE_TITLES: [string, string][] = [
   ['/law', 'studio_subject_law'],
   ['/panel/topics', 'essay_topics'],
   ['/panel/tuition', 'tuition_title'],
-  ['/panel/billing', 'bl_title'],
-  ['/panel/subscriptions', 'nav_panel_subscriptions'],
+  ['/panel/billing', 'panel_nav_billing'],
+  ['/panel/subscriptions', 'panel_nav_billing'],
+  ['/panel/settings', 'panel_nav_ai_system'],
   ['/panel/results', 'nav_panel_results'],
   ['/panel/feedback', 'fbi_title'],
   ['/panel/groups', 'groups'],
@@ -133,10 +122,8 @@ export default function Layout() {
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const activeSubject = useSubject();
-  const { pathname, search } = useLocation();
-  // Student primary navigation: Mock is /tests?category=full_mock, everything else under /tests is "Mashqlar".
-  const mockView = pathname.startsWith('/tests') && search.includes('category=full_mock');
-  const practiceActive = pathname.startsWith('/tests') && !mockView && !OWN_TEST_ITEMS.some((p) => pathname.startsWith(p));
+  const { pathname } = useLocation();
+  const visibleAdminGroups = getVisiblePanelNavGroups();
 
   const availableWorkspaces = getAvailableWorkspaces(user);
   const [workspaceOverride, setWorkspaceOverride] = useState<{ userId: number; mode: WorkspaceMode }>();
@@ -259,174 +246,78 @@ export default function Layout() {
         <nav className="side-nav" aria-label="Ilova bo'limlari">
           {workspace === 'admin' && (
             <>
-            <Section title={t('panel', 'Tizim Boshqaruvi')}>
-              <NavLink to="/panel" end className={linkClass} onClick={close} title={t('panel_dashboard', 'Boshqaruv Paneli')}>
-                <ShieldCheckIcon size={16} className="ico" /> <span className="side-label">{t('panel_dashboard', 'Boshqaruv Paneli')}</span>
-              </NavLink>
-            </Section>
-            <Section title={t('users')}>
-              <NavLink to="/panel/users" className={linkClass} onClick={close} title={t('users', 'Foydalanuvchilar')}>
-                <UsersIcon size={16} className="ico" /> <span className="side-label">{t('users', 'Foydalanuvchilar')}</span>
-              </NavLink>
-              <NavLink to="/panel/teachers" className={linkClass} onClick={close} title={t('manage_teachers', "O'qituvchilar")}>
-                <UserPlusIcon size={16} className="ico" /> <span className="side-label">{t('manage_teachers', "O'qituvchilar")}</span>
-              </NavLink>
-              <NavLink to="/enterprise" className={linkClass} onClick={close} title={t('enterprise_title', "O'quv Markazlari")}>
-                <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('enterprise_title', "O'quv Markazlari")}</span>
-              </NavLink>
-              <NavLink to="/panel/resources" className={linkClass} onClick={close} title={t('rc_title', 'Resource Center')}>
-                <ShieldCheckIcon size={16} className="ico" /> <span className="side-label">{t('rc_title', 'Resource Center')}</span>
-              </NavLink>
-              <NavLink to="/panel/branches" className={linkClass} onClick={close} title={t('branches', 'Filiallar')}>
-                <HomeIcon size={16} className="ico" /> <span className="side-label">{t('branches', 'Filiallar')}</span>
-              </NavLink>
-              <NavLink to="/panel/groups" className={linkClass} onClick={close} title={t('groups', 'Guruhlar')}>
-                <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('groups', 'Guruhlar')}</span>
-              </NavLink>
-            </Section>
-            <Section title={t('tests')}>
-              <NavLink to="/panel/tests" className={linkClass} onClick={close} title={t('all_tests_control', 'Barcha Testlar')}>
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('all_tests_control', 'Barcha Testlar')}</span>
-              </NavLink>
-              <NavLink to="/panel/topics" className={linkClass} onClick={close} title={t('essay_topics', 'Esse Mavzulari')}>
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('essay_topics', 'Esse Mavzulari')}</span>
-              </NavLink>
-              <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('teacher_queue', 'Esse Tekshiruvi')}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('teacher_queue', 'Esse Tekshiruvi')}</span>
-              </NavLink>
-            </Section>
-            <Section title={t('analytics')}>
-              <NavLink to="/panel/tuition" className={linkClass} onClick={close} title={t('tuition_title', "To'lovlar va Cheklar")}>
-                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lovlar va Cheklar")}</span>
-              </NavLink>
-              <NavLink to="/panel/billing" className={linkClass} onClick={close} title={t('bl_title')}>
-                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('bl_title')}</span>
-              </NavLink>
-              <NavLink to="/panel/subscriptions" className={linkClass} onClick={close} title={t('nav_panel_subscriptions')}>
-                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('nav_panel_subscriptions')}</span>
-              </NavLink>
-              <NavLink to="/panel/results" className={linkClass} onClick={close} title={t('nav_panel_results')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('nav_panel_results')}</span>
-              </NavLink>
-              <NavLink to="/analytics" className={linkClass} onClick={close} title={t('analytics', 'Hisobotlar')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('analytics', 'Hisobotlar')}</span>
-              </NavLink>
-              <NavLink to="/panel/feedback" className={linkClass} onClick={close} title={t('fbi_title', 'Fikrlar va Murojaatlar')}>
-                <MailIcon size={16} className="ico" /> <span className="side-label">{t('fbi_title', 'Fikrlar va Murojaatlar')}</span>
-              </NavLink>
-            </Section>
+              {visibleAdminGroups.map((group) => (
+                <Section key={group.id} title={t(group.titleKey, group.titleFallback)}>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const label = t(item.labelKey, item.labelFallback);
+                    const active = panelNavItemActive(item, pathname);
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.end}
+                        className={({ isActive }) => linkClass({ isActive: isActive || active })}
+                        onClick={close}
+                        title={label}
+                      >
+                        <Icon size={16} className="ico" aria-hidden="true" />
+                        <span className="side-label">{label}</span>
+                      </NavLink>
+                    );
+                  })}
+                </Section>
+              ))}
             </>
           )}
 
           {workspace === 'teacher' && (
-            <>
-            <Section title={t('role_teacher', "O'qituvchi Kabineti")}>
-              <NavLink to={workspaceLanding(workspace, user)} end className={linkClass} onClick={close} title={t('teacher_cabinet', "O'qituvchi Kabineti")}>
-                <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('teacher_cabinet', "O'qituvchi Kabineti")}</span>
+            <Section title={t('role_teacher', 'Ustoz kabineti')}>
+              <NavLink to="/teacher" end className={linkClass} onClick={close} title="Ustoz paneli">
+                <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">Ustoz paneli</span>
               </NavLink>
-              <NavLink to="/groups" className={linkClass} onClick={close} title={t('my_groups', 'Mening Guruhlarim')}>
-                <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('my_groups', 'Mening Guruhlarim')}</span>
+              <NavLink to="/groups" className={linkClass} onClick={close} title="Guruhlarim">
+                <FolderOpenIcon size={16} className="ico" /> <span className="side-label">Guruhlarim</span>
               </NavLink>
-            </Section>
-            <Section title={t('nav_teacher_studio_rash', 'Ustoz Studiyasi & RASH')}>
-              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('studio_title', 'Ustoz Studiyasi')}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('studio_title', 'Ustoz Studiyasi')}</span>
+              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title="Imtihonlarim">
+                <SparklesIcon size={16} className="ico" /> <span className="side-label">Imtihonlarim</span>
               </NavLink>
-              <NavLink to="/teacher/rash-builder" className={linkClass} onClick={close} title="RASH Test Yaratish">
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">RASH Test</span>
+              <NavLink to="/teacher/essays" className={linkClass} onClick={close} title="Esse navbati">
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">Esse navbati</span>
               </NavLink>
-              <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('teacher_queue', 'Esse Tekshiruvi')}>
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('teacher_queue', 'Esse Tekshiruvi')}</span>
-              </NavLink>
-            </Section>
-            <Section title={t('nav_analytics_results', 'Analitika & Natijalar')}>
-              <NavLink to="/analytics" className={linkClass} onClick={close} title={t('nav_analytics_results', 'Analitika & Natijalar')}>
-                <BarChartIcon size={16} className="ico" /> <span className="side-label">{t('nav_analytics_results', 'Analitika & Natijalar')}</span>
-              </NavLink>
-              {caps?.can_use_titul_omr && (
-                <NavLink to="/teacher/titul" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul / OMR')}>
-                  <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul / OMR')}</span>
+              {caps?.can_use_titul_omr === true && (
+                <NavLink to="/teacher/titul" className={linkClass} onClick={close} title="Titul (OMR)">
+                  <CameraIcon size={16} className="ico" /> <span className="side-label">Titul (OMR)</span>
                 </NavLink>
               )}
-              <NavLink to="/teacher/finance" className={linkClass} onClick={close} title={t('tuition_title', "To'lov va Davomat")}>
-                <CreditCardIcon size={16} className="ico" /> <span className="side-label">{t('tuition_title', "To'lov va Davomat")}</span>
-              </NavLink>
             </Section>
-            </>
           )}
 
           {workspace === 'student' && (
-            <>
-            <Section title={t('main_menu', 'Asosiy Menyu')}>
-              <NavLink to={workspaceLanding(workspace, user)} end className={linkClass} onClick={close} title={t('bnav_today', 'Bugun')}>
-                <HomeIcon size={16} className="ico" /> <span className="side-label">{t('bnav_today', 'Bugun')}</span>
+            <Section title={t('main_menu', 'Asosiy menyu')}>
+              <NavLink
+                to="/dashboard/student"
+                className={() => `nav-link side-link${pathname === '/dashboard/student' || pathname === '/dashboard' ? ' active' : ''}`}
+                onClick={close}
+                title="Bosh sahifa"
+              >
+                <HomeIcon size={16} className="ico" /> <span className="side-label">Bosh sahifa</span>
               </NavLink>
               <NavLink
                 to="/tests"
-                className={() => `nav-link side-link${practiceActive ? ' active' : ''}`}
+                className={() => `nav-link side-link${pathname.startsWith('/tests') ? ' active' : ''}`}
                 onClick={close}
-                title={t('bnav_practice', 'Mashqlar')}
+                title="Imtihonlar"
               >
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('bnav_practice', 'Mashqlar')}</span>
+                <FileTextIcon size={16} className="ico" /> <span className="side-label">Imtihonlar</span>
               </NavLink>
-              <NavLink
-                to={`/learning?subject=${activeSubject}#mistakes`}
-                className={() => `nav-link side-link${pathname.startsWith('/learning') ? ' active' : ''}`}
-                onClick={close}
-                title={t('bnav_mistakes', 'Xatolar')}
-              >
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('bnav_mistakes', 'Xatolar')}</span>
+              <NavLink to="/essays" className={linkClass} onClick={close} title="AI Esse">
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">AI Esse</span>
               </NavLink>
-              <NavLink
-                to={`/tests?subject=${activeSubject}&category=full_mock`}
-                className={() => `nav-link side-link${mockView ? ' active' : ''}`}
-                onClick={close}
-                title={t('bnav_mock', 'Mock')}
-              >
-                <TargetIcon size={16} className="ico" /> <span className="side-label">{t('bnav_mock', 'Mock')}</span>
-              </NavLink>
-              <NavLink to="/profile" className={linkClass} onClick={close} title={t('bnav_profile', 'Profil')}>
-                <UserIcon size={16} className="ico" /> <span className="side-label">{t('bnav_profile', 'Profil')}</span>
+              <NavLink to="/results" className={linkClass} onClick={close} title="Natijalarim">
+                <TrophyIcon size={16} className="ico" /> <span className="side-label">Natijalarim</span>
               </NavLink>
             </Section>
-            {/* Secondary destinations: subject hub, essays, homework, groups, certificates, arena, games */}
-            <Section title={t('shome_more', "Qo'shimcha")}>
-              <NavLink to={`/${activeSubject}`} className={linkClass} onClick={close} title={t('shome_open_hub', 'Fan markazi')}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('shome_open_hub', 'Fan markazi')}</span>
-              </NavLink>
-              <NavLink to="/my-homework" className={linkClass} onClick={close} title={t('my_homework_title', 'Mening vazifalarim')}>
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('my_homework_title', 'Mening vazifalarim')}</span>
-              </NavLink>
-              {activeSubject !== 'english' && (
-                <NavLink to="/essays" className={linkClass} onClick={close} title={t('ai_essay_studio', 'AI Esse Studiyasi')}>
-                  <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('ai_essay_studio', 'AI Esse Studiyasi')}</span>
-                </NavLink>
-              )}
-              <NavLink to="/results" className={linkClass} onClick={close} title={t('results_analysis', 'Natijalar va Tahlil')}>
-                <TrophyIcon size={16} className="ico" /> <span className="side-label">{t('results_analysis', 'Natijalar va Tahlil')}</span>
-              </NavLink>
-              <NavLink to="/groups" className={linkClass} onClick={close} title={t('my_group_ranking', 'Guruhim va Reyting')}>
-                <UsersIcon size={16} className="ico" /> <span className="side-label">{t('my_group_ranking', 'Guruhim va Reyting')}</span>
-              </NavLink>
-              <NavLink to="/certificates" className={linkClass} onClick={close} title={t('certificates', 'Sertifikatlar')}>
-                <ScrollTextIcon size={16} className="ico" /> <span className="side-label">{t('certificates', 'Sertifikatlar')}</span>
-              </NavLink>
-              <NavLink to="/arena" className={linkClass} onClick={close} title={t('arena_live_duel', '1v1 Arena (Jonli jang)')}>
-                <SwordsIcon size={16} className="ico" /> <span className="side-label">{t('arena_live_duel', '1v1 Arena (Jonli jang)')}</span>
-              </NavLink>
-              <NavLink to="/games" className={linkClass} onClick={close} title={t('games', "O'yinlar")}>
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('games', "O'yinlar")}</span>
-              </NavLink>
-              <NavLink to="/tests/scan-omr" className={linkClass} onClick={close} title={t('titul_scanner', 'Titul Skaner (OMR)')}>
-                <CameraIcon size={16} className="ico" /> <span className="side-label">{t('titul_scanner', 'Titul Skaner (OMR)')}</span>
-              </NavLink>
-              {activeSubject === 'english' && (
-                <NavLink to="/speaking" className={linkClass} onClick={close} title="AI Speaking">
-                  <MicIcon size={16} className="ico" /> <span className="side-label">AI Speaking</span>
-                </NavLink>
-              )}
-            </Section>
-            </>
           )}
 
           {workspace === 'parent' && (

@@ -1,27 +1,26 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  BarChart3,
   Building2,
   CreditCard,
-  FilePlus2,
   FileText,
-  FlaskConical,
   FolderKanban,
   FolderOpen,
   GraduationCap,
   LayoutDashboard,
-  MessageSquare,
   PenLine,
   ReceiptText,
-  Sparkles,
+  Settings,
   Users,
 } from 'lucide-react';
+import { isFeatureEnabled } from '../../lib/featureFlags.ts';
 
 export interface PanelNavItem {
   to: string;
   labelKey: string;
   labelFallback: string;
   icon: LucideIcon;
+  /** Optional feature flag required to show this item in the primary sidebar. */
+  featureFlag?: string;
   /** Extra match: forces active state for nested routes (e.g. /panel/tests/12/questions). */
   isActive?: (pathname: string) => boolean;
   end?: boolean;
@@ -37,8 +36,10 @@ export interface PanelNavGroup {
 const isExact = (pathname: string, to: string) => pathname === to || pathname === `${to}/`;
 
 /**
- * Single source of truth for the admin panel information architecture.
- * 16 admin sections grouped in 4 areas: Management, Content & RASH, Finance, Contact.
+ * Single source of truth for Admin Panel navigation.
+ * Focused on 4 core groups (8 primary items). Non-essential enterprise items
+ * (O'quv markazlari, Filiallar, Resurslar markazi, Kurs to'lovlari) are gated
+ * behind `enterpriseOrg` (default: false) and there is strictly ONE billing link.
  */
 export const PANEL_NAV_GROUPS: PanelNavGroup[] = [
   {
@@ -46,59 +47,90 @@ export const PANEL_NAV_GROUPS: PanelNavGroup[] = [
     titleKey: 'panel_grp_manage',
     titleFallback: 'Boshqaruv',
     items: [
-      { to: '/panel', labelKey: 'panel_nav_overview', labelFallback: 'Umumiy', icon: LayoutDashboard, end: true },
+      { to: '/panel', labelKey: 'panel_nav_overview', labelFallback: 'Admin panel', icon: LayoutDashboard, end: true },
+    ],
+  },
+  {
+    id: 'users',
+    titleKey: 'panel_grp_users',
+    titleFallback: 'Foydalanuvchilar',
+    items: [
       { to: '/panel/users', labelKey: 'users', labelFallback: 'Foydalanuvchilar', icon: Users, isActive: (p) => p.startsWith('/panel/users') },
-      { to: '/panel/teachers', labelKey: 'panel_nav_teachers', labelFallback: "O'qituvchilar", icon: GraduationCap, isActive: (p) => p.startsWith('/panel/teachers') },
-      { to: '/panel/branches', labelKey: 'branches', labelFallback: 'Filiallar', icon: Building2, isActive: (p) => p.startsWith('/panel/branches') },
+      { to: '/panel/teachers', labelKey: 'panel_nav_teachers', labelFallback: 'Ustozlar', icon: GraduationCap, isActive: (p) => p.startsWith('/panel/teachers') },
       { to: '/panel/groups', labelKey: 'groups', labelFallback: 'Guruhlar', icon: FolderKanban, isActive: (p) => p.startsWith('/panel/groups') },
     ],
   },
   {
-    id: 'content',
-    titleKey: 'panel_grp_content',
-    titleFallback: 'Kontent va RASH',
+    id: 'exams',
+    titleKey: 'panel_grp_exams',
+    titleFallback: 'Imtihonlar',
     items: [
       {
         to: '/panel/tests',
         labelKey: 'panel_nav_tests',
-        labelFallback: 'Testlar',
+        labelFallback: 'Barcha testlar',
         icon: FileText,
-        isActive: (p) => p.startsWith('/panel/tests') && !p.startsWith('/panel/tests/new') && !p.startsWith('/panel/tests/smart-create'),
+        isActive: (p) => p.startsWith('/panel/tests'),
       },
-      { to: '/panel/tests/new', labelKey: 'panel_new_test', labelFallback: 'Yangi test', icon: FilePlus2, isActive: (p) => p.startsWith('/panel/tests/new') },
       {
-        to: '/panel/tests/smart-create',
-        labelKey: 'panel_action_smart_test',
-        labelFallback: 'Smart test (JSON/AI)',
-        icon: Sparkles,
-        isActive: (p) => p.startsWith('/panel/tests/smart-create'),
+        to: '/panel/topics',
+        labelKey: 'panel_nav_essays_rubrics',
+        labelFallback: 'Esse va rubrikalar',
+        icon: PenLine,
+        isActive: (p) => p.startsWith('/panel/topics'),
       },
-      { to: '/panel/topics', labelKey: 'essay_topics', labelFallback: 'Mavzular', icon: PenLine, isActive: (p) => p.startsWith('/panel/topics') },
-      { to: '/panel/resources', labelKey: 'panel_nav_resources', labelFallback: 'Resurslar', icon: FolderOpen, isActive: (p) => p.startsWith('/panel/resources') },
-      { to: '/panel/results', labelKey: 'panel_nav_results', labelFallback: 'Natijalar', icon: BarChart3, isActive: (p) => p.startsWith('/panel/results') },
-      { to: '/panel/rash-admin', labelKey: 'panel_nav_rash_admin', labelFallback: 'RASH Admin', icon: FlaskConical, isActive: (p) => p.startsWith('/panel/rash-admin') },
     ],
   },
   {
-    id: 'finance',
-    titleKey: 'panel_grp_finance',
-    titleFallback: 'Moliya',
+    id: 'finance_system',
+    titleKey: 'panel_grp_finance_system',
+    titleFallback: 'Moliya va Tizim',
     items: [
-      { to: '/panel/tuition', labelKey: 'panel_nav_tuition', labelFallback: "To'lovlar (UZS)", icon: ReceiptText, isActive: (p) => p.startsWith('/panel/tuition') },
-      { to: '/panel/billing', labelKey: 'panel_nav_billing', labelFallback: "Obunalar va to'lovlar", icon: CreditCard, isActive: (p) => p.startsWith('/panel/billing') || p.startsWith('/panel/subscriptions') },
-    ],
-  },
-  {
-    id: 'contact',
-    titleKey: 'panel_grp_contact',
-    titleFallback: 'Aloqa',
-    items: [
-      { to: '/panel/feedback', labelKey: 'panel_nav_feedback', labelFallback: 'Fikrlar', icon: MessageSquare, isActive: (p) => p.startsWith('/panel/feedback') },
+      {
+        to: '/panel/billing',
+        labelKey: 'panel_nav_billing',
+        labelFallback: "Obuna va to'lovlar",
+        icon: CreditCard,
+        isActive: (p) => p.startsWith('/panel/billing') || p.startsWith('/panel/subscriptions'),
+      },
+      {
+        to: '/panel/settings',
+        labelKey: 'panel_nav_ai_system',
+        labelFallback: 'AI va tizim',
+        icon: Settings,
+        isActive: (p) => p.startsWith('/panel/settings') || p.startsWith('/panel/rash-admin'),
+      },
     ],
   },
 ];
 
+/** Optional enterprise / secondary links hidden unless `enterpriseOrg` is ON. */
+export const ENTERPRISE_PANEL_NAV_ITEMS: PanelNavItem[] = [
+  { to: '/enterprise', labelKey: 'enterprise_title', labelFallback: "O'quv markazlari", icon: Building2, featureFlag: 'enterpriseOrg', isActive: (p) => p.startsWith('/enterprise') },
+  { to: '/panel/branches', labelKey: 'branches', labelFallback: 'Filiallar', icon: Building2, featureFlag: 'enterpriseOrg', isActive: (p) => p.startsWith('/panel/branches') },
+  { to: '/panel/resources', labelKey: 'panel_nav_resources', labelFallback: 'Resurslar markazi', icon: FolderOpen, featureFlag: 'enterpriseOrg', isActive: (p) => p.startsWith('/panel/resources') },
+  { to: '/panel/tuition', labelKey: 'panel_nav_tuition', labelFallback: "Kurs to'lovlari", icon: ReceiptText, featureFlag: 'enterpriseOrg', isActive: (p) => p.startsWith('/panel/tuition') },
+];
+
 export const ALL_PANEL_NAV_ITEMS: PanelNavItem[] = PANEL_NAV_GROUPS.flatMap((g) => g.items);
+
+export function getVisiblePanelNavGroups(): PanelNavGroup[] {
+  const showEnterprise = isFeatureEnabled('enterpriseOrg');
+  if (!showEnterprise) return PANEL_NAV_GROUPS;
+  return [
+    ...PANEL_NAV_GROUPS,
+    {
+      id: 'enterprise',
+      titleKey: 'panel_grp_enterprise',
+      titleFallback: 'Enterprise',
+      items: ENTERPRISE_PANEL_NAV_ITEMS,
+    },
+  ];
+}
+
+export function getVisiblePanelNavItems(): PanelNavItem[] {
+  return getVisiblePanelNavGroups().flatMap((g) => g.items);
+}
 
 export function panelNavItemActive(item: PanelNavItem, pathname: string): boolean {
   if (item.isActive) return item.isActive(pathname);
@@ -108,5 +140,6 @@ export function panelNavItemActive(item: PanelNavItem, pathname: string): boolea
 
 /** Most specific (longest) matching route wins, so nested pages highlight correctly. */
 export function resolveActivePanelItem(pathname: string): PanelNavItem | undefined {
-  return ALL_PANEL_NAV_ITEMS.filter((item) => panelNavItemActive(item, pathname)).sort((a, b) => b.to.length - a.to.length)[0];
+  const all = [...ALL_PANEL_NAV_ITEMS, ...ENTERPRISE_PANEL_NAV_ITEMS];
+  return all.filter((item) => panelNavItemActive(item, pathname)).sort((a, b) => b.to.length - a.to.length)[0];
 }

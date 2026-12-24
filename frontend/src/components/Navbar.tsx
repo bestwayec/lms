@@ -1,12 +1,10 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Home, ListChecks, Menu, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Sun, Timer, User as UserIcon } from 'lucide-react';
+import { ArrowLeft, FileText, Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, PenLine, Sun, Trophy } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, type StreakInfoResponse } from '../lib/api';
 import { initialsOf } from '../lib/displayName';
-import { useSubject } from '../lib/useSubject';
 import { useTier } from '../lib/useTier';
-import { workspaceLanding } from '../lib/routeTitle';
 import { ShieldCheckIcon } from './icons';
 import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
@@ -45,27 +43,22 @@ export default function Navbar({
   const { user } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const isAdmin = isPlatformAdmin(user);
   const tier = useTier();
   const { resolvedTheme, setTheme } = useTheme();
-  const activeSubject = useSubject();
 
   const isRootOrDashboard = pathname === '/' || pathname === '/dashboard' || pathname === '/panel';
   const streakDays = streakData?.current_streak ?? 1;
 
-  // Student top bar: 5 clean destinations (Bugun, Mashqlar, Xatolar, Mock, Profil).
-  // The subject switcher stays in the rail below; Arena/Games/Certificates live in the secondary sidebar group.
+  // Student top bar: strictly 4 clean destinations (Bosh sahifa, Imtihonlar, AI Esse, Natijalarim).
   const showPrimaryStudentNav = workspace === 'student';
   const inlineSwitcher = showSubjectSwitcher && !showPrimaryStudentNav;
-  const mockView = pathname.startsWith('/tests') && search.includes('category=full_mock');
-  const studentLanding = user ? workspaceLanding('student', user) : '/dashboard';
   const studentNav = [
-    { to: studentLanding, label: t('bnav_today', 'Bugun'), Icon: Home, active: pathname === studentLanding || pathname === '/dashboard' },
-    { to: '/tests', label: t('bnav_practice', 'Mashqlar'), Icon: ListChecks, active: pathname.startsWith('/tests') && !mockView },
-    { to: `/learning?subject=${activeSubject}#mistakes`, label: t('bnav_mistakes', 'Xatolar'), Icon: NotebookPen, active: pathname.startsWith('/learning') },
-    { to: `/tests?subject=${activeSubject}&category=full_mock`, label: t('bnav_mock', 'Mock'), Icon: Timer, active: mockView },
-    { to: '/profile', label: t('bnav_profile', 'Profil'), Icon: UserIcon, active: pathname.startsWith('/profile') },
+    { to: '/dashboard/student', label: 'Bosh sahifa', Icon: Home, active: pathname === '/dashboard/student' || pathname === '/dashboard' },
+    { to: '/tests', label: 'Imtihonlar', Icon: FileText, active: pathname.startsWith('/tests') },
+    { to: '/essays', label: 'AI Esse', Icon: PenLine, active: pathname.startsWith('/essays') },
+    { to: '/results', label: 'Natijalarim', Icon: Trophy, active: pathname.startsWith('/results') },
   ];
 
   const toggleTheme = () => {

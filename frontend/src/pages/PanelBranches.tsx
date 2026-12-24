@@ -558,17 +558,19 @@ export default function PanelBranches() {
                 className="st-card"
                 style={{
                   borderRadius: 18,
-                  padding: '22px',
+                  padding: '20px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   gap: 16,
+                  minWidth: 0,
+                  overflow: 'hidden',
                 }}
               >
-              <div>
+              <div style={{ minWidth: 0 }}>
                 {/* Card Top */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                  <div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                       {b.branch_code && (
                         <span
@@ -598,7 +600,7 @@ export default function PanelBranches() {
                     </h3>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
                     <button
                       type="button"
                       className="btn secondary sm"
@@ -610,9 +612,11 @@ export default function PanelBranches() {
                       <button
                         type="button"
                         className="btn danger sm"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                         onClick={() => setDeleteTarget({ resource: 'branches', id: b.id, title: b.name })}
                       >
-                        <Trash2 size={13} aria-hidden /> O‘chirish
+                        <Trash2 size={13} aria-hidden />
+                        <span>O‘chirish</span>
                       </button>
                     )}
                   </div>
@@ -724,8 +728,8 @@ export default function PanelBranches() {
                   transition: 'all 0.2s ease',
                 }}
               >
-                <AlertTriangle size={15} />
-                <span>⚠️ Xavf ostidagi o‘quvchilar va Retentsiya</span>
+                <AlertTriangle size={15} aria-hidden />
+                <span>Xavf ostidagi o‘quvchilar va faollik tahlili</span>
               </button>
             </div>
           ))}
@@ -1013,7 +1017,7 @@ export default function PanelBranches() {
                   </span>
                   <div>
                     <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                      ⚠️ Xavf ostidagi o‘quvchilar va Retentsiya Tahlili
+                      Xavf ostidagi o‘quvchilar va faollik tahlili
                     </h2>
                     <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                       Filial: <strong>{selectedBranchForRetention.name}</strong> ({selectedBranchForRetention.branch_code})
@@ -1061,7 +1065,7 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>🟢 Faol & O‘suvchi</div>
+                    <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>Faol va o‘suvchi</div>
                     <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.active_count} nafar
                     </div>
@@ -1091,7 +1095,7 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>🔴 Xavf ostida (Churn Risk)</div>
+                    <div style={{ fontSize: 12, color: 'var(--danger-text)', fontWeight: 600 }}>Xavf ostida</div>
                     <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.risk_count} nafar
                     </div>
@@ -1129,9 +1133,9 @@ export default function PanelBranches() {
                       <thead>
                         <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', color: 'var(--text-muted)', textAlign: 'left' }}>
                           <th style={{ padding: '10px 8px' }}>O‘quvchi</th>
-                          <th style={{ padding: '10px 8px' }}>Guruh & Ustoz</th>
-                          <th style={{ padding: '10px 8px' }}>Faollik & Streak</th>
-                          <th style={{ padding: '10px 8px' }}>Toifa & Sabab</th>
+                          <th style={{ padding: '10px 8px' }}>Guruh va ustoz</th>
+                          <th style={{ padding: '10px 8px' }}>Faollik va davomiylik</th>
+                          <th style={{ padding: '10px 8px' }}>Toifa va sabab</th>
                           <th style={{ padding: '10px 8px' }}>Ota-ona</th>
                           <th style={{ padding: '10px 8px', textAlign: 'right' }}>Harakat</th>
                         </tr>

@@ -10,6 +10,7 @@ import {
   classifyPlanProtectionBadges,
   computeTokenRemainingSeconds,
   formatCountdown,
+  formatModelLabelUz,
   isReviewTokenStaleError,
   requiresPasswordReauth,
   validateDestructiveConfirmation,
@@ -186,7 +187,13 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
                 {tokenExpired ? t('panel_token_expired') : t('panel_token_ttl')}:{' '}
                 <strong className="st-font-mono">{formatCountdown(remainingTtl)}</strong>
               </span>
-              <button type="button" className="btn secondary sm" onClick={triggerReload} disabled={busy}>
+              <button
+                type="button"
+                className="btn secondary sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={triggerReload}
+                disabled={busy}
+              >
                 <RefreshCw size={13} aria-hidden />
                 <span>{t('panel_refresh_preview')}</span>
               </button>
@@ -277,7 +284,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
                 {review.dependencies?.map((dependency) => (
                   <li key={dependency.type}>
                     <div>
-                      <strong>{t(`next93_dep_${dependency.type}`, dependency.type)}</strong>
+                      <strong>{formatModelLabelUz(dependency.type, t(`next93_dep_${dependency.type}`, dependency.type))}</strong>
                       <span className="badge">{dependency.count}</span>
                     </div>
                     <small>

@@ -15,6 +15,7 @@ import {
   classifyPlanProtectionBadges,
   computeTokenRemainingSeconds,
   formatCountdown,
+  formatModelLabelUz,
   hasActiveExamBlocker,
   isReviewTokenStaleError,
   requiresPasswordReauth,
@@ -293,18 +294,21 @@ export default function ImpactPreviewDeleteModal({
           <button type="button" className="btn secondary" onClick={onClose} disabled={busy || terminating}>
             {t('pt_cancel')}
           </button>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => {
-              setLoadingPlan(true);
-              triggerRefreshPlan();
-            }}
-            disabled={busy || loadingPlan}
-          >
-            <RefreshCw size={14} aria-hidden />
-            <span>{t('panel_refresh_preview')}</span>
-          </button>
+          {!plan?.review_token && (
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              onClick={() => {
+                setLoadingPlan(true);
+                triggerRefreshPlan();
+              }}
+              disabled={busy || loadingPlan}
+            >
+              <RefreshCw size={14} aria-hidden />
+              <span>{t('panel_refresh_preview')}</span>
+            </button>
+          )}
           {plan?.eligible && (
             <button
               type="submit"
@@ -351,6 +355,7 @@ export default function ImpactPreviewDeleteModal({
           <button
             type="button"
             className="btn secondary sm"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             onClick={() => {
               setLoadingPlan(true);
               triggerRefreshPlan();
@@ -487,7 +492,7 @@ export default function ImpactPreviewDeleteModal({
                 <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
                   <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
                   <span className="rc-dep__name">
-                    {d.links ? t('rc_model_links') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}
+                    {d.links ? t('rc_model_links') : formatModelLabelUz(d.model, t(`rc_model_${d.model.replace('.', '_')}`, d.name))}
                   </span>
                   <b className="tabular-nums">{d.count}</b>
                   {d.samples.length > 0 && (
@@ -600,8 +605,15 @@ export default function ImpactPreviewDeleteModal({
                     {t('pt_delete_confirmation').replace('{phrase}', terminatePhrase || 'TERMINATE ATTEMPT <id>')}
                     <input
                       id="rc-term-confirm"
+                      name="confirm_phrase_token"
                       type="text"
                       autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       required
                       value={terminateConfirm}
                       onChange={(e) => setTerminateConfirm(e.target.value)}

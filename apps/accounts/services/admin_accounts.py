@@ -156,11 +156,10 @@ def account_dependency_report(target, *, code):
     rooms = ArenaRoom.objects.using(db).filter(Q(player1=target) | Q(player2=target))
     explicit_rows.append(("arena.arenaanswerlog", ArenaAnswerLog.objects.using(db).filter(room__in=rooms).count(), "arena_history"))
     profile = getattr(target, "teacher_profile", None)
-    if profile:
-        explicit_rows.extend(
-            (f"accounts.teacherprofile.{name}", getattr(profile, name), "financial")
-            for name in ("pro_quota_balance", "premium_quota_balance")
-        )
+    quotas = {
+        "pro_quota_balance": int(profile.pro_quota_balance or 0),
+        "premium_quota_balance": int(profile.premium_quota_balance or 0),
+    } if profile else None
     for label, count, policy in explicit_rows:
         if count:
             rows.append({
@@ -183,6 +182,7 @@ def account_dependency_report(target, *, code):
             actions.append("transfer")
     return {
         "dependencies": rows,
+        "quotas": quotas,
         "actions": actions,
         "system": {
             "kind": "arena",

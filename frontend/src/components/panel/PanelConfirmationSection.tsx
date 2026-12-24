@@ -66,6 +66,7 @@ export default function PanelConfirmationSection({
           <button
             type="button"
             className="btn secondary sm"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             onClick={handleCopyPhrase}
             disabled={busy}
             aria-label={t('panel_copy_phrase')}
@@ -104,8 +105,15 @@ export default function PanelConfirmationSection({
         </span>
         <input
           id={`${formId}-confirm`}
+          name="confirm_phrase_token"
           type="text"
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-form-type="other"
           required
           disabled={busy}
           placeholder={phrase}

@@ -35,6 +35,8 @@ from . import (
     views_ai_analysis,
     views_teacher_grants,
     views_titul,
+    views_target,
+    views_group_rasch,
 )
 from apps.organizations import views as views_enterprise
 from apps.tests import (
@@ -302,6 +304,37 @@ urlpatterns = [
         "auth/capabilities/",
         views_teacher_grants.auth_capabilities_view,
         name="webapi-auth-capabilities",
+    ),
+    path(
+        "auth/target/",
+        views_target.StudentTargetView.as_view(),
+        name="webapi-auth-target",
+    ),
+    # -- Large-Group Teacher Exam Sessions & 1PL Rasch Calibration -----------
+    path(
+        "teacher/groups/<int:group_id>/exams/",
+        views_group_rasch.teacher_group_exams_list_view,
+        name="webapi-teacher-group-exams",
+    ),
+    path(
+        "teacher/groups/<int:group_id>/exams/open/",
+        views_group_rasch.teacher_group_open_exam_view,
+        name="webapi-teacher-group-open-exam",
+    ),
+    path(
+        "teacher/groups/<int:group_id>/exams/<int:test_id>/rasch-results/",
+        views_group_rasch.teacher_group_rasch_results_view,
+        name="webapi-teacher-group-rasch-results",
+    ),
+    path(
+        "teacher/groups/<int:group_id>/exams/<int:test_id>/recalculate-rasch/",
+        views_group_rasch.teacher_group_recalculate_rasch_view,
+        name="webapi-teacher-group-recalculate-rasch",
+    ),
+    path(
+        "teacher/groups/<int:group_id>/exams/<int:test_id>/export-excel/",
+        views_group_rasch.teacher_group_export_excel_view,
+        name="webapi-teacher-group-export-excel",
     ),
     path(
         "panel/teachers/<int:teacher_id>/grants/",

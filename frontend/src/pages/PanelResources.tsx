@@ -16,6 +16,7 @@ import {
   REVIEW_TOKEN_TTL_SECONDS,
   computeTokenRemainingSeconds,
   formatCountdown,
+  formatModelLabelUz,
   isReviewTokenStaleError,
   requiresPasswordReauth,
   validateDestructiveConfirmation,
@@ -127,7 +128,7 @@ export default function PanelResources() {
         </div>
       </header>
 
-      <nav className="st-chip-row rc-types" aria-label={t('rc_types')}>
+      <nav className="rc-types" aria-label={t('rc_types')}>
         {catalogue.map((item) => (
           <button
             key={item.key}
@@ -761,7 +762,7 @@ function DependencyList({ plan }: { plan: Pick<{ dependencies: ResourceRow[] | n
       {plan.dependencies.map((d) => (
         <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
           <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
-          <span className="rc-dep__name">{d.links ? t('rc_model_links') : t(`rc_model_${d.model.replace('.', '_')}`, d.name)}</span>
+          <span className="rc-dep__name">{d.links ? t('rc_model_links') : formatModelLabelUz(d.model, t(`rc_model_${d.model.replace('.', '_')}`, d.name))}</span>
           <b>{d.count}</b>
           {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
         </li>

@@ -602,7 +602,8 @@ export default function Tests() {
                   <span className={`st-pill ${isEn ? 'st-pill--indigo' : 'st-pill--neutral'}`}>
                     {isEn ? t('cat_badge_english') : t('cat_badge_rasch')}
                   </span>
-                  {i.assessment_category && (
+                  {i.assessment_category &&
+                    !(i.assessment_category === 'classroom_quiz' && (isMilliy(i) || isFullMock(i) || isDiagnostic(i) || isAttest(i) || isIelts(i) || isMultiLevel(i))) && (
                     <span className="st-pill">
                       {t(`studio_category_${i.assessment_category}`, i.assessment_category)}
                     </span>

@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from django.db.models import Q, prefetch_related_objects
+from django.db.models import Count, Q, prefetch_related_objects
 from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -490,6 +490,50 @@ def _resume(user, subject: str) -> dict[str, Any] | None:
     }
 
 
+def _available_exams(user, subject: str, limit: int = 6) -> list[dict[str, Any]]:
+    """Published exams matching the student's target subject (no hidden drafts)."""
+    qs = (
+        Test.objects.filter(
+            status=Test.Status.PUBLISHED,
+            is_active=True,
+            subject=subject,
+        )
+        .filter(
+            Q(audience_mode__in=("PUBLIC_FREE", "SUBSCRIBERS_ONLY", "GROUP_AND_SUBSCRIBERS"))
+            | Q(assigned_group__students=user)
+            | Q(homework_assignments__group__students=user)
+        )
+        .distinct()
+        .annotate(question_count=Count("questions", distinct=True))
+        .order_by("-created_at", "-id")[:limit]
+    )
+    items: list[dict[str, Any]] = []
+    for tst in qs:
+        et = str(tst.exam_type or "").lower()
+        is_english = tst.subject == "english" or "ielts" in et or "cefr" in et
+        is_rasch = not is_english and (
+            "rash" in str(tst.scoring_type or "").lower()
+            or tst.question_count >= 30
+            or "milliy" in (tst.title or "").lower()
+            or "bmb" in (tst.title or "").lower()
+        )
+        items.append(
+            {
+                "id": tst.id,
+                "title": tst.title,
+                "subject": tst.subject,
+                "exam_type": tst.exam_type,
+                "question_count": tst.question_count,
+                "duration_minutes": tst.time_limit_minutes or 0,
+                "is_rasch": is_rasch,
+                "is_bmb": bool(is_rasch and tst.question_count >= 40),
+                "is_english": is_english,
+                "audience_mode": tst.audience_mode,
+            }
+        )
+    return items
+
+
 class StudentDashboardView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -497,7 +541,9 @@ class StudentDashboardView(APIView):
         from apps.payments.ai_quota import get_user_plan_tier
 
         user = request.user
-        profile = getattr(user, "profile", None)
+        from apps.accounts.models import Profile
+
+        profile = Profile.objects.filter(user=user).first()
         subject = request.query_params.get("subject") or getattr(profile, "active_subject", "") or "uzbek"
         if subject not in SUBJECTS:
             subject = "uzbek"
@@ -510,6 +556,18 @@ class StudentDashboardView(APIView):
         prefetch_related_objects(rows[:RECENT], "section_scores")
         real = [r for r in rows if not r.attempt.trial_part_id]
         percentages = [float(r.percentage) for r in real]
+        total_correct = sum(int(r.correct_answers or 0) for r in real)
+        total_attempted = sum(int((r.correct_answers or 0) + (r.wrong_answers or 0)) for r in real)
+        accuracy_pct = round((total_correct / total_attempted) * 100.0, 1) if total_attempted > 0 else None
+        from apps.webapi.views_target import serialize_student_target
+        student_target = serialize_student_target(profile)
+        available_exams = _available_exams(user, subject)
+        rash_best_payload = _rash_best(user, subject)
+        latest_rasch_grade = (
+            (rash_best_payload or {}).get("level")
+            or next((r.rasch_grade for r in real if r.rasch_grade), "")
+            or _best_grade(real)
+        )
         cefr = _best_cefr(real)
         best_pct = max(percentages) if percentages else None
         today = timezone.localdate()
@@ -547,13 +605,17 @@ class StudentDashboardView(APIView):
                 "indicators": {
                     "tests_taken": len(real),
                     "average_percentage": round(sum(percentages) / len(percentages), 1) if percentages else None,
+                    "accuracy_percentage": accuracy_pct,
                     "best_percentage": round(best_pct, 1) if best_pct is not None else None,
                     "best_grade": _best_grade(real),
+                    "latest_rasch_grade": latest_rasch_grade or None,
                     "best_sections": cefr["sections"],
                     "best_overall": cefr["overall"],
                     "essays": _essays(user, subject),
                     "streak": getattr(profile, "current_streak", 0) or 0,
                 },
+                "student_target": student_target,
+                "available_exams": available_exams,
                 "daily_goal": {
                     "goal_minutes": goal_minutes,
                     "completed_minutes": today_minutes,
@@ -570,7 +632,7 @@ class StudentDashboardView(APIView):
                 "weak_parts": weaks,
                 "recommended_practice": _recommended_practice(subject) if not weaks else [],
                 "goal": goal_for(profile, subject, real) if profile else None,
-                "rash_best": _rash_best(user, subject),
+                "rash_best": rash_best_payload,
                 "mistakes": _mistakes_summary(user, subject),
             }
         )

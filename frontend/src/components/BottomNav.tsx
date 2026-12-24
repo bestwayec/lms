@@ -1,11 +1,10 @@
 import { workspaceLanding } from '../lib/routeTitle';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, FileText, Home, ListChecks, NotebookPen, ShieldCheck, Timer, User, Users } from 'lucide-react';
+import { BarChart3, FileText, Home, PenLine, ShieldCheck, Trophy, User, Users } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { hapticSelect } from '../lib/haptics';
-import { useSubject } from '../lib/useSubject';
 import type { WorkspaceMode } from '../lib/routeTitle';
 
 interface BottomNavProps {
@@ -16,8 +15,7 @@ interface BottomNavProps {
 export default function BottomNav({ onOpenProfile, workspace = 'student' }: BottomNavProps) {
   const { user, openAuthModal } = useAuth();
   const { t } = useLang();
-  const { pathname, search } = useLocation();
-  const activeSubject = useSubject();
+  const { pathname } = useLocation();
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
 
   useEffect(() => {
@@ -154,41 +152,31 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
           },
         ]
       : (() => {
-          // Student primary navigation: exactly 5 clean destinations.
-          // Arena / Games / Certificates / Groups live in the secondary "More" section (sidebar + profile).
-          const studentLanding = user ? workspaceLanding('student', user) : '/';
-          const mockView = pathname.startsWith('/tests') && search.includes('category=full_mock');
+          // Student primary navigation: strictly 4 clean core items.
           return [
             {
-              to: studentLanding,
-              label: t('bnav_today', 'Bugun'),
+              to: '/dashboard/student',
+              label: 'Bosh sahifa',
               Icon: Home,
-              isActive: pathname === '/' || pathname === studentLanding || pathname === '/dashboard',
+              isActive: pathname === '/' || pathname === '/dashboard/student' || pathname === '/dashboard',
             },
             {
               to: '/tests',
-              label: t('bnav_practice', 'Mashqlar'),
-              Icon: ListChecks,
-              isActive: pathname.startsWith('/tests') && !mockView,
+              label: 'Imtihonlar',
+              Icon: FileText,
+              isActive: pathname.startsWith('/tests'),
             },
             {
-              to: `/learning?subject=${activeSubject}#mistakes`,
-              label: t('bnav_mistakes', 'Xatolar'),
-              Icon: NotebookPen,
-              isActive: pathname.startsWith('/learning'),
+              to: '/essays',
+              label: 'AI Esse',
+              Icon: PenLine,
+              isActive: pathname.startsWith('/essays'),
             },
             {
-              to: `/tests?subject=${activeSubject}&category=full_mock`,
-              label: t('bnav_mock', 'Mock'),
-              Icon: Timer,
-              isActive: mockView,
-            },
-            {
-              to: '/profile',
-              label: t('bnav_profile', 'Profil'),
-              Icon: User,
-              onClick: handleProfileClick,
-              isActive: pathname.startsWith('/profile'),
+              to: '/results',
+              label: 'Natijalarim',
+              Icon: Trophy,
+              isActive: pathname.startsWith('/results'),
             },
           ];
         })();
