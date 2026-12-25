@@ -711,6 +711,13 @@ export default function TakeTest() {
         hapticNotify('success');
         setResult(r);
         clearDraft(attemptId);
+        try {
+          localStorage.removeItem(`cbt_q_index_${attemptId}`);
+          localStorage.removeItem(`cbt_eliminated_${attemptId}`);
+          localStorage.removeItem(`cbt_session_token_${attemptId}`);
+        } catch {
+          /* ignore storage errors */
+        }
         const streakInfo = (r as any)?.streak_info;
         if (streakInfo?.streak_incremented || streakInfo?.current_streak) {
           const sc = Number(streakInfo.current_streak || streakInfo.streak || 0);
@@ -2322,11 +2329,11 @@ export default function TakeTest() {
                 fontSize: 12,
                 boxShadow: '0 0 10px rgba(245, 158, 11, 0.3)',
               }}
-              title={t('exam_tool_periodic', 'Mendeleyev davriy jadvali')}
-              aria-label={t('exam_tool_periodic', 'Mendeleyev davriy jadvali')}
+              title={t('chem_modal_title', 'Davriy va eruvchanlik jadvali')}
+              aria-label={t('chem_modal_title', 'Davriy va eruvchanlik jadvali')}
             >
               <span aria-hidden="true">🧪</span>
-              <span className="hide-on-phone">{t('exam_tool_periodic_short', 'Mendeleyev')}</span>
+              <span className="hide-on-phone">{t('exam_tool_periodic_short', 'Davriy va eruvchanlik')}</span>
             </button>
             )}
 

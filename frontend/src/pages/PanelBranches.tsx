@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api, BranchApi, type BranchItem, type RetentionRiskResponse } from '../lib/api';
 import { useAuth } from '../auth/authState';
+import { useLang } from '../i18n/LangContext';
 import { useToast } from '../context/toastState';
 import { Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
@@ -35,6 +36,7 @@ const SUBJECT_OPTIONS = [
 
 export default function PanelBranches() {
   const { user: actor } = useAuth();
+  const { t } = useLang();
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [centers, setCenters] = useState<{ id: number; name: string; branches_count?: number; total_students?: number; is_active: boolean }[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<{ resource: 'branches' | 'centers'; id: number; title: string } | null>(null);
@@ -500,7 +502,7 @@ export default function PanelBranches() {
                     onClick={() => setDeleteTarget({ resource: 'centers', id: c.id, title: c.name })}
                     title="Markazni o'chirish"
                   >
-                    <Trash2 size={13} aria-hidden /> O‘chirish
+                    <Trash2 size={13} aria-hidden /> {t('delete', 'O‘chirish')}
                   </button>
                 )}
               </div>
@@ -512,7 +514,7 @@ export default function PanelBranches() {
       {/* Branch Cards Grid */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>
-          Filiallar yuklanmoqda...
+            {t('pbr_loading', 'Filiallar yuklanmoqda...')}
         </div>
       ) : filteredBranches.length === 0 ? (
         <div
@@ -1065,7 +1067,7 @@ export default function PanelBranches() {
                       padding: '14px 16px',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>Faol va o‘suvchi</div>
+                    <div style={{ fontSize: 12, color: 'var(--success-text)', fontWeight: 600 }}>{t('pbr_active_growing', 'Faol va o‘suvchi')}</div>
                     <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 4 }}>
                       {retentionData.summary.active_count} nafar
                     </div>

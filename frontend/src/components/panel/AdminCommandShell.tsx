@@ -16,6 +16,7 @@ import { useLang } from '../../i18n/LangContext';
 import { formatDisplayName, initialsOf } from '../../lib/displayName';
 import { useTheme } from '../../theme/themeState';
 import Brand from '../Brand';
+import LanguageSwitcher from '../LanguageSwitcher';
 import {
   getVisiblePanelNavGroups,
   getVisiblePanelNavItems,
@@ -285,6 +286,8 @@ export default function AdminCommandShell() {
                 </ul>
               )}
             </div>
+
+            <LanguageSwitcher />
 
             <button
               type="button"

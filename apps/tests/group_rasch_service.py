@@ -208,8 +208,10 @@ def build_group_rasch_report(
     test: Test,
     *,
     recalibrate: bool = False,
+    lang: str = "uz",
 ) -> dict[str, Any]:
     """Compute (and optionally persist 1PL Rasch JMLE calibration for) a group & exam."""
+    active_lang = lang if lang in ("uz", "ru", "en") else "uz"
     students = list(
         group.students.order_by("first_name", "last_name", "email", "id")
     )
@@ -272,7 +274,12 @@ def build_group_rasch_report(
 
     submitted_count = len(latest_attempt_by_sid)
     is_calibrated = submitted_count >= SMALL_COHORT_THRESHOLD and total_items >= 2
-    calibration_mode = "To'liq 1PL Rasch" if is_calibrated else "Dastlabki hisob"
+    cal_labels = {
+        "uz": ("To'liq 1PL Rasch", "Dastlabki hisob"),
+        "ru": ("Полная 1PL Rasch", "Предварительный расчёт"),
+        "en": ("Full 1PL Rasch", "Preliminary estimate"),
+    }
+    calibration_mode = cal_labels[active_lang][0] if is_calibrated else cal_labels[active_lang][1]
 
     # Estimate 1PL Rasch JMLE item difficulties & reference distribution
     difficulties: dict[str, float] = {k: 0.0 for k in item_keys}
@@ -388,6 +395,7 @@ def build_group_rasch_report(
                 total_items=total_items,
                 cohort_size=submitted_count,
                 small_group_stabilized=small_group_stabilized,
+                lang=active_lang,
             )
 
             grade_distribution[grade] = grade_distribution.get(grade, 0) + 1
@@ -570,33 +578,115 @@ def list_group_exams_summary(group: StudentGroup) -> list[dict[str, Any]]:
     return out
 
 
-def build_group_rasch_excel(report: dict[str, Any]) -> bytes:
+def build_group_rasch_excel(report: dict[str, Any], *, lang: str = "uz") -> bytes:
     """Build a 3-sheet formula-injection-safe .xlsx vedomost for a group exam."""
+    active_lang = lang if lang in ("uz", "ru", "en") else "uz"
     wb = openpyxl.Workbook()
     item_keys: list[str] = list(report["exam"]["item_keys"])
     students: list[dict[str, Any]] = report["students"]
     item_stats: list[dict[str, Any]] = report["item_stats"]
     stats = report["stats"]
 
-    # Sheet 1: Natijalar (full item matrix)
+    tr = {
+        "uz": {
+            "s1": "Natijalar",
+            "s2": "Savollar tahlili",
+            "s3": "Guruh xulosasi",
+            "h1": [
+                "O'rin", "O'quvchi F.I.Sh.", "Email", "Holat", "Manba", "Xom ball",
+                "Ball %", "Aniqlik %", "Rasch θ", "Rasch ball", "Daraja",
+                "Nega shu daraja?", "Xato savollar",
+            ],
+            "submitted": "Topshirdi",
+            "pending": "Kutilmoqda",
+            "h2": [
+                "Savol", "Matn (qisqa)", "Qiyinlik (beta)", "To'g'ri soni",
+                "Jami urinish", "To'g'ri %", "Chalg'ituvchi variantlar",
+            ],
+            "h3": ["Ko'rsatkich", "Qiymat"],
+            "summary": [
+                ("Guruh nomi", report["group"]["name"]),
+                ("Imtihon nomi", report["exam"]["title"]),
+                ("Yaratilgan sana", timezone.localtime().strftime("%d.%m.%Y, %H:%M")),
+                ("Kalibrlash rejimi", stats["calibration_mode"]),
+                ("Topshirdi / Jami", f"{stats['submitted_count']} / {stats['total_students']}"),
+                ("Kutilmoqda", stats["pending_count"]),
+                ("O'rtacha ball %", stats["average_pct"]),
+                ("O'rtacha Rasch ball", stats["average_rasch"]),
+            ],
+            "grade_h": ["Daraja", "O'quvchilar soni"],
+            "f_max": "Excel formula: Maks Rasch",
+            "f_min": "Excel formula: Min Rasch",
+            "f_avg": "Excel formula: O'rtacha Rasch",
+        },
+        "ru": {
+            "s1": "Результаты",
+            "s2": "Анализ вопросов",
+            "s3": "Сводка группы",
+            "h1": [
+                "Место", "ФИО ученика", "Email", "Статус", "Источник", "Сырой балл",
+                "Балл %", "Точность %", "Rasch θ", "Балл Rasch", "Уровень",
+                "Почему такой уровень?", "Ошибочные вопросы",
+            ],
+            "submitted": "Сдал(а)",
+            "pending": "Ожидается",
+            "h2": [
+                "Вопрос", "Текст (кратко)", "Сложность (beta)", "Верных",
+                "Всего попыток", "Верно %", "Дистракторы",
+            ],
+            "h3": ["Показатель", "Значение"],
+            "summary": [
+                ("Название группы", report["group"]["name"]),
+                ("Название экзамена", report["exam"]["title"]),
+                ("Дата формирования", timezone.localtime().strftime("%d.%m.%Y, %H:%M")),
+                ("Режим калибровки", stats["calibration_mode"]),
+                ("Сдали / Всего", f"{stats['submitted_count']} / {stats['total_students']}"),
+                ("Ожидается", stats["pending_count"]),
+                ("Средний балл %", stats["average_pct"]),
+                ("Средний балл Rasch", stats["average_rasch"]),
+            ],
+            "grade_h": ["Уровень", "Кол-во учеников"],
+            "f_max": "Формула Excel: Макс. Rasch",
+            "f_min": "Формула Excel: Мин. Rasch",
+            "f_avg": "Формула Excel: Сред. Rasch",
+        },
+        "en": {
+            "s1": "Results",
+            "s2": "Item Analysis",
+            "s3": "Group Summary",
+            "h1": [
+                "Rank", "Student Name", "Email", "Status", "Source", "Raw Score",
+                "Score %", "Accuracy %", "Rasch θ", "Rasch Score", "Grade",
+                "Why this grade?", "Missed items",
+            ],
+            "submitted": "Submitted",
+            "pending": "Pending",
+            "h2": [
+                "Item", "Prompt (short)", "Difficulty (beta)", "Correct Count",
+                "Total Attempts", "Correct %", "Distractors",
+            ],
+            "h3": ["Metric", "Value"],
+            "summary": [
+                ("Group Name", report["group"]["name"]),
+                ("Exam Title", report["exam"]["title"]),
+                ("Generated At", timezone.localtime().strftime("%d.%m.%Y, %H:%M")),
+                ("Calibration Mode", stats["calibration_mode"]),
+                ("Submitted / Total", f"{stats['submitted_count']} / {stats['total_students']}"),
+                ("Pending", stats["pending_count"]),
+                ("Average Score %", stats["average_pct"]),
+                ("Average Rasch Score", stats["average_rasch"]),
+            ],
+            "grade_h": ["Grade", "Students"],
+            "f_max": "Excel formula: Max Rasch",
+            "f_min": "Excel formula: Min Rasch",
+            "f_avg": "Excel formula: Average Rasch",
+        },
+    }[active_lang]
+
+    # Sheet 1: Results (full item matrix)
     ws1 = wb.active
-    ws1.title = "Natijalar"
-    headers = [
-        "O'rin",
-        "O'quvchi F.I.Sh.",
-        "Email",
-        "Holat",
-        "Manba",
-        "Xom ball",
-        "Ball %",
-        "Aniqlik %",
-        "Rasch θ",
-        "Rasch ball",
-        "Daraja",
-        "Nega shu daraja?",
-        "Xato savollar",
-        *item_keys,
-    ]
+    ws1.title = tr["s1"]
+    headers = [*tr["h1"], *item_keys]
     ws1.append([_excel_safe(h) for h in headers])
     for row in students:
         item_vals = [
@@ -608,7 +698,7 @@ def build_group_rasch_excel(report: dict[str, Any]) -> bytes:
                 _excel_safe(row["rank"] if row["rank"] is not None else "—"),
                 _excel_safe(row["full_name"]),
                 _excel_safe(row["email"]),
-                _excel_safe("Topshirdi" if row["submitted"] else "Kutilmoqda"),
+                _excel_safe(tr["submitted"] if row["submitted"] else tr["pending"]),
                 _excel_safe(row["source"]),
                 _excel_safe(f"{row['raw_score']}/{row['max_raw_score']}" if row["submitted"] else "—"),
                 _excel_safe(row["score_pct"] if row["submitted"] else 0),
@@ -622,19 +712,9 @@ def build_group_rasch_excel(report: dict[str, Any]) -> bytes:
             ]
         )
 
-    # Sheet 2: Savollar tahlili
-    ws2 = wb.create_sheet("Savollar tahlili")
-    ws2.append(
-        [
-            "Savol",
-            "Matn (qisqa)",
-            "Qiyinlik (beta)",
-            "To'g'ri soni",
-            "Jami urinish",
-            "To'g'ri %",
-            "Chalg'ituvchi variantlar",
-        ]
-    )
+    # Sheet 2: Item Analysis
+    ws2 = wb.create_sheet(tr["s2"])
+    ws2.append(tr["h2"])
     for it in item_stats:
         dist_str = ", ".join(f"{k}: {v}" for k, v in sorted(it["distractor_counts"].items()))
         ws2.append(
@@ -649,33 +729,23 @@ def build_group_rasch_excel(report: dict[str, Any]) -> bytes:
             ]
         )
 
-    # Sheet 3: Guruh xulosasi
-    ws3 = wb.create_sheet("Guruh xulosasi")
-    now_str = timezone.localtime().strftime("%d.%m.%Y, %H:%M")
-    ws3.append(["Ko'rsatkich", "Qiymat"])
-    summary_rows = [
-        ("Guruh nomi", report["group"]["name"]),
-        ("Imtihon nomi", report["exam"]["title"]),
-        ("Yaratilgan sana", now_str),
-        ("Kalibrlash rejimi", stats["calibration_mode"]),
-        ("Topshirdi / Jami", f"{stats['submitted_count']} / {stats['total_students']}"),
-        ("Kutilmoqda", stats["pending_count"]),
-        ("O'rtacha ball %", stats["average_pct"]),
-        ("O'rtacha Rasch ball", stats["average_rasch"]),
-    ]
-    for k, v in summary_rows:
+    # Sheet 3: Group Summary
+    ws3 = wb.create_sheet(tr["s3"])
+    ws3.append(tr["h3"])
+    for k, v in tr["summary"]:
         ws3.append([_excel_safe(k), _excel_safe(v)])
     ws3.append([])
-    ws3.append(["Daraja", "O'quvchilar soni"])
+    ws3.append(tr["grade_h"])
     for grade in CALIBRATION_GRADES:
         ws3.append([grade, int(stats["grade_distribution"].get(grade, 0))])
 
     # Live Excel stats formulas on Sheet 1 Rasch column (J)
     last_row = max(2, len(students) + 1)
+    s1_ref = tr["s1"].replace("'", "''")
     ws3.append([])
-    ws3.append(["Excel formula: Maks Rasch", f"=MAX('Natijalar'!J2:J{last_row})"])
-    ws3.append(["Excel formula: Min Rasch", f"=MIN('Natijalar'!J2:J{last_row})"])
-    ws3.append(["Excel formula: O'rtacha Rasch", f"=AVERAGE('Natijalar'!J2:J{last_row})"])
+    ws3.append([tr["f_max"], f"=MAX('{s1_ref}'!J2:J{last_row})"])
+    ws3.append([tr["f_min"], f"=MIN('{s1_ref}'!J2:J{last_row})"])
+    ws3.append([tr["f_avg"], f"=AVERAGE('{s1_ref}'!J2:J{last_row})"])
 
     buf = io.BytesIO()
     wb.save(buf)

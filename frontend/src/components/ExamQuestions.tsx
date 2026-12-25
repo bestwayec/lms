@@ -231,9 +231,9 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               color: '#ca8a04',
               fontWeight: 700,
             }}
-            title="Sariq highlighter"
+            title={t('cbt_hl_yellow_title', 'Sariq highlighter')}
           >
-            🖍 Sariq
+            🖍 {t('cbt_hl_yellow', 'Sariq')}
           </button>
 
           {/* Green marker button */}
@@ -252,9 +252,9 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               color: 'var(--success-text)',
               fontWeight: 700,
             }}
-            title="Yashil highlighter"
+            title={t('cbt_hl_green_title', 'Yashil highlighter')}
           >
-            🖍 Yashil
+            🖍 {t('cbt_hl_green', 'Yashil')}
           </button>
 
           {/* Clear button */}
@@ -264,9 +264,9 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               className="btn sm ghost"
               onClick={clearHighlights}
               style={{ fontSize: '0.74rem', padding: '3px 8px', color: 'var(--danger-text)' }}
-              title="Tozalash"
+              title={t('cbt_hl_clear', 'Tozalash')}
             >
-              🗑 Tozalash ({highlights.length})
+              🗑 {t('cbt_hl_clear', 'Tozalash')} ({highlights.length})
             </button>
           )}
 
@@ -297,7 +297,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
           }}
         >
           <span style={{ fontSize: '0.8rem', color: 'var(--warning-text)' }}>
-            Tanlangan matn: &quot;{selectedText.length > 40 ? selectedText.slice(0, 40) + '…' : selectedText}&quot;
+            {t('cbt_hl_selected', 'Tanlangan matn')}: &quot;{selectedText.length > 40 ? selectedText.slice(0, 40) + '…' : selectedText}&quot;
           </span>
           <div style={{ display: 'flex', gap: 4 }}>
             <button
@@ -306,7 +306,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               onClick={() => addHighlight(selectedText, 'yellow')}
               style={{ fontSize: '0.74rem', padding: '2px 8px', background: '#facc15', color: '#713f12', border: 'none', fontWeight: 700 }}
             >
-              Sariq
+              {t('cbt_hl_yellow', 'Sariq')}
             </button>
             <button
               type="button"
@@ -314,7 +314,7 @@ export function PassageCard({ passage }: { passage: PassageDef }) {
               onClick={() => addHighlight(selectedText, 'green')}
               style={{ fontSize: '0.74rem', padding: '2px 8px', background: '#4ade80', color: '#064e3b', border: 'none', fontWeight: 700 }}
             >
-              Yashil
+              {t('cbt_hl_green', 'Yashil')}
             </button>
           </div>
         </div>

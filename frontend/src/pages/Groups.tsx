@@ -851,7 +851,7 @@ export default function Groups() {
                         className={`st-chip ${tab === 'rasch' ? 'is-active' : ''}`}
                         onClick={() => setGroupTabs((prev) => ({ ...prev, [g.id]: 'rasch' }))}
                       >
-                        Guruh imtihonlari va Rasch
+                        {t('grasch_tab_title', 'Guruh imtihonlari va Rasch')}
                       </button>
                       <button
                         type="button"

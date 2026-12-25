@@ -10,6 +10,7 @@ import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
 import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
+import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
@@ -304,29 +305,7 @@ export default function Login() {
           <Link to="/" className="muted small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, textDecoration: 'none' }}>
             <ArrowLeftIcon size={14} className="ico" /> {t('back_home')}
           </Link>
-          <div role="group" aria-label="Language" style={{ display: 'inline-flex', gap: 4, background: 'var(--bg-elevated)', padding: 3, borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
-            {(['uz', 'ru', 'en'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setLang(code)}
-                style={{
-                  minHeight: 32,
-                  minWidth: 36,
-                  padding: '4px 8px',
-                  borderRadius: 7,
-                  border: 'none',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  background: lang === code ? 'var(--brand-primary)' : 'transparent',
-                  color: lang === code ? 'var(--brand-primary-text)' : 'var(--text-muted)',
-                }}
-              >
-                {code.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          <LanguageSwitcher />
         </div>
         <div className="auth-brand"><Brand /></div>
         <h1>{t('login')}</h1>
