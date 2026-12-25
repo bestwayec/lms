@@ -37,7 +37,13 @@ export default function PanelConfirmationSection({
   const [copied, setCopied] = useState(false);
 
   const reasonLen = reason.trim().length;
+  const reasonOk = reasonLen >= 10 && reasonLen <= 500;
   const phraseMatches = Boolean(phrase) && confirmation === phrase;
+  const passwordOk = !passwordRequired || password.length > 0;
+  const missingItems: string[] = [];
+  if (!reasonOk) missingItems.push(t('panel_missing_reason'));
+  if (!phraseMatches) missingItems.push(t('panel_missing_phrase').replace('{phrase}', phrase));
+  if (!passwordOk) missingItems.push(t('panel_missing_password'));
 
   const handleCopyPhrase = () => {
     if (!phrase) return;
@@ -127,8 +133,12 @@ export default function PanelConfirmationSection({
           <span>{t('pt_delete_password')}</span>
           <input
             id={`${formId}-password`}
+            name="reauth_admin_password"
             type="password"
-            autoComplete="current-password"
+            autoComplete="new-password"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
             required
             disabled={busy}
             value={password}
@@ -139,6 +149,28 @@ export default function PanelConfirmationSection({
         <div className="st-reauth-verified" role="status">
           <ShieldCheck size={15} aria-hidden />
           <span>{t('panel_recent_auth_verified')}</span>
+        </div>
+      )}
+
+      {missingItems.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 10,
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <strong style={{ display: 'block', marginBottom: 4 }}>{t('panel_delete_checklist_title')}</strong>
+          <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 2 }}>
+            {missingItems.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
         </div>
       )}
     </form>

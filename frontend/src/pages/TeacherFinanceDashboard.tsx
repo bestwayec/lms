@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, CreditCard, Sparkles, Users, Wallet } from 'lucide-react';
+import { BellRing, CreditCard, Users, Wallet } from 'lucide-react';
 
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { apiFetch } from '../lib/api';
+import { formatDateDMY } from '../lib/dateFormat';
+import { formatDisplayEmail } from '../lib/displayIdentity';
 import { ConfirmDialog } from '../components/ui';
 
 interface StudentFinanceRow {
@@ -184,9 +186,6 @@ export default function TeacherFinanceDashboard() {
               ))}
             </select>
           )}
-          <Link to="/teacher/vocab-generator" className="ui-btn ui-btn--sm">
-            <Sparkles size={16} aria-hidden="true" /> {t('tf_vocab')}
-          </Link>
           <Link to="/groups" className="ui-btn ui-btn--sm">
             <Users size={16} aria-hidden="true" /> {t('tf_groups')}
           </Link>
@@ -285,7 +284,7 @@ export default function TeacherFinanceDashboard() {
                   <li key={st.id} className="tf-row">
                     <div className="tf-row__who">
                       <strong className="clamp-1">{st.full_name}</strong>
-                      <span className="clamp-1">{st.email}</span>
+                      <span className="clamp-1">{formatDisplayEmail(st.email, t('tg_user_badge'))}</span>
                     </div>
                     <span className={`tf-status tf-status--${STATUS_TONE[st.payment_status] || 'warn'}`}>{statusLabel(st)}</span>
                     <dl className="tf-row__facts">
@@ -307,9 +306,9 @@ export default function TeacherFinanceDashboard() {
                       <div>
                         <dt>{t('tf_due')}</dt>
                         <dd>
-                          {st.next_payment_due || '—'}
+                          {formatDateDMY(st.next_payment_due)}
                           {st.last_payment_date && (
-                            <small>{t('tf_last').replace('{d}', st.last_payment_date)}</small>
+                            <small>{t('tf_last').replace('{d}', formatDateDMY(st.last_payment_date))}</small>
                           )}
                         </dd>
                       </div>

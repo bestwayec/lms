@@ -6281,7 +6281,15 @@
     "tg_link_success": "Telegram hisobingiz muvaffaqiyatli bog‘landi!",
     "tg_unlink_btn": "Uzish",
     "tg_unlink_success": "Telegram hisobingiz uzildi.",
-    "tg_unlink_lockout": "Telegram yagona kirish usulingiz. Uzishdan oldin haqiqiy email va parol o‘rnating."
+    "tg_unlink_lockout": "Telegram yagona kirish usulingiz. Uzishdan oldin haqiqiy email va parol o‘rnating.",
+    "tg_user_badge": "Telegram foydalanuvchi",
+    "panel_delete_checklist_title": "O‘chirish tugmasi faollashishi uchun quyidagilarni bajaring:",
+    "panel_missing_reason": "Sabab maydoniga kamida 10 ta belgi kiriting",
+    "panel_missing_phrase": "Tasdiqlash iborasini aynan kiriting: {phrase}",
+    "panel_missing_password": "Joriy admin parolini kiriting",
+    "s2_purge_banner_active": "DIQQAT: Bog‘liq to‘lov va audit yozuvlari ham BUTUNLAY o‘chiriladi. Bu amalni ortga qaytarib bo‘lmaydi.",
+    "pu_teacher_quota_note": "Ustoz profili yozuvi (Pro/Premium kvota balansi alohida ko‘rsatiladi, yozuvlar soni emas)",
+    "pu_teacher_quota_sample": "{name} — Pro kvota balansi: {pro}, Premium kvota balansi: {premium}"
   },
   "ru": {
     "tw_mock_subject_label": "Предмет",
@@ -12565,7 +12573,15 @@
     "tg_link_success": "Ваш Telegram успешно привязан!",
     "tg_unlink_btn": "Отвязать",
     "tg_unlink_success": "Ваш Telegram отвязан.",
-    "tg_unlink_lockout": "Telegram — ваш единственный способ входа. Сначала задайте реальный email и пароль."
+    "tg_unlink_lockout": "Telegram — ваш единственный способ входа. Сначала задайте реальный email и пароль.",
+    "tg_user_badge": "Пользователь Telegram",
+    "panel_delete_checklist_title": "Чтобы активировать кнопку удаления, заполните:",
+    "panel_missing_reason": "Укажите причину (минимум 10 символов)",
+    "panel_missing_phrase": "Введите точную фразу подтверждения: {phrase}",
+    "panel_missing_password": "Введите текущий пароль администратора",
+    "s2_purge_banner_active": "ВНИМАНИЕ: Связанные платежи и записи аудита также будут УДАЛЕНЫ НАВСЕГДА. Действие необратимо.",
+    "pu_teacher_quota_note": "Запись профиля учителя (баланс квот Pro/Premium отображается отдельно, не как число записей)",
+    "pu_teacher_quota_sample": "{name} — баланс квот Pro: {pro}, Premium: {premium}"
   },
   "en": {
     "tw_mock_subject_label": "Subject",
@@ -18849,6 +18865,14 @@
     "tg_link_success": "Your Telegram account has been linked!",
     "tg_unlink_btn": "Unlink",
     "tg_unlink_success": "Your Telegram account has been unlinked.",
-    "tg_unlink_lockout": "Telegram is your only sign-in method. Set a real email and password before unlinking."
+    "tg_unlink_lockout": "Telegram is your only sign-in method. Set a real email and password before unlinking.",
+    "tg_user_badge": "Telegram user",
+    "panel_delete_checklist_title": "Complete the following to enable deletion:",
+    "panel_missing_reason": "Enter a reason (at least 10 characters)",
+    "panel_missing_phrase": "Type the exact confirmation phrase: {phrase}",
+    "panel_missing_password": "Enter your current admin password",
+    "s2_purge_banner_active": "WARNING: Linked payment and audit records will also be PERMANENTLY ERASED. This cannot be undone.",
+    "pu_teacher_quota_note": "Teacher profile record (Pro/Premium quota balances are separate from row count)",
+    "pu_teacher_quota_sample": "{name} — Pro quota balance: {pro}, Premium quota balance: {premium}"
   }
 }

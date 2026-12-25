@@ -10,7 +10,7 @@ import {
   classifyPlanProtectionBadges,
   computeTokenRemainingSeconds,
   formatCountdown,
-  formatModelLabelUz,
+  formatModelLabel,
   isReviewTokenStaleError,
   requiresPasswordReauth,
   validateDestructiveConfirmation,
@@ -24,7 +24,7 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
   onResolve?: (action: AccountResolution) => void;
   onOpenResourceReview?: () => void;
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { user: actor } = useAuth();
   const [forceMode, setForceMode] = useState(false);
   const [purgeFinance, setPurgeFinance] = useState(false);
@@ -218,10 +218,12 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
             )}
           </dl>
 
-          <Alert tone={review.eligible ? 'warning' : 'info'}>
+          <Alert tone={review.eligible ? (purgeFinance ? 'danger' : 'warning') : 'info'}>
             {resource === 'test'
               ? (review.eligible ? t('pt_delete_retention') : review.detail)
-              : (review.eligible ? t('pu_delete_retention') : t(`pu_delete_${review.code}`, 'This account must be retained.'))}
+              : (review.eligible
+                  ? (purgeFinance ? t('s2_purge_banner_active') : t('pu_delete_retention'))
+                  : t(`pu_delete_${review.code}`, 'This account must be retained.'))}
           </Alert>
 
           {actor?.is_superuser && !review.eligible && !['system_account', 'last_superadmin'].includes(review.code || '') && actor.id !== target.id && (
@@ -284,11 +286,12 @@ export default function PermanentDeletionReview({ resource, target, onClose, onD
                 {review.dependencies?.map((dependency) => (
                   <li key={dependency.type}>
                     <div>
-                      <strong>{formatModelLabelUz(dependency.type, t(`next93_dep_${dependency.type}`, dependency.type))}</strong>
+                      <strong>{formatModelLabel(dependency.type, lang, t(`next93_dep_${dependency.type}`, dependency.type))}</strong>
                       <span className="badge">{dependency.count}</span>
                     </div>
                     <small>
                       {[
+                        dependency.type === 'accounts.teacherprofile' ? t('pu_teacher_quota_note') : '',
                         t(`next93_policy_${dependency.policy}`),
                         dependency.can_remove && t('next93_dependency_removable'),
                         dependency.can_transfer && t('next93_action_reassign'),

@@ -24,6 +24,7 @@ import {
   validateDestructiveConfirmation,
   type DependencyMode,
 } from '../../lib/panelGovernance';
+import { formatDependencySampleLabel } from '../../lib/displayIdentity';
 import PanelConfirmationSection from './PanelConfirmationSection';
 
 export interface ImpactPreviewDeleteModalProps {
@@ -498,7 +499,19 @@ export default function ImpactPreviewDeleteModal({
                   <b className="tabular-nums">{d.count}</b>
                   {d.samples.length > 0 && (
                     <span className="rc-dep__samples muted small">
-                      {d.samples.map((s) => s.label).join(', ')}
+                      {d.samples
+                        .map((s) =>
+                          formatDependencySampleLabel(
+                            s.label,
+                            t('tg_user_badge'),
+                            (name, pro, premium) =>
+                              t('pu_teacher_quota_sample')
+                                .replace('{name}', name)
+                                .replace('{pro}', pro)
+                                .replace('{premium}', premium),
+                          ),
+                        )
+                        .join(', ')}
                     </span>
                   )}
                 </li>
@@ -624,8 +637,12 @@ export default function ImpactPreviewDeleteModal({
                     {t('pt_delete_password')}
                     <input
                       id="rc-term-pw"
+                      name="terminate_admin_password"
                       type="password"
-                      autoComplete="current-password"
+                      autoComplete="new-password"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
                       required
                       value={terminatePassword}
                       onChange={(e) => setTerminatePassword(e.target.value)}
@@ -642,7 +659,9 @@ export default function ImpactPreviewDeleteModal({
           )}
 
           {plan.eligible ? (
-            <Alert tone="warning">{t('rc_eligible')}</Alert>
+            <Alert tone={purgeFinance ? 'danger' : 'warning'}>
+              {purgeFinance ? t('s2_purge_banner_active') : t('rc_eligible')}
+            </Alert>
           ) : (
             <Alert tone="info">
               <p style={{ margin: '0 0 4px' }}>{t('rc_blocked')}</p>

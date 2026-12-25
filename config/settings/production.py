@@ -150,6 +150,11 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "redact_tg_token": {
+            "()": "apps.core.logging_filters.TelegramBotTokenRedactionFilter",
+        },
+    },
     "formatters": {
         "verbose": {
             "format": "{levelname} {asctime} {name} {message}",
@@ -160,6 +165,7 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "verbose",
+            "filters": ["redact_tg_token"],
         },
     },
     "root": {
@@ -173,6 +179,16 @@ LOGGING = {
             "propagate": False,
         },
         "django.db.backends": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "httpx": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "httpcore": {
             "handlers": ["console"],
             "level": "WARNING",
             "propagate": False,

@@ -389,6 +389,25 @@ html.dark .fbi-tabs button.on { color: #0A0E17; }
   .fbi-reply textarea { font-size: 16px; }
 }
 
+.fbi-reply button.btn.primary {
+  min-height: 40px;
+  font-weight: 700;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.fbi-reply button.btn.primary:disabled {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong, var(--border-subtle));
+  opacity: 0.85;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.fbi-reply button.btn.primary:not(:disabled) {
+  background: var(--brand-primary);
+  color: var(--brand-primary-text, #ffffff);
+  border: 1px solid var(--brand-primary);
+}
+
 .exam-state--padded { min-height: 60vh; padding: 24px; text-align: center; }
 .exam-state h2 { margin: 0; font-size: 18px; color: var(--ink); }
 .exam-state p { margin: 0; max-width: 420px; font-size: 14px; color: var(--muted); }

@@ -9,6 +9,21 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.25. Security Hardening & Live UI/UX Polish (PR #180) (2026-12-25)
+- **Maqsad:** `bot-1` loglarida Telegram bot token sizishini to'liq bartaraf etish, `web`/`nginx`/`bot` konteynerlarida `ulimit -n` (`nofile: 65536`) ni ko'tarish va jonli UI/UX kamchiliklarini 3 tilda (`uz`/`ru`/`en`) tuzatish.
+- **Bajarildi:**
+  - **Xavfsizlik va konkurentlik (`apps/core/logging_filters.py`, `config/settings/production.py`, `apps/notifications/management/commands/run_bot.py`, `docker-compose.prod.yml`):**
+    - `TelegramBotTokenRedactionFilter` (`/bot<id>:<token>/` → `/bot[REDACTED]/`) qo'shildi va `httpx`/`httpcore` log darajasi `WARNING` (`propagate: False`) ga tushirildi.
+    - `docker-compose.prod.yml` da `web`, `nginx`, `bot` uchun `ulimits.nofile: { soft: 65536, hard: 65536 }` o'rnatildi.
+  - **UI/UX & 3-til simmetriyasi (`displayIdentity.ts`, `panelGovernance.ts`, `PanelConfirmationSection.tsx`, `ImpactPreviewDeleteModal.tsx`, `PermanentDeletionReview.tsx`, `PanelResources.tsx`, `TeacherFinanceDashboard.tsx`, `panel-list.css`, `ui.css`, `translations.json`):**
+    - O'chirish modallarida disabled tugma uchun aniq chek-list qo'shildi, autofill (`autoComplete="new-password"` / `"off"`, maxsus field nomlari) bloklandi, `purgeFinance` yoqilganda qarama-qarshi banner o'rniga qizil `s2_purge_banner_active` ogohlantirishi ko'rsatildi, `TeacherProfile` `9999` kvota balansi yozuvlar sonidan aniq ajratildi va `organizations.*` model nomlari `uz`/`ru`/`en` da qo'shildi.
+    - `/panel/resources` da chip qirqilishini (`Imtih...`) oldini oluvchi `flex-wrap`/`overflow: visible` tuzatildi va `EGASI` ustunida `tg_...@telegram.tma` / `@grandec.uz` o'rniga toza lokalizatsiyalangan belgi chiqarildi.
+    - `/teacher/finance` dan ortiqcha `AI lug'at generatori` tugmasi olindi, barcha sanalar `formatDateDMY` (`DD.MM.YYYY`) ga o'tkazildi, sintetik Telegram emaillar yashirildi.
+    - `/panel/feedback` `Javobni saqlash` tugmasining disabled/enabled kontrasti Dark/Light rejimlarda yaxshilandi; talaba yon menyusida Titul/OMR yo'qligi tasdiqlandi.
+    - `translations.json` ga `8` ta simmetrik kalit qo'shildi (`6,290` kalit `uz`/`ru`/`en`).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0`), `ruff check .` (`All checks passed!`), `pytest` (`15/15`), `npx tsc --noEmit` (`0`), `oxlint` (`0 warnings, 0 errors`), `npm test` (`162/162`), `npm run build` (`pass`).
+- **Jarayonda:** PR #180 ochish va GitHub Actions 7/7 CI tekshiruvi (merge dan oldin to'xtatiladi).
+
 ### 4.24. Unified Telegram Auth & Ecosystem Finish (PR #179) (2026-12-25)
 - **Maqsad:** GRANDEC Ecosystem 2.0 ni yagona kriptografik Telegram autentifikatsiya qatlami (Login Widget + Telegram Mini App `initData` + 1-klik `@uz_essaygrader_bot` Deep-Link + `/profile` bog'lash/uzish), xavfsiz `?next=` deep-link yo'naltirish va 3 tilli (`uz`/`ru`/`en`) natija bildirishnomalari bilan yakunlash.
 - **Bajarildi:**
