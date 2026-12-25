@@ -300,6 +300,11 @@ def essay_autosave_view(request: HttpRequest) -> HttpResponse:
         id=submission_id,
         student=request.user,
     )
+    from apps.exam_ecosystem.permissions import essay_subject_guard_response
+
+    guard = essay_subject_guard_response(request, drf=False)
+    if guard is not None:
+        return guard
 
     # Vaqt tugagan bo'lsa → avtomatik submit qilish
     if (
@@ -477,6 +482,11 @@ def essay_submit_view(request: HttpRequest, submission_id: int) -> HttpResponse:
         id=submission_id,
         student=request.user,
     )
+    from apps.exam_ecosystem.permissions import essay_subject_guard_response
+
+    guard = essay_subject_guard_response(request, drf=False)
+    if guard is not None:
+        return guard
 
     # To'liq baholangan → bloklash. Baho hali yo'q → qayta baholashga ruxsat.
     if essay_has_grade_result(submission):
@@ -1020,6 +1030,11 @@ def essay_create_view(request: HttpRequest) -> HttpResponse:
     """POST /essays/submit/ grades (legacy flow, tested) — GET serves the SPA shell."""
     # Throttle only POST (grading) — GET serves SPA shell
     if request.method == "POST":
+        from apps.exam_ecosystem.permissions import essay_subject_guard_response
+
+        guard = essay_subject_guard_response(request, drf=False)
+        if guard is not None:
+            return guard
         _resp = _throttle_check(request, "essay-submit")
         if _resp is not None:
             return _resp

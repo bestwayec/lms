@@ -1,0 +1,168 @@
+"""3-language localization helper (uz | ru | en) for Exam Ecosystem 2.0.
+
+Reuses ``apps.core.locale`` as the single locale resolver.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from apps.core.locale import DEFAULT_LANG, SUPPORTED_LANGS, resolve_lang
+
+__all__ = [
+    "DEFAULT_LANG",
+    "SUPPORTED_LANGS",
+    "resolve_lang",
+    "eco_msg",
+    "grade_explanation",
+    "subject_badge_label",
+]
+
+MESSAGES: dict[str, dict[str, str]] = {
+    "ACTIVE_ATTEMPT_IN_PROGRESS": {
+        "uz": "Faol imtihon davom etmoqda. Avval joriy urinishni yakunlang, so'ng fanni o'zgartiring.",
+        "ru": "У вас идёт активный экзамен. Сначала завершите текущую попытку, затем смените предмет.",
+        "en": "An active exam attempt is in progress. Please finish your current attempt before switching subjects.",
+    },
+    "ESSAY_NOT_SUPPORTED_FOR_SUBJECT": {
+        "uz": "Esse moduli faqat Ona tili va Ingliz tili fanlari uchun mavjud.",
+        "ru": "Модуль эссе доступен только для предметов «Родной язык» и «Английский язык».",
+        "en": "The Essay module is only available for Uzbek Language and English subjects.",
+    },
+    "SUBJECT_NOT_FOUND": {
+        "uz": "Tanlangan fan topilmadi yoki faol emas.",
+        "ru": "Выбранный предмет не найден или неактивен.",
+        "en": "The selected subject was not found or is inactive.",
+    },
+    "INVALID_EXAM_TYPE": {
+        "uz": "Tanlangan imtihon turi noto'g'ri.",
+        "ru": "Указан неверный тип экзамена.",
+        "en": "The selected exam type is invalid.",
+    },
+    "INVALID_TARGET_GRADE": {
+        "uz": "Maqsad darajasi noto'g'ri.",
+        "ru": "Указан неверный целевой уровень.",
+        "en": "The selected target grade is invalid.",
+    },
+    "CENTER_ACCESS_DENIED": {
+        "uz": "Boshqa o'quv markazi ma'lumotlariga kirish taqiqlangan.",
+        "ru": "Доступ к данным другого учебного центра запрещён.",
+        "en": "Access to another learning center's data is forbidden.",
+    },
+    "RESULT_ACCESS_DENIED": {
+        "uz": "Bu natijani ko'rish uchun ruxsat yo'q.",
+        "ru": "Нет доступа к просмотру этого результата.",
+        "en": "You do not have permission to view this result.",
+    },
+    "INVALID_DURATION": {
+        "uz": "Davomiylik 5 dan 360 daqiqagacha bo'lishi kerak.",
+        "ru": "Длительность должна быть от 5 до 360 минут.",
+        "en": "Duration must be between 5 and 360 minutes.",
+    },
+    "INVALID_PRESETS": {
+        "uz": "Ruxsat etilgan vaqt presetlari 5..360 oralig'idagi butun sonlar ro'yxati bo'lishi kerak.",
+        "ru": "Список допустимых пресетов должен содержать целые числа от 5 до 360.",
+        "en": "Allowed duration presets must be a list of integers between 5 and 360.",
+    },
+    "SUBJECT_SWITCHED": {
+        "uz": "Faol fan va imtihon yo'nalishi yangilandi.",
+        "ru": "Активный предмет и направление экзамена обновлены.",
+        "en": "Active subject and exam direction updated.",
+    },
+    "ADMIN_ONLY": {
+        "uz": "Ushbu amal faqat administrator uchun ruxsat etilgan.",
+        "ru": "Это действие доступно только администратору.",
+        "en": "This action is restricted to administrators.",
+    },
+}
+
+EXAM_TYPE_LABELS: dict[str, dict[str, str]] = {
+    "milliy_sertifikat": {
+        "uz": "Milliy sertifikat",
+        "ru": "Национальный сертификат",
+        "en": "National Certificate",
+    },
+    "attestatsiya": {
+        "uz": "Attestatsiya",
+        "ru": "Аттестация",
+        "en": "Attestation",
+    },
+    "bmb": {
+        "uz": "BMB Rasch",
+        "ru": "BMB Rasch",
+        "en": "BMB Rasch",
+    },
+    "dtm": {
+        "uz": "DTM",
+        "ru": "ДТМ (ГЦТ)",
+        "en": "DTM",
+    },
+    "ielts": {
+        "uz": "IELTS",
+        "ru": "IELTS",
+        "en": "IELTS",
+    },
+    "multilevel": {
+        "uz": "CEFR Multi-level",
+        "ru": "CEFR Multi-level",
+        "en": "CEFR Multi-level",
+    },
+}
+
+
+def eco_msg(code: str, lang_or_req: Any = None, **kwargs: Any) -> str:
+    lang = resolve_lang(lang_or_req) if not isinstance(lang_or_req, str) else resolve_lang(explicit=lang_or_req)
+    entry = MESSAGES.get(code)
+    if not entry:
+        return code
+    text = entry.get(lang) or entry[DEFAULT_LANG]
+    if kwargs:
+        try:
+            return text.format(**kwargs)
+        except Exception:
+            return text
+    return text
+
+
+def exam_type_label(exam_type: str, lang: str = DEFAULT_LANG) -> str:
+    safe_lang = resolve_lang(explicit=lang)
+    entry = EXAM_TYPE_LABELS.get(exam_type)
+    if not entry:
+        return exam_type
+    return entry.get(safe_lang) or entry[DEFAULT_LANG]
+
+
+def subject_badge_label(has_essay_module: bool, lang: str = DEFAULT_LANG) -> str:
+    safe_lang = resolve_lang(explicit=lang)
+    if has_essay_module:
+        return {
+            "uz": "Test + Esse",
+            "ru": "Тест + Эссе",
+            "en": "Test + Essay",
+        }[safe_lang]
+    return {
+        "uz": "Yopiq + Ochiq Rasch test",
+        "ru": "Закрытый + Открытый Rasch тест",
+        "en": "Closed + Open Rasch test",
+    }[safe_lang]
+
+
+def grade_explanation(
+    grade: str,
+    t_score: float | None,
+    score_pct: float,
+    calibration_mode: str,
+    lang: str = DEFAULT_LANG,
+) -> str:
+    safe_lang = resolve_lang(explicit=lang)
+    mode_label = {
+        "official": {"uz": "tasdiqlangan Rasch kalibratsiyasi", "ru": "официальная Rasch-калибровка", "en": "official Rasch calibration"},
+        "practice": {"uz": "mashq rejimi", "ru": "режим практики", "en": "practice mode"},
+        "uncalibrated": {"uz": "kalibratsiya kutilmoqda", "ru": "ожидается калибровка", "en": "pending calibration"},
+    }.get(calibration_mode, {"uz": "mashq rejimi", "ru": "режим практики", "en": "practice mode"})[safe_lang]
+    t_str = f"{t_score:.1f}" if t_score is not None else "—"
+    if safe_lang == "ru":
+        return f"Итоговый уровень {grade or '—'} (T-балл {t_str} / 75, результат {score_pct:.1f}%) — {mode_label}."
+    if safe_lang == "en":
+        return f"Final grade {grade or '—'} (T-score {t_str} / 75, score {score_pct:.1f}%) — {mode_label}."
+    return f"Yakuniy daraja {grade or '—'} (T-ball {t_str} / 75, natija {score_pct:.1f}%) — {mode_label}."

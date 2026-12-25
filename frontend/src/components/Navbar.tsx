@@ -1,12 +1,12 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, FileText, Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, PenLine, Sun, Trophy } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileText, Home, Menu, Moon, PanelLeftClose, PanelLeftOpen, PenLine, Radio, Sun, User } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, type StreakInfoResponse } from '../lib/api';
 import { initialsOf } from '../lib/displayName';
 import { useTier } from '../lib/useTier';
+import { formatContextPillLabel, hasEssayModuleForUser } from '../ecosystem/subjectState';
 import { ShieldCheckIcon } from './icons';
-import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useTheme } from '../theme/themeState';
@@ -42,7 +42,7 @@ export default function Navbar({
   onToggleSidebar,
 }: NavbarProps) {
   const { user } = useAuth();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isAdmin = isPlatformAdmin(user);
@@ -52,14 +52,19 @@ export default function Navbar({
   const isRootOrDashboard = pathname === '/' || pathname === '/dashboard' || pathname === '/panel';
   const streakDays = streakData?.current_streak ?? 1;
 
-  // Student top bar: strictly 4 clean destinations (Bosh sahifa, Imtihonlar, AI Esse, Natijalarim).
+  // Profile-only subject switching: topbar shows ONE read-only context pill linking to /profile#subject-choose.
   const showPrimaryStudentNav = workspace === 'student';
-  const inlineSwitcher = showSubjectSwitcher && !showPrimaryStudentNav;
+  const essayEnabled = hasEssayModuleForUser(user);
+  const contextPillText = formatContextPillLabel(user, lang);
   const studentNav = [
     { to: '/dashboard/student', label: t('nav_student_home', 'Bosh sahifa'), Icon: Home, active: pathname === '/dashboard/student' || pathname === '/dashboard' },
     { to: '/tests', label: t('nav_student_exams', 'Imtihonlar'), Icon: FileText, active: pathname.startsWith('/tests') },
-    { to: '/essays', label: t('nav_student_essays', 'AI Esse'), Icon: PenLine, active: pathname.startsWith('/essays') },
-    { to: '/results', label: t('nav_student_results', 'Natijalarim'), Icon: Trophy, active: pathname.startsWith('/results') },
+    { to: '/topics', label: t('eco_topics_title', 'Mavzuli testlar'), Icon: BookOpen, active: pathname.startsWith('/topics') },
+    ...(essayEnabled
+      ? [{ to: '/essays', label: t('nav_student_essays', 'AI Esse'), Icon: PenLine, active: pathname.startsWith('/essays') }]
+      : []),
+    { to: '/live', label: t('eco_live_title', 'PIN Live'), Icon: Radio, active: pathname.startsWith('/live') },
+    { to: '/profile', label: t('bnav_profile', 'Profil'), Icon: User, active: pathname.startsWith('/profile') },
   ];
 
   const toggleTheme = () => {
@@ -85,10 +90,8 @@ export default function Navbar({
       }}
     >
       <div className="topbar-inner w-full flex items-center justify-between gap-2 md:gap-3 min-w-0">
-        {/* Left: Sidebar collapse (desktop) + mobile menu/brand + tablet/context title.
-            Keeps flex-1 min-w-0 whenever the inline SubjectSwitcher is not active so long
-            titles truncate cleanly instead of colliding with right-hand controls. */}
-        <div className={`flex items-center gap-2 min-w-0 gx-topbar-left ${inlineSwitcher ? 'gx-topbar-left--with-switcher' : 'flex-1'}`}>
+        {/* Left: Sidebar collapse (desktop) + mobile menu/brand + tablet/context title. */}
+        <div className="flex items-center gap-2 min-w-0 gx-topbar-left flex-1">
           {onToggleSidebar && (
             <button
               type="button"
@@ -135,21 +138,29 @@ export default function Navbar({
             </span>
           </Link>
 
-          {/* Desktop/tablet context title: always visible on md+ when SubjectSwitcher is hidden,
-              and shown on 768..1279px tablets while SubjectSwitcher lives in the rail below */}
-          <div className={`gx-topbar-context ${inlineSwitcher ? 'gx-topbar-context--tablet' : 'gx-topbar-context--always'} items-center gap-2.5 min-w-0`}>
-            {!inlineSwitcher && (
-              <span className="gx-topbar-ws-badge shrink-0 whitespace-nowrap g-badge g-badge--info">
-                {t(...WORKSPACE_LABELS[workspace])}
-              </span>
-            )}
+          {/* Desktop/tablet context title + read-only subject pill linking to /profile#subject-choose */}
+          <div className="gx-topbar-context gx-topbar-context--always items-center gap-2.5 min-w-0">
+            <span className="gx-topbar-ws-badge shrink-0 whitespace-nowrap g-badge g-badge--info">
+              {t(...WORKSPACE_LABELS[workspace])}
+            </span>
             <span className="font-extrabold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
               {pageTitle}
             </span>
+            {showSubjectSwitcher && workspace === 'student' && (
+              <Link
+                to="/profile#subject-choose"
+                title={t('eco_change_subject_hint', "Fanni profil orqali o'zgartirish")}
+                aria-label={contextPillText}
+                style={{ textDecoration: 'none' }}
+                className="hidden lg:inline-flex items-center gap-1.5 shrink-0 max-w-[230px] truncate px-2.5 py-1 rounded-full text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+              >
+                <span className="truncate">{contextPillText}</span>
+              </Link>
+            )}
           </div>
         </div>
 
-        {/* Center: students get the 5 clean primary destinations; other workspaces keep the inline subject switcher */}
+        {/* Center: clean student destinations (zero interactive subject switcher buttons in topbar) */}
         {showPrimaryStudentNav ? (
           <nav className="gx-topbar-primary" aria-label={t('bnav_label', 'Asosiy navigatsiya')}>
             {studentNav.map(({ to, label, Icon, active }) => (
@@ -164,10 +175,6 @@ export default function Navbar({
               </NavLink>
             ))}
           </nav>
-        ) : inlineSwitcher ? (
-          <div className="gx-topbar-switcher items-center justify-center flex-1 min-w-0 mx-auto">
-            <SubjectSwitcher size="sm" variant="pill" />
-          </div>
         ) : null}
 
         {/* Right Section: Streak (Student), Theme Toggle, PRO Badge (Non-Admin), Panel Pill (Admin), Avatar */}

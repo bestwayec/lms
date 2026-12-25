@@ -25,6 +25,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from apps.essays.models import EssaySubmission, EssayTopic
+from apps.exam_ecosystem.permissions import RequiresEssaySupportedSubject
 from apps.payments.entitlements import QuotaDenied, commit_usage, enforce_essay_quota, release_usage
 from apps.payments.models import SubscriptionUsage
 
@@ -125,7 +126,7 @@ def submit_new_essay(user, text: str, *, kind: str, topic: EssayTopic | None = N
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, RequiresEssaySupportedSubject])
 @throttle_classes([OcrThrottle])
 def essay_ocr_view(request: Request) -> Response:
     """Pages (multipart field ``pages``, in order) → recognised text. Never grades.
@@ -209,7 +210,7 @@ def essay_ocr_view(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, RequiresEssaySupportedSubject])
 @throttle_classes([EssaySubmitThrottle])
 def essay_image_submit_view(request: Request) -> Response:
     """{text, topic_id?} — the student-checked OCR text, graded as an image essay."""
@@ -233,7 +234,7 @@ def essay_image_submit_view(request: Request) -> Response:
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, RequiresEssaySupportedSubject])
 @throttle_classes([EssaySubmitThrottle])
 def essay_custom_view(request: Request) -> Response:
     """{title, text} — an Ona tili essay on the student's own topic, graded on the 12 criteria."""

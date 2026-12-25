@@ -54,7 +54,15 @@ def _record_audit(actor: User, teacher: User, action: str, details: dict, reason
 @permission_classes([IsAuthenticated])
 def auth_capabilities_view(request):
     """Return canonical EntitlementService capability flags for the signed-in user."""
-    return Response(EntitlementService.get_capabilities(request.user), status=status.HTTP_200_OK)
+    from apps.core.locale import resolve_lang
+    from apps.exam_ecosystem.profiles import get_subject_capabilities
+
+    payload = dict(EntitlementService.get_capabilities(request.user))
+    lang = resolve_lang(request)
+    subj_caps = get_subject_capabilities(request.user, lang=lang)
+    payload["active_subject_code"] = subj_caps["subject_code"]
+    payload["subject_capabilities"] = subj_caps
+    return Response(payload, status=status.HTTP_200_OK)
 
 
 @api_view(["GET", "POST", "PATCH", "DELETE"])

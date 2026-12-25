@@ -87,7 +87,9 @@ describe('AdminCommandShell panel navigation architecture', () => {
     }
     assert.ok(studentLayoutSection.includes('/dashboard/student'));
     assert.ok(studentLayoutSection.includes('/tests'));
+    assert.ok(studentLayoutSection.includes('/topics'));
     assert.ok(studentLayoutSection.includes('/essays'));
-    assert.ok(studentLayoutSection.includes('/results'));
+    assert.ok(studentLayoutSection.includes('/live'));
+    assert.ok(studentLayoutSection.includes('/profile'));
   });
 });

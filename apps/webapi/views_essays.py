@@ -530,6 +530,11 @@ def ielts_grade_view(request):
     from apps.essays.models import EssayTopic
     from apps.essays.pre_validation import PreValidationError
     from apps.essays.services import apply_ai_result, grade_ielts_essay
+    from apps.exam_ecosystem.permissions import essay_subject_guard_response
+
+    guard = essay_subject_guard_response(request, drf=True)
+    if guard is not None:
+        return guard
 
     data = request.data or {}
     essay_text = str(data.get("essay_text") or "").strip()
@@ -709,6 +714,11 @@ def ielts_draft_view(request):
         )
 
     data = request.data or {}
+    from apps.exam_ecosystem.permissions import essay_subject_guard_response
+
+    guard = essay_subject_guard_response(request, drf=True)
+    if guard is not None:
+        return guard
     essay_text = str(data.get("essay_text") or "")
     task_type = str(data.get("task_type") or "ielts_ac_task2").strip().lower()
     topic_title = str(data.get("topic_title") or "").strip()[:300]

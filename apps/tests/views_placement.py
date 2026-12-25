@@ -558,6 +558,19 @@ def switch_subject_view(request):
     Payload: { "subject": "uzbek" | "english", "exam_target"?: str }
     """
     try:
+        from apps.exam_ecosystem.i18n import eco_msg, resolve_lang
+        from apps.exam_ecosystem.profiles import get_active_attempt_for_user
+
+        active_attempt = get_active_attempt_for_user(request.user)
+        if active_attempt is not None:
+            return Response(
+                {
+                    "code": "ACTIVE_ATTEMPT_IN_PROGRESS",
+                    "detail": eco_msg("ACTIVE_ATTEMPT_IN_PROGRESS", resolve_lang(request)),
+                    "attempt_id": active_attempt.pk,
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         ensure_multi_subject_seed_data()
         data = request.data or {}
         subject = str(data.get("subject") or "").strip().lower()

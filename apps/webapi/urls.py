@@ -38,6 +38,8 @@ from . import (
     views_target,
     views_group_rasch,
 )
+from apps.exam_ecosystem import views as views_eco
+from apps.exam_ecosystem import views_profile as views_eco_profile
 from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_blitz,
@@ -387,6 +389,41 @@ urlpatterns = [
         name="tests-daily-blitz",
     ),
     path("subjects/", views_placement.subjects_list_view, name="subjects-list"),
+    path(
+        "profile/active-subject/",
+        views_eco_profile.ActiveSubjectView.as_view(),
+        name="profile-active-subject",
+    ),
+    path(
+        "panel/ecosystem/subject-profiles/",
+        views_eco.PanelSubjectProfilesView.as_view(),
+        name="panel-ecosystem-subject-profiles",
+    ),
+    path(
+        "panel/ecosystem/subject-profiles/<slug:subject_code>/",
+        views_eco.PanelSubjectProfileDetailView.as_view(),
+        name="panel-ecosystem-subject-profile-detail",
+    ),
+    path(
+        "ecosystem/results/summary/",
+        views_eco.ResultsSummaryView.as_view(),
+        name="ecosystem-results-summary",
+    ),
+    path(
+        "ecosystem/results/history/",
+        views_eco.ResultsHistoryView.as_view(),
+        name="ecosystem-results-history",
+    ),
+    path(
+        "ecosystem/results/<int:result_id>/",
+        views_eco.ResultDetailView.as_view(),
+        name="ecosystem-result-detail",
+    ),
+    path(
+        "ecosystem/center/overview/",
+        views_eco.CenterOverviewView.as_view(),
+        name="ecosystem-center-overview",
+    ),
     path(
         "profile/switch-subject/",
         views_placement.switch_subject_view,

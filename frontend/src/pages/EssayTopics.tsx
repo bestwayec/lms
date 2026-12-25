@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Camera, Clock, FileText, Lock, PenLine, RotateCcw, Search } from 'lucide-react';
+import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
+import { hasEssayModuleForUser, localizedSubjectLabel, getActiveSubjectCode } from '../ecosystem/subjectState';
 import { AuthExpiredError, Essays } from '../lib/api';
 import { formatDateDMY } from '../lib/dateFormat';
 import { essayKind, essayStatus, filterMyEssays, filterTopics, scoreLabel, type EssayKind, type MineFilter } from '../lib/essays';
@@ -64,9 +67,12 @@ function Skeleton() {
 
 /** Essay studio: topics for the chosen subject, own topic / photo upload, and "my essays". */
 export default function EssayTopics() {
+  const { user } = useAuth();
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const subject = useSubject();
+  const essayAllowed = hasEssayModuleForUser(user);
+  const activeSubjectCode = getActiveSubjectCode(user);
   const [tab, setTab] = useState<Tab>('topics');
   const [type, setType] = useState<'all' | EssayKind>('all');
   const [query, setQuery] = useState('');
@@ -143,8 +149,38 @@ export default function EssayTopics() {
 
   const showCefrNote = subject === 'english' && type === 'multilevel' && visibleTopics.length === 0;
 
+  if (!essayAllowed) {
+    return (
+      <div className="es max-w-3xl mx-auto px-3 sm:px-4 py-4">
+        <UnifiedResultStrip />
+        <section
+          role="status"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-6 sm:p-8 text-center"
+        >
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center mb-3">
+            <PenLine size={24} aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 m-0">
+            {t('eco_essay_unavailable_title', 'Esse moduli bu fan uchun mavjud emas')}
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-2 mb-5">
+            {t('eco_essay_unavailable_desc', 'AI Esse moduli faqat Ona tili va Ingliz tili fanlari uchun ishlaydi.')}{' '}
+            <strong>({localizedSubjectLabel(activeSubjectCode, lang)})</strong>
+          </p>
+          <Link
+            to="/profile#subject-choose"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-5 py-2.5 no-underline"
+          >
+            {t('eco_change_in_profile', 'Profilda o‘zgartirish')}
+          </Link>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="es">
+      <UnifiedResultStrip />
       <div className="es-head">
         <h1>{t('tb_title_essays')}</h1>
         <p>{t(subject === 'english' ? 'es_sub_english' : 'es_sub_uzbek')}</p>

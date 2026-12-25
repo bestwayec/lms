@@ -1509,6 +1509,12 @@ class SubmitAttemptService:
         # sync queries entirely instead of rescanning released answers.
         if outcome.wrong_answers:
             SubmitAttemptService._sync_mistake_notebook(attempt_id, student)
+        try:
+            from apps.exam_ecosystem.services import sync_attempt_to_unified_result
+
+            sync_attempt_to_unified_result(attempt_id)
+        except Exception:
+            logger.exception("UnifiedExamResult sync after submit failed: attempt=%s", attempt_id)
         return outcome
 
     @staticmethod

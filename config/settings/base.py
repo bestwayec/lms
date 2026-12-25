@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "apps.webapi",
     "apps.vocabulary",  # JSON API for the React SPA (/api/v1/)
     "apps.billing",  # Quota & Limits Service
+    "apps.exam_ecosystem",  # Test Ecosystem 2.0 foundation
 ]
 
 MIDDLEWARE = [

@@ -9,6 +9,17 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.18. GRANDEC Test Ecosystem 2.0 — Sprint 1 Foundation (2026-12-25)
+- **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida Test Ecosystem 2.0 poydevorini qurish: faqat Profil orqali fan tanlash (`409` active-attempt lock + `queryClient.clear()`), qat'iy Essay fan cheklovi (`ona_tili`/`ingliz_tili`), admin boshqaradigan `SubjectExamProfile` reestri, `UnifiedExamResult` yagona natija modeli + `UnifiedResultStrip`/`ResultDetailDrawer` va 3-tillik (`uz`/`ru`/`en`) to'liq uyg'unlik.
+- **Bajarildi:**
+  - **Backend (`apps/exam_ecosystem/`):** `SubjectExamProfile` (9 ta fan, standart Rasch = 120 daq, presetlar `30/45/60/90/120/150/180`, `5–360` ixtiyoriy, cheksiz mashq, Superadmin PATCH + `AdministrativeAuditEvent`), `UnifiedExamResult` (idempotent `source_key`, composite indekslar), `GET/PATCH /api/v1/profile/active-subject/` (`409 ACTIVE_ATTEMPT_IN_PROGRESS`), `RequiresEssaySupportedSubject` (`403 ESSAY_NOT_SUPPORTED_FOR_SUBJECT`), `ResultQueryService` + `/api/v1/ecosystem/results/{summary,history,<id>}/`, multi-tenant `center_id` izolyatsiyasi (`/api/v1/ecosystem/center/overview/`), `backfill_unified_results` command (`--dry-run` / `--apply`).
+  - **Integratsiya:** `SubmitAttemptService`, `apply_ai_result`, `TeacherReviewService.submit_review`, `/api/auth/me/`, `/api/v1/auth/capabilities/`, `apps/essays/views.py`, `apps/webapi/views_essays.py`, `apps/webapi/views_essay_studio.py`, va legacy `switch_subject_view` (`409` lock).
+  - **Frontend (`frontend/src/ecosystem/`):** `queryClient.ts` (`queryClient.clear()`), `subjectState.ts`, `UnifiedResultStrip.tsx`, `ResultDetailDrawer.tsx`, `SubjectChooserSection.tsx`, `AllSubjectsHistorySection.tsx`, `PanelSubjectProfilesTab.tsx`, hamda `TopicsShell.tsx` (`/topics`) va `LiveShell.tsx` (`/live`). Topbar va `Tests.tsx` dan barcha interaktiv fan almashtirgichlar olib tashlandi; `AI Esse` faqat `ona_tili`/`ingliz_tili` da ko'rinadi; `translations.json` `6,033` ta simmetrik `uz`/`ru`/`en` kalitga yetkazildi.
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check`, `pytest` (`test_ecosystem_sprint1.py` 5/5, `test_group_rasch_and_target.py` + `test_bmb_entitlements_titul.py` 11/11), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`), `npm test` (`135/135`), `npm run build` (`✓ built in 7.34s`).
+- **Jarayonda:** Sprint 1 yakunlandi, `feat/grandec-test-ecosystem-v2` push qilinmoqda.
+- **Keyingi qadamlar:** Sprint 2 — jonli taymer pause/`+N` min/Celery auto-submit, Zero-Eval AST math parser va 1PL+PCM JMLE qayta yozuvi.
+- **Muhim qarorlar:** `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmadi.
+
 ### 4.17. Seamless 3-Language UI/Backend/Bot, Rubric CRUD & 118-Element CBT Upgrade (2026-12-25)
 - **Maqsad:** PR #175 merge (`c8ca9db`) dan so'ng toza `feat/grandec-pro-ui-3lang-cbt` tarmog'ida navigatsiya soddaligini saqlagan holda butun platformani `uz`/`ru`/`en` 3 tilga o'tkazish, Admin Dynamic Essay Rubric CRUD UI ni yakunlash hamda CBT Exam Runner (118 elementli Davriy jadval + Eruvchanlik jadvali, highlight tool va submitda toza draft tozalash) ni boyitish.
 - **Bajarildi:**

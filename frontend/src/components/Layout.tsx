@@ -9,7 +9,7 @@ import {
 } from '../lib/api';
 import PlanBadge from './PlanBadge';
 import { useCapabilities } from '../lib/entitlements';
-import { resolveStudentAllowedSubjects, useSubject } from '../lib/useSubject';
+import { hasEssayModuleForUser } from '../ecosystem/subjectState';
 import { formatDisplayName, initialsOf } from '../lib/displayName';
 import {
   getAvailableWorkspaces,
@@ -23,8 +23,8 @@ import Navbar from './Navbar';
 import FooterCredit from './FooterCredit';
 import MobileNavDrawer from './MobileNavDrawer';
 import MobileProfileDrawer from './MobileProfileDrawer';
-import SubjectSwitcher from './SubjectSwitcher';
 import { getVisiblePanelNavGroups, panelNavItemActive } from './panel/panelNav';
+import { BookOpen, Radio, User } from 'lucide-react';
 import {
   CameraIcon,
   FileTextIcon,
@@ -34,7 +34,6 @@ import {
   LogOutIcon,
   PenLineIcon,
   SparklesIcon,
-  TrophyIcon,
 } from './icons';
 import Brand from './Brand';
 
@@ -121,7 +120,6 @@ export default function Layout() {
   const [streakData, setStreakData] = useState<StreakInfoResponse | null>(null);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
-  const activeSubject = useSubject();
   const { pathname } = useLocation();
   const visibleAdminGroups = getVisiblePanelNavGroups();
 
@@ -168,11 +166,8 @@ export default function Layout() {
 
   const isAdmin = isPlatformAdmin(user);
   const { caps } = useCapabilities();
-  const { locked: studentTrackLocked, allowedSubjects: studentAllowedSubjects } =
-    resolveStudentAllowedSubjects(user, activeSubject);
-  const showSubjectSwitcher =
-    shouldShowSubjectSwitcher(workspace, pathname) &&
-    !(workspace === 'student' && studentTrackLocked && studentAllowedSubjects.length <= 1);
+  const essayEnabled = hasEssayModuleForUser(user);
+  const showSubjectSwitcher = shouldShowSubjectSwitcher(workspace, pathname);
 
   useEffect(() => {
     if (!user || isAdmin) return;
@@ -311,11 +306,24 @@ export default function Layout() {
               >
                 <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_exams', 'Imtihonlar')}</span>
               </NavLink>
-              <NavLink to="/essays" className={linkClass} onClick={close} title={t('nav_student_essays', 'AI Esse')}>
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_essays', 'AI Esse')}</span>
+              <NavLink
+                to="/topics"
+                className={linkClass}
+                onClick={close}
+                title={t('eco_topics_title', 'Mavzuli testlar')}
+              >
+                <BookOpen size={16} className="ico" /> <span className="side-label">{t('eco_topics_title', 'Mavzuli testlar')}</span>
               </NavLink>
-              <NavLink to="/results" className={linkClass} onClick={close} title={t('nav_student_results', 'Natijalarim')}>
-                <TrophyIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_results', 'Natijalarim')}</span>
+              {essayEnabled && (
+                <NavLink to="/essays" className={linkClass} onClick={close} title={t('nav_student_essays', 'AI Esse')}>
+                  <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_essays', 'AI Esse')}</span>
+                </NavLink>
+              )}
+              <NavLink to="/live" className={linkClass} onClick={close} title={t('eco_live_title', 'PIN Live')}>
+                <Radio size={16} className="ico" /> <span className="side-label">{t('eco_live_title', 'PIN Live')}</span>
+              </NavLink>
+              <NavLink to="/profile" className={linkClass} onClick={close} title={t('bnav_profile', 'Profil')}>
+                <User size={16} className="ico" /> <span className="side-label">{t('bnav_profile', 'Profil')}</span>
               </NavLink>
             </Section>
           )}
@@ -355,11 +363,6 @@ export default function Layout() {
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={toggleSidebar}
         />
-        {showSubjectSwitcher && (
-          <div className="tb-subject gx-subject-rail">
-            <SubjectSwitcher variant="seg" />
-          </div>
-        )}
         <main id="main-content" className="content" tabIndex={-1}>
           <Outlet />
           <FooterCredit />

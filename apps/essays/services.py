@@ -1349,6 +1349,13 @@ class TeacherReviewService:
             logger.warning("Educational XP award notice: %s", xp_err)
 
         try:
+            from apps.exam_ecosystem.services import sync_essay_to_unified_result
+
+            sync_essay_to_unified_result(submission)
+        except Exception as eco_err:
+            logger.warning("UnifiedExamResult essay review sync notice: %s", eco_err)
+
+        try:
             from apps.notifications.outbox import enqueue_essay_reviewed
 
             enqueue_essay_reviewed(submission, review)
@@ -3488,6 +3495,13 @@ def apply_ai_result(submission, result: dict, *, cache_key: str | None = None) -
             locked.improved_at = _timezone.now()
             update_fields.extend(["improved_content", "improved_at"])
         locked.save(update_fields=update_fields)
+
+        try:
+            from apps.exam_ecosystem.services import sync_essay_to_unified_result
+
+            sync_essay_to_unified_result(locked)
+        except Exception as eco_err:
+            logger.warning("UnifiedExamResult essay AI sync notice: %s", eco_err)
 
         locked.criteria.all().delete()
         rows = [

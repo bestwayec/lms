@@ -24,6 +24,7 @@ import { formatDisplayName } from '../lib/displayName';
 import { useSubject } from '../lib/useSubject';
 import { daysLeft, useEntitlement, useTier } from '../lib/useTier';
 import TargetPickerModal, { type StudentTargetData } from '../components/TargetPickerModal';
+import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 
 const GoalModal = lazy(() => import('../components/GoalModal'));
 const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
@@ -149,6 +150,7 @@ export default function Dashboard() {
 
   return (
     <div className="shome">
+      <UnifiedResultStrip />
       {failed && (
         <div className="shome-card" role="alert">
           <p>{t('dsh_error', "Ma'lumotlarni yuklab bo'lmadi.")}</p>

@@ -341,6 +341,27 @@ class UserProfileSerializer(serializers.ModelSerializer):
     is_expiring_soon = serializers.SerializerMethodField()
     primary_group_id = serializers.SerializerMethodField()
     enrolled_subjects = serializers.SerializerMethodField()
+    active_subject_code = serializers.SerializerMethodField()
+    subject_capabilities = serializers.SerializerMethodField()
+
+    def get_active_subject_code(self, obj) -> str:
+        try:
+            from apps.exam_ecosystem.profiles import resolve_user_active_subject_code
+
+            return resolve_user_active_subject_code(obj)
+        except Exception:
+            return "ona_tili"
+
+    def get_subject_capabilities(self, obj) -> dict[str, Any]:
+        try:
+            from apps.core.locale import resolve_lang
+            from apps.exam_ecosystem.profiles import get_subject_capabilities
+
+            req = self.context.get("request")
+            lang = resolve_lang(req or obj)
+            return get_subject_capabilities(obj, lang=lang)
+        except Exception:
+            return {"subject_code": "ona_tili", "has_essay_module": True}
 
     def get_primary_group_id(self, obj) -> int | None:
         try:
@@ -408,6 +429,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "is_expiring_soon",
             "primary_group_id",
             "enrolled_subjects",
+            "active_subject_code",
+            "subject_capabilities",
         ]
         read_only_fields = fields  # Hammasi read-only
 

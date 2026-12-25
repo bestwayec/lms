@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, CheckCircle2, Cpu, FlaskConical, FolderOpen, MessageSquare, RefreshCw, Save, Wifi } from 'lucide-react';
+import { Activity, CheckCircle2, Clock, Cpu, FlaskConical, FolderOpen, MessageSquare, RefreshCw, Save, Wifi } from 'lucide-react';
 import { Alert } from '../components/ui';
+import PanelSubjectProfilesTab from '../ecosystem/PanelSubjectProfilesTab';
 import { api } from '../lib/api';
 import { formatDateTimeDMY } from '../lib/dateFormat';
 import { useLang } from '../i18n/LangContext';
@@ -60,6 +61,7 @@ export default function PanelSettings() {
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
   const [connResult, setConnResult] = useState<ConnectionResult | null>(null);
+  const [activeTab, setActiveTab] = useState<'ai' | 'subjects'>('ai');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -180,6 +182,41 @@ export default function PanelSettings() {
         </div>
       </header>
 
+      <div role="tablist" aria-label={t('pset_title', 'AI va tizim sozlamalari')} className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'ai'}
+          onClick={() => setActiveTab('ai')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            activeTab === 'ai'
+              ? 'bg-emerald-600 text-white'
+              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Cpu size={14} aria-hidden />
+          <span>{t('pset_models_title', 'AI Model Sozlamalari')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'subjects'}
+          onClick={() => setActiveTab('subjects')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            activeTab === 'subjects'
+              ? 'bg-emerald-600 text-white'
+              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Clock size={14} aria-hidden />
+          <span>{t('eco_admin_tab_title', 'Fan va vaqt sozlamalari')}</span>
+        </button>
+      </div>
+
+      {activeTab === 'subjects' ? (
+        <PanelSubjectProfilesTab />
+      ) : (
+        <>
       {err && <Alert tone="danger" onClose={() => setErr('')}>{err}</Alert>}
       {notice && <Alert tone="success" onClose={() => setNotice('')}>{notice}</Alert>}
       {connResult && (
@@ -347,6 +384,8 @@ export default function PanelSettings() {
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }
