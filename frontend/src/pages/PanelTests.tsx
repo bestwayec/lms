@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Clock, FileText, Radio } from 'lucide-react';
+import { Clock, FileJson, FileText, Radio } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import PanelExamControlTab from '../ecosystem/PanelExamControlTab';
+import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, Panel } from '../lib/api';
 import { isRaschEligibleSubject } from '../lib/panelGovernance';
@@ -68,8 +69,10 @@ export default function PanelTests() {
   const { t } = useLang();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'tests' | 'control' | 'live_pin'>('tests');
+  const [activeTab, setActiveTab] = useState<'tests' | 'smart_paste' | 'control' | 'live_pin'>('tests');
   const [controlExamId, setControlExamId] = useState<number | null>(null);
+  const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
+  const [initialLivePin, setInitialLivePin] = useState<string | null>(null);
   const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
   const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
   const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
@@ -411,6 +414,20 @@ export default function PanelTests() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'smart_paste'}
+          onClick={() => setActiveTab('smart_paste')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'smart_paste'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <FileJson size={14} aria-hidden />
+          <span>{t('sp_tab_label')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'control'}
           onClick={() => setActiveTab('control')}
           className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
@@ -438,13 +455,29 @@ export default function PanelTests() {
         </button>
       </div>
 
-      {activeTab === 'control' ? (
+      {activeTab === 'smart_paste' ? (
+        <SmartPasteStudio
+          adminMode
+          initialEditTestId={smartPasteEditId}
+          onCancelEdit={() => setSmartPasteEditId(null)}
+          onPublished={() => {
+            setSmartPasteEditId(null);
+            load();
+          }}
+          onLaunchedPinLive={(pin) => {
+            setSmartPasteEditId(null);
+            setInitialLivePin(pin);
+            setActiveTab('live_pin');
+            load();
+          }}
+        />
+      ) : activeTab === 'control' ? (
         <PanelExamControlTab
           exams={tests.map((item) => ({ id: item.id, title: item.title, subject: item.subject }))}
           initialTestId={controlExamId}
         />
       ) : activeTab === 'live_pin' ? (
-        <LiveHostConsole superadminMode />
+        <LiveHostConsole superadminMode initialPin={initialLivePin} />
       ) : (
         <>
 
@@ -622,6 +655,14 @@ export default function PanelTests() {
                 const tasks = x.assignments_count ?? 0;
                 const menu = [
                   { id: 'edit', label: t('pt_edit'), onClick: () => navigate(`/panel/tests/${x.id}/edit`) },
+                  {
+                    id: 'edit-json',
+                    label: t('sp_edit_json_btn'),
+                    onClick: () => {
+                      setSmartPasteEditId(x.id);
+                      setActiveTab('smart_paste');
+                    },
+                  },
                   { id: 'preview', label: t('pt_preview_test'), onClick: () => navigate(`/tests/${x.id}`) },
                   { id: 'results', label: t('pt_results_history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
                   { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
@@ -691,6 +732,16 @@ export default function PanelTests() {
                     </td>
                     <td className="pt-c-actions">
                       <div className="pt-actions">
+                        <button
+                          type="button"
+                          className="btn sm secondary"
+                          onClick={() => {
+                            setSmartPasteEditId(x.id);
+                            setActiveTab('smart_paste');
+                          }}
+                        >
+                          <FileJson size={13} aria-hidden /> {t('sp_edit_json_btn')}
+                        </button>
                         <Link className="btn sm secondary" to={`/panel/tests/${x.id}/questions`}>
                           {t('pt_questions_btn')}
                         </Link>

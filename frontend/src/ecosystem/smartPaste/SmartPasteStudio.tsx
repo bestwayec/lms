@@ -1,0 +1,781 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileJson,
+  Radio,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import ExamDurationPicker from '../ExamDurationPicker';
+import { useLang } from '../../i18n/LangContext';
+import { SmartPasteApi } from './api';
+import { repairAndParseJson } from './jsonRepair';
+import QuestionPreviewCard from './QuestionPreviewCard';
+import type {
+  SmartPasteExam,
+  SmartPasteGroupOption,
+  SmartPastePublishResponse,
+  SmartPasteQuestion,
+  SmartPasteTemplateItem,
+  SmartPasteValidationResult,
+} from './types';
+
+export interface SmartPasteStudioProps {
+  /** Superadmin panel mode vs Teacher studio mode. */
+  adminMode?: boolean;
+  /** Optional existing Test ID to load via round-trip GET /export/<id>/. */
+  initialEditTestId?: number | null;
+  /** Callback invoked after successful publish/save. */
+  onPublished?: (res: SmartPastePublishResponse) => void;
+  /** Callback invoked when teacher/admin clicks "Save & Launch PIN Live". */
+  onLaunchedPinLive?: (pinCode: string, res: SmartPastePublishResponse) => void;
+  /** Optional callback to clear round-trip edit target. */
+  onCancelEdit?: () => void;
+}
+
+const EXAM_TYPE_OPTIONS = [
+  'milliy_sertifikat',
+  'dtm',
+  'attestatsiya',
+  'bmb',
+  'ielts',
+  'multilevel',
+] as const;
+
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `sp2-${crypto.randomUUID()}`;
+  }
+  return `sp2-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export default function SmartPasteStudio({
+  adminMode = false,
+  initialEditTestId = null,
+  onPublished,
+  onLaunchedPinLive,
+  onCancelEdit,
+}: SmartPasteStudioProps) {
+  const { t, lang } = useLang();
+
+  const [templates, setTemplates] = useState<SmartPasteTemplateItem[]>([]);
+  const [groups, setGroups] = useState<SmartPasteGroupOption[]>([]);
+
+  const [editExamId, setEditExamId] = useState<number | null>(initialEditTestId);
+  const [subject, setSubject] = useState<string>('ona_tili');
+  const [examType, setExamType] = useState<string>('milliy_sertifikat');
+  const [enableRasch, setEnableRasch] = useState<boolean>(true);
+  const [durationMinutes, setDurationMinutes] = useState<number | null>(120);
+  const [isUntimed, setIsUntimed] = useState<boolean>(false);
+  const [publishStatus, setPublishStatus] = useState<'draft' | 'published'>('published');
+  const [groupId, setGroupId] = useState<number | ''>('');
+
+  const [rawJson, setRawJson] = useState<string>('');
+  const [validation, setValidation] = useState<SmartPasteValidationResult | null>(null);
+  const [validating, setValidating] = useState<boolean>(false);
+  const [publishingMode, setPublishingMode] = useState<'save' | 'live' | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
+  const [highlightedQ, setHighlightedQ] = useState<number | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => makeIdempotencyKey());
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const clientRepair = useMemo(() => repairAndParseJson(rawJson), [rawJson]);
+
+  const activeTemplate = useMemo(
+    () => templates.find((item) => item.subject_code === subject) ?? templates[0] ?? null,
+    [templates, subject],
+  );
+
+  // Load 9 subject templates + groups on mount
+  useEffect(() => {
+    let alive = true;
+    SmartPasteApi.templates()
+      .then((res) => {
+        if (alive) setTemplates(res.templates || []);
+      })
+      .catch(() => undefined);
+    SmartPasteApi.listGroups(adminMode)
+      .then((list) => {
+        if (alive) setGroups(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [adminMode]);
+
+  const runValidate = useCallback(
+    async (
+      sourceText: string,
+      opts?: {
+        subject?: string;
+        examType?: string;
+        enableRasch?: boolean;
+        durationMinutes?: number | null;
+        isUntimed?: boolean;
+      },
+    ) => {
+      if (!sourceText.trim()) {
+        setValidation(null);
+        setErrorMsg(null);
+        return;
+      }
+      setValidating(true);
+      setErrorMsg(null);
+      try {
+        const res = await SmartPasteApi.validate({
+          raw_text: sourceText,
+          subject: opts?.subject ?? subject,
+          exam_type: opts?.examType ?? examType,
+          enable_rasch: opts?.enableRasch ?? enableRasch,
+          duration_minutes: (opts?.isUntimed ?? isUntimed) ? null : (opts?.durationMinutes ?? durationMinutes),
+          is_untimed: opts?.isUntimed ?? isUntimed,
+        });
+        setValidation(res);
+      } catch (e) {
+        setValidation(null);
+        setErrorMsg(e instanceof Error ? e.message : t('error'));
+      } finally {
+        setValidating(false);
+      }
+    },
+    [subject, examType, enableRasch, durationMinutes, isUntimed, t],
+  );
+
+  // Load existing exam for Round-Trip Edit when initialEditTestId changes
+  useEffect(() => {
+    setEditExamId(initialEditTestId);
+    if (!initialEditTestId) return;
+    let alive = true;
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    SmartPasteApi.exportTest(initialEditTestId)
+      .then((exported) => {
+        if (!alive) return;
+        const formatted = JSON.stringify(exported, null, 2);
+        setSubject(exported.subject || 'ona_tili');
+        setExamType(exported.exam_type || 'milliy_sertifikat');
+        setEnableRasch(Boolean(exported.enable_rasch));
+        setIsUntimed(Boolean(exported.is_untimed));
+        setDurationMinutes(exported.is_untimed ? null : (exported.duration_minutes ?? 120));
+        setPublishStatus(exported.status === 'draft' ? 'draft' : 'published');
+        setGroupId(exported.group_id ?? '');
+        setRawJson(formatted);
+        setIdempotencyKey(makeIdempotencyKey());
+        setNoticeMsg(t('sp_loaded_for_edit').replace('{title}', exported.title));
+        void runValidate(formatted, {
+          subject: exported.subject,
+          examType: exported.exam_type,
+          enableRasch: exported.enable_rasch,
+          durationMinutes: exported.duration_minutes,
+          isUntimed: exported.is_untimed,
+        });
+      })
+      .catch((e) => {
+        if (alive) setErrorMsg(e instanceof Error ? e.message : t('error'));
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEditTestId]);
+
+  // Debounced server dry-run validation when rawJson or exam settings change
+  useEffect(() => {
+    if (!rawJson.trim()) {
+      setValidation(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void runValidate(rawJson);
+    }, 550);
+    return () => clearTimeout(timer);
+  }, [rawJson, subject, examType, enableRasch, durationMinutes, isUntimed, runValidate]);
+
+  const handleLoadTemplate = () => {
+    if (!activeTemplate) return;
+    const formatted = JSON.stringify(activeTemplate.template, null, 2);
+    setRawJson(formatted);
+    setIdempotencyKey(makeIdempotencyKey());
+    setNoticeMsg(t('sp_template_loaded').replace('{subject}', activeTemplate.title));
+    setErrorMsg(null);
+  };
+
+  const handleCopyAiPrompt = async () => {
+    if (!activeTemplate) return;
+    const promptText =
+      activeTemplate.ai_prompts[lang as 'uz' | 'ru' | 'en'] ?? activeTemplate.ai_prompts.uz;
+    try {
+      await navigator.clipboard.writeText(promptText);
+      setCopiedPrompt(true);
+      setNoticeMsg(t('sp_ai_prompt_copied'));
+      setTimeout(() => setCopiedPrompt(false), 2200);
+    } catch {
+      setErrorMsg(t('sp_copy_failed'));
+    }
+  };
+
+  const handleAutoFormat = () => {
+    if (!rawJson.trim()) return;
+    if (clientRepair.ok) {
+      setRawJson(clientRepair.formattedText);
+      setNoticeMsg(t('sp_repaired_ok'));
+      setErrorMsg(null);
+    } else if (clientRepair.errorMessage) {
+      setErrorMsg(clientRepair.errorMessage);
+    }
+  };
+
+  const handleUploadFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setRawJson(content);
+      setIdempotencyKey(makeIdempotencyKey());
+      setNoticeMsg(t('sp_file_loaded').replace('{name}', file.name));
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg(t('error'));
+    }
+  };
+
+  const handleClear = () => {
+    setRawJson('');
+    setValidation(null);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setEditExamId(null);
+    setIdempotencyKey(makeIdempotencyKey());
+    onCancelEdit?.();
+  };
+
+  const handleInlineQuestionFix = (qIndex: number, updatedQuestion: SmartPasteQuestion) => {
+    if (!validation?.normalized_exam) return;
+    const nextExam: SmartPasteExam = {
+      ...validation.normalized_exam,
+      questions: validation.normalized_exam.questions.map((q, idx) =>
+        idx === qIndex ? updatedQuestion : q,
+      ),
+    };
+    const nextText = JSON.stringify(nextExam, null, 2);
+    setRawJson(nextText);
+    setIdempotencyKey(makeIdempotencyKey());
+    setNoticeMsg(t('sp_quick_fix_applied').replace('{n}', String(updatedQuestion.number)));
+  };
+
+  const jumpToQuestion = (qNum: number | null) => {
+    if (qNum === null) return;
+    setHighlightedQ(qNum);
+    const el = document.getElementById(`sp-q-card-${qNum}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    setTimeout(() => setHighlightedQ(null), 2400);
+  };
+
+  const handlePublish = async (launchPinLive: boolean) => {
+    if (!rawJson.trim() || publishingMode !== null) return;
+    setPublishingMode(launchPinLive ? 'live' : 'save');
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const payload = {
+        raw_text: validation?.normalized_exam ? undefined : rawJson,
+        normalized_exam: validation?.normalized_exam,
+        subject,
+        exam_type: examType,
+        enable_rasch: enableRasch,
+        duration_minutes: isUntimed ? null : durationMinutes,
+        is_untimed: isUntimed,
+        publish_status: publishStatus,
+        group_id: groupId ? Number(groupId) : null,
+        launch_pin_live: launchPinLive,
+        exam_id: editExamId,
+        idempotency_key: idempotencyKey,
+      };
+      const res = await SmartPasteApi.publish(payload);
+      setNoticeMsg(
+        res.live_session
+          ? t('sp_published_live_ok')
+              .replace('{title}', res.title)
+              .replace('{pin}', res.live_session.pin_code)
+          : t('sp_published_ok').replace('{title}', res.title),
+      );
+      onPublished?.(res);
+      if (launchPinLive && res.live_session?.pin_code) {
+        onLaunchedPinLive?.(res.live_session.pin_code, res);
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : t('error'));
+    } finally {
+      setPublishingMode(null);
+    }
+  };
+
+  const errorsByQ = useMemo(() => {
+    const map = new Map<number, typeof validation extends null ? never : SmartPasteValidationResult['errors']>();
+    for (const err of validation?.errors ?? []) {
+      if (err.question_number !== null) {
+        const list = map.get(err.question_number) ?? [];
+        list.push(err);
+        map.set(err.question_number, list);
+      }
+    }
+    return map;
+  }, [validation]);
+
+  const warningsByQ = useMemo(() => {
+    const map = new Map<number, SmartPasteValidationResult['warnings']>();
+    for (const w of validation?.warnings ?? []) {
+      if (w.question_number !== null) {
+        const list = map.get(w.question_number) ?? [];
+        list.push(w);
+        map.set(w.question_number, list);
+      }
+    }
+    return map;
+  }, [validation]);
+
+  const summary = validation?.rasch_summary ?? null;
+  const canPublish = Boolean(validation?.valid && !validating && publishingMode === null);
+
+  return (
+    <div className="space-y-4">
+      {/* Top Action Bar */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-extrabold mb-1">
+              <Sparkles size={12} aria-hidden />
+              <span>{t('sp_badge_v2')}</span>
+            </div>
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100 m-0">
+              {editExamId
+                ? t('sp_editing_title').replace('{id}', String(editExamId))
+                : t('sp_studio_title')}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 m-0 mt-0.5">
+              {t('sp_studio_subtitle')}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* 1-Toggle Rasch Mode */}
+            <label className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/40 px-3 py-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enableRasch}
+                onChange={(e) => {
+                  setEnableRasch(e.target.checked);
+                  setIdempotencyKey(makeIdempotencyKey());
+                }}
+              />
+              <span>{t('sp_rasch_toggle_label')}</span>
+            </label>
+
+            {/* Publish status switch */}
+            <div
+              role="group"
+              aria-label={t('sp_publish_status_label')}
+              className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800/70"
+            >
+              <button
+                type="button"
+                onClick={() => setPublishStatus('draft')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  publishStatus === 'draft'
+                    ? 'bg-amber-500 text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {t('sp_status_draft')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPublishStatus('published')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  publishStatus === 'published'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {t('sp_status_published')}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+          <div className="lg:col-span-3 space-y-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              {t('sp_subject_label')}
+            </label>
+            <select
+              value={subject}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                setIdempotencyKey(makeIdempotencyKey());
+              }}
+              className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
+            >
+              {templates.length > 0 ? (
+                templates.map((item) => (
+                  <option key={item.subject_code} value={item.subject_code}>
+                    {item.title}
+                  </option>
+                ))
+              ) : (
+                <option value="ona_tili">Ona tili va adabiyot</option>
+              )}
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 space-y-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              {t('sp_exam_type_label')}
+            </label>
+            <select
+              value={examType}
+              onChange={(e) => {
+                setExamType(e.target.value);
+                setIdempotencyKey(makeIdempotencyKey());
+              }}
+              className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
+            >
+              {EXAM_TYPE_OPTIONS.map((et) => (
+                <option key={et} value={et}>
+                  {t(`sp_exam_type_${et}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-6">
+            <ExamDurationPicker
+              valueMinutes={durationMinutes}
+              isUntimed={isUntimed}
+              onChange={(next) => {
+                setDurationMinutes(next.durationMinutes);
+                setIsUntimed(next.isUntimed);
+                setIdempotencyKey(makeIdempotencyKey());
+              }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:text-rose-200 flex items-center gap-2"
+        >
+          <AlertTriangle size={15} aria-hidden />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {noticeMsg && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-2"
+        >
+          <CheckCircle2 size={15} aria-hidden />
+          <span>{noticeMsg}</span>
+        </div>
+      )}
+
+      {/* Split-Screen Studio (Left: JSON Input, Right: Live CBT Preview) */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+        {/* Left Column: Smart Input */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
+              <FileJson size={15} className="text-emerald-600" aria-hidden />
+              <span>{t('sp_left_title')}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleLoadTemplate}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 px-2.5 py-1.5 text-xs font-bold hover:bg-indigo-100 cursor-pointer"
+              >
+                <Sparkles size={13} aria-hidden />
+                <span>{t('sp_load_template_btn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyAiPrompt()}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 px-2.5 py-1.5 text-xs font-bold hover:bg-emerald-100 cursor-pointer"
+              >
+                {copiedPrompt ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                <span>{copiedPrompt ? t('sp_copied_short') : t('sp_copy_ai_prompt_btn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Upload size={13} aria-hidden />
+                <span>{t('sp_upload_json_btn')}</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.currentTarget.value = '';
+                  void handleUploadFile(f);
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleAutoFormat}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Wand2 size={13} aria-hidden />
+                <span>{t('sp_format_repair_btn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleClear}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              >
+                <Trash2 size={13} aria-hidden />
+                <span>{t('sp_clear_btn')}</span>
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={20}
+            value={rawJson}
+            onChange={(e) => {
+              setRawJson(e.target.value);
+              setIdempotencyKey(makeIdempotencyKey());
+            }}
+            placeholder={t('sp_editor_placeholder')}
+            spellCheck={false}
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 p-3 font-mono text-xs leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+              {clientRepair.repairs.length > 0 && (
+                <span className="rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 px-2 py-0.5 font-bold">
+                  {t('sp_client_repairs_badge').replace('{n}', String(clientRepair.repairs.length))}
+                </span>
+              )}
+              {rawJson.trim() && !clientRepair.ok && clientRepair.errorMessage && (
+                <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                  {clientRepair.errorMessage}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={validating || !rawJson.trim()}
+              onClick={() => void runValidate(rawJson)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white px-3.5 py-2 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={validating ? 'animate-spin' : ''} aria-hidden />
+              <span>{validating ? t('sp_validating_btn') : t('sp_validate_btn')}</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Right Column: Rasch Readiness & Live CBT Preview */}
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200 m-0">
+              {t('sp_right_title')}
+            </h3>
+            {summary && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                  validation?.valid
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200'
+                }`}
+              >
+                {validation?.valid ? t('sp_status_ready') : t('sp_status_has_errors')}
+              </span>
+            )}
+          </div>
+
+          {summary && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_total_q')}</div>
+                <div className="text-base font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                  {summary.total_questions}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_mix')}</div>
+                <div className="text-xs font-extrabold tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                  Y-1: {summary.binary_count} · PCM: {summary.polytomous_count}
+                  {summary.essay_count > 0 ? ` · ${t('sp_type_essay')}: ${summary.essay_count}` : ''}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_points')}</div>
+                <div className="text-base font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  {summary.total_raw_points}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_passages')}</div>
+                <div className="text-base font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                  {summary.passage_count}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_topics')}</div>
+                <div className="text-base font-extrabold tabular-nums text-slate-900 dark:text-slate-100">
+                  {summary.topic_coverage_pct}%
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-2.5">
+                <div className="text-[11px] text-slate-500">{t('sp_stat_pcm_ready')}</div>
+                <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 mt-1">
+                  {summary.pcm_ready ? t('sp_pcm_ready_yes') : t('sp_pcm_ready_no')}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Error & Warning Jump Pills */}
+          {validation && validation.errors.length > 0 && (
+            <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 p-2.5 space-y-1.5">
+              <div className="text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                {t('sp_errors_count').replace('{n}', String(validation.errors.length))}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {validation.errors.map((err, idx) => (
+                  <button
+                    key={`${err.code}-${idx}`}
+                    type="button"
+                    onClick={() => jumpToQuestion(err.question_number)}
+                    className="rounded-lg bg-rose-600 text-white px-2 py-1 text-[11px] font-bold cursor-pointer hover:bg-rose-700"
+                  >
+                    {err.question_number !== null ? `#${err.question_number} · ` : ''}
+                    {err.message}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {validation && validation.warnings.length > 0 && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 space-y-1">
+              <div className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                {t('sp_warnings_count').replace('{n}', String(validation.warnings.length))}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {validation.warnings.slice(0, 8).map((w, idx) => (
+                  <button
+                    key={`${w.code}-${idx}`}
+                    type="button"
+                    onClick={() => jumpToQuestion(w.question_number)}
+                    className="rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 px-2 py-0.5 text-[11px] font-semibold cursor-pointer"
+                  >
+                    {w.question_number !== null ? `#${w.question_number}` : 'Meta'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Question Cards */}
+          {!validation ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500">
+              {t('sp_preview_empty')}
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+              {validation.normalized_exam.questions.map((q, idx) => (
+                <QuestionPreviewCard
+                  key={`${q.number}-${idx}`}
+                  question={q}
+                  index={idx}
+                  errors={errorsByQ.get(q.number) ?? []}
+                  warnings={warningsByQ.get(q.number) ?? []}
+                  topics={activeTemplate?.topics ?? []}
+                  highlighted={highlightedQ === q.number}
+                  onUpdate={handleInlineQuestionFix}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Publish Footer */}
+      <footer className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+            {t('sp_assign_group_label')}:
+          </label>
+          <select
+            value={groupId}
+            onChange={(e) => {
+              setGroupId(e.target.value ? Number(e.target.value) : '');
+              setIdempotencyKey(makeIdempotencyKey());
+            }}
+            className="h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-semibold min-w-[200px]"
+          >
+            <option value="">{t('sp_group_none')}</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={!canPublish}
+            onClick={() => void handlePublish(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            <Save size={14} aria-hidden />
+            <span>
+              {publishingMode === 'save'
+                ? t('sp_publishing_btn')
+                : editExamId
+                  ? t('sp_update_exam_btn')
+                  : t('sp_publish_btn')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!canPublish}
+            onClick={() => void handlePublish(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            <Radio size={14} aria-hidden />
+            <span>
+              {publishingMode === 'live' ? t('sp_launching_live_btn') : t('sp_publish_live_btn')}
+            </span>
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}

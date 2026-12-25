@@ -80,11 +80,25 @@ interface TestOption {
   title: string;
 }
 
-export default function LiveHostConsole({ superadminMode = false }: { superadminMode?: boolean }) {
+export default function LiveHostConsole({
+  superadminMode = false,
+  initialPin = null,
+}: {
+  superadminMode?: boolean;
+  initialPin?: string | null;
+}) {
   const { t, lang } = useLang();
   const [sessions, setSessions] = useState<LiveSessionRow[]>([]);
   const [tests, setTests] = useState<TestOption[]>([]);
-  const [activePin, setActivePin] = useState<string | null>(null);
+  const [activePin, setActivePin] = useState<string | null>(() => {
+    if (initialPin) return initialPin;
+    try {
+      const qsPin = new URLSearchParams(window.location.search).get('pin');
+      return qsPin && /^\d{6}$/.test(qsPin.trim()) ? qsPin.trim() : null;
+    } catch {
+      return null;
+    }
+  });
   const [snapshot, setSnapshot] = useState<HostSnapshot | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [creating, setCreating] = useState(false);
@@ -99,6 +113,10 @@ export default function LiveHostConsole({ superadminMode = false }: { superadmin
   const [customAddMin, setCustomAddMin] = useState(15);
   const [notice, setNotice] = useState('');
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (initialPin) setActivePin(initialPin);
+  }, [initialPin]);
 
   const statusLabel = (raw: string) => t(`eco_live_st_${raw}`, raw);
   const participantStatusLabel = (raw: string) => t(`eco_live_p_${raw}`, raw);

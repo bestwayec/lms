@@ -80,10 +80,13 @@ def _extract_scorable_items(test: Test) -> list[ScorableItem]:
         pos = q.position if q.position >= 1 else idx
         if _is_dual_part_question(q):
             expected_a, expected_b = "", ""
-            # Try reading expected key from first choice text split by '|' if present
+            # Try reading expected key from first choice text or question.correct_text split by '|'
             key_choice = next((c for c in q.choices.all() if c.is_correct), None)
             if key_choice and "|" in (key_choice.text or ""):
                 parts = key_choice.text.split("|", 1)
+                expected_a, expected_b = parts[0].strip(), parts[1].strip()
+            elif "|" in (q.correct_text or ""):
+                parts = (q.correct_text or "").split("|", 1)
                 expected_a, expected_b = parts[0].strip(), parts[1].strip()
             snippet = (q.text or "").replace("\n", " ")[:90]
             items.append(
@@ -116,7 +119,7 @@ def _extract_scorable_items(test: Test) -> list[ScorableItem]:
                     position=pos,
                     part="",
                     prompt_preview=snippet,
-                    correct_text=(key_choice.text if key_choice else "")[:40],
+                    correct_text=(key_choice.text if key_choice else (q.correct_text or ""))[:40],
                 )
             )
     return items
@@ -132,6 +135,8 @@ def _evaluate_attempt_item_vector(
     correct_choice_ids_by_qid: dict[int, set[int]],
 ) -> tuple[dict[str, bool], list[str], dict[str, str]]:
     """Evaluate every scorable item cleanly — safe even when raw_score == 0."""
+    from apps.exam_ecosystem.grading_ast import single_answer_matches
+
     vector: dict[str, bool] = {}
     missed: list[str] = []
     picked_letters: dict[str, str] = {}
@@ -149,8 +154,10 @@ def _evaluate_attempt_item_vector(
                     student_part = pa if item.part == "a" else pb
                     picked_lbl = student_part.strip()[:20]
                     if item.correct_text:
-                        is_ok = _normalize_short_answer(student_part) == _normalize_short_answer(
-                            item.correct_text
+                        accepted = [x.strip() for x in item.correct_text.split(";") if x.strip()]
+                        is_ok = (
+                            _normalize_short_answer(student_part) == _normalize_short_answer(item.correct_text)
+                            or single_answer_matches(student_part, accepted or [item.correct_text], subject="matematika")
                         )
                     else:
                         is_ok = bool(ans.is_correct)
