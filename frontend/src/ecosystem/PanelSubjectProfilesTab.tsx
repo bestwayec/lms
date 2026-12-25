@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Save } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { EcosystemApi } from './api';
+import ExamDurationPicker from './ExamDurationPicker';
 import type { SubjectExamProfileDTO } from './types';
 
 export default function PanelSubjectProfilesTab() {
@@ -113,24 +114,17 @@ export default function PanelSubjectProfilesTab() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <label className="block">
-                <span className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  {t('eco_default_duration', 'Standart Rasch vaqti (daq)')}
-                </span>
-                <input
-                  type="number"
-                  min={5}
-                  max={360}
-                  value={p.default_rasch_duration_minutes}
-                  onChange={(e) =>
-                    updateLocal(p.subject_code, {
-                      default_rasch_duration_minutes: Number(e.target.value) || 120,
-                    })
-                  }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2.5 py-1.5 tabular-nums"
-                />
-              </label>
+            <ExamDurationPicker
+              valueMinutes={p.default_rasch_duration_minutes}
+              isUntimed={false}
+              onChange={({ durationMinutes }) => {
+                if (durationMinutes !== null) {
+                  updateLocal(p.subject_code, { default_rasch_duration_minutes: durationMinutes });
+                }
+              }}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
 
               <label className="block">
                 <span className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">

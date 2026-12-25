@@ -33,8 +33,8 @@ def normalize_text(value: Any, *, case_sensitive: bool = False) -> str:
 
 
 def unify_apostrophes(text: str) -> str:
-    """O'zbek tilidagi barcha turli apostrof belgilarini standart ' belgisiga keltiradi."""
-    for ch in ("‘", "’", "ʻ", "ʼ", "`", "´"):
+    """O'zbek tilidagi barcha 7 xil apostrof belgilarini standart ' belgisiga keltiradi."""
+    for ch in ("‘", "’", "ʻ", "ʼ", "`", "´", "\u2032", "\u02b9"):
         text = text.replace(ch, "'")
     return text
 
@@ -182,13 +182,24 @@ def blank_is_correct(
     ):
         return True
     if not case_sensitive:
+        from apps.exam_ecosystem.grading_ast import single_answer_matches
+
+        tol = 1e-4 if numeric_tolerance is None else float(numeric_tolerance)
+        if single_answer_matches(
+            response_text,
+            [str(a) for a in accepted],
+            subject=subj or "ona_tili",
+            rel_tol=tol,
+            abs_tol=tol,
+        ):
+            return True
         from apps.tests.bmb_normalizers import answers_match as bmb_answers_match
 
         return bmb_answers_match(
             str(response_text or ""),
             [str(a) for a in accepted],
             subject=subj or "ona_tili",
-            numeric_tolerance=1e-4 if numeric_tolerance is None else float(numeric_tolerance),
+            numeric_tolerance=tol,
         )
     return False
 

@@ -40,6 +40,7 @@ from . import (
 )
 from apps.exam_ecosystem import views as views_eco
 from apps.exam_ecosystem import views_profile as views_eco_profile
+from apps.exam_ecosystem import views_sprint2 as views_eco_s2
 from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_blitz,
@@ -423,6 +424,31 @@ urlpatterns = [
         "ecosystem/center/overview/",
         views_eco.CenterOverviewView.as_view(),
         name="ecosystem-center-overview",
+    ),
+    path(
+        "ecosystem/attempts/<int:attempt_id>/timer/",
+        views_eco_s2.AttemptTimerStatusView.as_view(),
+        name="ecosystem-attempt-timer",
+    ),
+    path(
+        "ecosystem/attempts/<int:attempt_id>/time-control/",
+        views_eco_s2.AttemptTimeControlView.as_view(),
+        name="ecosystem-attempt-time-control",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/bulk-time-control/",
+        views_eco_s2.ExamBulkTimeControlView.as_view(),
+        name="ecosystem-exam-bulk-time-control",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/active-attempts/",
+        views_eco_s2.ExamActiveAttemptsView.as_view(),
+        name="ecosystem-exam-active-attempts",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/regrade/",
+        views_eco_s2.ExamRegradeView.as_view(),
+        name="ecosystem-exam-regrade",
     ),
     path(
         "profile/switch-subject/",

@@ -402,6 +402,10 @@ CELERY_TASK_ROUTES = {
 # Celery Beat schedule (periodic tasks)
 CELERY_BEAT_SCHEDULE = {
     "recover-conversion-jobs": {"task": "tests.recover_conversion_jobs", "schedule": 120.0},
+    "auto-finish-expired-attempts": {
+        "task": "exam_ecosystem.auto_finish_expired_attempts",
+        "schedule": 30.0,
+    },
     # Check for timed-out test attempts every 60 seconds
     "check-timeout-attempts": {
         "task": "core.check_timeout_attempts",

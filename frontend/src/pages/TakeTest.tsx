@@ -16,6 +16,7 @@ import { useLang } from '../i18n/LangContext';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import FormulaText from '../components/FormulaText';
 import { Tests as TestsApi } from '../lib/api';
+import { EcosystemApi } from '../ecosystem/api';
 
 const PeriodicTableModal = lazy(() => import('../components/PeriodicTableModal'));
 const SolubilityTableModal = lazy(() => import('../components/SolubilityTableModal'));
@@ -337,6 +338,8 @@ export default function TakeTest() {
   const [saved, setSaved] = useState<Record<number, boolean>>({});
   const [failed, setFailed] = useState<Record<number, string>>({});
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [isPausedByProctor, setIsPausedByProctor] = useState(false);
+  const [isUntimedExam, setIsUntimedExam] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -633,7 +636,7 @@ export default function TakeTest() {
   // Countdown — backend auto-timeouts on expiry (AttemptDetailView +
   // SaveAnswerService), so at zero we auto-submit once. Recomputing from the
   // absolute deadline keeps the clock accurate even when the tab is throttled.
-  const hasCountdown = remaining !== null;
+  const hasCountdown = remaining !== null && !isPausedByProctor && !isUntimedExam;
   useEffect(() => {
     if (!hasCountdown) return;
     const tick = () => {
@@ -763,6 +766,82 @@ export default function TakeTest() {
     [attempt, answers, saved, failed, attemptId, submitting, t, handleReliabilityFailure],
   );
 
+  // Authoritative server timer poll (handles live pause, resume, +N min, untimed)
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    let alive = true;
+    const poll = () => {
+      EcosystemApi.getAttemptTimer(Number(attemptId))
+        .then((timer) => {
+          if (!alive) return;
+          setIsPausedByProctor(Boolean(timer.is_paused));
+          setIsUntimedExam(Boolean(timer.is_untimed));
+          if (timer.is_untimed) {
+            applyRemaining(null);
+          } else if (typeof timer.remaining_seconds === 'number') {
+            applyRemaining(timer.remaining_seconds);
+          }
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const id = setInterval(poll, isPausedByProctor ? 5000 : 15000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [attempt, attemptId, result, submitting, isPausedByProctor, applyRemaining]);
+
+  // Telegram Mini App background resilience: flush drafts via sendBeacon / keepalive fetch
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    const flushBeacon = () => {
+      try {
+        const batch = (attempt.questions ?? [])
+          .filter((q) => {
+            const a = answers[q.id];
+            return a && ((a.choices?.length ?? 0) > 0 || Boolean(a.text?.trim()));
+          })
+          .slice(0, 60)
+          .map((q) => ({
+            question_id: q.id,
+            choice_ids: answers[q.id]?.choices ?? [],
+            text_answer: answers[q.id]?.text ?? '',
+          }));
+        if (batch.length === 0) return;
+        const payload = JSON.stringify({ attempt_id: Number(attemptId), answers: batch });
+        const { access } = getTokens();
+        if (access && typeof fetch === 'function') {
+          void fetch(`/api/tests/attempts/${attemptId}/save-batch/`, {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${access}`,
+            },
+            body: payload,
+          }).catch(() => undefined);
+        } else if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          navigator.sendBeacon(
+            `/api/tests/attempts/${attemptId}/save-batch/`,
+            new Blob([payload], { type: 'application/json' }),
+          );
+        }
+      } catch {
+        /* best effort background save */
+      }
+    };
+    const onHidden = () => {
+      if (document.hidden) flushBeacon();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flushBeacon);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushBeacon);
+    };
+  }, [attempt, attemptId, answers, result, submitting]);
+
   // Record visibility changes in strict mode for review without changing the exam state.
   useEffect(() => {
     if (!attempt?.is_strict_mode || attempt.status !== 'in_progress' || submitting || result) return;
@@ -790,7 +869,7 @@ export default function TakeTest() {
       attempt.is_timed !== false &&
       (attempt.time_limit_minutes === undefined || attempt.time_limit_minutes > 0);
 
-    if (isTimedExam && remaining !== null && remaining <= 0 && !result && !submittedRef.current) {
+    if (isTimedExam && !isPausedByProctor && !isUntimedExam && remaining !== null && remaining <= 0 && !result && !submittedRef.current) {
       doSubmit(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2159,6 +2238,22 @@ export default function TakeTest() {
 
   return (
     <div className="take-test-page-container">
+      {isPausedByProctor && !result && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+        >
+          <div className="max-w-sm w-full rounded-2xl border border-amber-500/40 bg-white dark:bg-slate-900 p-6 text-center shadow-2xl space-y-2">
+            <h2 className="text-lg font-extrabold text-amber-700 dark:text-amber-300 m-0">
+              {t('eco_attempt_paused_title', 'Imtihon vaqtincha to‘xtatildi')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 m-0">
+              {t('eco_attempt_paused_desc', 'Ustoz yoki administrator vaqtni davom ettirguncha kuting. Javoblaringiz saqlangan.')}
+            </p>
+          </div>
+        </div>
+      )}
       {/* Sticky Top Bar for Exam Runner */}
       <header className="take-test-sticky-top">
         <div className="gx-exam-toolbar">

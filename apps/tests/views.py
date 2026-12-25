@@ -580,6 +580,39 @@ class SaveBatchAnswerView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        from apps.exam_ecosystem.i18n import eco_msg, resolve_lang
+        from apps.exam_ecosystem.time_control import check_attempt_mutation_allowed
+
+        allowed, lock_code, lock_rem = check_attempt_mutation_allowed(attempt)
+        if not allowed and lock_code == "ATTEMPT_PAUSED":
+            return Response(
+                {
+                    "error": eco_msg("ATTEMPT_PAUSED", resolve_lang(request)),
+                    "detail": eco_msg("ATTEMPT_PAUSED", resolve_lang(request)),
+                    "code": "ATTEMPT_PAUSED",
+                    "is_paused": True,
+                    "remaining_seconds": lock_rem,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        if not allowed and lock_code == "ATTEMPT_EXPIRED":
+            return Response(
+                {
+                    "error": eco_msg("ATTEMPT_EXPIRED", resolve_lang(request)),
+                    "detail": eco_msg("ATTEMPT_EXPIRED", resolve_lang(request)),
+                    "code": "ATTEMPT_EXPIRED",
+                    "time_expired": True,
+                    "remaining_seconds": 0,
+                    "confirmed": False,
+                    "saved_count": 0,
+                    "server_time": timezone.now().isoformat(),
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
         if attempt.is_time_expired:
             reason = attempt.expiry_reason or "timer_expired"
             SubmitAttemptService._timeout_attempt(attempt)
@@ -827,6 +860,25 @@ class SaveAnswerView(APIView):
                 )
             serializer = SaveAnswerSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
+
+            from apps.exam_ecosystem.i18n import eco_msg, resolve_lang
+            from apps.exam_ecosystem.time_control import check_attempt_mutation_allowed
+
+            allowed, lock_code, lock_rem = check_attempt_mutation_allowed(attempt)
+            if not allowed and lock_code in ("ATTEMPT_PAUSED", "ATTEMPT_EXPIRED"):
+                return Response(
+                    {
+                        "error": eco_msg(lock_code, resolve_lang(request)),
+                        "detail": eco_msg(lock_code, resolve_lang(request)),
+                        "code": lock_code,
+                        "is_paused": lock_code == "ATTEMPT_PAUSED",
+                        "time_expired": lock_code == "ATTEMPT_EXPIRED",
+                        "remaining_seconds": lock_rem,
+                        "confirmed": False,
+                        "server_time": timezone.now().isoformat(),
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
 
             session_token = (
                 serializer.validated_data.get("session_token")

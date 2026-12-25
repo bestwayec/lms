@@ -496,6 +496,35 @@ def build_group_rasch_report(
     avg_rasch = round(sum(rasch_values) / len(rasch_values), 1) if rasch_values else 0.0
     join_code = group.invite_code or str(group.pk)
 
+    # Enrich with unified 1PL+PCM fit diagnostics, broken-key alerts, and DTM conversions
+    from apps.exam_ecosystem.rasch_pcm import compute_dtm_scores, compute_item_diagnostics
+
+    for row in submitted_rows:
+        row["dtm_scores"] = compute_dtm_scores(row.get("rasch_score"))
+
+    item_diagnostics: list[dict[str, Any]] = []
+    broken_key_items: list[dict[str, Any]] = []
+    if submitted_rows and item_keys:
+        matrix = [
+            [int((r.get("item_results") or {}).get(k, 0)) for k in item_keys]
+            for r in submitted_rows
+        ]
+        max_sc = [1] * len(item_keys)
+        thetas = [float(r.get("rasch_theta") or 0.0) for r in submitted_rows]
+        thresholds = [
+            [float((item_stats[i].get("difficulty_b") or 0.0) if i < len(item_stats) else 0.0)]
+            for i in range(len(item_keys))
+        ]
+        item_diagnostics = compute_item_diagnostics(
+            matrix,
+            max_sc,
+            thresholds,
+            thetas,
+            item_labels=item_keys,
+            lang=lang,
+        )
+        broken_key_items = [d for d in item_diagnostics if d["broken_key_suspected"]]
+
     return {
         "group": {
             "id": group.pk,
@@ -523,9 +552,12 @@ def build_group_rasch_report(
             "average_pct": avg_pct,
             "average_rasch": avg_rasch,
             "grade_distribution": grade_distribution,
+            "broken_key_count": len(broken_key_items),
         },
         "students": submitted_rows + pending_rows,
         "item_stats": item_stats,
+        "item_diagnostics": item_diagnostics,
+        "broken_key_items": broken_key_items,
         "generated_at": timezone.now().isoformat(),
         "recalibrated": recalibrate,
     }

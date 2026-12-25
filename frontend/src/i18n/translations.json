@@ -6032,7 +6032,20 @@
     "eco_custom_duration": "5–360 daq",
     "eco_unlimited_mode": "Vaqtsiz",
     "saved": "Saqlandi",
-    "active": "Faol"
+    "active": "Faol",
+    "eco_dur_picker_label": "Imtihon vaqti",
+    "eco_tc_title": "Jonli vaqt boshqaruvi",
+    "eco_tc_pause": "Pauza",
+    "eco_tc_resume": "Davom ettirish",
+    "eco_tc_add_custom": "Qo‘shimcha daqiqa",
+    "eco_tc_finish_all": "Barchasini yakunlash",
+    "eco_tc_affected": "Yangilandi",
+    "eco_broken_key_title": "Kalit xatoligi gumoni",
+    "eco_regrade_btn": "Qayta hisoblash (Regrade)",
+    "eco_regrade_done": "Qayta hisoblandi",
+    "eco_dtm_label": "DTM (T × max / 65)",
+    "eco_attempt_paused_title": "Imtihon vaqtincha to‘xtatildi",
+    "eco_attempt_paused_desc": "Ustoz yoki administrator vaqtni davom ettirguncha kuting. Javoblaringiz saqlangan."
   },
   "ru": {
     "tw_mock_subject_label": "Предмет",
@@ -12067,7 +12080,20 @@
     "eco_custom_duration": "5–360 мин",
     "eco_unlimited_mode": "Без лимита",
     "saved": "Сохранено",
-    "active": "Активный"
+    "active": "Активный",
+    "eco_dur_picker_label": "Длительность экзамена",
+    "eco_tc_title": "Управление временем онлайн",
+    "eco_tc_pause": "Пауза",
+    "eco_tc_resume": "Возобновить",
+    "eco_tc_add_custom": "Добавить минуты",
+    "eco_tc_finish_all": "Завершить все",
+    "eco_tc_affected": "Обновлено",
+    "eco_broken_key_title": "Подозрение на ошибку ключа",
+    "eco_regrade_btn": "Пересчитать (Regrade)",
+    "eco_regrade_done": "Пересчитано",
+    "eco_dtm_label": "ДТМ (T × max / 65)",
+    "eco_attempt_paused_title": "Экзамен приостановлен",
+    "eco_attempt_paused_desc": "Дождитесь, пока преподаватель или администратор возобновит экзамен. Ваши ответы сохранены."
   },
   "en": {
     "tw_mock_subject_label": "Subject",
@@ -18102,6 +18128,19 @@
     "eco_custom_duration": "5–360 min",
     "eco_unlimited_mode": "Unlimited",
     "saved": "Saved",
-    "active": "Active"
+    "active": "Active",
+    "eco_dur_picker_label": "Exam Duration",
+    "eco_tc_title": "Live Time Control",
+    "eco_tc_pause": "Pause",
+    "eco_tc_resume": "Resume",
+    "eco_tc_add_custom": "Add minutes",
+    "eco_tc_finish_all": "Finish All",
+    "eco_tc_affected": "Updated",
+    "eco_broken_key_title": "Suspected Answer Key Error",
+    "eco_regrade_btn": "Regrade Exam",
+    "eco_regrade_done": "Regraded",
+    "eco_dtm_label": "DTM (T × max / 65)",
+    "eco_attempt_paused_title": "Exam Paused",
+    "eco_attempt_paused_desc": "Please wait for your teacher or administrator to resume. Your answers are saved."
   }
 }

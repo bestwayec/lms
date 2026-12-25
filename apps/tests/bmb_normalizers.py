@@ -128,13 +128,10 @@ def get_subject_profile(subject: str) -> dict[str, Any]:
 
 
 def normalize_uzbek_text(raw: str | None) -> str:
-    """Normalize Uzbek apostrophes (o', o‘, g', ʼ), casing, punctuation spacing."""
-    s = unicodedata.normalize("NFKC", str(raw or ""))
-    s = _APOSTROPHE_RE.sub("'", s)
-    s = s.strip().lower()
-    s = re.sub(r"\s+", " ", s)
-    s = re.sub(r"[.,;:!?\"«»()]+$", "", s).strip()
-    return s
+    """Normalize Uzbek apostrophes (all 7 variants), casing, and punctuation via grading_ast."""
+    from apps.exam_ecosystem.grading_ast import canonicalize_uzbek_text
+
+    return canonicalize_uzbek_text(raw)
 
 
 def normalize_english_text(raw: str | None) -> str:
@@ -144,14 +141,19 @@ def normalize_english_text(raw: str | None) -> str:
 
 
 def normalize_chemistry_text(raw: str | None) -> str:
-    """Convert Unicode subscripts/superscripts (H₂SO₄ -> h2so4) and normalize spacing."""
-    s = unicodedata.normalize("NFKC", str(raw or "")).translate(_SUBSCRIPT_MAP)
-    s = _APOSTROPHE_RE.sub("'", s)
-    return re.sub(r"\s+", "", s).strip().lower()
+    """Convert Unicode subscripts/superscripts (H₂SO₄ -> h2so4) and normalize spacing via grading_ast."""
+    from apps.exam_ecosystem.grading_ast import canonicalize_chemistry_text
+
+    return canonicalize_chemistry_text(raw)
 
 
 def parse_numeric_value(raw: str | None) -> float | None:
-    """Parse decimals (0.5 / 0,5), fractions (1/2), and strip optional trailing units."""
+    """Parse decimals (0.5 / 0,5), fractions (1/2), and safe math via Zero-Eval AST evaluator."""
+    from apps.exam_ecosystem.grading_ast import safe_eval_math
+
+    val = safe_eval_math(raw)
+    if val is not None:
+        return val
     s = unicodedata.normalize("NFKC", str(raw or "")).strip()
     if not s:
         return None

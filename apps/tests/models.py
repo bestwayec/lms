@@ -945,6 +945,32 @@ class TestAttempt(models.Model):
         null=True,
         blank=True,
     )
+    deadline_at = models.DateTimeField(
+        _("muddat (server)"),
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    paused_at = models.DateTimeField(
+        _("to'xtatilgan vaqt"),
+        null=True,
+        blank=True,
+    )
+    total_paused_seconds = models.PositiveIntegerField(
+        _("jami pauza (soniya)"),
+        default=0,
+        db_default=0,
+    )
+    extra_seconds = models.IntegerField(
+        _("qo'shilgan vaqt (soniya)"),
+        default=0,
+        db_default=0,
+    )
+    is_untimed = models.BooleanField(
+        _("vaqtsiz rejim"),
+        default=False,
+        db_default=False,
+    )
 
     # -- Scoring (denormalized for fast reads) --------------------------------
     score = models.DecimalField(
@@ -1185,6 +1211,12 @@ class TestAttempt(models.Model):
                 fields=["test", "student", "status"],
                 name="idx_att_test_stu_status",
             ),
+            # Partial index: Celery expired-attempt sweep
+            models.Index(
+                fields=["deadline_at"],
+                condition=models.Q(status="in_progress"),
+                name="idx_att_dl_in_progress",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -1193,7 +1225,11 @@ class TestAttempt(models.Model):
     # -- Business helpers -----------------------------------------------------
     @property
     def deadline(self):
-        """Server cut-off: start + time limit, or the end of the test's scheduled window if earlier."""
+        """Server cut-off: explicit deadline_at (if set) or derived start + limit / window."""
+        if self.is_untimed:
+            return None
+        if self.deadline_at is not None:
+            return self.deadline_at
         candidates = []
         if self.test.has_time_limit:
             candidates.append(self.started_at + timezone.timedelta(minutes=self.test.time_limit_minutes))
@@ -1202,18 +1238,27 @@ class TestAttempt(models.Model):
         return min(candidates) if candidates else None
 
     @property
+    def is_paused(self) -> bool:
+        return self.paused_at is not None
+
+    @property
     def is_time_expired(self) -> bool:
-        """Check if the allowed time (or the scheduled window) has elapsed."""
+        """Check if allowed time has elapsed (never expires while paused or untimed)."""
+        if self.is_untimed or self.paused_at is not None:
+            return False
         deadline = self.deadline
         return deadline is not None and timezone.now() > deadline
 
     @property
     def remaining_seconds(self) -> int | None:
-        """Seconds left for this attempt, or None if there is no deadline."""
+        """Seconds left for this attempt (frozen while paused, None if untimed)."""
+        if self.is_untimed:
+            return None
         deadline = self.deadline
         if deadline is None:
             return None
-        delta = deadline - timezone.now()
+        anchor = self.paused_at if self.paused_at is not None else timezone.now()
+        delta = deadline - anchor
         return max(0, int(delta.total_seconds()))
 
     @property

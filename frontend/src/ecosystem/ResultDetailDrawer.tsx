@@ -151,6 +151,18 @@ export default function ResultDetailDrawer({
               <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200 m-0">
                 {row.why_this_grade}
               </p>
+              {row.explanation &&
+                typeof row.explanation.dtm_scores === 'object' &&
+                row.explanation.dtm_scores !== null && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums text-indigo-800 dark:text-indigo-200">
+                    <span>{t('eco_dtm_label', 'DTM (T × max / 65)')}:</span>
+                    {Object.entries(row.explanation.dtm_scores as Record<string, number>).map(([m, val]) => (
+                      <span key={m} className="px-2 py-0.5 rounded-md bg-indigo-500/15">
+                        {m} → {val}
+                      </span>
+                    ))}
+                  </div>
+                )}
             </div>
 
             {weakTopics.length > 0 && (

@@ -74,6 +74,41 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Это действие доступно только администратору.",
         "en": "This action is restricted to administrators.",
     },
+    "ATTEMPT_PAUSED": {
+        "uz": "Imtihon vaqti vaqtincha to'xtatilgan. Davom etishini kuting.",
+        "ru": "Время экзамена приостановлено. Дождитесь возобновления.",
+        "en": "This exam attempt is paused. Please wait for it to resume.",
+    },
+    "ATTEMPT_EXPIRED": {
+        "uz": "Imtihon vaqti tugagan. Javob o'zgartirib bo'lmaydi.",
+        "ru": "Время экзамена истекло. Изменение ответов невозможно.",
+        "en": "This exam attempt has expired. Answers can no longer be changed.",
+    },
+    "TIME_CONTROL_DENIED": {
+        "uz": "Ushbu imtihon vaqtini boshqarish uchun ruxsat yo'q.",
+        "ru": "Нет прав для управления временем этого экзамена.",
+        "en": "You do not have permission to control timing for this exam.",
+    },
+    "INVALID_TIME_ACTION": {
+        "uz": "Noto'g'ri vaqt boshqaruv amali.",
+        "ru": "Неверное действие управления временем.",
+        "en": "Invalid time control action.",
+    },
+    "INVALID_MINUTES": {
+        "uz": "Daqiqa qiymati 1 dan 180 gacha bo'lishi kerak.",
+        "ru": "Количество минут должно быть от 1 до 180.",
+        "en": "Minutes must be between 1 and 180.",
+    },
+    "REGRADE_DENIED": {
+        "uz": "Qayta hisoblash faqat egasi-ustoz yoki administrator uchun ruxsat etilgan.",
+        "ru": "Пересчёт доступен только владельцу-преподавателю или администратору.",
+        "en": "Regrading is restricted to the owning teacher or an administrator.",
+    },
+    "BROKEN_KEY_REASON": {
+        "uz": "Kalit xatoligi gumon qilinmoqda (Outfit MNSQ > 1.5 va r_pb < 0 yoki Infit > 2.0).",
+        "ru": "Подозрение на ошибку в ключе (Outfit MNSQ > 1.5 и r_pb < 0 или Infit > 2.0).",
+        "en": "Suspected answer key error (Outfit MNSQ > 1.5 and r_pb < 0, or Infit > 2.0).",
+    },
 }
 
 EXAM_TYPE_LABELS: dict[str, dict[str, str]] = {

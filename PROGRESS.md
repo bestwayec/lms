@@ -9,6 +9,18 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.19. GRANDEC Test Ecosystem 2.0 — Sprint 2 (Time Control + AST Grader + 1PL/PCM Rasch) (2026-12-25)
+- **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida server-avtoritativ moslashuvchan vaqt boshqaruvi, Zero-Eval AST matematika/kimyo/o'zbekcha baholovchi va 1PL+PCM (Masters 1982) Rasch dvigatelini to'liq ulash.
+- **Bajarildi:**
+  - **Time Control (`apps/exam_ecosystem/time_control.py`, `tasks.py`, `tests/migrations/0047_*`):** `TestAttempt` ga `deadline_at`, `paused_at`, `total_paused_seconds`, `extra_seconds`, `is_untimed` va `idx_att_dl_in_progress` partial index qo'shildi. Presetlar (`30..180`), ixtiyoriy (`5..360`), `unlimited`; `pause`/`resume`/`add_minutes`/`set_remaining_minutes`/`force_finish` (Superadmin + egasi-ustoz RBAC, `AdministrativeAuditEvent`); `409 ATTEMPT_PAUSED` va `+15s` grace dan keyin `409 ATTEMPT_EXPIRED`; Celery `auto_finish_expired_attempts` (`SKIP LOCKED`, har 30 soniya).
+  - **Zero-Eval AST Grader (`grading_ast.py`):** Faqat `ast.parse(mode="eval")` whitelist (`eval`/`exec`/`sympify` yo'q), `sqrt`/`pi`, cheklangan `**`, barcha 7 xil o'zbek apostrofi, kimyo indekslari (`H₂SO₄`/`Fe³⁺`), `33–35` (`0..3`) va `36a–45b` (`0..2`) qisman ball. `bmb_normalizers.py` va `scoring.py` ga jonli ulandi.
+  - **1PL+PCM Rasch & Regrade (`rasch_pcm.py`):** Pure-Python score-grouped JMLE + Wright–Douglas `(L-1)/L` + Warm (1989) WLE (`0/61..61/61` chekli va monoton), 3-bosqichli kalibratsiya (`N<30` reference-anchored, `30..49` pilot shrinkage, `N>=50` full JMLE), DTM `T * max / 65` (`93/63/11`), `ona_tili` `(T_test + T_essay)/2`, Infit/Outfit MNSQ + `r_pb` Broken-Key Detector va `POST /api/v1/ecosystem/exams/<id>/regrade/`.
+  - **Frontend:** `ExamDurationPicker.tsx`, `LiveTimeControlBar.tsx`, `durationHelpers.ts`, `GroupRaschPanel.tsx` (Broken-Key ogohlantirish + 1-klik Regrade + DTM ballar), `ResultDetailDrawer.tsx` (DTM), `TakeTest.tsx` (server timer poll, paused banner, `visibilitychange`/`pagehide` `keepalive`/`sendBeacon` flush) va `translations.json` (`6,046` simmetrik `uz/ru/en` kalit).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`test_ecosystem_sprint2.py` 4/4, `test_ecosystem_sprint1.py` + `test_group_rasch_and_target.py` 8/8), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`), `npm test` (`138/138`), `npm run build` (`✓ built in 4.58s`).
+- **Jarayonda:** Sprint 2 push qilinmoqda.
+- **Keyingi qadamlar:** Sprint 3 — 6 xonali PIN Live WebSockets (`AsyncWebsocketConsumer`) va CBT split-screen / kimyo jadvali modali.
+- **Muhim qarorlar:** `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmadi.
+
 ### 4.18. GRANDEC Test Ecosystem 2.0 — Sprint 1 Foundation (2026-12-25)
 - **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida Test Ecosystem 2.0 poydevorini qurish: faqat Profil orqali fan tanlash (`409` active-attempt lock + `queryClient.clear()`), qat'iy Essay fan cheklovi (`ona_tili`/`ingliz_tili`), admin boshqaradigan `SubjectExamProfile` reestri, `UnifiedExamResult` yagona natija modeli + `UnifiedResultStrip`/`ResultDetailDrawer` va 3-tillik (`uz`/`ru`/`en`) to'liq uyg'unlik.
 - **Bajarildi:**

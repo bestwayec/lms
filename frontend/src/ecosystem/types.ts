@@ -116,3 +116,53 @@ export interface ResultsHistoryDTO {
   subject_counts: Record<string, number>;
   total: number;
 }
+
+export interface AttemptTimerDTO {
+  attempt_id: number;
+  status: string;
+  is_untimed: boolean;
+  is_paused: boolean;
+  paused_at: string | null;
+  deadline_at: string | null;
+  total_paused_seconds: number;
+  extra_seconds: number;
+  remaining_seconds: number | null;
+  server_time: string;
+}
+
+export interface ActiveAttemptRow {
+  attempt_id: number;
+  user_id: number;
+  full_name: string;
+  started_at: string | null;
+  deadline_at: string | null;
+  remaining_seconds: number | null;
+  is_paused: boolean;
+  is_untimed: boolean;
+  extra_seconds: number;
+  answered_count: number;
+  total_questions: number;
+}
+
+export interface ItemDiagnosticDTO {
+  item_index: number;
+  label: string;
+  max_score: number;
+  difficulty_b: number;
+  thresholds: number[];
+  infit_mnsq: number;
+  outfit_mnsq: number;
+  r_pb: number;
+  broken_key_suspected: boolean;
+  diagnostic_reason: string;
+}
+
+export interface RegradeResultDTO {
+  test_id: number;
+  group_id: number | null;
+  regraded_count: number;
+  updated_keys: Array<{ question_id: number; correct_answer: string }>;
+  calibration_mode: string;
+  item_diagnostics: ItemDiagnosticDTO[];
+  broken_key_items: ItemDiagnosticDTO[];
+}

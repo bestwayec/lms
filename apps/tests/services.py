@@ -663,7 +663,17 @@ class StartAttemptService:
         if package and not is_english_assessment(test):
             media_state["rash_scoring_policy"] = scoring_policy_snapshot(package)
         try:
+            from apps.exam_ecosystem.time_control import compute_attempt_deadline
+
             selected_mode = mode if mode in ["strict", "practice"] else "strict"
+            now_ts = timezone.now()
+            att_untimed = not bool(test.has_time_limit)
+            att_deadline = compute_attempt_deadline(
+                now_ts,
+                test.time_limit_minutes if test.has_time_limit else None,
+                available_until=test.available_until,
+                is_untimed=att_untimed,
+            )
             attempt = TestAttempt.objects.create(
                 test=test,
                 student=student,
@@ -673,6 +683,8 @@ class StartAttemptService:
                 session_token=uuid.uuid4().hex,
                 media_state=media_state,
                 content_version=getattr(test, "content_version", 1) or 1,
+                deadline_at=att_deadline,
+                is_untimed=att_untimed,
                 # Teachers/admins only preview: kept out of stats and ratings;
                 # a free trial of one part is never a real result either.
                 is_preview=is_admin_or_teacher or trial_part is not None,

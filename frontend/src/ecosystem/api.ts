@@ -1,6 +1,9 @@
 import { api } from '../lib/api';
 import type {
+  ActiveAttemptRow,
   ActiveSubjectPayload,
+  AttemptTimerDTO,
+  RegradeResultDTO,
   ResultsHistoryDTO,
   ResultsSummaryDTO,
   SubjectExamProfileDTO,
@@ -8,6 +11,57 @@ import type {
 } from './types';
 
 export const EcosystemApi = {
+  getAttemptTimer: (attemptId: number) =>
+    api<AttemptTimerDTO>(`/api/v1/ecosystem/attempts/${attemptId}/timer/`),
+
+  attemptTimeControl: (
+    attemptId: number,
+    payload: {
+      action: 'pause' | 'resume' | 'add_minutes' | 'set_remaining_minutes' | 'force_finish';
+      minutes?: number;
+      reason?: string;
+    },
+  ) =>
+    api<AttemptTimerDTO>(`/api/v1/ecosystem/attempts/${attemptId}/time-control/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  examBulkTimeControl: (
+    testId: number,
+    payload: {
+      action: 'pause' | 'resume' | 'add_minutes' | 'set_remaining_minutes' | 'force_finish';
+      minutes?: number;
+      group_id?: number;
+      reason?: string;
+    },
+  ) =>
+    api<{ action: string; test_id: number; affected_count: number }>(
+      `/api/v1/ecosystem/exams/${testId}/bulk-time-control/`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  getExamActiveAttempts: (testId: number, groupId?: number) => {
+    const qs = groupId ? `?group_id=${groupId}` : '';
+    return api<{ test_id: number; active_count: number; attempts: ActiveAttemptRow[] }>(
+      `/api/v1/ecosystem/exams/${testId}/active-attempts/${qs}`,
+    );
+  },
+
+  regradeExam: (
+    testId: number,
+    payload: {
+      group_id?: number;
+      key_updates?: Array<{ question_id: number; correct_answer: string }>;
+    },
+  ) =>
+    api<RegradeResultDTO>(`/api/v1/ecosystem/exams/${testId}/regrade/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getActiveSubject: () => api<ActiveSubjectPayload>('/api/v1/profile/active-subject/'),
 
   updateActiveSubject: (payload: {
