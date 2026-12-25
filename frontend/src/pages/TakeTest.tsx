@@ -20,7 +20,9 @@ import { EcosystemApi } from '../ecosystem/api';
 import ChemistryReferenceModal from '../ecosystem/cbt/ChemistryReferenceModal';
 import {
   clearCbtFullDraft,
+  loadCbtFullDraft,
   saveCbtFullDraft,
+  shouldUseSplitScreen,
 } from '../ecosystem/cbt/cbtDraftStorage';
 
 const PeriodicTableModal = lazy(() => import('../components/PeriodicTableModal'));
@@ -540,19 +542,30 @@ export default function TakeTest() {
             a.attempt_last_revision ?? 0,
           ),
         );
+        const fullDraft = loadCbtFullDraft(
+          typeof localStorage !== 'undefined' ? localStorage : null,
+          attemptId,
+        );
+        if (fullDraft && typeof fullDraft.currentQIndex === 'number' && fullDraft.currentQIndex > 0) {
+          setCurrentQIndex(Math.min(fullDraft.currentQIndex, Math.max(0, (a.questions?.length ?? 1) - 1)));
+        }
+        if (fullDraft?.eliminated && Object.keys(fullDraft.eliminated).length > 0) {
+          setEliminated((prev) => (Object.keys(prev).length > 0 ? prev : fullDraft.eliminated));
+        }
         setAnswers((prev) => {
           if (Object.keys(prev).length > 0) return prev;
           const init: Answers = {};
           for (const q of a.questions ?? []) {
             const d: DraftMap[number] | undefined = draft[q.id];
+            const fd = fullDraft?.answers?.[q.id];
             init[q.id] = {
-              choices: d ? [...d.choices] : [...(q.selected_choice_ids ?? [])],
+              choices: d ? [...d.choices] : fd ? [...fd.choices] : [...(q.selected_choice_ids ?? [])],
               // Server does not return text answers on the attempt endpoint,
               // so a local draft is the only resume source for text questions.
-              text: d ? d.text : String(q.text_answer ?? ''),
-              gaps: d?.gaps ?? { ...(q.gap_answers ?? {}) },
-              matching: d?.matching ?? { ...(q.matching ?? {}) },
-              written: d?.written ?? String(q.written_text ?? ''),
+              text: d ? d.text : fd ? fd.text : String(q.text_answer ?? ''),
+              gaps: d?.gaps ?? fd?.gaps ?? { ...(q.gap_answers ?? {}) },
+              matching: d?.matching ?? fd?.matching ?? { ...(q.matching ?? {}) },
+              written: d?.written ?? fd?.written ?? String(q.written_text ?? ''),
             };
           }
           return init;
@@ -574,7 +587,7 @@ export default function TakeTest() {
           if (Object.keys(prev).length > 0) return prev;
           const f: Record<number, boolean> = {};
           for (const q of a.questions ?? []) {
-            if (draft[q.id]?.flagged) {
+            if (draft[q.id]?.flagged || fullDraft?.flags?.includes(q.id)) {
               f[q.id] = true;
             }
           }
@@ -2850,7 +2863,12 @@ export default function TakeTest() {
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.15 }}
           >
-            {currentQuestion.passage ? (
+            {currentQuestion.passage ||
+            shouldUseSplitScreen(
+              attempt?.subject,
+              '',
+              currentQuestion.text,
+            ) ? (
               isMobile ? (
                 <div>
                   <div style={{ marginBottom: 10 }}>
@@ -2861,12 +2879,18 @@ export default function TakeTest() {
                       onClick={() => setMobilePassageOpen((v) => !v)}
                       style={{ width: '100%', justifyContent: 'space-between' }}
                     >
-                      <span>📖 {currentQuestion.passage.title || t('cbt_passage_open')}</span>
+                      <span>📖 {currentQuestion.passage?.title || t('cbt_passage_open')}</span>
                       <span>{mobilePassageOpen ? t('cbt_passage_close') : t('cbt_passage_open')}</span>
                     </button>
                     {mobilePassageOpen && (
                       <div style={{ marginTop: 8 }}>
-                        <PassageCard passage={currentQuestion.passage} />
+                        {currentQuestion.passage ? (
+                          <PassageCard passage={currentQuestion.passage} />
+                        ) : (
+                          <div className="st-card p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                            {currentQuestion.text}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2874,7 +2898,13 @@ export default function TakeTest() {
                 </div>
               ) : (
                 <div className="single-q-split has-passage">
-                  <PassageCard passage={currentQuestion.passage} />
+                  {currentQuestion.passage ? (
+                    <PassageCard passage={currentQuestion.passage} />
+                  ) : (
+                    <div className="st-card p-4 text-sm leading-relaxed whitespace-pre-wrap overflow-y-auto max-h-[70vh]">
+                      {currentQuestion.text}
+                    </div>
+                  )}
                   <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
                 </div>
               )

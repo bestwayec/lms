@@ -17,6 +17,7 @@ import { useCapabilities } from '../../lib/entitlements';
 import { useLang } from '../../i18n/LangContext';
 import { EcosystemApi } from '../../ecosystem/api';
 import LiveTimeControlBar from '../../ecosystem/LiveTimeControlBar';
+import PostExamInsightsCard from '../../ecosystem/PostExamInsightsCard';
 import type { ItemDiagnosticDTO } from '../../ecosystem/types';
 
 interface GroupExamSummary {
@@ -335,6 +336,9 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
           </div>
         )}
       </div>
+
+      {/* Post-Exam Weak Topics, Growth Delta & 1-Click Homework */}
+      <PostExamInsightsCard groupId={groupId} testId={selectedTestId ? Number(selectedTestId) : undefined} />
 
       {/* Live Time Control Bar for Active Attempts */}
       {selectedTestId && (

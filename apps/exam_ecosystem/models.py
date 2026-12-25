@@ -386,3 +386,93 @@ class LivePinEvent(models.Model):
     def __str__(self) -> str:
         return f"#{self.seq} {self.event_type} (PIN {self.session.pin_code})"
 
+
+class StudentTopicMastery(models.Model):
+    """Per-student, per-topic mastery tracker using EWMA (alpha=0.4) + uncertainty Elo."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="topic_masteries",
+    )
+    subject_code = models.CharField(max_length=32, db_index=True)
+    topic_slug = models.SlugField(max_length=100)
+    topic_title = models.CharField(max_length=200)
+    section_title = models.CharField(max_length=160, blank=True, default="")
+    mastery_score = models.FloatField(default=0.0)
+    elo_theta = models.FloatField(default=0.0)
+    attempts_count = models.PositiveIntegerField(default=0)
+    correct_sum = models.FloatField(default=0.0)
+    last_practiced_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Mavzu o'zlashtirish darajasi")
+        verbose_name_plural = _("Mavzu o'zlashtirish darajalari")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "subject_code", "topic_slug"],
+                name="uniq_student_subject_topic_mastery",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "subject_code", "mastery_score"],
+                name="idx_mastery_user_subj_score",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id}:{self.subject_code}:{self.topic_slug} ({self.mastery_score:.2f})"
+
+
+class TopicHomeworkAssignment(models.Model):
+    """Lightweight post-exam weak-topic homework assignment for a teacher's group."""
+
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="assigned_topic_homeworks",
+    )
+    group = models.ForeignKey(
+        "courses.StudentGroup",
+        on_delete=models.CASCADE,
+        related_name="topic_homeworks",
+    )
+    center = models.ForeignKey(
+        "organizations.LearningCenter",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="topic_homeworks",
+    )
+    source_test = models.ForeignKey(
+        "tests.Test",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="derived_topic_homeworks",
+    )
+    source_live_session = models.ForeignKey(
+        LivePinSession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="derived_topic_homeworks",
+    )
+    subject_code = models.CharField(max_length=32, db_index=True)
+    title = models.CharField(max_length=255)
+    topic_slugs_json = models.JSONField(default=list, blank=True)
+    question_count = models.PositiveIntegerField(default=15)
+    difficulty = models.CharField(max_length=20, default="mixed")
+    due_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Mavzuli uy vazifasi")
+        verbose_name_plural = _("Mavzuli uy vazifalari")
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.group_id})"
+
+

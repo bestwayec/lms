@@ -40,8 +40,10 @@ from . import (
 )
 from apps.exam_ecosystem import views as views_eco
 from apps.exam_ecosystem import views_live as views_eco_live
+from apps.exam_ecosystem import views_post_exam as views_eco_post
 from apps.exam_ecosystem import views_profile as views_eco_profile
 from apps.exam_ecosystem import views_sprint2 as views_eco_s2
+from apps.exam_ecosystem import views_topics as views_eco_topics
 from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_blitz,
@@ -486,6 +488,37 @@ urlpatterns = [
         "ecosystem/live/<str:pin>/state/",
         views_eco_live.LivePinStateView.as_view(),
         name="ecosystem-live-state",
+    ),
+    # -- Sprint 4: Topic Mastery, Drills, Post-Exam & Center Analytics ------
+    path(
+        "ecosystem/topics/",
+        views_eco_topics.TopicsOverviewView.as_view(),
+        name="ecosystem-topics-overview",
+    ),
+    path(
+        "ecosystem/topics/start-drill/",
+        views_eco_topics.StartTopicDrillView.as_view(),
+        name="ecosystem-topics-start-drill",
+    ),
+    path(
+        "ecosystem/teacher/groups/<int:group_id>/post-exam-insights/",
+        views_eco_post.GroupPostExamInsightsView.as_view(),
+        name="ecosystem-group-post-exam-insights",
+    ),
+    path(
+        "ecosystem/teacher/groups/<int:group_id>/assign-weak-homework/",
+        views_eco_post.AssignWeakTopicHomeworkView.as_view(),
+        name="ecosystem-group-assign-weak-homework",
+    ),
+    path(
+        "ecosystem/center/analytics/",
+        views_eco_post.CenterAnalyticsView.as_view(),
+        name="ecosystem-center-analytics",
+    ),
+    path(
+        "ecosystem/center/export-excel/",
+        views_eco_post.CenterExportExcelView.as_view(),
+        name="ecosystem-center-export-excel",
     ),
     path(
         "profile/switch-subject/",

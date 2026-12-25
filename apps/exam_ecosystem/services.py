@@ -27,7 +27,15 @@ def _to_decimal(value: Any, default: str = "0.00") -> Decimal:
         return Decimal(default)
 
 
-def _derive_source_mode(test: Any) -> str:
+def _derive_source_mode(test: Any, attempt: Any = None) -> str:
+    if attempt is not None:
+        src = str(getattr(attempt, "access_source", "") or "").lower()
+        ms = getattr(attempt, "media_state", None)
+        ms_mode = str(ms.get("source_mode") or "").lower() if isinstance(ms, dict) else ""
+        if src == "topic_drill" or ms_mode == "topic_drill":
+            return UnifiedExamResult.SourceMode.TOPIC_DRILL
+        if src == "pin_live" or ms_mode == "pin_live":
+            return UnifiedExamResult.SourceMode.PIN_LIVE
     if test is None:
         return UnifiedExamResult.SourceMode.RASCH_MOCK
     cat = str(getattr(test, "assessment_category", "") or "").lower()
@@ -153,6 +161,19 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
         "time_taken_seconds": int(result.time_taken_seconds) if result else 0,
     }
 
+    # Update StudentTopicMastery (EWMA alpha=0.4 + uncertainty Elo) when attempt is finished
+    if uni_status in (UnifiedExamResult.Status.GRADED, UnifiedExamResult.Status.SUBMITTED):
+        try:
+            from .mastery import update_topic_mastery_from_attempt
+
+            mastery_weak = update_topic_mastery_from_attempt(attempt)
+            for mslug in mastery_weak:
+                if mslug not in seen_topics:
+                    seen_topics.add(mslug)
+                    weak_topics.append(mslug)
+        except Exception:
+            logger.exception("Topic mastery update failed for attempt=%s", attempt.pk)
+
     obj, _ = UnifiedExamResult.objects.update_or_create(
         source_key=f"attempt:{attempt.pk}",
         defaults={
@@ -161,7 +182,7 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
             "teacher": teacher,
             "group": group,
             "subject_code": subject_code,
-            "source_mode": _derive_source_mode(test),
+            "source_mode": _derive_source_mode(test, attempt),
             "status": uni_status,
             "title": str(getattr(test, "title", "") or "")[:255],
             "exam": test,

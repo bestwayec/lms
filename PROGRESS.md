@@ -9,6 +9,18 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.21. GRANDEC Test Ecosystem 2.0 — Sprint 4 (Topic Mastery EWMA/Elo + Post-Exam + Center Analytics) (2026-12-25)
+- **Maqsad:** Test Ecosystem 2.0 ning yakuniy 4-sprintini yakunlash, `TakeTest.tsx` dagi split-screen va draft-restore qismlarini muhrlash, PR ochish va 7/7 GitHub Actions CI ni yashil qilish.
+- **Bajarildi:**
+  - **Sprint 3 Loose Ends Sealed (`TakeTest.tsx`):** `loadCbtFullDraft` reload/Mini App reopen da `answers`, `flagged`, `eliminated` va `currentQIndex` ni tiklaydi; `shouldUseSplitScreen` uzoq `ona_tili`/`huquq`/`ingliz_tili` matnlari uchun desktop split-screen va mobil yig'ilma oynani yoqadi.
+  - **Topic Mastery & Drills (`mastery.py`, `views_topics.py`, `migrations/0003_*`):** `StudentTopicMastery` (EWMA `alpha=0.4` + uncertainty Elo `K=1/(1+0.05*n)`), `TopicHomeworkAssignment`, `sync_attempt_to_unified_result` ga avtomatik ulandi, 70/30 anti-pigeonholing drill builder (`GET /api/v1/ecosystem/topics/`, `POST /api/v1/ecosystem/topics/start-drill/`).
+  - **Post-Exam & Center Analytics (`post_exam.py`, `views_post_exam.py`):** guruh bo'yicha eng zaif 3 mavzu + mock-to-mock Growth Delta (`delta_t_score`), 1-klik uy vazifasi berish + `AdministrativeAuditEvent`, multi-tenant `center_id` izolyatsiyasi (`403` cross-center), va formula-xavfsiz 3 varaqli `.xlsx` eksport.
+  - **Frontend:** to'liq `TopicsShell.tsx` (`/topics`), `PostExamInsightsCard.tsx` (`GroupRaschPanel.tsx`), `PanelCenterAnalyticsTab.tsx` (`PanelSettings.tsx`) va `translations.json` (`6,101` ta simmetrik `uz/ru/en` kalit).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`26/26 passed` barcha 4 sprint + group rasch + entitlements), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`, 288 fayl), `npm test` (`145/145`), `npm run build` (`✓ built in 4.27s`).
+- **Jarayonda:** Sprint 4 push, PR ochish va 7/7 CI monitoring.
+- **Keyingi qadamlar:** 7/7 CI yashil bo'lgach foydalanuvchi tasdig'i bilan `main` ga merge va VPS deploy.
+- **Muhim qarorlar:** `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmadi.
+
 ### 4.20. GRANDEC Test Ecosystem 2.0 — Sprint 3 (6-Digit PIN Live + Async WS + CBT Upgrades) (2026-12-25)
 - **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida 6 xonali PIN Live imtihonlar, sof `AsyncWebsocketConsumer` + HTTP polling zaxirasi va CBT runner yangilanishlarini (Kimyo 118-element + eruvchanlik jadvali, split-screen, `cbt_attempt_draft_<id>`) to'liq ulash.
 - **Bajarildi:**
