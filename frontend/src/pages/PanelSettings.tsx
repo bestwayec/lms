@@ -4,6 +4,7 @@ import { Activity, CheckCircle2, Cpu, FlaskConical, FolderOpen, MessageSquare, R
 import { Alert } from '../components/ui';
 import { api } from '../lib/api';
 import { formatDateTimeDMY } from '../lib/dateFormat';
+import { useLang } from '../i18n/LangContext';
 
 interface AiConfigPayload {
   id: number;
@@ -44,6 +45,7 @@ interface ConnectionResult {
 }
 
 export default function PanelSettings() {
+  const { t } = useLang();
   const [config, setConfig] = useState<AiConfigPayload | null>(null);
   const [logs, setLogs] = useState<AiCallLogRow[]>([]);
   const [textModel, setTextModel] = useState('');
@@ -76,11 +78,11 @@ export default function PanelSettings() {
       setDailyLimit(cfg.ai_daily_limit ?? 500);
       setLogs(logRes.results || []);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Ma'lumotlarni yuklab bo'lmadi.");
+      setErr(e instanceof Error ? e.message : t('pset_load_err', "Ma'lumotlarni yuklab bo'lmadi."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -101,7 +103,7 @@ export default function PanelSettings() {
         setErr('');
       })
       .catch((e: unknown) => {
-        if (active) setErr(e instanceof Error ? e.message : "Ma'lumotlarni yuklab bo'lmadi.");
+        if (active) setErr(e instanceof Error ? e.message : t('pset_load_err', "Ma'lumotlarni yuklab bo'lmadi."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -109,7 +111,7 @@ export default function PanelSettings() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -128,10 +130,10 @@ export default function PanelSettings() {
           ai_daily_limit: Number(dailyLimit) || 0,
         }),
       });
-      setNotice('AI konfiguratsiyasi muvaffaqiyatli saqlandi.');
+      setNotice(t('pset_saved_ok', 'AI konfiguratsiyasi muvaffaqiyatli saqlandi.'));
       await loadAll();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Saqlashda xatolik yuz berdi.");
+      setErr(e instanceof Error ? e.message : t('pset_save_err', 'Saqlashda xatolik yuz berdi.'));
     } finally {
       setSaving(false);
     }
@@ -149,7 +151,7 @@ export default function PanelSettings() {
     } catch (e: unknown) {
       setConnResult({
         ok: false,
-        detail: e instanceof Error ? e.message : 'Ulanish amalga oshmadi.',
+        detail: e instanceof Error ? e.message : t('pset_conn_err', 'Ulanish amalga oshmadi.'),
       });
     } finally {
       setTesting(false);
@@ -161,19 +163,19 @@ export default function PanelSettings() {
       <header className="st-panel-header">
         <div>
           <p className="muted small" style={{ margin: '0 0 4px' }}>
-            <Link to="/panel">← Admin panel</Link>
+            <Link to="/panel">← {t('panel_nav_overview', 'Admin panel')}</Link>
           </p>
-          <h1>AI va tizim sozlamalari</h1>
-          <p>OpenRouter model marshrutizatori, shaxsiy ma’lumotlarsiz (zero-PII) audit jurnali va tizim bo‘limlari.</p>
+          <h1>{t('pset_title', 'AI va tizim sozlamalari')}</h1>
+          <p>{t('pset_subtitle', 'OpenRouter model marshrutizatori, shaxsiy ma’lumotlarsiz (zero-PII) audit jurnali va tizim bo‘limlari.')}</p>
         </div>
         <div className="gx-page-actions">
           <button type="button" className="btn secondary sm" style={{ gap: 6 }} onClick={() => void handleTest()} disabled={testing}>
             <Wifi size={15} aria-hidden />
-            <span>{testing ? 'Tekshirilmoqda...' : 'Ulanishni tekshirish'}</span>
+            <span>{testing ? t('pset_testing', 'Tekshirilmoqda...') : t('pset_test_conn', 'Ulanishni tekshirish')}</span>
           </button>
           <button type="button" className="btn secondary sm" style={{ gap: 6 }} onClick={() => void loadAll()} disabled={loading}>
             <RefreshCw size={15} aria-hidden />
-            <span>Yangilash</span>
+            <span>{t('refresh', 'Yangilash')}</span>
           </button>
         </div>
       </header>
@@ -186,7 +188,7 @@ export default function PanelSettings() {
             {connResult.ok && <CheckCircle2 size={16} aria-hidden />}
             <strong>{connResult.detail}</strong>
             {connResult.model_used && <span className="badge">{connResult.model_used}</span>}
-            {connResult.latency_ms != null && <span className="badge">{connResult.latency_ms} ms</span>}
+            {connResult.latency_ms != null && <span className="badge tabular-nums">{connResult.latency_ms} ms</span>}
           </div>
         </Alert>
       )}
@@ -196,10 +198,10 @@ export default function PanelSettings() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <Cpu size={19} aria-hidden />
           <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>AI Model Sozlamalari</h2>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{t('pset_models_title', 'AI Model Sozlamalari')}</h2>
             {config?.updated_at && (
               <p className="muted small" style={{ margin: '2px 0 0' }}>
-                Oxirgi yangilanish: {formatDateTimeDMY(config.updated_at)}
+                {t('pset_last_updated', 'Oxirgi yangilanish')}: {formatDateTimeDMY(config.updated_at)}
               </p>
             )}
           </div>
@@ -208,45 +210,45 @@ export default function PanelSettings() {
         <form onSubmit={(e) => void handleSave(e)} className="pu-form">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
             <label>
-              <span>Asosiy matn modeli</span>
+              <span>{t('pset_text_model', 'Asosiy matn modeli')}</span>
               <input
                 type="text"
                 value={textModel}
                 onChange={(e) => setTextModel(e.target.value)}
-                placeholder={config?.text_primary_effective || 'Bo‘sh bo‘lsa .env ishlatiladi'}
+                placeholder={config?.text_primary_effective || t('pset_env_fallback', 'Bo‘sh bo‘lsa .env ishlatiladi')}
               />
               {config?.text_primary_effective && (
-                <small className="muted">Amaldagi: {config.text_primary_effective}</small>
+                <small className="muted">{t('pset_effective', 'Amaldagi')}: {config.text_primary_effective}</small>
               )}
             </label>
             <label>
-              <span>Esse baholash modeli</span>
+              <span>{t('pset_essay_model', 'Esse baholash modeli')}</span>
               <input
                 type="text"
                 value={essayModel}
                 onChange={(e) => setEssayModel(e.target.value)}
-                placeholder={config?.essay_primary_effective || 'Bo‘sh bo‘lsa .env ishlatiladi'}
+                placeholder={config?.essay_primary_effective || t('pset_env_fallback', 'Bo‘sh bo‘lsa .env ishlatiladi')}
               />
               {config?.essay_primary_effective && (
-                <small className="muted">Amaldagi: {config.essay_primary_effective}</small>
+                <small className="muted">{t('pset_effective', 'Amaldagi')}: {config.essay_primary_effective}</small>
               )}
             </label>
             <label>
-              <span>Vision / OCR modeli</span>
+              <span>{t('pset_vision_model', 'Vision / OCR modeli')}</span>
               <input
                 type="text"
                 value={visionModel}
                 onChange={(e) => setVisionModel(e.target.value)}
-                placeholder={config?.vision_ocr_effective || 'Bo‘sh bo‘lsa .env ishlatiladi'}
+                placeholder={config?.vision_ocr_effective || t('pset_env_fallback', 'Bo‘sh bo‘lsa .env ishlatiladi')}
               />
               {config?.vision_ocr_effective && (
-                <small className="muted">Amaldagi: {config.vision_ocr_effective}</small>
+                <small className="muted">{t('pset_effective', 'Amaldagi')}: {config.vision_ocr_effective}</small>
               )}
             </label>
           </div>
 
           <label>
-            <span>Zaxira (fallback) modellar (vergul bilan)</span>
+            <span>{t('pset_fallbacks', 'Zaxira (fallback) modellar (vergul bilan)')}</span>
             <input
               type="text"
               value={fallbacks}
@@ -257,11 +259,11 @@ export default function PanelSettings() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <label>
-              <span>Kutish vaqti (soniya)</span>
+              <span>{t('pset_timeout', 'Kutish vaqti (soniya)')}</span>
               <input type="number" min={0} max={300} value={timeoutSec} onChange={(e) => setTimeoutSec(Number(e.target.value))} />
             </label>
             <label>
-              <span>Kunlik AI so‘rov limiti</span>
+              <span>{t('pset_daily_limit', 'Kunlik AI so‘rov limiti')}</span>
               <input type="number" min={0} value={dailyLimit} onChange={(e) => setDailyLimit(Number(e.target.value))} />
             </label>
           </div>
@@ -269,7 +271,7 @@ export default function PanelSettings() {
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="submit" className="btn primary" style={{ gap: 6 }} disabled={saving}>
               <Save size={15} aria-hidden />
-              <span>{saving ? 'Saqlanmoqda...' : 'Sozlamalarni saqlash'}</span>
+              <span>{saving ? t('saving', 'Saqlanmoqda...') : t('pset_save_btn', 'Sozlamalarni saqlash')}</span>
             </button>
           </div>
         </form>
@@ -277,23 +279,23 @@ export default function PanelSettings() {
 
       {/* System Tools Links (direct access without cluttering sidebar) */}
       <section className="st-card" style={{ padding: 20 }}>
-        <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 800 }}>Qo‘shimcha tizim vositalari</h2>
+        <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 800 }}>{t('pset_tools_title', 'Qo‘shimcha tizim vositalari')}</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
           <Link to="/panel/rash-admin" className="pc-quick" style={{ textDecoration: 'none' }}>
             <FlaskConical size={16} aria-hidden />
-            <span>Rasch kalibrlash boshqaruvi</span>
+            <span>{t('pset_tool_rasch', 'Rasch kalibrlash boshqaruvi')}</span>
           </Link>
           <Link to="/panel/results" className="pc-quick" style={{ textDecoration: 'none' }}>
             <Activity size={16} aria-hidden />
-            <span>Barcha imtihon natijalari</span>
+            <span>{t('pset_tool_results', 'Barcha imtihon natijalari')}</span>
           </Link>
           <Link to="/panel/feedback" className="pc-quick" style={{ textDecoration: 'none' }}>
             <MessageSquare size={16} aria-hidden />
-            <span>Fikrlar va murojaatlar</span>
+            <span>{t('pset_tool_feedback', 'Fikrlar va murojaatlar')}</span>
           </Link>
           <Link to="/panel/resources" className="pc-quick" style={{ textDecoration: 'none' }}>
             <FolderOpen size={16} aria-hidden />
-            <span>Resurslar markazi</span>
+            <span>{t('pset_tool_resources', 'Resurslar markazi')}</span>
           </Link>
         </div>
       </section>
@@ -301,25 +303,25 @@ export default function PanelSettings() {
       {/* Zero-PII AI Call Audit Logs */}
       <section className="st-card" style={{ padding: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Oxirgi AI chaqiruvlari (zero-PII)</h2>
-          <span className="badge">{logs.length} ta yozuv</span>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{t('pset_logs_title', 'Oxirgi AI chaqiruvlari (zero-PII)')}</h2>
+          <span className="badge tabular-nums">{logs.length}</span>
         </div>
 
         {loading && logs.length === 0 ? (
-          <p className="muted">Yuklanmoqda...</p>
+          <div className="g-skeleton" style={{ height: 100 }} aria-busy="true" />
         ) : logs.length === 0 ? (
-          <p className="muted small">Hozircha AI chaqiruvlar jurnali bo‘sh.</p>
+          <p className="muted small">{t('pset_logs_empty', 'Hozircha AI chaqiruvlar jurnali bo‘sh.')}</p>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="data">
               <thead>
                 <tr>
-                  <th>Vaqt</th>
-                  <th>Vazifa</th>
-                  <th>Model</th>
-                  <th>Holat</th>
-                  <th>Tezlik</th>
-                  <th>Tokenlar</th>
+                  <th>{t('pset_col_time', 'Vaqt')}</th>
+                  <th>{t('pset_col_task', 'Vazifa')}</th>
+                  <th>{t('pset_col_model', 'Model')}</th>
+                  <th>{t('pset_col_status', 'Holat')}</th>
+                  <th>{t('pset_col_latency', 'Tezlik')}</th>
+                  <th>{t('pset_col_tokens', 'Tokenlar')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -329,11 +331,11 @@ export default function PanelSettings() {
                     <td><span className="badge">{row.task_type}</span></td>
                     <td className="small">
                       {row.model_used || '—'}
-                      {row.fallback_used && <span className="badge amber" style={{ marginLeft: 6 }}>Zaxira</span>}
+                      {row.fallback_used && <span className="badge amber" style={{ marginLeft: 6 }}>{t('pset_fallback_badge', 'Zaxira')}</span>}
                     </td>
                     <td>
                       <span className={`badge ${row.status === 'success' ? 'green' : 'rose'}`}>
-                        {row.status === 'success' ? 'Muvaffaqiyatli' : row.error_code || 'Xato'}
+                        {row.status === 'success' ? t('pset_status_ok', 'Muvaffaqiyatli') : row.error_code || t('error', 'Xato')}
                       </span>
                     </td>
                     <td className="tabular-nums">{row.latency_ms} ms</td>

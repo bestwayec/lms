@@ -215,7 +215,7 @@ export default function Layout() {
 
   return (
     <div className={`app gx-workspace${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} data-workspace={workspace}>
-      <aside className={`sidebar${open ? ' open' : ''}`} aria-label="Yon boshqaruv menyusi">
+      <aside className={`sidebar${open ? ' open' : ''}`} aria-label={t('nav_sidebar_label', 'Yon boshqaruv menyusi')}>
         <Link
           to={user ? workspaceLanding(workspace, user) : '/'}
           className="side-brand"
@@ -227,7 +227,7 @@ export default function Layout() {
 
         {/* Multi-role Workspace Switcher */}
         {availableWorkspaces.length > 1 && (
-          <div className="side-workspace-switch" role="group" aria-label="Ish maydoni">
+          <div className="side-workspace-switch" role="group" aria-label={t('workspace_switch_label', 'Ish maydoni')}>
             {availableWorkspaces.map((mode) => (
               <button
                 key={mode}
@@ -243,7 +243,7 @@ export default function Layout() {
           </div>
         )}
 
-        <nav className="side-nav" aria-label="Ilova bo'limlari">
+        <nav className="side-nav" aria-label={t('nav_sections_label', "Ilova bo'limlari")}>
           {workspace === 'admin' && (
             <>
               {visibleAdminGroups.map((group) => (
@@ -272,50 +272,50 @@ export default function Layout() {
           )}
 
           {workspace === 'teacher' && (
-            <Section title={t('role_teacher', 'Ustoz kabineti')}>
-              <NavLink to="/teacher" end className={linkClass} onClick={close} title="Ustoz paneli">
-                <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">Ustoz paneli</span>
+            <Section title={t('nav_sec_teacher', 'Ustoz kabineti')}>
+              <NavLink to="/teacher" end className={linkClass} onClick={close} title={t('nav_teacher_home', 'Ustoz paneli')}>
+                <LayoutDashboardIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_home', 'Ustoz paneli')}</span>
               </NavLink>
-              <NavLink to="/groups" className={linkClass} onClick={close} title="Guruhlarim">
-                <FolderOpenIcon size={16} className="ico" /> <span className="side-label">Guruhlarim</span>
+              <NavLink to="/groups" className={linkClass} onClick={close} title={t('nav_teacher_groups', 'Guruhlarim')}>
+                <FolderOpenIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_groups', 'Guruhlarim')}</span>
               </NavLink>
-              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title="Imtihonlarim">
-                <SparklesIcon size={16} className="ico" /> <span className="side-label">Imtihonlarim</span>
+              <NavLink to="/teacher/studio" className={linkClass} onClick={close} title={t('nav_teacher_exams', 'Imtihonlarim')}>
+                <SparklesIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_exams', 'Imtihonlarim')}</span>
               </NavLink>
-              <NavLink to="/teacher/essays" className={linkClass} onClick={close} title="Esse navbati">
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">Esse navbati</span>
+              <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('nav_teacher_essays', 'Esse navbati')}>
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_essays', 'Esse navbati')}</span>
               </NavLink>
               {caps?.can_use_titul_omr === true && (
-                <NavLink to="/teacher/titul" className={linkClass} onClick={close} title="Titul (OMR)">
-                  <CameraIcon size={16} className="ico" /> <span className="side-label">Titul (OMR)</span>
+                <NavLink to="/teacher/titul" className={linkClass} onClick={close} title={t('nav_teacher_titul', 'Titul (OMR)')}>
+                  <CameraIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_titul', 'Titul (OMR)')}</span>
                 </NavLink>
               )}
             </Section>
           )}
 
           {workspace === 'student' && (
-            <Section title={t('main_menu', 'Asosiy menyu')}>
+            <Section title={t('nav_sec_main', 'Asosiy menyu')}>
               <NavLink
                 to="/dashboard/student"
                 className={() => `nav-link side-link${pathname === '/dashboard/student' || pathname === '/dashboard' ? ' active' : ''}`}
                 onClick={close}
-                title="Bosh sahifa"
+                title={t('nav_student_home', 'Bosh sahifa')}
               >
-                <HomeIcon size={16} className="ico" /> <span className="side-label">Bosh sahifa</span>
+                <HomeIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_home', 'Bosh sahifa')}</span>
               </NavLink>
               <NavLink
                 to="/tests"
                 className={() => `nav-link side-link${pathname.startsWith('/tests') ? ' active' : ''}`}
                 onClick={close}
-                title="Imtihonlar"
+                title={t('nav_student_exams', 'Imtihonlar')}
               >
-                <FileTextIcon size={16} className="ico" /> <span className="side-label">Imtihonlar</span>
+                <FileTextIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_exams', 'Imtihonlar')}</span>
               </NavLink>
-              <NavLink to="/essays" className={linkClass} onClick={close} title="AI Esse">
-                <PenLineIcon size={16} className="ico" /> <span className="side-label">AI Esse</span>
+              <NavLink to="/essays" className={linkClass} onClick={close} title={t('nav_student_essays', 'AI Esse')}>
+                <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_essays', 'AI Esse')}</span>
               </NavLink>
-              <NavLink to="/results" className={linkClass} onClick={close} title="Natijalarim">
-                <TrophyIcon size={16} className="ico" /> <span className="side-label">Natijalarim</span>
+              <NavLink to="/results" className={linkClass} onClick={close} title={t('nav_student_results', 'Natijalarim')}>
+                <TrophyIcon size={16} className="ico" /> <span className="side-label">{t('nav_student_results', 'Natijalarim')}</span>
               </NavLink>
             </Section>
           )}

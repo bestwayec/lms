@@ -8,6 +8,7 @@ import { useTier } from '../lib/useTier';
 import { ShieldCheckIcon } from './icons';
 import SubjectSwitcher from './SubjectSwitcher';
 import UserNavDropdown from './UserNavDropdown';
+import LanguageSwitcher from './LanguageSwitcher';
 import { useTheme } from '../theme/themeState';
 import type { WorkspaceMode } from '../lib/routeTitle';
 import { BrandMark } from './Brand';
@@ -23,11 +24,11 @@ interface NavbarProps {
   onToggleSidebar?: () => void;
 }
 
-const WORKSPACE_LABELS: Record<WorkspaceMode, string> = {
-  admin: 'Admin Boshqaruvi',
-  teacher: "O'qituvchi Kabineti",
-  student: "O'quvchi Kabineti",
-  parent: 'Ota-ona Nazorati',
+const WORKSPACE_LABELS: Record<WorkspaceMode, readonly [string, string]> = {
+  admin: ['workspace_mode_admin', 'Admin'],
+  teacher: ['workspace_mode_teacher', 'Ustoz'],
+  student: ['workspace_mode_student', "O'quvchi"],
+  parent: ['workspace_mode_parent', 'Ota-ona'],
 };
 
 export default function Navbar({
@@ -55,10 +56,10 @@ export default function Navbar({
   const showPrimaryStudentNav = workspace === 'student';
   const inlineSwitcher = showSubjectSwitcher && !showPrimaryStudentNav;
   const studentNav = [
-    { to: '/dashboard/student', label: 'Bosh sahifa', Icon: Home, active: pathname === '/dashboard/student' || pathname === '/dashboard' },
-    { to: '/tests', label: 'Imtihonlar', Icon: FileText, active: pathname.startsWith('/tests') },
-    { to: '/essays', label: 'AI Esse', Icon: PenLine, active: pathname.startsWith('/essays') },
-    { to: '/results', label: 'Natijalarim', Icon: Trophy, active: pathname.startsWith('/results') },
+    { to: '/dashboard/student', label: t('nav_student_home', 'Bosh sahifa'), Icon: Home, active: pathname === '/dashboard/student' || pathname === '/dashboard' },
+    { to: '/tests', label: t('nav_student_exams', 'Imtihonlar'), Icon: FileText, active: pathname.startsWith('/tests') },
+    { to: '/essays', label: t('nav_student_essays', 'AI Esse'), Icon: PenLine, active: pathname.startsWith('/essays') },
+    { to: '/results', label: t('nav_student_results', 'Natijalarim'), Icon: Trophy, active: pathname.startsWith('/results') },
   ];
 
   const toggleTheme = () => {
@@ -93,9 +94,9 @@ export default function Navbar({
               type="button"
               onClick={onToggleSidebar}
               className="hidden md:inline-flex shrink-0 items-center justify-center w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
-              aria-label={sidebarCollapsed ? 'Yon menyuni ochish' : 'Yon menyuni yig‘ish'}
+              aria-label={sidebarCollapsed ? t('panel_shell_expand', 'Yon menyuni ochish') : t('panel_shell_collapse', 'Yon menyuni yig‘ish')}
               aria-expanded={!sidebarCollapsed}
-              title={sidebarCollapsed ? 'Yon menyuni ochish' : 'Yon menyuni yig‘ish'}
+              title={sidebarCollapsed ? t('panel_shell_expand', 'Yon menyuni ochish') : t('panel_shell_collapse', 'Yon menyuni yig‘ish')}
             >
               {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
@@ -117,7 +118,7 @@ export default function Navbar({
               type="button"
               onClick={() => navigate(-1)}
               className="md:hidden shrink-0 p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-800/50"
-              aria-label="Orqaga qaytish"
+              aria-label={t('back', 'Orqaga qaytish')}
             >
               <ArrowLeft size={19} />
             </button>
@@ -139,7 +140,7 @@ export default function Navbar({
           <div className={`gx-topbar-context ${inlineSwitcher ? 'gx-topbar-context--tablet' : 'gx-topbar-context--always'} items-center gap-2.5 min-w-0`}>
             {!inlineSwitcher && (
               <span className="gx-topbar-ws-badge shrink-0 whitespace-nowrap g-badge g-badge--info">
-                {WORKSPACE_LABELS[workspace]}
+                {t(...WORKSPACE_LABELS[workspace])}
               </span>
             )}
             <span className="font-extrabold text-sm truncate" style={{ color: 'var(--text-primary)' }}>
@@ -181,6 +182,10 @@ export default function Navbar({
               </span>
             </div>
           )}
+
+          <div className="hidden sm:inline-flex items-center">
+            <LanguageSwitcher />
+          </div>
 
           <button
             type="button"

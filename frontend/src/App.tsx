@@ -426,6 +426,7 @@ function AnimatedRoutes() {
                 <Route path="/panel/tests/:id/questions" element={<PanelQuestions />} />
                 <Route path="/panel/tests/:id/attempts" element={<PanelTestAttempts />} />
                 <Route path="/panel/topics" element={<PanelTopics />} />
+                <Route path="/panel/essays" element={<PanelTopics />} />
                 <Route path="/panel/feedback" element={<PanelFeedback />} />
                 <Route path="/panel/branches" element={<PanelBranches />} />
                 <Route path="/panel/resources" element={<PanelResources />} />

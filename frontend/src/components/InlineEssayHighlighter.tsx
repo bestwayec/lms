@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Sparkles, Check, X, AlertCircle } from 'lucide-react';
+import { useLang } from '../i18n/LangContext';
 
 export interface HighlightError {
   word: string;
@@ -32,9 +33,11 @@ export default function InlineEssayHighlighter({
   errors = [],
   strengths = [],
   onApplyFix,
-  title = "Esse Matni Ustida Rangli Tahlil",
+  title,
   readOnly = false,
 }: InlineEssayHighlighterProps) {
+  const { t } = useLang();
+  const resolvedTitle = title || t('ieh_title', 'Esse Matni Ustida Rangli Tahlil');
   const [activeError, setActiveError] = useState<HighlightError | null>(null);
   const [hoveredStrength, setHoveredStrength] = useState<string | null>(null);
 
@@ -213,10 +216,10 @@ export default function InlineEssayHighlighter({
         <div>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#F8FAFC', display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>🎨</span>
-            <span>{title}</span>
+            <span>{resolvedTitle}</span>
           </h3>
           <p style={{ margin: '3px 0 0', fontSize: 12, color: '#94A3B8' }}>
-            Qizil chiziqlar — imlo, grammatika va uslub xatolari; yashil chiziqlar — kuchli argumentlar
+            {t('ieh_subtitle', 'Qizil chiziqlar — imlo, grammatika va uslub xatolari; yashil chiziqlar — kuchli argumentlar')}
           </p>
         </div>
 
@@ -237,7 +240,7 @@ export default function InlineEssayHighlighter({
             }}
           >
             <span>🔴</span>
-            <span>{errors.length} ta xato</span>
+            <span className="tabular-nums">{t('ieh_errors_count', '{count} ta xato').replace('{count}', String(errors.length))}</span>
           </div>
 
           <div
@@ -255,7 +258,7 @@ export default function InlineEssayHighlighter({
             }}
           >
             <span>🟢</span>
-            <span>{strengths.length} ta kuchli tomon</span>
+            <span className="tabular-nums">{t('ieh_strengths_count', '{count} ta kuchli tomon').replace('{count}', String(strengths.length))}</span>
           </div>
         </div>
       </div>

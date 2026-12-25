@@ -8,6 +8,7 @@ import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
 import SEO from '../components/SEO';
 import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
+import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
 
 export default function Register() {
@@ -122,6 +123,10 @@ export default function Register() {
         canonical="/register"
       />
       <div className="auth-card">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+          <Link to="/" className="muted small" style={{ textDecoration: 'none' }}>← {t('back_home')}</Link>
+          <LanguageSwitcher />
+        </div>
         <div className="auth-brand"><Brand /></div>
         <h1>{t('register')}</h1>
         <p className="muted">{t('register_subtitle')}</p>

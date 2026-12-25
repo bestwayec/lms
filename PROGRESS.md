@@ -9,6 +9,20 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.17. Seamless 3-Language UI/Backend/Bot, Rubric CRUD & 118-Element CBT Upgrade (2026-12-25)
+- **Maqsad:** PR #175 merge (`c8ca9db`) dan so'ng toza `feat/grandec-pro-ui-3lang-cbt` tarmog'ida navigatsiya soddaligini saqlagan holda butun platformani `uz`/`ru`/`en` 3 tilga o'tkazish, Admin Dynamic Essay Rubric CRUD UI ni yakunlash hamda CBT Exam Runner (118 elementli Davriy jadval + Eruvchanlik jadvali, highlight tool va submitda toza draft tozalash) ni boyitish.
+- **Bajarildi:**
+  - **Backend & Bot 3-til:** `apps/core/locale.py` (`resolve_lang`), `permissions_entitlements.py`, `entitlement_gate.py`, `views_target.py`, `titul_rasch.py`, `group_rasch_service.py` (shu jumladan 3 varaqli Excel hisobot `uz`/`ru`/`en` sarlavha va varaq nomlari) va `views_group_rasch.py` (`tests/test_i18n_3lang_backend_bot.py`).
+  - **Frontend 3-til & Shell:** `translations.json` (`5,987` ta simmetrik kalit, `0` bo'sh qiymat), `LanguageSwitcher.tsx` CSS stillari (`ui.css`) va `Navbar`, `AdminCommandShell`, `MobileNavDrawer`, `Login`, `Register` da joylashtirish; `AuthContext.tsx` / `LangProvider.tsx` profil tili sinxronizatsiyasi; `dateFormat.ts` (`formatDateLocalized`, `formatDateTimeLocalized`, `formatRelativeTime`) va `panelGovernance.ts` (`formatModelLabel` `uz`/`ru`/`en`).
+  - **Admin Essay Rubric CRUD & Core Localization:** `PanelEssayRubricsCard.tsx` to'liq yaratish/tahrirlash modali, dinamik mezonlar konstruktori, `ConfirmDialog` o'chirish, faollik/standart kalitlari bilan yangilandi; `App.tsx` ga `/panel/essays` marshrut aliasi qo'shildi (Admin sidebar 8 bandda qoldi). `Dashboard`, `TargetPickerModal`, `AiResultAnalysisCard`, `GroupRaschPanel`, `TeacherTitul`, `PanelSettings`, `PanelTeacherTitulToggle`, `PanelBranches`, `InlineEssayHighlighter`, `ImpactPreviewDeleteModal`, `Layout`, `BottomNav` va `ExamQuestions` lokalizatsiya qilindi.
+  - **CBT Runner & Kimyo jadvali:** `frontend/src/data/periodicElements.ts` (barcha 118 IUPAC element, `uz`/`ru`/`en`), yangilangan `PeriodicTableModal.tsx` va `SolubilityTableModal.tsx` (`E / O / M / -`), hamda `TakeTest.tsx` submitda `cbt_q_index_`, `cbt_eliminated_`, `cbt_session_token_` ni tozalash (`frontend/tests/i18n-3lang-integrity.test.ts`, `frontend/tests/cbt-3lang-upgrade.test.ts`).
+- **Jarayonda:**
+  - `pytest` qayta tekshiruvi, frontend build yakuni va PR #176 CI.
+- **Keyingi qadamlar:**
+  - `feat/grandec-pro-ui-3lang-cbt` push, PR #176 ochish va 7/7 GitHub Actions CI yashil bo'lishini kuzatish.
+- **Muhim qarorlar:**
+  - DB migratsiyasi qo'shilmadi; PR #175 navigatsiya chegaralari (Admin 8, Teacher 5, Student 4, `enterpriseOrg: false`), `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` to'liq saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmasdan qoldirildi.
+
 ### 4.16. Clean UX, Student Target Picker, CBT Upgrades & Group 1PL Rasch (2026-12-24)
 - **Maqsad:** `main` (`v5.18.0`, post-PR #174) dan toza `feat/grandec-clean-ux-target-group-rasch` tarmog'ida 4 asosiy ustun bo'yicha navigatsiyani tozalash, jonli UI xatolarini tuzatish, Student Target Picker va zamonaviy Dashboard, CBT Runner yaxshilashlari hamda katta guruhlar uchun 1PL Rasch kalibrlash va Excel eksportini qo'shish.
 - **Bajarildi:**

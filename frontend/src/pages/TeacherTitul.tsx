@@ -4,6 +4,7 @@ import { Alert } from '../components/ui';
 import { api } from '../lib/api';
 import { useCapabilities } from '../lib/entitlements';
 import { formatDateDMY } from '../lib/dateFormat';
+import { useLang } from '../i18n/LangContext';
 
 type Tab = 'keys' | 'pdf' | 'ingest' | 'review' | 'rasch';
 
@@ -34,6 +35,7 @@ interface OmrScanResponse {
 
 export default function TeacherTitul() {
   const { caps, loading } = useCapabilities();
+  const { t, lang } = useLang();
   const [tab, setTab] = useState<Tab>('pdf');
   const [tests, setTests] = useState<OmrTestOption[]>([]);
   const [testId, setTestId] = useState('');
@@ -68,28 +70,28 @@ export default function TeacherTitul() {
   }, [caps?.can_use_titul_omr]);
 
   if (loading) {
-    return <p className="muted" style={{ padding: 24 }}>Yuklanmoqda...</p>;
+    return <div className="g-skeleton" style={{ height: 120, margin: 24 }} aria-busy="true" />;
   }
 
   if (!caps?.can_use_titul_omr) {
     return (
       <div className="st-page" style={{ maxWidth: 640, margin: '32px auto' }}>
-        <Alert tone="warning" title="Ruxsat cheklangan">
-          Bu funksiya faqat admin ruxsati berilgan ustozlar uchun ochiq. Ruxsat olish uchun administrator bilan bog'laning.
+        <Alert tone="warning" title={t('titul_denied_title', 'Ruxsat cheklangan')}>
+          {t('titul_denied_desc', "Bu funksiya faqat admin ruxsati berilgan ustozlar uchun ochiq. Ruxsat olish uchun administrator bilan bog'laning.")}
         </Alert>
         <div style={{ marginTop: 12 }}>
-          <Link to="/teacher" className="btn secondary sm">Ustoz paneliga qaytish</Link>
+          <Link to="/teacher" className="btn secondary sm">{t('titul_back_teacher', 'Ustoz paneliga qaytish')}</Link>
         </div>
       </div>
     );
   }
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: 'keys', label: '1. Test & Kalit' },
-    { key: 'pdf', label: '2. Titul PDF' },
-    { key: 'ingest', label: "3. Javob yig'ish" },
-    { key: 'review', label: `4. Tekshiruv navbati${reviewItems.length ? ` (${reviewItems.length})` : ''}` },
-    { key: 'rasch', label: '5. Rasch & Excel' },
+    { key: 'keys', label: t('titul_tab_keys', '1. Test & Kalit') },
+    { key: 'pdf', label: t('titul_tab_pdf', '2. Titul PDF') },
+    { key: 'ingest', label: t('titul_tab_ingest', "3. Javob yig'ish") },
+    { key: 'review', label: `${t('titul_tab_review', '4. Tekshiruv navbati')}${reviewItems.length ? ` (${reviewItems.length})` : ''}` },
+    { key: 'rasch', label: t('titul_tab_rasch', '5. Rasch & Excel') },
   ];
 
   async function handleBulkSubmit(e: FormEvent) {
@@ -197,10 +199,11 @@ export default function TeacherTitul() {
     <div className="st-page" style={{ display: 'grid', gap: 16 }}>
       <header className="gx-page-header">
         <div>
-          <h1>Titul va OMR boshqaruvi</h1>
-          <p className="muted small" style={{ margin: '4px 0 0' }}>
-            Oylik limit: {caps.titul_monthly_scan_limit ?? 'Cheksiz'} (ishlatilgan: {caps.titul_scans_used})
-            {caps.titul_expires_at ? ` · Tugash sanasi: ${formatDateDMY(caps.titul_expires_at)}` : ''}
+          <h1>{t('titul_page_title', 'Titul va OMR boshqaruvi')}</h1>
+          <p className="muted small tabular-nums" style={{ margin: '4px 0 0' }}>
+            {t('titul_limit_label', 'Oylik limit')}: {caps.titul_monthly_scan_limit ?? t('titul_unlimited', 'Cheksiz')}{' '}
+            ({t('titul_used_label', 'ishlatilgan')}: {caps.titul_scans_used})
+            {caps.titul_expires_at ? ` · ${t('titul_expires_label', 'Tugash sanasi')}: ${formatDateDMY(caps.titul_expires_at)}` : ''}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -210,11 +213,11 @@ export default function TeacherTitul() {
               style={{ minHeight: 40, maxWidth: 260 }}
               value={testId}
               onChange={(e) => setTestId(e.target.value)}
-              aria-label="Testni tanlang"
+              aria-label={t('titul_select_test', 'Testni tanlang')}
             >
               {tests.map((item) => (
                 <option key={item.id} value={String(item.id)}>
-                  #{item.id} · {item.title} ({item.total_questions} ta)
+                  #{item.id} · {item.title} ({item.total_questions})
                 </option>
               ))}
             </select>
@@ -222,7 +225,7 @@ export default function TeacherTitul() {
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span className="small muted">ID:</span>
             <input
-              className="input"
+              className="input tabular-nums"
               style={{ width: 90, minHeight: 40 }}
               value={testId}
               onChange={(e) => setTestId(e.target.value)}
@@ -232,7 +235,7 @@ export default function TeacherTitul() {
         </div>
       </header>
 
-      <div className="g-tabs" role="tablist" aria-label="Titul bo'limlari">
+      <div className="g-tabs" role="tablist" aria-label={t('titul_tabs_aria', "Titul bo'limlari")}>
         {tabs.map((item) => (
           <button
             key={item.key}
@@ -252,26 +255,26 @@ export default function TeacherTitul() {
 
       {tab === 'keys' && (
         <section className="card" style={{ padding: 18 }}>
-          <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Test va javob kalitlari</h2>
+          <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>{t('titul_keys_title', 'Test va javob kalitlari')}</h2>
           <p className="muted small">
-            Barcha Titul/OMR varaqlari platformaning yagona Test va Attempt bazasiga bog'lanadi. Test yaratish va kalit kiritish uchun Ustoz Studiyasidan foydalaning.
+            {t('titul_keys_desc', "Barcha Titul/OMR varaqlari platformaning yagona Test va Attempt bazasiga bog'lanadi. Test yaratish va kalit kiritish uchun Ustoz Studiyasidan foydalaning.")}
           </p>
-          <Link to="/teacher/studio" className="btn primary sm">Ustoz Studiyasini ochish</Link>
+          <Link to="/teacher/studio" className="btn primary sm">{t('titul_open_studio', 'Ustoz Studiyasini ochish')}</Link>
         </section>
       )}
 
       {tab === 'pdf' && (
         <section className="card" style={{ padding: 18, display: 'grid', gap: 12, maxWidth: 520 }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>A4 Titul PDF yaratish</h2>
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('titul_pdf_title', 'A4 Titul PDF yaratish')}</h2>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <label>
-              <span className="small muted">Savollar soni</span>
+              <span className="small muted">{t('titul_bubbles_label', 'Savollar soni')}</span>
               <select className="input" style={{ minHeight: 40, display: 'block' }} value={bubbles} onChange={(e) => setBubbles(e.target.value)}>
-                {['30', '35', '40', '44', '45', '50'].map((n) => <option key={n} value={n}>{n} ta</option>)}
+                {['30', '35', '40', '44', '45', '50'].map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
             <label>
-              <span className="small muted">Variantlar</span>
+              <span className="small muted">{t('titul_options_label', 'Variantlar')}</span>
               <select className="input" style={{ minHeight: 40, display: 'block' }} value={options} onChange={(e) => setOptions(e.target.value as '4' | '5')}>
                 <option value="4">A - D</option>
                 <option value="5">A - E</option>
@@ -281,14 +284,14 @@ export default function TeacherTitul() {
           {testId.trim() ? (
             <a
               className="btn primary sm"
-              href={`/api/v1/tests/${encodeURIComponent(testId.trim())}/titul-pdf/?bubbles=${bubbles}&options=${options}`}
+              href={`/api/v1/tests/${encodeURIComponent(testId.trim())}/titul-pdf/?bubbles=${bubbles}&options=${options}&lang=${lang}`}
               target="_blank"
               rel="noreferrer"
             >
-              Titul PDF yuklab olish
+              {t('titul_pdf_download', 'Titul PDF yuklab olish')}
             </a>
           ) : (
-            <p className="muted small" style={{ margin: 0 }}>Avval yuqorida Test ID kiriting.</p>
+            <p className="muted small" style={{ margin: 0 }}>{t('titul_enter_id_hint', 'Avval yuqorida Test ID kiriting.')}</p>
           )}
         </section>
       )}
@@ -296,7 +299,7 @@ export default function TeacherTitul() {
       {tab === 'ingest' && (
         <div style={{ display: 'grid', gap: 16 }}>
           <section className="card" style={{ padding: 18 }}>
-            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Rasm (OMR) skanerlash</h2>
+            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>{t('titul_scan_title', 'Rasm (OMR) skanerlash')}</h2>
             <form onSubmit={handlePhotoScan} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
                 type="file"
@@ -304,15 +307,15 @@ export default function TeacherTitul() {
                 onChange={(e) => setScanFile(e.target.files?.[0] ?? null)}
               />
               <button type="submit" className="btn primary sm" disabled={busy || !testId.trim() || !scanFile}>
-                {busy ? "O'qilmoqda..." : "Rasmni o'qish"}
+                {busy ? t('titul_scanning', "O'qilmoqda...") : t('titul_scan_btn', "Rasmni o'qish")}
               </button>
             </form>
           </section>
 
           <section className="card" style={{ padding: 18 }}>
-            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Tezkor jadval / qo'lda javob kiritish</h2>
+            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>{t('titul_bulk_title', "Tezkor jadval / qo'lda javob kiritish")}</h2>
             <p className="muted small">
-              Har bir qatorda: <code>F.I.Sh. | 1A 2B 3C ... 36a: javob</code>
+              {t('titul_bulk_hint', 'Har bir qatorda:')} <code>F.I.Sh. | 1A 2B 3C ... 36a: javob</code>
             </p>
             <form onSubmit={handleBulkSubmit} style={{ display: 'grid', gap: 10 }}>
               <textarea
@@ -323,7 +326,7 @@ export default function TeacherTitul() {
                 placeholder={'Ali Valiyev | 1A 2B 3C 4D\nDilnoza Karimova | 1A 2C 3C 4B'}
               />
               <button type="submit" className="btn primary sm" disabled={busy || !testId.trim() || !bulkText.trim()}>
-                {busy ? 'Saqlanmoqda...' : 'Urinishlarni saqlash'}
+                {busy ? t('saving', 'Saqlanmoqda...') : t('titul_bulk_save', 'Urinishlarni saqlash')}
               </button>
             </form>
           </section>
@@ -333,26 +336,26 @@ export default function TeacherTitul() {
       {tab === 'review' && (
         <section className="card" style={{ padding: 18, display: 'grid', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Tekshiruv navbati</h2>
+            <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('titul_review_title', 'Tekshiruv navbati')}</h2>
             {reviewItems.length > 0 && (
               <button type="button" className="btn primary sm" disabled={busy} onClick={() => void handleConfirmReview()}>
-                {busy ? 'Tasdiqlanmoqda...' : 'Javoblarni tasdiqlash'}
+                {busy ? t('titul_confirming', 'Tasdiqlanmoqda...') : t('titul_confirm_btn', 'Javoblarni tasdiqlash')}
               </button>
             )}
           </div>
           <p className="muted small" style={{ margin: 0 }}>
-            Noaniq (bo'sh yoki ikki marta belgilangan) varaqlar bu yerda tasdiqlanadi. AI OCR ishlamasa, javob hech qachon taxmin qilinmaydi.
+            {t('titul_review_desc', "Noaniq (bo'sh yoki ikki marta belgilangan) varaqlar bu yerda tasdiqlanadi. AI OCR ishlamasa, javob hech qachon taxmin qilinmaydi.")}
           </p>
           {reviewItems.length === 0 ? (
-            <p className="muted small" style={{ margin: 0 }}>Hozircha tasdiqlash kutilayotgan skaner natijasi yo'q.</p>
+            <p className="muted small" style={{ margin: 0 }}>{t('titul_review_empty', "Hozircha tasdiqlash kutilayotgan skaner natijasi yo'q.")}</p>
           ) : (
             <div className="table-wrap">
               <table className="data">
                 <thead>
                   <tr>
-                    <th>Savol</th>
-                    <th>Holat</th>
-                    <th>Javob</th>
+                    <th>{t('titul_col_q', 'Savol')}</th>
+                    <th>{t('titul_col_status', 'Holat')}</th>
+                    <th>{t('titul_col_ans', 'Javob')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -379,18 +382,18 @@ export default function TeacherTitul() {
 
       {tab === 'rasch' && (
         <section className="card" style={{ padding: 18, display: 'grid', gap: 12 }}>
-          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>1PL Rasch va Excel hisobot</h2>
+          <h2 style={{ margin: 0, fontSize: '1.05rem' }}>{t('titul_rasch_title', '1PL Rasch va Excel hisobot')}</h2>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" className="btn secondary sm" disabled={busy || !testId.trim()} onClick={() => void handleRecalculate()}>
-              Rasch qayta hisoblash
+              {t('titul_recalc_btn', 'Rasch qayta hisoblash')}
             </button>
             {testId.trim() && (
               <a
                 className="btn primary sm"
-                href={`/api/v1/tests/${encodeURIComponent(testId.trim())}/export-excel/`}
+                href={`/api/v1/tests/${encodeURIComponent(testId.trim())}/export-excel/?lang=${lang}`}
                 download
               >
-                Excel (3 varaq) yuklab olish
+                {t('titul_excel_btn', 'Excel (3 varaq) yuklab olish')}
               </a>
             )}
           </div>
