@@ -12,11 +12,12 @@ import {
   type ResourceRow,
 } from '../lib/api';
 import { formatDateDMY } from '../lib/dateFormat';
+import { formatOwnerLabel } from '../lib/displayIdentity';
 import {
   REVIEW_TOKEN_TTL_SECONDS,
   computeTokenRemainingSeconds,
   formatCountdown,
-  formatModelLabelUz,
+  formatModelLabel,
   isReviewTokenStaleError,
   requiresPasswordReauth,
   validateDestructiveConfirmation,
@@ -275,7 +276,11 @@ export default function PanelResources() {
                       {t(`rc_state_${row.state}`, row.state)}
                     </span>
                   </td>
-                  {spec?.transferable && <td data-label={t('rc_col_owner')} className="muted small">{row.owner?.label ?? '—'}</td>}
+                  {spec?.transferable && (
+                    <td data-label={t('rc_col_owner')} className="muted small">
+                      {formatOwnerLabel(row.owner?.label, t('tg_user_badge'))}
+                    </td>
+                  )}
                   <td className="pt-c-actions">
                     <Dropdown
                       trigger={<span className="btn secondary pt-more" aria-label={t('rc_col_actions')}>⋯</span>}
@@ -753,7 +758,7 @@ function DependencyList({ plan }: { plan: Pick<{ dependencies: ResourceRow[] | n
   blockers: { category: string; model: string; name: string; count: number; detail?: string }[];
   effects?: Record<string, number>;
 } }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   if (!plan.dependencies.length && !plan.blockers.length && !Object.keys(plan.effects ?? {}).length) {
     return <p className="muted small">{t('rc_no_dependencies')}</p>;
   }
@@ -762,7 +767,7 @@ function DependencyList({ plan }: { plan: Pick<{ dependencies: ResourceRow[] | n
       {plan.dependencies.map((d) => (
         <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
           <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
-          <span className="rc-dep__name">{d.links ? t('rc_model_links') : formatModelLabelUz(d.model, t(`rc_model_${d.model.replace('.', '_')}`, d.name))}</span>
+          <span className="rc-dep__name">{d.links ? t('rc_model_links') : formatModelLabel(d.model, lang, t(`rc_model_${d.model.replace('.', '_')}`, d.name))}</span>
           <b>{d.count}</b>
           {d.samples.length > 0 && <span className="rc-dep__samples muted small">{d.samples.map((s) => s.label).join(', ')}</span>}
         </li>

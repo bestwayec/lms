@@ -285,11 +285,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: 4px;
+  padding: 2px 4px 6px 0;
   max-width: 100%;
+  overflow: visible;
 }
 .rc-types button {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; white-space: nowrap; flex: 0 0 auto; max-width: none; overflow: visible;
   border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface);
   color: var(--text-secondary); font: inherit; font-size: 0.85rem; font-weight: 650; cursor: pointer;
 }

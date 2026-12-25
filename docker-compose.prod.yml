@@ -27,6 +27,10 @@ services:
     image: ghcr.io/${IMAGE_NAME:-rozievkomiljon/lms}:${IMS_IMAGE_TAG:-latest}
     build: .
     restart: always
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     logging: *default-logging
     env_file:
       - .env.prod
@@ -174,6 +178,10 @@ services:
     image: ghcr.io/${IMAGE_NAME:-rozievkomiljon/lms}:${IMS_IMAGE_TAG:-latest}
     build: .
     restart: always
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     logging: *default-logging
     env_file:
       - .env.prod
@@ -204,6 +212,10 @@ services:
     # negotiate it -> Cloudflare 525. Do NOT downgrade to 1.27.
     image: nginx:1.29-alpine
     restart: always
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     logging: *default-logging
     ports:
       - "80:80"

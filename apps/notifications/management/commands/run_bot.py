@@ -56,6 +56,11 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(f"Bot token topildi: ...{token[-8:]}"))
 
+        # Prevent httpx/httpcore from logging Telegram Bot API URLs containing tokens.
+        from apps.core.logging_filters import configure_telegram_http_logging
+
+        configure_telegram_http_logging()
+
         try:
             from telegram.ext import ApplicationBuilder
 
