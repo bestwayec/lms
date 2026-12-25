@@ -18,7 +18,10 @@ django_asgi_app = get_asgi_application()
 
 # Import WebSocket routing and JWT auth middleware
 from apps.arena.middleware import JwtAuthMiddleware
-from apps.arena.routing import websocket_urlpatterns
+from apps.arena.routing import websocket_urlpatterns as arena_ws_urlpatterns
+from apps.exam_ecosystem.routing import websocket_urlpatterns as eco_ws_urlpatterns
+
+websocket_urlpatterns = [*arena_ws_urlpatterns, *eco_ws_urlpatterns]
 
 application = ProtocolTypeRouter(
     {

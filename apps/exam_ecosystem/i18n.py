@@ -109,6 +109,41 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Подозрение на ошибку в ключе (Outfit MNSQ > 1.5 и r_pb < 0 или Infit > 2.0).",
         "en": "Suspected answer key error (Outfit MNSQ > 1.5 and r_pb < 0, or Infit > 2.0).",
     },
+    "LIVE_PIN_NOT_FOUND": {
+        "uz": "Bunday 6 xonali PIN sessiya topilmadi.",
+        "ru": "Сессия с таким 6-значным PIN не найдена.",
+        "en": "No live session found for that 6-digit PIN.",
+    },
+    "LIVE_PIN_LOCKED": {
+        "uz": "Lobi yopilgan. Yangi ishtirokchilar qabul qilinmayapti.",
+        "ru": "Лобби закрыто. Новые участники не принимаются.",
+        "en": "The lobby is locked and no longer accepting new participants.",
+    },
+    "LIVE_PIN_ENDED": {
+        "uz": "Bu jonli sessiya allaqachon yakunlangan.",
+        "ru": "Эта онлайн-сессия уже завершена.",
+        "en": "This live session has already ended.",
+    },
+    "LIVE_PIN_KICKED": {
+        "uz": "Siz ushbu sessiyadan chiqarilgansiz.",
+        "ru": "Вы были исключены из этой сессии.",
+        "en": "You have been removed from this live session.",
+    },
+    "LIVE_PIN_RATE_LIMITED": {
+        "uz": "Juda ko'p noto'g'ri PIN urinishlari. Biroz kutib qayta urinib ko'ring.",
+        "ru": "Слишком много неверных попыток ввода PIN. Повторите позже.",
+        "en": "Too many invalid PIN attempts. Please wait and try again.",
+    },
+    "LIVE_ACCESS_DENIED": {
+        "uz": "Bu jonli sessiyani boshqarish uchun ruxsat yo'q.",
+        "ru": "Нет доступа к управлению этой онлайн-сессией.",
+        "en": "You do not have permission to manage this live session.",
+    },
+    "LIVE_INVALID_ACTION": {
+        "uz": "Noto'g'ri jonli sessiya amali.",
+        "ru": "Неверное действие для онлайн-сессии.",
+        "en": "Invalid live session action.",
+    },
 }
 
 EXAM_TYPE_LABELS: dict[str, dict[str, str]] = {

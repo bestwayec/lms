@@ -17,6 +17,11 @@ import FeedbackPrompt from '../components/FeedbackPrompt';
 import FormulaText from '../components/FormulaText';
 import { Tests as TestsApi } from '../lib/api';
 import { EcosystemApi } from '../ecosystem/api';
+import ChemistryReferenceModal from '../ecosystem/cbt/ChemistryReferenceModal';
+import {
+  clearCbtFullDraft,
+  saveCbtFullDraft,
+} from '../ecosystem/cbt/cbtDraftStorage';
 
 const PeriodicTableModal = lazy(() => import('../components/PeriodicTableModal'));
 const SolubilityTableModal = lazy(() => import('../components/SolubilityTableModal'));
@@ -340,6 +345,7 @@ export default function TakeTest() {
   const [remaining, setRemaining] = useState<number | null>(null);
   const [isPausedByProctor, setIsPausedByProctor] = useState(false);
   const [isUntimedExam, setIsUntimedExam] = useState(false);
+  const [showChemRefModal, setShowChemRefModal] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -715,6 +721,7 @@ export default function TakeTest() {
         setResult(r);
         clearDraft(attemptId);
         try {
+          clearCbtFullDraft(localStorage, attemptId);
           localStorage.removeItem(`cbt_q_index_${attemptId}`);
           localStorage.removeItem(`cbt_eliminated_${attemptId}`);
           localStorage.removeItem(`cbt_session_token_${attemptId}`);
@@ -791,6 +798,20 @@ export default function TakeTest() {
       clearInterval(id);
     };
   }, [attempt, attemptId, result, submitting, isPausedByProctor, applyRemaining]);
+
+  // Resilient full-answer snapshot (`cbt_attempt_draft_<attemptId>`)
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    saveCbtFullDraft(typeof localStorage !== 'undefined' ? localStorage : null, attemptId, {
+      answers,
+      flags: Object.keys(flagged)
+        .filter((k) => flagged[Number(k)])
+        .map(Number),
+      eliminated,
+      currentQIndex,
+      updatedAt: Date.now(),
+    });
+  }, [attempt, attemptId, answers, flagged, eliminated, currentQIndex, result, submitting]);
 
   // Telegram Mini App background resilience: flush drafts via sendBeacon / keepalive fetch
   useEffect(() => {
@@ -2409,7 +2430,7 @@ export default function TakeTest() {
             {tools.periodicTable && (
             <button
               type="button"
-              onClick={() => setShowPeriodicModal(true)}
+              onClick={() => setShowChemRefModal(true)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2632,6 +2653,14 @@ export default function TakeTest() {
           sectionName={activeSection?.name}
           playLimit={currentQuestion?.passage?.audio_play_limit ?? attempt.audio_play_limit ?? null}
           storageKey={`cbt_audio_plays_${attemptId}_${currentQuestion?.passage?.id ?? activeSection?.id ?? 'main'}`}
+        />
+      )}
+
+      {/* Unified Chemistry 118-element Periodic & Solubility Table Modal */}
+      {showChemRefModal && (
+        <ChemistryReferenceModal
+          open={showChemRefModal}
+          onClose={() => setShowChemRefModal(false)}
         />
       )}
 

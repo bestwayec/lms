@@ -9,6 +9,16 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.20. GRANDEC Test Ecosystem 2.0 — Sprint 3 (6-Digit PIN Live + Async WS + CBT Upgrades) (2026-12-25)
+- **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida 6 xonali PIN Live imtihonlar, sof `AsyncWebsocketConsumer` + HTTP polling zaxirasi va CBT runner yangilanishlarini (Kimyo 118-element + eruvchanlik jadvali, split-screen, `cbt_attempt_draft_<id>`) to'liq ulash.
+- **Bajarildi:**
+  - **Backend (`apps/exam_ecosystem/`):** `LivePinSession` (partial unique constraint `uniq_active_live_pin_code`), `LivePinParticipant`, `LivePinEvent` (`idx_live_evt_sess_seq`), `migrations/0002_*`, `live_pin.py` (`frozen_snapshot_json`, deterministik HMAC-SHA256 shuffle, zero-key-leak `LiveQuestionStudentSerializer`, 1-klik 1PL+PCM kalibratsiya va formula-xavfsiz 3 varaqli `.xlsx`), `consumers.py` (sof `AsyncJsonWebsocketConsumer`, 35s heartbeat, `last_event_id` resync, `group_discard`), `routing.py` (`config/asgi.py`), `views_live.py` (8 ta endpoint, `429 LIVE_PIN_RATE_LIMITED` anti-enumeration), `production.py` (`group_expiry: 14400`).
+  - **Frontend:** `socketFallback.ts`, `useLiveSessionSocket.ts` (3 uzilishdan keyin avtomatik 8s HTTP polling), `LiveShell.tsx` (`/live`, `/live/:pin`), `LiveHostConsole.tsx` (`/teacher/live`, QR kod, `ExamDurationPicker`, jonli roster/kick, pause/resume/`+5`/`+10`, reveal toggle, Rasch kalibratsiya, `.xlsx`), `ChemistryReferenceModal.tsx` (mavjud 118 IUPAC `PERIODIC_ELEMENTS` + `E/O/M/-` eruvchanlik jadvali), `cbtDraftStorage.ts` (`cbt_attempt_draft_<id>` + split-screen detector) va `TakeTest.tsx` integratsiyasi. `translations.json` `6,083` ta simmetrik `uz/ru/en` kalitga yetdi.
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`test_ecosystem_sprint3.py` 3/3, `test_ecosystem_sprint2.py` + `test_ecosystem_sprint1.py` 9/9), `npx tsc --noEmit` (`0`), `oxlint src` (`0 warnings, 0 errors`), `npm test` (`142/142`), `npm run build` (`✓ built in 5.55s`).
+- **Jarayonda:** Sprint 3 push qilinmoqda.
+- **Keyingi qadamlar:** Sprint 4 (yakuniy) — Topic Mastery EWMA/Elo drill engine, Post-Exam weak-topic homework, Teacher/Center Growth Delta va PR 7/7 CI.
+- **Muhim qarorlar:** `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmadi.
+
 ### 4.19. GRANDEC Test Ecosystem 2.0 — Sprint 2 (Time Control + AST Grader + 1PL/PCM Rasch) (2026-12-25)
 - **Maqsad:** `feat/grandec-test-ecosystem-v2` tarmog'ida server-avtoritativ moslashuvchan vaqt boshqaruvi, Zero-Eval AST matematika/kimyo/o'zbekcha baholovchi va 1PL+PCM (Masters 1982) Rasch dvigatelini to'liq ulash.
 - **Bajarildi:**

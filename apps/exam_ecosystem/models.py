@@ -207,3 +207,182 @@ class UnifiedExamResult(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source_key} [{self.subject_code}] {self.grade_label or self.status}"
+
+
+class LivePinSession(models.Model):
+    """Real-time 6-digit PIN live exam session with frozen snapshot & event sequence."""
+
+    class Status(models.TextChoices):
+        LOBBY_OPEN = "LOBBY_OPEN", _("Lobi ochiq")
+        LOBBY_LOCKED = "LOBBY_LOCKED", _("Lobi yopilgan")
+        RUNNING = "RUNNING", _("Jarayonda")
+        PAUSED = "PAUSED", _("To'xtatilgan")
+        ENDED = "ENDED", _("Yakunlangan")
+        CALIBRATED = "CALIBRATED", _("Rasch kalibrlangan")
+
+    ACTIVE_STATUSES = (
+        Status.LOBBY_OPEN,
+        Status.LOBBY_LOCKED,
+        Status.RUNNING,
+        Status.PAUSED,
+    )
+
+    pin_code = models.CharField(_("6 xonali PIN"), max_length=6, db_index=True)
+    host_teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="hosted_live_sessions",
+    )
+    center = models.ForeignKey(
+        "organizations.LearningCenter",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="live_pin_sessions",
+    )
+    group = models.ForeignKey(
+        "courses.StudentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="live_pin_sessions",
+    )
+    test = models.ForeignKey(
+        "tests.Test",
+        on_delete=models.CASCADE,
+        related_name="live_pin_sessions",
+    )
+    subject_code = models.CharField(max_length=32, db_index=True)
+    title = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.LOBBY_OPEN,
+        db_index=True,
+    )
+
+    # Flexible timing
+    duration_minutes = models.PositiveIntegerField(null=True, blank=True)
+    is_untimed = models.BooleanField(default=False)
+    started_at = models.DateTimeField(null=True, blank=True)
+    deadline_at = models.DateTimeField(null=True, blank=True)
+    paused_at = models.DateTimeField(null=True, blank=True)
+    total_paused_seconds = models.PositiveIntegerField(default=0)
+    extra_seconds = models.IntegerField(default=0)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    # Anti-cheat & settings
+    shuffle_questions = models.BooleanField(default=True)
+    shuffle_options = models.BooleanField(default=True)
+    reveal_answers = models.BooleanField(default=False)
+
+    # Immutable snapshot of questions & keys at session creation
+    frozen_snapshot_json = models.JSONField(default=dict, blank=True)
+    event_seq = models.PositiveIntegerField(default=0)
+    calibration_summary_json = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("PIN Live sessiya")
+        verbose_name_plural = _("PIN Live sessiyalar")
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pin_code"],
+                condition=models.Q(status__in=["LOBBY_OPEN", "LOBBY_LOCKED", "RUNNING", "PAUSED"]),
+                name="uniq_active_live_pin_code",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"PIN {self.pin_code} — {self.title} [{self.status}]"
+
+
+class LivePinParticipant(models.Model):
+    """Student participant inside a LivePinSession with deterministic HMAC order."""
+
+    class Status(models.TextChoices):
+        JOINED = "JOINED", _("Qo'shilgan")
+        IN_PROGRESS = "IN_PROGRESS", _("Yechmoqda")
+        SUBMITTED = "SUBMITTED", _("Topshirgan")
+        KICKED = "KICKED", _("Chiqarilgan")
+
+    session = models.ForeignKey(
+        LivePinSession,
+        on_delete=models.CASCADE,
+        related_name="participants",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="live_pin_participations",
+    )
+    attempt = models.ForeignKey(
+        "tests.TestAttempt",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="live_pin_participants",
+    )
+    display_name = models.CharField(max_length=160)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.JOINED,
+        db_index=True,
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    question_order_json = models.JSONField(default=list, blank=True)
+    option_orders_json = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        verbose_name = _("PIN Live ishtirokchi")
+        verbose_name_plural = _("PIN Live ishtirokchilar")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["session", "user"],
+                name="uniq_live_session_user",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.display_name} @ PIN {self.session.pin_code} [{self.status}]"
+
+
+class LivePinEvent(models.Model):
+    """Monotonically sequenced event log powering WS resync & HTTP polling fallback."""
+
+    class EventType(models.TextChoices):
+        LOBBY_UPDATE = "LOBBY_UPDATE", "LOBBY_UPDATE"
+        SESSION_STARTED = "SESSION_STARTED", "SESSION_STARTED"
+        SESSION_PAUSED = "SESSION_PAUSED", "SESSION_PAUSED"
+        SESSION_RESUMED = "SESSION_RESUMED", "SESSION_RESUMED"
+        TIME_EXTENDED = "TIME_EXTENDED", "TIME_EXTENDED"
+        PARTICIPANT_SUBMITTED = "PARTICIPANT_SUBMITTED", "PARTICIPANT_SUBMITTED"
+        PARTICIPANT_KICKED = "PARTICIPANT_KICKED", "PARTICIPANT_KICKED"
+        SESSION_ENDED = "SESSION_ENDED", "SESSION_ENDED"
+        SESSION_CALIBRATED = "SESSION_CALIBRATED", "SESSION_CALIBRATED"
+
+    session = models.ForeignKey(
+        LivePinSession,
+        on_delete=models.CASCADE,
+        related_name="events",
+    )
+    seq = models.PositiveIntegerField()
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    payload_json = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("PIN Live hodisa")
+        verbose_name_plural = _("PIN Live hodisalar")
+        ordering = ["seq"]
+        indexes = [
+            models.Index(fields=["session", "seq"], name="idx_live_evt_sess_seq"),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.seq} {self.event_type} (PIN {self.session.pin_code})"
+

@@ -225,6 +225,10 @@ export default function MobileNavDrawer({
                     <PenLineIcon size={18} />
                     <span>{t('nav_teacher_essays', 'Esse navbati')}</span>
                   </NavLink>
+                  <NavLink to="/teacher/live" style={linkStyle} onClick={onClose}>
+                    <Radio size={18} />
+                    <span>{t('eco_live_title', 'PIN Live')}</span>
+                  </NavLink>
                   {caps?.can_use_titul_omr === true && (
                     <NavLink to="/teacher/titul" style={linkStyle} onClick={onClose}>
                       <CameraIcon size={18} />

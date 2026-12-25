@@ -39,6 +39,7 @@ from . import (
     views_group_rasch,
 )
 from apps.exam_ecosystem import views as views_eco
+from apps.exam_ecosystem import views_live as views_eco_live
 from apps.exam_ecosystem import views_profile as views_eco_profile
 from apps.exam_ecosystem import views_sprint2 as views_eco_s2
 from apps.organizations import views as views_enterprise
@@ -449,6 +450,42 @@ urlpatterns = [
         "ecosystem/exams/<int:test_id>/regrade/",
         views_eco_s2.ExamRegradeView.as_view(),
         name="ecosystem-exam-regrade",
+    ),
+    # -- Sprint 3: 6-Digit PIN Live Sessions --------------------------------
+    path(
+        "ecosystem/live/sessions/",
+        views_eco_live.LiveSessionsListCreateView.as_view(),
+        name="ecosystem-live-sessions",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/host/",
+        views_eco_live.LiveSessionHostView.as_view(),
+        name="ecosystem-live-host",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/control/",
+        views_eco_live.LiveSessionControlView.as_view(),
+        name="ecosystem-live-control",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/calibrate/",
+        views_eco_live.LiveSessionCalibrateView.as_view(),
+        name="ecosystem-live-calibrate",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/export-excel/",
+        views_eco_live.LiveSessionExportExcelView.as_view(),
+        name="ecosystem-live-export-excel",
+    ),
+    path(
+        "ecosystem/live/join/",
+        views_eco_live.LivePinJoinView.as_view(),
+        name="ecosystem-live-join",
+    ),
+    path(
+        "ecosystem/live/<str:pin>/state/",
+        views_eco_live.LivePinStateView.as_view(),
+        name="ecosystem-live-state",
     ),
     path(
         "profile/switch-subject/",

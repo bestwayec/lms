@@ -280,6 +280,9 @@ export default function Layout() {
               <NavLink to="/teacher/essays" className={linkClass} onClick={close} title={t('nav_teacher_essays', 'Esse navbati')}>
                 <PenLineIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_essays', 'Esse navbati')}</span>
               </NavLink>
+              <NavLink to="/teacher/live" className={linkClass} onClick={close} title={t('eco_live_title', 'PIN Live')}>
+                <Radio size={16} className="ico" /> <span className="side-label">{t('eco_live_title', 'PIN Live')}</span>
+              </NavLink>
               {caps?.can_use_titul_omr === true && (
                 <NavLink to="/teacher/titul" className={linkClass} onClick={close} title={t('nav_teacher_titul', 'Titul (OMR)')}>
                   <CameraIcon size={16} className="ico" /> <span className="side-label">{t('nav_teacher_titul', 'Titul (OMR)')}</span>
