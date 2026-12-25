@@ -20,7 +20,7 @@ const LANG_SHORT: Record<AppLang, string> = {
  * Mobile: [ 🌐 UZ ▾ ] with dropdown
  */
 export default function LanguageSwitcher() {
-  const { lang, setLang, t } = useLang();
+  const { lang, setLang } = useLang();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -54,14 +54,13 @@ export default function LanguageSwitcher() {
   return (
     <div ref={ref} className="lang-switcher">
       {/* Desktop: segmented control */}
-      <div className="lang-segmented" role="group" aria-label={t('lang_switcher_label', 'Language')}>
+      <div className="lang-segmented" role="group" aria-label="Language">
         {APP_LANGS.map((l) => (
           <button
             key={l}
             type="button"
             className={`lang-btn${lang === l ? ' active' : ''}`}
             aria-pressed={lang === l}
-            aria-label={LANG_LABELS[l]}
             title={LANG_LABELS[l]}
             onClick={() => setLang(l)}
           >
@@ -77,13 +76,13 @@ export default function LanguageSwitcher() {
           className="lang-toggle"
           aria-haspopup="listbox"
           aria-expanded={open}
-          aria-label={t('lang_switcher_label', 'Language')}
+          aria-label="Language"
           onClick={() => setOpen((v) => !v)}
         >
           🌐 {LANG_SHORT[lang]} ▾
         </button>
         {open && (
-          <ul className="lang-menu" role="listbox" aria-label={t('lang_switcher_label', 'Language')}>
+          <ul className="lang-menu" role="listbox" aria-label="Language">
             {APP_LANGS.map((l) => (
               <li key={l}>
                 <button
