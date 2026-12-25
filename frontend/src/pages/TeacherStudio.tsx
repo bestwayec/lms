@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, BarChart3, Copy, Download, PenLine, Plus, RotateCcw, Search, Share2, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, Copy, Download, FileJson, FileText, PenLine, Plus, RotateCcw, Search, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Panel, TeacherEssays, canReviewEssays, isPlatformAdmin, type ApiError, type TeacherEssayCard } from '../lib/api';
@@ -14,6 +14,7 @@ import {
 import AssignDialog from '../components/studio/AssignDialog';
 import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
+import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
 import {
   computeStudioStatusCounts,
   filterStudioTestsByStatus,
@@ -40,6 +41,8 @@ export default function TeacherStudio() {
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [workspaceTab, setWorkspaceTab] = useState<'bank' | 'smart_paste'>('bank');
+  const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
   const reviewer = canReviewEssays(user);
   const adminUser = isPlatformAdmin(user);
 
@@ -178,6 +181,41 @@ export default function TeacherStudio() {
         </div>
       </header>
 
+      <div
+        role="tablist"
+        aria-label={t('studio_title', 'Ustoz Test Banki & Studiyasi')}
+        className="flex flex-nowrap overflow-x-auto gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 mb-4"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceTab === 'bank'}
+          onClick={() => setWorkspaceTab('bank')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            workspaceTab === 'bank'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <FileText size={14} aria-hidden />
+          <span>{t('studio_my_tests', 'Mening testlarim')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceTab === 'smart_paste'}
+          onClick={() => setWorkspaceTab('smart_paste')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            workspaceTab === 'smart_paste'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <FileJson size={14} aria-hidden />
+          <span>{t('sp_tab_label')}</span>
+        </button>
+      </div>
+
       {err && (
         <div className="studio-alert is-bad" role="alert">
           {err}
@@ -188,6 +226,25 @@ export default function TeacherStudio() {
           {notice}
         </div>
       )}
+
+      {workspaceTab === 'smart_paste' ? (
+        <SmartPasteStudio
+          adminMode={adminUser}
+          initialEditTestId={smartPasteEditId}
+          onCancelEdit={() => setSmartPasteEditId(null)}
+          onPublished={(res) => {
+            setSmartPasteEditId(null);
+            setNotice(t('sp_published_ok').replace('{title}', res.title));
+            loadTests();
+          }}
+          onLaunchedPinLive={(pin) => {
+            setSmartPasteEditId(null);
+            loadTests();
+            navigate(`/teacher/live?pin=${encodeURIComponent(pin)}`);
+          }}
+        />
+      ) : (
+        <>
 
       {rashLibrary.length > 0 && (
         <section className="st-card" style={{ marginBottom: 16 }}>
@@ -350,9 +407,21 @@ export default function TeacherStudio() {
 
                     <div className="studio-list__actions" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {caps.canEdit && (
-                        <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
-                          <PenLine size={14} aria-hidden="true" /> {t('studio_edit', 'Tahrirlash')}
-                        </Link>
+                        <>
+                          <button
+                            type="button"
+                            className="btn sm secondary"
+                            onClick={() => {
+                              setSmartPasteEditId(test.id);
+                              setWorkspaceTab('smart_paste');
+                            }}
+                          >
+                            <FileJson size={14} aria-hidden="true" /> {t('sp_edit_json_btn')}
+                          </button>
+                          <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
+                            <PenLine size={14} aria-hidden="true" /> {t('studio_edit', 'Tahrirlash')}
+                          </Link>
+                        </>
                       )}
                       {caps.canView && (
                         <Link className="btn sm" to={`/teacher/studio/${test.id}/edit`}>
@@ -486,6 +555,8 @@ export default function TeacherStudio() {
           </section>
         )}
       </div>
+      </>
+      )}
 
       {assignFor && (
         <AssignDialog

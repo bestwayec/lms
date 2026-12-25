@@ -16,20 +16,14 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  Upload,
   Zap,
 } from 'lucide-react';
 import ClassroomQrModal from '../components/ClassroomQrModal';
 import FastPasterWorkbench from '../components/studio/FastPasterWorkbench';
 import AssignDialog from '../components/studio/AssignDialog';
+import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
 import { useLang } from '../i18n/LangContext';
 import { api, type ApiError } from '../lib/api';
-import {
-  parseAndValidateSimpleJson,
-  SIMPLE_JSON_TEMPLATE_STRING,
-  STARTER_ENGLISH_RASH_TEMPLATE_STRING,
-  STARTER_UZBEK_RASH_TEMPLATE_STRING,
-} from '../lib/simpleJsonImport';
 import {
   newKey,
   STUDIO_SUBJECTS,
@@ -160,12 +154,6 @@ export default function SmartTestCreate() {
   const [answerKeyText, setAnswerKeyText] = useState(initialDraft?.answerKeyText ?? '1-B, 2-C');
   const [preview, setPreview] = useState<FastPastePreviewResult | null>(null);
 
-  // JSON Import state
-  const [jsonText, setJsonText] = useState(initialDraft?.jsonText ?? '');
-  const [copiedTemplate, setCopiedTemplate] = useState(false);
-  const [jsonFileUploading, setJsonFileUploading] = useState(false);
-  const [jsonServerError, setJsonServerError] = useState<string | null>(null);
-
   // Manual Editor state
   const [manualQuestions, setManualQuestions] = useState<ManualQuestionDraft[]>(() =>
     initialDraft?.manualQuestions?.length ? initialDraft.manualQuestions : [makeManualQuestion(1), makeManualQuestion(2)],
@@ -186,8 +174,6 @@ export default function SmartTestCreate() {
   const [qrOpen, setQrOpen] = useState(false);
   const [assignFor, setAssignFor] = useState<RashLibraryEntry | null>(null);
   const [assignLoading, setAssignLoading] = useState(false);
-
-  const jsonValidation = useMemo(() => parseAndValidateSimpleJson(jsonText), [jsonText]);
 
   const manualBuild = useMemo(() => {
     const errors: string[] = [];
@@ -305,7 +291,6 @@ export default function SmartTestCreate() {
             customCode,
             rawText,
             answerKeyText,
-            jsonText,
             manualQuestions,
             savedAt: Date.now(),
           } satisfies SmartTestDraft),
@@ -329,7 +314,6 @@ export default function SmartTestCreate() {
     customCode,
     rawText,
     answerKeyText,
-    jsonText,
     manualQuestions,
     createdResult,
   ]);
@@ -340,8 +324,6 @@ export default function SmartTestCreate() {
     setTitle('');
     setRawText('');
     setAnswerKeyText('');
-    setJsonText('');
-    setJsonServerError(null);
     setManualQuestions([makeManualQuestion(1), makeManualQuestion(2)]);
     setCustomCode('');
     setAccessPin('');
@@ -353,70 +335,14 @@ export default function SmartTestCreate() {
     }
   };
 
-  const copyToClipboard = (text: string, type: 'link' | 'code' | 'template') => {
+  const copyToClipboard = (text: string, type: 'link' | 'code') => {
     void navigator.clipboard?.writeText(text).catch(() => {});
     if (type === 'link') {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2200);
-    } else if (type === 'code') {
+    } else {
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 2200);
-    } else {
-      setCopiedTemplate(true);
-      window.setTimeout(() => setCopiedTemplate(false), 2200);
-    }
-  };
-
-  const syncMetaFromJson = (meta: {
-    title?: string;
-    subject?: string;
-    duration_minutes?: number;
-    enable_rash?: boolean;
-  }) => {
-    if (meta.title && !title.trim()) setTitle(meta.title);
-    if (meta.subject && STUDIO_SUBJECTS.includes(meta.subject as (typeof STUDIO_SUBJECTS)[number])) {
-      setSubject(meta.subject);
-    }
-    if (typeof meta.duration_minutes === 'number') {
-      setTimeLimit(meta.duration_minutes);
-    }
-    if (typeof meta.enable_rash === 'boolean') {
-      setEnableRash(meta.enable_rash);
-    }
-  };
-
-  const handleLoadJsonSample = (templateStr: string = SIMPLE_JSON_TEMPLATE_STRING) => {
-    setJsonText(templateStr);
-    setJsonServerError(null);
-    const parsed = parseAndValidateSimpleJson(templateStr);
-    syncMetaFromJson(parsed.meta);
-  };
-
-  const handleJsonFileUpload = async (file: File | undefined) => {
-    if (!file) return;
-    setJsonFileUploading(true);
-    setJsonServerError(null);
-    setErrorMsg(null);
-    try {
-      const content = (await file.text()).replace(/^\uFEFF/, '');
-      setJsonText(content);
-      const localCheck = parseAndValidateSimpleJson(content);
-      syncMetaFromJson(localCheck.meta);
-      if (localCheck.valid) {
-        const effSubject = localCheck.meta.subject || subject;
-        const res = await StudioApi.importFile(file, effSubject === 'english' ? 'READING' : 'GENERAL');
-        if (res.title && !title.trim()) setTitle(res.title);
-        if (res.subject && STUDIO_SUBJECTS.includes(res.subject as (typeof STUDIO_SUBJECTS)[number])) {
-          setSubject(res.subject);
-        }
-        if (typeof res.duration_minutes === 'number') setTimeLimit(res.duration_minutes);
-        if (typeof res.enable_rash === 'boolean') setEnableRash(res.enable_rash);
-      }
-    } catch (e) {
-      const apiErr = e as ApiError;
-      setJsonServerError(apiErr?.message || 'JSON faylni tekshirishda xatolik yuz berdi');
-    } finally {
-      setJsonFileUploading(false);
     }
   };
 
@@ -950,197 +876,21 @@ export default function SmartTestCreate() {
         )}
 
         {mode === 'json' && (
-          <section className="st-card" style={{ display: 'grid', gap: 14 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <FileJson size={18} color="var(--st-emerald)" /> JSON orqali tezkor import
-                </h2>
-                <p className="muted small" style={{ margin: '2px 0 0' }}>
-                  Shablonni nusxalang, savollarni to‘ldiring yoki <code>.json</code> fayl yuklang — xatolar jonli ko‘rsatiladi.
-                </p>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                <button
-                  type="button"
-                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
-                  onClick={() => copyToClipboard(SIMPLE_JSON_TEMPLATE_STRING, 'template')}
-                >
-                  {copiedTemplate ? <Check size={14} /> : <Copy size={14} />}{' '}
-                  {copiedTemplate ? 'Nusxalandi ✓' : 'JSON shablonni nusxalash'}
-                </button>
-                <button
-                  type="button"
-                  className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm"
-                  onClick={() => handleLoadJsonSample(SIMPLE_JSON_TEMPLATE_STRING)}
-                >
-                  <Sparkles size={14} /> Namuna yuklash
-                </button>
-                <button
-                  type="button"
-                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
-                  onClick={() => handleLoadJsonSample(STARTER_UZBEK_RASH_TEMPLATE_STRING)}
-                >
-                  <Sparkles size={14} /> {t('s3b_starter_uzbek')}
-                </button>
-                <button
-                  type="button"
-                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
-                  onClick={() => handleLoadJsonSample(STARTER_ENGLISH_RASH_TEMPLATE_STRING)}
-                >
-                  <Sparkles size={14} /> {t('s3b_starter_english')}
-                </button>
-                <label className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm" style={{ cursor: 'pointer' }}>
-                  <Upload size={14} /> {jsonFileUploading ? 'Yuklanmoqda...' : '.json fayl yuklash'}
-                  <input
-                    type="file"
-                    accept=".json,application/json"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.currentTarget.value = '';
-                      void handleJsonFileUpload(f);
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 14 }}>
-              <div style={{ display: 'grid', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: 13 }}>JSON matni</span>
-                  {jsonText.trim() && (
-                    <span
-                      className={`st-pill tabular-nums ${jsonValidation.valid ? 'st-pill--emerald' : 'st-pill--amber'}`}
-                      style={jsonValidation.valid ? { color: 'var(--st-emerald-text)' } : undefined}
-                    >
-                      {jsonValidation.valid
-                        ? `${jsonValidation.validCount} ta savol tayyor ✓`
-                        : `${jsonValidation.validCount}/${jsonValidation.totalCount} tayyor`}
-                    </span>
-                  )}
-                </div>
-                <textarea
-                  rows={16}
-                  value={jsonText}
-                  onChange={(e) => {
-                    setJsonText(e.target.value);
-                    setJsonServerError(null);
-                  }}
-                  placeholder={SIMPLE_JSON_TEMPLATE_STRING}
-                  className="st-font-mono"
-                  style={{ fontSize: 12.5, lineHeight: 1.5, width: '100%' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
-                <span style={{ fontWeight: 700, fontSize: 13 }}>Tekshiruv va jonli ko‘rinish</span>
-
-                {jsonServerError && (
-                  <div className="studio-alert is-bad" role="alert">
-                    {jsonServerError}
-                  </div>
-                )}
-
-                {jsonValidation.errors.length > 0 && (
-                  <div className="studio-alert is-bad" role="alert" style={{ display: 'grid', gap: 4 }}>
-                    <strong>Topilgan xatolar ({jsonValidation.errors.length}):</strong>
-                    <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {jsonValidation.errors.map((err, i) => (
-                        <li key={i}>{err}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {!jsonText.trim() ? (
-                  <div className="st-card" style={{ background: 'var(--st-bg-elevated)', textAlign: 'center', padding: 24 }}>
-                    <p className="muted small" style={{ margin: 0 }}>
-                      Chap tomonga JSON joylang yoki yuqoridagi <strong>“Namuna yuklash”</strong> tugmasini bosing.
-                    </p>
-                  </div>
-                ) : jsonValidation.questions.length > 0 ? (
-                  <div style={{ display: 'grid', gap: 8, maxHeight: 390, overflowY: 'auto', paddingRight: 4 }}>
-                    {jsonValidation.questions.map((q) => (
-                      <div
-                        key={q.number}
-                        style={{
-                          padding: 12,
-                          borderRadius: 12,
-                          background: 'var(--st-bg-elevated)',
-                          border: '1px solid var(--st-border-subtle)',
-                          display: 'grid',
-                          gap: 6,
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 13 }}>{q.number}. {q.text}</strong>
-                          <span className="st-pill st-pill--emerald">{q.correct}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 4, fontSize: 12 }}>
-                          {Object.entries(q.optionsMap).map(([letter, val]) => (
-                            <div
-                              key={letter}
-                              style={{
-                                padding: '4px 8px',
-                                borderRadius: 8,
-                                background: letter === q.correct ? 'var(--st-emerald-soft)' : 'transparent',
-                                fontWeight: letter === q.correct ? 700 : 400,
-                              }}
-                            >
-                              <strong>{letter})</strong> {val}
-                            </div>
-                          ))}
-                        </div>
-                        {q.explanation && (
-                          <p className="muted small" style={{ margin: 0, fontSize: 11.5 }}>
-                            Izoh: {q.explanation}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                gap: 10,
-                flexWrap: 'wrap',
-                justifyContent: 'flex-end',
-                borderTop: '1px solid var(--st-border-subtle)',
-                paddingTop: 14,
-                paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))',
-              }}
-            >
-              <button
-                type="button"
-                className="st-btn-3d st-btn-3d--neutral"
-                disabled={busy !== null || !jsonValidation.valid}
-                onClick={() => void openInStudioBuilder(jsonValidation.blocks, jsonValidation.meta)}
-              >
-                <Layers size={15} /> Smart Builder 3.0 da tahrirlash
-              </button>
-              <button
-                type="button"
-                className="st-btn-3d st-btn-3d--emerald"
-                disabled={busy !== null || !jsonValidation.valid}
-                onClick={() =>
-                  void handlePublish(
-                    jsonValidation.blocks,
-                    !jsonValidation.valid,
-                    false,
-                    jsonValidation.meta,
-                  )
-                }
-              >
-                <Zap size={15} /> {busy === 'publish' ? t('x_saving') : `Saqlash va nashr qilish (${jsonValidation.validCount})`}
-              </button>
-            </div>
-          </section>
+          <SmartPasteStudio
+            onPublished={(res) => {
+              setCreatedResult({
+                test_id: res.test_id,
+                mock_code: '',
+                share_url: `${window.location.origin}/tests/${res.test_id}`,
+                title: res.title,
+                questions_count: res.question_count,
+                enable_rash: res.enable_rasch,
+              });
+            }}
+            onLaunchedPinLive={(pin) => {
+              navigate(`/teacher/live?pin=${encodeURIComponent(pin)}`);
+            }}
+          />
         )}
 
         {mode === 'manual' && (

@@ -42,6 +42,7 @@ from apps.exam_ecosystem import views as views_eco
 from apps.exam_ecosystem import views_live as views_eco_live
 from apps.exam_ecosystem import views_post_exam as views_eco_post
 from apps.exam_ecosystem import views_profile as views_eco_profile
+from apps.exam_ecosystem import views_smart_paste as views_eco_sp
 from apps.exam_ecosystem import views_sprint2 as views_eco_s2
 from apps.exam_ecosystem import views_topics as views_eco_topics
 from apps.organizations import views as views_enterprise
@@ -529,6 +530,27 @@ urlpatterns = [
         "ecosystem/center/export-excel/",
         views_eco_post.CenterExportExcelView.as_view(),
         name="ecosystem-center-export-excel",
+    ),
+    # -- GRANDEC Smart Paste 2.0 (JSON Quick Paster Studio) --------------
+    path(
+        "ecosystem/smart-paste/validate/",
+        views_eco_sp.SmartPasteValidateView.as_view(),
+        name="ecosystem-smart-paste-validate",
+    ),
+    path(
+        "ecosystem/smart-paste/publish/",
+        views_eco_sp.SmartPastePublishView.as_view(),
+        name="ecosystem-smart-paste-publish",
+    ),
+    path(
+        "ecosystem/smart-paste/export/<int:test_id>/",
+        views_eco_sp.SmartPasteExportView.as_view(),
+        name="ecosystem-smart-paste-export",
+    ),
+    path(
+        "ecosystem/smart-paste/templates/",
+        views_eco_sp.SmartPasteTemplatesView.as_view(),
+        name="ecosystem-smart-paste-templates",
     ),
     path(
         "profile/switch-subject/",

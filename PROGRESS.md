@@ -9,6 +9,22 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.23. GRANDEC Smart Paste 2.0 — JSON Quick Paster Studio (CBT + 1PL/PCM Rasch + PIN Live) (2026-12-25)
+- **Maqsad:** `feat/smart-paste-json-cbt-rasch` tarmog'ida BestWay uslubidagi tezkor JSON importni GRANDEC Test Ecosystem 2.0 (Zero-Eval AST Grader, 1PL+PCM Rasch, Essay fan himoyasi, moslashuvchan vaqt va 6 xonali PIN Live) uchun tubdan qayta qurish va barcha fragmentlashgan eski JSON importerlarni yagona kanonik Smart Paste 2.0 studiyasiga birlashtirish.
+- **Bajarildi:**
+  - **Backend (`apps/exam_ecosystem/smart_paste.py`, `views_smart_paste.py`, `i18n.py`, `apps/webapi/urls.py`):**
+    - Nol-`eval` tolerant JSON pre-protsessor (`parse_smart_paste_payload`): `2 MB` / `200` savol limiti (`400 PAYLOAD_TOO_LARGE`), UTF-8 BOM, ` ```json ` markdown bloklari, LLM izohlari, xavfsiz trailing vergullar va aqlli qo'shtirnoqlarni faqat `json.loads` bilan tuzatish; `grandec.exam.v2` + eski/BestWay flat JSON adapteri; `<script>`/event-handler tozalagich (matematika/kimyo `<`, `>`, `H₂SO₄`, `$...$` saqlanadi).
+    - Pre-Flight Dry-Run validator (`validate_smart_paste_exam`): `SubjectExamProfile` va moslashuvchan davomiylik (`5..360` / vaqtsiz), qat'iy Essay himoyasi (`ESSAY_NOT_SUPPORTED_FOR_SUBJECT` faqat `ona_tili`/`ingliz_tili` dan tashqari fanlarda), `grading_ast.safe_eval_math` / 7-apostrof o'zbekcha / kimyo kanonizatori (xavfli `__import__`/`9**9**9` ifodalarini nashrdan oldin bloklash), `mastery.py` mavzu qamrovi va 1PL+PCM tayyorlik hisoboti.
+    - Idempotent atomik nashr va eksport (`POST /api/v1/ecosystem/smart-paste/{validate,publish}/`, `GET /export/<test_id>/`, `GET /templates/?subject=`): `transaction.atomic()` + kesh/DB (`AdministrativeAuditEvent`) `idempotency_key` dublikat himoyasi, `enable_rasch`, `group_id` RBAC, 1-klik `launch_pin_live=True` (`LivePinSession` muzlatilgan `frozen_snapshot_json` hech qachon mutatsiya qilinmaydi), barcha 9 ta fan uchun shablonlar va `uz`/`ru`/`en` AI prompt generatori.
+    - `rasch_pcm.py` (`regrade_exam`, `get_exam_diagnostics`) va `group_rasch_service.py` da `matching_matrix` (`0..3`) va `dual_open_calc` (`0..2`) qisman ball (PCM) hamda `grading_ast` integratsiyasi mustahkamlandi.
+  - **Frontend (`frontend/src/ecosystem/smartPaste/{types.ts,jsonRepair.ts,api.ts,QuestionPreviewCard.tsx,SmartPasteStudio.tsx}`):**
+    - 3 tilli (`uz`/`ru`/`en`) Split-Screen studiya: 1-klik Rasch toggle (`1PL+PCM Rasch · Warm WLE · DTM`), Sprint 2 `ExamDurationPicker`, 9-fan shablon + AI Prompt nusxalash, `.json` yuklash, avto-tuzatish, jonli CBT kartalar (`FormulaText`), xatolarga sakrash tugmalari, karta ichida **Tez tuzatish (Inline Quick Fix)**, guruh biriktirish va 1-klik **Saqlab, PIN Live ochish**.
+    - Admin (`/panel/tests` — `PanelTests.tsx`), Ustoz (`/teacher/studio` va `/teacher/tests` alias — `TeacherStudio.tsx`), `LiveHostConsole.tsx` (`initialPin` / `?pin=`) hamda `SmartTestCreate.tsx` (eski fragmentlashgan JSON importer o'rniga yagona kanonik `SmartPasteStudio`) ga toza ulandi; yon menyular o'zgarmadi (Admin `8 <= 8`, Ustoz `5 <= 5`).
+    - `translations.json` ga `79` ta yangi `sp_*` kaliti `uz`/`ru`/`en` bo'yicha 100% simmetrik qo'shildi (`6,262` ta kalit, `0` bo'sh qiymat, bir xil `{placeholder}`lar).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`test_smart_paste_ecosystem.py` + `sprint1` + `sprint2` + `neon_audit`), `npx tsc --noEmit` (`0`), `npm run lint` (`0 warnings, 0 errors`), `npm test` (`156/156`), `npm run build` (`✓ built in 1.87s`).
+- **Jarayonda:** PR ochish va GitHub Actions 7/7 CI tekshiruvi (merge dan oldin to'xtatiladi).
+- **Muhim qarorlar:** DB migratsiyasi qo'shilmadi; `FooterCredit` Instagram havolasi va `@uz_essaygrader_bot` to'liq saqlandi; `tests/test_daily_blitz_security.py` va `stash@{0}` tegilmadi.
+
 ### 4.22. GRANDEC Test Ecosystem 2.0 — Neon Final Audit & Superadmin Full Control (2026-12-25)
 - **Maqsad:** Sprint 4 dan qolgan 4 ta aniq bo'shliqni yopish, Admin yon menyusini kengaytirmasdan (`8` band <= 9) Superadmin to'liq nazoratini ("istalgancha boshqaruv") joriy etish, 3 tilli (`uz`/`ru`/`en`) + RBAC + holat sizib chiqishi auditini bajarish va PR #177 da **7/7 CI GREEN** saqlash.
 - **Bajarildi:**

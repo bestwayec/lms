@@ -620,6 +620,9 @@ def regrade_exam(
 
         matrix: list[list[int]] = []
         subject = str(getattr(test, "subject", "ona_tili") or "ona_tili")
+        from apps.tests.scoring import parse_matching_matrix
+
+        from .grading_ast import score_item_pcm
 
         for att in attempts:
             ans_map: dict[int, StudentAnswer] = {a.question_id: a for a in att.answers.all()}
@@ -630,11 +633,34 @@ def regrade_exam(
                 earned = 0
                 if ans is not None:
                     expected_ids = correct_choices_by_qid.get(q.pk, set())
+                    qtype_low = str(getattr(q, "question_type", "") or "").lower()
                     if expected_ids and ans.selected_choices.all():
                         picked = {c.pk for c in ans.selected_choices.all()}
                         earned = m if picked == expected_ids else 0
+                    elif qtype_low == "matching_matrix" and q.correct_text:
+                        earned, _, _ = score_item_pcm(
+                            parse_matching_matrix(ans.text_answer or ""),
+                            parse_matching_matrix(q.correct_text),
+                            item_type="matching",
+                            subject=subject,
+                            max_points=m,
+                        )
+                    elif qtype_low == "dual_open_calc" and q.correct_text and "|" in q.correct_text:
+                        ka, kb = q.correct_text.split("|", 1)
+                        sa, sb = (ans.text_answer or "").split("|", 1) if "|" in (ans.text_answer or "") else (ans.text_answer or "", "")
+                        earned, _, _ = score_item_pcm(
+                            {"a": sa.strip(), "b": sb.strip()},
+                            {
+                                "a": [x.strip() for x in ka.split(";") if x.strip()],
+                                "b": [x.strip() for x in kb.split(";") if x.strip()],
+                            },
+                            item_type="dual_open",
+                            subject=subject,
+                            max_points=m,
+                        )
                     elif q.correct_text:
-                        earned = m if single_answer_matches(ans.text_answer, q.correct_text, subject=subject) else 0
+                        accepted = [x.strip() for x in q.correct_text.split(";") if x.strip()]
+                        earned = m if single_answer_matches(ans.text_answer, accepted or [q.correct_text], subject=subject) else 0
                     elif ans.is_correct:
                         earned = m
                     new_flag = earned >= m
@@ -803,6 +829,10 @@ def get_exam_diagnostics(
     attempts = list(att_qs)
 
     subject = str(getattr(test, "subject", "ona_tili") or "ona_tili")
+    from apps.tests.scoring import parse_matching_matrix
+
+    from .grading_ast import score_item_pcm
+
     matrix: list[list[int]] = []
     for att in attempts:
         ans_map: dict[int, StudentAnswer] = {a.question_id: a for a in att.answers.all()}
@@ -814,10 +844,33 @@ def get_exam_diagnostics(
             if ans is not None:
                 expected_ids = correct_choices_by_qid.get(q.pk, set())
                 picked = {c.pk for c in ans.selected_choices.all()}
+                qtype_low = str(getattr(q, "question_type", "") or "").lower()
                 if expected_ids and picked:
                     earned = m if picked == expected_ids else 0
+                elif qtype_low == "matching_matrix" and q.correct_text:
+                    earned, _, _ = score_item_pcm(
+                        parse_matching_matrix(ans.text_answer or ""),
+                        parse_matching_matrix(q.correct_text),
+                        item_type="matching",
+                        subject=subject,
+                        max_points=m,
+                    )
+                elif qtype_low == "dual_open_calc" and q.correct_text and "|" in q.correct_text:
+                    ka, kb = q.correct_text.split("|", 1)
+                    sa, sb = (ans.text_answer or "").split("|", 1) if "|" in (ans.text_answer or "") else (ans.text_answer or "", "")
+                    earned, _, _ = score_item_pcm(
+                        {"a": sa.strip(), "b": sb.strip()},
+                        {
+                            "a": [x.strip() for x in ka.split(";") if x.strip()],
+                            "b": [x.strip() for x in kb.split(";") if x.strip()],
+                        },
+                        item_type="dual_open",
+                        subject=subject,
+                        max_points=m,
+                    )
                 elif q.correct_text:
-                    earned = m if single_answer_matches(ans.text_answer, q.correct_text, subject=subject) else 0
+                    accepted = [x.strip() for x in q.correct_text.split(";") if x.strip()]
+                    earned = m if single_answer_matches(ans.text_answer, accepted or [q.correct_text], subject=subject) else 0
                 elif ans.is_correct:
                     earned = m
             row_scores.append(earned)

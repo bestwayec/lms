@@ -367,6 +367,7 @@ function AnimatedRoutes() {
               <Route path="/teacher/rash-builder" element={<RashBuilderPage />} />
               <Route path="/teacher/rash-builder/:testId" element={<RashBuilderPage />} />
               <Route path="/teacher/studio" element={<TeacherStudio />} />
+              <Route path="/teacher/tests" element={<TeacherStudio />} />
               <Route path="/teacher/titul" element={<TeacherTitul />} />
               <Route path="/teacher/live" element={<LiveHostConsole />} />
               <Route path="/teacher/studio/new" element={<TeacherStudioEditor />} />
