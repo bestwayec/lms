@@ -44,24 +44,35 @@ def _derive_source_mode(test: Any, attempt: Any = None) -> str:
     return UnifiedExamResult.SourceMode.RASCH_MOCK
 
 
-def _resolve_context_for_user_and_test(user: Any, test: Any = None) -> tuple[Any, Any, Any]:
-    """Resolve (center, teacher, group) cleanly without leaking across tenants."""
-    center = getattr(user, "learning_center", None)
-    teacher = None
-    group = None
+def _resolve_context_ids_for_user_and_test(user: Any, test: Any = None) -> tuple[int | None, int | None, int | None]:
+    """Resolve (center_id, teacher_id, group_id) without lazy-loading User FK rows."""
+    center_id = getattr(user, "learning_center_id", None)
+    teacher_id = None
+    group_id = None
     if test is not None:
-        course = getattr(test, "course", None)
+        course = getattr(test, "course", None) if getattr(test, "course_id", None) else None
         if course is not None:
-            teacher = getattr(course, "teacher", None) or getattr(course, "instructor", None)
-        if teacher is None:
-            teacher = getattr(test, "created_by", None)
-        if center is None and teacher is not None:
-            center = getattr(teacher, "learning_center", None)
-    return center, teacher, group
+            teacher_id = getattr(course, "teacher_id", None) or getattr(course, "instructor_id", None)
+        if teacher_id is None:
+            teacher_id = getattr(test, "created_by_id", None)
+        if center_id is None and teacher_id is not None and teacher_id == getattr(user, "pk", None):
+            center_id = getattr(user, "learning_center_id", None)
+        elif center_id is None and teacher_id is not None and getattr(test, "created_by", None) is not None:
+            center_id = getattr(test.created_by, "learning_center_id", None)
+    return center_id, teacher_id, group_id
 
 
-def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | None:
+def sync_attempt_to_unified_result(
+    attempt_or_id: Any,
+    *,
+    result: Any = None,
+    answers: list[Any] | None = None,
+    questions_by_id: dict[int, Any] | None = None,
+    is_new_attempt: bool = False,
+) -> UnifiedExamResult | None:
     """Idempotently upsert a TestAttempt (and its Result) into UnifiedExamResult."""
+    from django.db import IntegrityError, transaction
+
     from apps.results.models import Result
     from apps.tests.models import StudentAnswer, TestAttempt
 
@@ -82,11 +93,12 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
     if attempt is None or getattr(attempt, "is_preview", False) or getattr(attempt, "voided_at", None):
         return None
 
-    result = Result.all_objects.filter(attempt_id=attempt.pk).first()
+    if result is None:
+        result = Result.all_objects.filter(attempt_id=attempt.pk).first()
     test = getattr(attempt, "test", None)
     student = attempt.student
     subject_code = normalize_subject_code(getattr(test, "subject", None)) or resolve_user_active_subject_code(student)
-    center, teacher, group = _resolve_context_for_user_and_test(student, test)
+    center_id, teacher_id, group_id = _resolve_context_ids_for_user_and_test(student, test)
 
     if attempt.status == TestAttempt.Status.IN_PROGRESS:
         uni_status = UnifiedExamResult.Status.IN_PROGRESS
@@ -121,23 +133,33 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
         explanation_text = ""
         completed_at = attempt.completed_at
 
-    wrong_qs = (
-        StudentAnswer.objects.filter(attempt_id=attempt.pk, is_correct=False)
-        .select_related("question", "question__section")
-        .values_list("question_id", "question__skill_tags", "question__section__name")
-    )
+    if answers is None:
+        answers = list(
+            StudentAnswer.objects.filter(attempt_id=attempt.pk)
+            .select_related("question", "question__section")
+        )
+    elif questions_by_id:
+        for ans in answers:
+            q_prefetched = questions_by_id.get(ans.question_id)
+            if q_prefetched is not None:
+                ans.question = q_prefetched
+
     missed_item_ids: list[int] = []
     weak_topics: list[str] = []
     seen_topics: set[str] = set()
-    for qid, skill_tags, section_name in wrong_qs:
-        missed_item_ids.append(int(qid))
+    for ans in answers:
+        if ans.is_correct is not False:
+            continue
+        q = ans.question
+        missed_item_ids.append(int(q.pk))
         candidates: list[str] = []
+        skill_tags = getattr(q, "skill_tags", None)
         if isinstance(skill_tags, list):
             candidates.extend(str(tag).strip() for tag in skill_tags if tag)
         elif isinstance(skill_tags, str) and skill_tags.strip():
             candidates.append(skill_tags.strip())
-        if section_name:
-            candidates.append(str(section_name).strip())
+        if getattr(q, "section_id", None) and getattr(q, "section", None) and q.section.name:
+            candidates.append(str(q.section.name).strip())
         for t_str in candidates:
             if t_str and t_str not in seen_topics:
                 seen_topics.add(t_str)
@@ -166,7 +188,9 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
         try:
             from .mastery import update_topic_mastery_from_attempt
 
-            mastery_weak = update_topic_mastery_from_attempt(attempt)
+            mastery_weak = update_topic_mastery_from_attempt(
+                attempt, answers=answers, subject_code=subject_code
+            )
             for mslug in mastery_weak:
                 if mslug not in seen_topics:
                     seen_topics.add(mslug)
@@ -174,33 +198,41 @@ def sync_attempt_to_unified_result(attempt_or_id: Any) -> UnifiedExamResult | No
         except Exception:
             logger.exception("Topic mastery update failed for attempt=%s", attempt.pk)
 
+    defaults = {
+        "user_id": attempt.student_id,
+        "center_id": center_id,
+        "teacher_id": teacher_id,
+        "group_id": group_id,
+        "subject_code": subject_code,
+        "source_mode": _derive_source_mode(test, attempt),
+        "status": uni_status,
+        "title": str(getattr(test, "title", "") or "")[:255],
+        "exam_id": attempt.test_id,
+        "attempt_id": attempt.pk,
+        "raw_score": raw_score,
+        "max_score": max_score,
+        "score_pct": score_pct,
+        "accuracy_pct": accuracy_pct,
+        "rasch_theta": rasch_theta,
+        "rasch_se": rasch_se,
+        "t_score_75": t_score,
+        "grade_label": grade_label,
+        "calibration_mode": calibration_mode,
+        "explanation_json": explanation_json,
+        "missed_item_ids": missed_item_ids[:100],
+        "weak_topic_ids": weak_topics[:30],
+        "completed_at": completed_at,
+    }
+    source_key = f"attempt:{attempt.pk}"
+    if is_new_attempt:
+        try:
+            with transaction.atomic():
+                return UnifiedExamResult.objects.create(source_key=source_key, **defaults)
+        except IntegrityError:
+            pass
     obj, _ = UnifiedExamResult.objects.update_or_create(
-        source_key=f"attempt:{attempt.pk}",
-        defaults={
-            "user": student,
-            "center": center,
-            "teacher": teacher,
-            "group": group,
-            "subject_code": subject_code,
-            "source_mode": _derive_source_mode(test, attempt),
-            "status": uni_status,
-            "title": str(getattr(test, "title", "") or "")[:255],
-            "exam": test,
-            "attempt": attempt,
-            "raw_score": raw_score,
-            "max_score": max_score,
-            "score_pct": score_pct,
-            "accuracy_pct": accuracy_pct,
-            "rasch_theta": rasch_theta,
-            "rasch_se": rasch_se,
-            "t_score_75": t_score,
-            "grade_label": grade_label,
-            "calibration_mode": calibration_mode,
-            "explanation_json": explanation_json,
-            "missed_item_ids": missed_item_ids[:100],
-            "weak_topic_ids": weak_topics[:30],
-            "completed_at": completed_at,
-        },
+        source_key=source_key,
+        defaults=defaults,
     )
     return obj
 

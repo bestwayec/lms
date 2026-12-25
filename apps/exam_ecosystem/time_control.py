@@ -59,7 +59,7 @@ def get_remaining_seconds(attempt: Any, *, now: datetime | None = None) -> int |
     """Pure server-clock remaining seconds calculator."""
     if getattr(attempt, "is_untimed", False):
         return None
-    deadline = getattr(attempt, "deadline_at", None) or getattr(attempt, "deadline", None)
+    deadline = getattr(attempt, "deadline", None) or getattr(attempt, "deadline_at", None)
     if deadline is None:
         return None
     paused_at = getattr(attempt, "paused_at", None)
@@ -83,7 +83,7 @@ def check_attempt_mutation_allowed(
         return False, "ATTEMPT_PAUSED", remaining
     if getattr(attempt, "is_untimed", False):
         return True, None, None
-    deadline = getattr(attempt, "deadline_at", None) or getattr(attempt, "deadline", None)
+    deadline = getattr(attempt, "deadline", None) or getattr(attempt, "deadline_at", None)
     if deadline is not None and current > (deadline + timedelta(seconds=grace_seconds)):
         return False, "ATTEMPT_EXPIRED", 0
     return True, None, remaining
@@ -181,7 +181,10 @@ def apply_time_control(
             delta_sec = minutes * 60
             attempt.deadline_at = current + timedelta(seconds=delta_sec)
             attempt.is_untimed = False
-            attempt.save(update_fields=["deadline_at", "is_untimed"])
+            ms = dict(attempt.media_state or {})
+            ms["time_control_override"] = True
+            attempt.media_state = ms
+            attempt.save(update_fields=["deadline_at", "is_untimed", "media_state"])
         elif action == "force_finish":
             force_submit = True
 

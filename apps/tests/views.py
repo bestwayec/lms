@@ -598,20 +598,6 @@ class SaveBatchAnswerView(APIView):
                 },
                 status=status.HTTP_409_CONFLICT,
             )
-        if not allowed and lock_code == "ATTEMPT_EXPIRED":
-            return Response(
-                {
-                    "error": eco_msg("ATTEMPT_EXPIRED", resolve_lang(request)),
-                    "detail": eco_msg("ATTEMPT_EXPIRED", resolve_lang(request)),
-                    "code": "ATTEMPT_EXPIRED",
-                    "time_expired": True,
-                    "remaining_seconds": 0,
-                    "confirmed": False,
-                    "saved_count": 0,
-                    "server_time": timezone.now().isoformat(),
-                },
-                status=status.HTTP_409_CONFLICT,
-            )
 
         if attempt.is_time_expired:
             reason = attempt.expiry_reason or "timer_expired"

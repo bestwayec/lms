@@ -133,37 +133,78 @@ def apply_ewma_elo_update(
     return new_mastery, new_theta, n + 1
 
 
-def update_topic_mastery_from_attempt(attempt: Any) -> list[str]:
-    """Update StudentTopicMastery from every answer in ``attempt``; returns weakest topic slugs."""
+def update_topic_mastery_from_attempt(
+    attempt: Any,
+    *,
+    answers: list[Any] | None = None,
+    subject_code: str | None = None,
+) -> list[str]:
+    """Batch-update StudentTopicMastery from every answer in ``attempt``; returns weakest slugs.
+
+    Uses at most 1 SELECT + 1 bulk_create + 1 bulk_update regardless of exam length.
+    """
     from apps.tests.models import StudentAnswer
 
     if attempt is None or getattr(attempt, "is_preview", False):
         return []
     test = getattr(attempt, "test", None)
-    subject_code = normalize_subject_code(getattr(test, "subject", None)) or resolve_user_active_subject_code(attempt.student)
-    answers = list(
-        StudentAnswer.objects.filter(attempt_id=attempt.pk)
-        .select_related("question", "question__section")
+    resolved_subject = (
+        normalize_subject_code(subject_code)
+        or normalize_subject_code(getattr(test, "subject", None))
+        or resolve_user_active_subject_code(attempt.student)
     )
+    if answers is None:
+        answers = list(
+            StudentAnswer.objects.filter(attempt_id=attempt.pk)
+            .select_related("question", "question__section")
+        )
     if not answers:
         return []
 
-    now = timezone.now()
-    touched_weak: list[tuple[float, str]] = []
-    seen_slugs: set[str] = set()
-
+    mapped: list[tuple[Any, str, str, str, float, float]] = []
+    slugs: set[str] = set()
     for ans in answers:
         q = ans.question
-        slug, title, sec_title = _topic_for_question(q, subject_code)
+        slug, title, sec_title = _topic_for_question(q, resolved_subject)
         s = 1.0 if bool(ans.is_correct) else 0.0
         b_i = float(getattr(q, "difficulty_logit", 0.0) or 0.0)
+        mapped.append((ans, slug, title, sec_title, s, b_i))
+        slugs.add(slug)
 
-        obj, _ = StudentTopicMastery.objects.get_or_create(
-            user=attempt.student,
-            subject_code=subject_code,
-            topic_slug=slug,
-            defaults={"topic_title": title, "section_title": sec_title},
+    existing_rows = {
+        row.topic_slug: row
+        for row in StudentTopicMastery.objects.filter(
+            user_id=attempt.student_id,
+            subject_code=resolved_subject,
+            topic_slug__in=slugs,
         )
+    }
+
+    now = timezone.now()
+    to_create: dict[str, StudentTopicMastery] = {}
+    to_update_slugs: set[str] = set()
+    touched_weak: dict[str, float] = {}
+
+    for _ans, slug, title, sec_title, s, b_i in mapped:
+        if slug in existing_rows:
+            obj = existing_rows[slug]
+            to_update_slugs.add(slug)
+        elif slug in to_create:
+            obj = to_create[slug]
+        else:
+            obj = StudentTopicMastery(
+                user_id=attempt.student_id,
+                subject_code=resolved_subject,
+                topic_slug=slug,
+                topic_title=title,
+                section_title=sec_title,
+                mastery_score=0.0,
+                elo_theta=0.0,
+                attempts_count=0,
+                correct_sum=0.0,
+            )
+            to_create[slug] = obj
+
         new_m, new_th, new_n = apply_ewma_elo_update(
             obj.mastery_score,
             obj.elo_theta,
@@ -178,8 +219,15 @@ def update_topic_mastery_from_attempt(attempt: Any) -> list[str]:
         obj.attempts_count = new_n
         obj.correct_sum = round(float(obj.correct_sum or 0.0) + s, 2)
         obj.last_practiced_at = now
-        obj.save(
-            update_fields=[
+        if s < 1.0:
+            touched_weak[slug] = new_m
+
+    if to_create:
+        StudentTopicMastery.objects.bulk_create(list(to_create.values()))
+    if to_update_slugs:
+        StudentTopicMastery.objects.bulk_update(
+            [existing_rows[sl] for sl in to_update_slugs],
+            fields=[
                 "topic_title",
                 "section_title",
                 "mastery_score",
@@ -187,14 +235,11 @@ def update_topic_mastery_from_attempt(attempt: Any) -> list[str]:
                 "attempts_count",
                 "correct_sum",
                 "last_practiced_at",
-            ]
+            ],
         )
-        if s < 1.0 and slug not in seen_slugs:
-            seen_slugs.add(slug)
-            touched_weak.append((new_m, slug))
 
-    touched_weak.sort(key=lambda pair: pair[0])
-    return [slug for _, slug in touched_weak[:8]]
+    ordered = sorted(touched_weak.items(), key=lambda pair: pair[1])
+    return [slug for slug, _ in ordered[:8]]
 
 
 def get_topics_overview(user: Any, *, subject_code: str | None = None) -> dict[str, Any]:

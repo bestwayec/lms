@@ -1228,14 +1228,23 @@ class TestAttempt(models.Model):
         """Server cut-off: explicit deadline_at (if set) or derived start + limit / window."""
         if self.is_untimed:
             return None
-        if self.deadline_at is not None:
-            return self.deadline_at
         candidates = []
-        if self.test.has_time_limit:
+        if self.test.has_time_limit and self.started_at:
             candidates.append(self.started_at + timezone.timedelta(minutes=self.test.time_limit_minutes))
         if self.test.available_until:
             candidates.append(self.test.available_until)
-        return min(candidates) if candidates else None
+        derived = min(candidates) if candidates else None
+        if self.deadline_at is not None:
+            ms = self.media_state if isinstance(self.media_state, dict) else {}
+            if (
+                derived is not None
+                and self.total_paused_seconds == 0
+                and self.extra_seconds == 0
+                and not ms.get("time_control_override")
+            ):
+                return min(self.deadline_at, derived)
+            return self.deadline_at
+        return derived
 
     @property
     def is_paused(self) -> bool:

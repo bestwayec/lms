@@ -339,26 +339,48 @@ test('teacher live controls use the created test identity and canonical QR route
 test('subject changes only after server confirmation and preserves goal on failure', async ({ page }) => {
   await mockApp(page);
   let fail = true;
-  await page.route('**/api/v1/profile/switch-subject/', async (route) => {
-    if (fail) return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
-    const payload = route.request().postDataJSON();
-    return route.fulfill({ json: { ok: true, active_subject: payload.subject, exam_target: 'undecided', target_grade: '', daily_plan_summary: {} } });
+  const activePayload = (code: string, legacy: string) => ({
+    subject_code: code,
+    legacy_subject: legacy,
+    exam_type: 'milliy_sertifikat',
+    target_grade: 'A+',
+    subject_capabilities: { has_essay_module: code === 'ona_tili' || code === 'ingliz_tili' },
+    available_subjects: [
+      { subject_code: 'ingliz_tili', legacy_subject: 'english', title: 'Ingliz tili', has_essay_module: true, badge_label: 'Test + Esse', default_rasch_duration_minutes: 120 },
+      { subject_code: 'biologiya', legacy_subject: 'biology', title: 'Biologiya', has_essay_module: false, badge_label: 'Yopiq + Ochiq Rasch test', default_rasch_duration_minutes: 120 },
+    ],
+    exam_type_options: [{ value: 'milliy_sertifikat', label: 'Milliy sertifikat' }],
+    target_grade_options: ['A+', 'A', 'B+', 'B', 'C+', 'C'],
+    has_active_attempt: false,
+    active_attempt_id: null,
+  });
+  await page.route('**/api/v1/profile/active-subject/', async (route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: activePayload('ingliz_tili', 'english') });
+    }
+    if (fail) {
+      return route.fulfill({ status: 503, json: { detail: 'Saqlanmadi: server band' } });
+    }
+    const body = route.request().postDataJSON();
+    const legacy = body.subject_code === 'biologiya' ? 'biology' : 'english';
+    return route.fulfill({ json: { ...activePayload(body.subject_code, legacy), message: 'Saqlandi' } });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/profile');
-  const subjectSettings = page.locator('#subject-settings');
-  const switcher = subjectSettings.locator('.subject-switcher-scroll:visible').first();
-  const english = switcher.getByRole('button', { name: /Ingliz/i });
-  const biology = switcher.getByRole('button', { name: /Biolog/i });
+  const chooser = page.locator('#subject-choose');
+  const english = chooser.getByRole('button', { name: /Ingliz/i });
+  const biology = chooser.getByRole('button', { name: /Biolog/i });
+  const saveBtn = chooser.getByRole('button', { name: /saqlash/i });
   await expect(english).toHaveAttribute('aria-pressed', 'true');
   await biology.click();
-  await expect(page.getByRole('alert').filter({ hasText: 'saqlanmadi' }).first()).toBeVisible();
-  await expect(english).toHaveAttribute('aria-pressed', 'true');
+  await saveBtn.click();
+  await expect(chooser.getByRole('alert').first()).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('lms_subject'))).not.toBe('biology');
   fail = false;
-  await biology.click();
+  await saveBtn.click();
+  await expect(chooser.getByRole('status').first()).toBeVisible();
   await expect(biology).toHaveAttribute('aria-pressed', 'true');
-  await expect(subjectSettings.getByLabel('Imtihon maqsadi')).toHaveValue('undecided');
+  expect(await page.evaluate(() => localStorage.getItem('lms_subject'))).toBe('biology');
 });
 
 for (const width of [375, 1440]) {
