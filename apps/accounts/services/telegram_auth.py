@@ -531,7 +531,6 @@ def approve_bot_auth_session(
     with transaction.atomic():
         session = (
             TelegramAuthToken.objects.select_for_update()
-            .select_related("link_user")
             .filter(token_hash=digest)
             .first()
         )
