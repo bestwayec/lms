@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 # The website, bot, and status endpoint must all use the same lifetime.
 TELEGRAM_AUTH_TOKEN_TTL = timedelta(minutes=10)
+TELEGRAM_BOT_SESSION_TTL = timedelta(seconds=180)
 
 
 # ---------------------------------------------------------------------------
@@ -205,11 +206,63 @@ class TelegramAuthToken(models.Model):
         4. Website polls /api/telegram/auth/<token>/ status — 'verified' bo'lsa, login qiladi
     """
 
+    class Status(models.TextChoices):
+        PENDING = "PENDING", _("Kutilmoqda")
+        APPROVED = "APPROVED", _("Tasdiqlandi")
+        CONSUMED = "CONSUMED", _("Ishlatildi")
+        EXPIRED = "EXPIRED", _("Muddati tugagan")
+
+    class Purpose(models.TextChoices):
+        LOGIN = "LOGIN", _("Kirish")
+        LINK = "LINK", _("Hisobni bog'lash")
+
     token = models.CharField(
         max_length=64,
         unique=True,
         db_index=True,
-        help_text="URL-safe random token",
+        help_text="URL-safe random token (or non-plaintext hash placeholder for unified sessions)",
+    )
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="SHA-256 hex digest of raw session token (never store raw token at rest)",
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    purpose = models.CharField(
+        max_length=16,
+        choices=Purpose.choices,
+        default=Purpose.LOGIN,
+    )
+    link_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="telegram_link_sessions",
+        null=True,
+        blank=True,
+        help_text="Target authenticated user for purpose=LINK sessions",
+    )
+    approved_telegram_id = models.BigIntegerField(
+        null=True,
+        blank=True,
+        help_text="Telegram user ID captured upon bot confirmation",
+    )
+    approved_payload_json = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Sanitized Telegram from_user metadata captured upon bot confirmation",
+    )
+    expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Explicit expiry timestamp for unified sessions (TTL=180s)",
     )
     short_code = models.CharField(
         max_length=8,

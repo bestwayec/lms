@@ -748,7 +748,12 @@ function AccountDetails({ user, actorId, activeSuperadminCount, editable, allowA
         </div>
       )}
       {(user.center || user.branch) && <p className="muted">{[user.center, user.branch].filter(Boolean).join(' · ')}</p>}
-      {user.telegram_status && <p>{t(`pu_telegram_${user.telegram_status}`, user.telegram_status)}</p>}
+      {user.telegram_status && (
+        <p>
+          {t(`pu_telegram_${user.telegram_status}`, user.telegram_status)}
+          {user.telegram_username ? ` (@${user.telegram_username})` : ''}
+        </p>
+      )}
       <form className="pu-form" id="account-details" onSubmit={(e) => void submit(e)}>
         <label><span>{t('first_name')}</span><input type="text" value={first} maxLength={150} readOnly={!editable} onChange={(event) => setFirst(event.target.value)} /></label>
         <label><span>{t('last_name')}</span><input type="text" value={last} maxLength={150} readOnly={!editable} onChange={(event) => setLast(event.target.value)} /></label>

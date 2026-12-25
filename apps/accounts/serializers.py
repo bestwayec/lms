@@ -336,6 +336,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
         default=dict,
     )
     is_platform_admin = serializers.SerializerMethodField()
+    telegram_linked = serializers.SerializerMethodField()
+    has_usable_password = serializers.SerializerMethodField()
     subscription_expires_at = serializers.SerializerMethodField()
     days_until_expiration = serializers.SerializerMethodField()
     is_expiring_soon = serializers.SerializerMethodField()
@@ -418,6 +420,9 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "reminder_slot",
             "daily_plan_summary",
             "telegram_chat_id",
+            "telegram_username",
+            "telegram_linked",
+            "has_usable_password",
             "telegram_identity_verified_at",
             "created_at",
             "language",
@@ -438,6 +443,17 @@ class UserProfileSerializer(serializers.ModelSerializer):
         from apps.accounts.access import is_platform_admin
 
         return is_platform_admin(obj)
+
+    def get_telegram_linked(self, obj: Any) -> bool:
+        return bool(getattr(obj, "telegram_chat_id", None))
+
+    def get_has_usable_password(self, obj: Any) -> bool:
+        try:
+            from apps.accounts.services.telegram_auth import can_user_unlink_telegram
+
+            return can_user_unlink_telegram(obj)
+        except Exception:
+            return bool(obj.has_usable_password())
 
     def get_subscription_expires_at(self, obj: Any) -> str | None:
         if obj and (

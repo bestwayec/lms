@@ -651,14 +651,69 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             return
 
     if args and args[0].startswith("link_"):
+        from apps.accounts.services.telegram_auth import approve_bot_auth_session
         from apps.accounts.services.telegram_link import confirm_link_challenge
+        from apps.core.locale import resolve_lang
 
         tg_user = update.effective_user
+        raw_link_token = args[0].removeprefix("link_")
         tg_username = getattr(tg_user, "username", "") or ""
+        tg_lang_raw = (getattr(tg_user, "language_code", "") or "").lower()
+        fallback_lang = "ru" if tg_lang_raw.startswith("ru") else ("en" if tg_lang_raw.startswith("en") else "uz")
+
+        # First try unified hashed TelegramAuthToken (purpose=LINK)
+        if tg_user:
+            unified_outcome, _unified_sess, unified_user = await _run_db(
+                approve_bot_auth_session,
+                raw_link_token,
+                {
+                    "id": tg_user.id,
+                    "first_name": getattr(tg_user, "first_name", "") or "",
+                    "last_name": getattr(tg_user, "last_name", "") or "",
+                    "username": tg_username,
+                    "language_code": tg_lang_raw,
+                },
+                expected_purpose="LINK",
+            )
+            if unified_outcome != "not_found":
+                active_lang = resolve_lang(unified_user, explicit=fallback_lang) if unified_user else fallback_lang
+                if unified_outcome == "linked" and unified_user:
+                    link_ok = {
+                        "uz": f"✅ Telegram hisobingiz <b>{unified_user.email}</b> profiliga muvaffaqiyatli bog'landi! Endi saytga (grandec.uz) qaytishingiz mumkin.",
+                        "ru": f"✅ Ваш Telegram успешно привязан к профилю <b>{unified_user.email}</b>! Можете вернуться на grandec.uz.",
+                        "en": f"✅ Your Telegram account is now linked to <b>{unified_user.email}</b>! You can return to grandec.uz.",
+                    }
+                    await update.message.reply_text(link_ok[active_lang], parse_mode="HTML")
+                    return
+                err_map = {
+                    "already_linked": {
+                        "uz": "❌ Bu Telegram hisobi boshqa foydalanuvchiga bog'langan.",
+                        "ru": "❌ Этот аккаунт Telegram уже привязан к другому пользователю.",
+                        "en": "❌ This Telegram account is already linked to another user.",
+                    },
+                    "expired": {
+                        "uz": "⏰ Bog'lash havolasining muddati tugagan. Veb-saytda yangisini oling.",
+                        "ru": "⏰ Срок действия ссылки истёк. Создайте новую на сайте.",
+                        "en": "⏰ This link has expired. Please generate a new one on the website.",
+                    },
+                    "used": {
+                        "uz": "❌ Bu bog'lash havolasi allaqachon ishlatilgan.",
+                        "ru": "❌ Эта ссылка уже использована.",
+                        "en": "❌ This link has already been used.",
+                    },
+                    "invalid": {
+                        "uz": "❌ Bog'lash havolasi noto'g'ri.",
+                        "ru": "❌ Недействительная ссылка привязки.",
+                        "en": "❌ Invalid link token.",
+                    },
+                }
+                await update.message.reply_text(err_map.get(unified_outcome, err_map["invalid"])[active_lang])
+                return
+
         state = (
             await _run_db(
                 confirm_link_challenge,
-                args[0].removeprefix("link_"),
+                raw_link_token,
                 tg_user.id,
                 telegram_username=tg_username,
             )
@@ -1131,6 +1186,7 @@ async def _handle_auth_token(
     The web browser polls status and redirects straight to /dashboard with zero code input.
     """
     from django.conf import settings
+    from apps.accounts.services.telegram_auth import approve_bot_auth_session
     from apps.notifications.models import TelegramAuthToken
 
     token = token_arg.removeprefix("auth_")
@@ -1138,6 +1194,62 @@ async def _handle_auth_token(
 
     if not tg_user:
         await update.message.reply_text("Xatolik: Telegram foydalanuvchi aniqlanmadi.")
+        return
+
+    tg_lang_raw = (getattr(tg_user, "language_code", "") or "").lower()
+    active_lang = "ru" if tg_lang_raw.startswith("ru") else ("en" if tg_lang_raw.startswith("en") else "uz")
+
+    # First check unified hashed bot login session (purpose=LOGIN, TTL=180s)
+    unified_outcome, _unified_sess, _ = await _run_db(
+        approve_bot_auth_session,
+        token,
+        {
+            "id": tg_user.id,
+            "first_name": getattr(tg_user, "first_name", "") or "",
+            "last_name": getattr(tg_user, "last_name", "") or "",
+            "username": getattr(tg_user, "username", "") or "",
+            "language_code": tg_lang_raw,
+        },
+        expected_purpose="LOGIN",
+    )
+    if unified_outcome != "not_found":
+        _clear_auth_state(context)
+        if unified_outcome == "approved":
+            site_url = (getattr(settings, "FRONTEND_URL", None) or getattr(settings, "SITE_URL", "https://grandec.uz")).rstrip("/")
+            ok_texts = {
+                "uz": "🎉 <b>Kirish tasdiqlandi!</b>\n\nBrauzeringizga (grandec.uz) qayting — tizim avtomatik ravishda ochiladi.",
+                "ru": "🎉 <b>Вход подтверждён!</b>\n\nВернитесь в браузер (grandec.uz) — вход выполнится автоматически.",
+                "en": "🎉 <b>Login approved!</b>\n\nReturn to your browser (grandec.uz) — you will be signed in automatically.",
+            }
+            btn_labels = {
+                "uz": "🚀 grandec.uz ga qaytish",
+                "ru": "🚀 Вернуться на grandec.uz",
+                "en": "🚀 Return to grandec.uz",
+            }
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(btn_labels[active_lang], url=f"{site_url}/login")]
+            ])
+            await update.message.reply_text(ok_texts[active_lang], parse_mode="HTML", reply_markup=keyboard)
+            return
+
+        err_texts = {
+            "expired": {
+                "uz": "⏰ Kirish havolasining muddati tugagan. Veb-saytda qaytadan bosing.",
+                "ru": "⏰ Срок действия ссылки истёк. Нажмите ещё раз на сайте.",
+                "en": "⏰ This login link has expired. Please try again on the website.",
+            },
+            "used": {
+                "uz": "❌ Bu kirish havolasi allaqachon ishlatilgan.",
+                "ru": "❌ Эта ссылка для входа уже использована.",
+                "en": "❌ This login link has already been used.",
+            },
+            "invalid": {
+                "uz": "❌ Kirish havolasi noto'g'ri.",
+                "ru": "❌ Недействительная ссылка для входа.",
+                "en": "❌ Invalid login link.",
+            },
+        }
+        await update.message.reply_text(err_texts.get(unified_outcome, err_texts["invalid"])[active_lang])
         return
 
     try:

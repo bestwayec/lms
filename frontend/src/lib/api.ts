@@ -333,6 +333,11 @@ export interface AuthUser {
   onboarding_completed?: boolean;
   daily_plan_summary?: Record<string, unknown>;
   telegram_chat_id?: number | null;
+  telegram_username?: string;
+  telegram_linked?: boolean;
+  has_usable_password?: boolean;
+  needs_subject_onboarding?: boolean;
+  is_new_user?: boolean;
   telegram_identity_verified_at?: string | null;
   primary_group_id?: number | null;
   enrolled_subjects?: string[];
@@ -1571,7 +1576,92 @@ export interface TelegramAuthLogin {
  * the SPA adopts exactly like an email/password login (the Django session
  * login in the same response additionally powers arena WS + session APIs).
  */
+export interface TelegramAuthConfig {
+  bot_username: string;
+  widget_enabled: boolean;
+  deeplink_enabled: boolean;
+}
+
+export interface TelegramBotSessionStart {
+  session_token: string;
+  bot_url: string;
+  bot_username: string;
+  expires_in: number;
+  status: string;
+}
+
+export interface TelegramBotSessionPoll {
+  status: 'PENDING' | 'APPROVED' | 'LINKED' | 'CONSUMED' | 'EXPIRED' | 'NOT_FOUND';
+  tokens?: TokenPair;
+  user?: Record<string, unknown>;
+  is_new_user?: boolean;
+  telegram_linked?: boolean;
+  telegram_chat_id?: number | null;
+  telegram_username?: string;
+  error?: string;
+  code?: string;
+}
+
 export const TelegramAuth = {
+  getConfig: async (): Promise<TelegramAuthConfig> => {
+    const res = await fetch(`${API_BASE}/api/v1/auth/telegram/config/`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) await throwForResponse(res, 'Telegram config error');
+    return (await res.json()) as TelegramAuthConfig;
+  },
+  createBotSession: async (): Promise<TelegramBotSessionStart> => {
+    const res = await fetch(`${API_BASE}/api/v1/auth/telegram/bot-session/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) await throwForResponse(res, trUi('tg_auth_err_generic'));
+    return (await res.json()) as TelegramBotSessionStart;
+  },
+  pollBotSession: async (token: string): Promise<TelegramBotSessionPoll> => {
+    const res = await fetch(
+      `${API_BASE}/api/v1/auth/telegram/bot-session/${encodeURIComponent(token)}/`,
+      { method: 'GET', credentials: 'include' },
+    );
+    const data = (await res.json().catch(() => ({}))) as TelegramBotSessionPoll;
+    if (res.status === 410) return { status: data.status || 'EXPIRED', error: data.error };
+    if (res.status === 404) return { status: 'NOT_FOUND', error: data.error };
+    if (!res.ok) throw new Error(data.error || trUi('tg_auth_err_generic'));
+    return data;
+  },
+  loginWithWidgetV1: async (data: Record<string, unknown>): Promise<TelegramAuthLogin> => {
+    const res = await fetch(`${API_BASE}/api/v1/auth/telegram/widget/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) await throwForResponse(res, trUi('tg_auth_err_generic'));
+    return (await res.json()) as TelegramAuthLogin;
+  },
+  startLinkSession: () =>
+    api<TelegramBotSessionStart>('/api/v1/auth/telegram/link/start/', { method: 'POST' }),
+  linkWithWidget: (data: Record<string, unknown>) =>
+    api<{
+      status: string;
+      telegram_linked: boolean;
+      telegram_chat_id: number | null;
+      telegram_username: string;
+      can_unlink: boolean;
+    }>('/api/v1/auth/telegram/link/widget/', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  unlink: () =>
+    api<{
+      status: string;
+      telegram_linked: boolean;
+      telegram_chat_id: number | null;
+      telegram_username: string;
+      can_unlink: boolean;
+    }>('/api/v1/auth/telegram/unlink/', { method: 'POST' }),
   start: () =>
     sessionApi<TelegramAuthStart>('/api/notifications/telegram/auth/start/', {
       method: 'POST',
@@ -1852,6 +1942,8 @@ export interface PanelUser {
   subscription_expires_at: string | null;
   subscription_active: boolean;
   telegram_status?: 'unlinked' | 'unverified' | 'verified';
+  telegram_linked?: boolean;
+  telegram_username?: string;
   teacher_quota?: { pro: number; premium: number } | null;
   anonymized_at?: string | null;
   is_system_account?: boolean;
