@@ -5,7 +5,9 @@ import { useTheme } from '../theme/themeState';
 import { useLang } from '../i18n/LangContext';
 import { canTeach, isPlatformAdmin } from '../lib/api';
 import { useCapabilities } from '../lib/entitlements';
+import { formatContextPillLabel, hasEssayModuleForUser } from '../ecosystem/subjectState';
 import { getVisiblePanelNavGroups } from './panel/panelNav';
+import { BookOpen, Radio, User } from 'lucide-react';
 import {
   CameraIcon,
   FileTextIcon,
@@ -15,7 +17,6 @@ import {
   PenLineIcon,
   SparklesIcon,
   SunIcon,
-  TrophyIcon,
   XIcon,
 } from './icons';
 
@@ -44,12 +45,14 @@ export default function MobileNavDrawer({
 }: MobileNavDrawerProps) {
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
-  const { t } = useLang();
+  const { t, lang } = useLang();
 
   const isDark = resolvedTheme === 'dark';
   const isTeacher = canTeach(user);
   const isAdmin = isPlatformAdmin(user);
   const { caps } = useCapabilities();
+  const essayEnabled = hasEssayModuleForUser(user);
+  const contextPillText = formatContextPillLabel(user, lang);
   const visibleAdminGroups = getVisiblePanelNavGroups();
 
   const linkStyle = ({ isActive }: { isActive: boolean }) => ({
@@ -222,6 +225,10 @@ export default function MobileNavDrawer({
                     <PenLineIcon size={18} />
                     <span>{t('nav_teacher_essays', 'Esse navbati')}</span>
                   </NavLink>
+                  <NavLink to="/teacher/live" style={linkStyle} onClick={onClose}>
+                    <Radio size={18} />
+                    <span>{t('eco_live_title', 'PIN Live')}</span>
+                  </NavLink>
                   {caps?.can_use_titul_omr === true && (
                     <NavLink to="/teacher/titul" style={linkStyle} onClick={onClose}>
                       <CameraIcon size={18} />
@@ -244,13 +251,23 @@ export default function MobileNavDrawer({
                     <span style={{ color: 'var(--success-text)' }}><FileTextIcon size={18} /></span>
                     <span>{t('nav_student_exams', 'Imtihonlar')}</span>
                   </NavLink>
-                  <NavLink to="/essays" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: 'var(--info-text)' }}><PenLineIcon size={18} /></span>
-                    <span>{t('nav_student_essays', 'AI Esse')}</span>
+                  <NavLink to="/topics" style={linkStyle} onClick={onClose}>
+                    <span style={{ color: 'var(--info-text)' }}><BookOpen size={18} /></span>
+                    <span>{t('eco_topics_title', 'Mavzuli testlar')}</span>
                   </NavLink>
-                  <NavLink to="/results" style={linkStyle} onClick={onClose}>
-                    <span style={{ color: 'var(--warning-text)' }}><TrophyIcon size={18} /></span>
-                    <span>{t('nav_student_results', 'Natijalarim')}</span>
+                  {essayEnabled && (
+                    <NavLink to="/essays" style={linkStyle} onClick={onClose}>
+                      <span style={{ color: 'var(--info-text)' }}><PenLineIcon size={18} /></span>
+                      <span>{t('nav_student_essays', 'AI Esse')}</span>
+                    </NavLink>
+                  )}
+                  <NavLink to="/live" style={linkStyle} onClick={onClose}>
+                    <span style={{ color: 'var(--warning-text)' }}><Radio size={18} /></span>
+                    <span>{t('eco_live_title', 'PIN Live')}</span>
+                  </NavLink>
+                  <NavLink to="/profile#subject-choose" style={linkStyle} onClick={onClose}>
+                    <span style={{ color: 'var(--success-text)' }}><User size={18} /></span>
+                    <span className="truncate">{contextPillText}</span>
                   </NavLink>
                 </>
               )}

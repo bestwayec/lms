@@ -15,6 +15,10 @@ import { Alert } from '../ui';
 import { api, getTokens } from '../../lib/api';
 import { useCapabilities } from '../../lib/entitlements';
 import { useLang } from '../../i18n/LangContext';
+import { EcosystemApi } from '../../ecosystem/api';
+import LiveTimeControlBar from '../../ecosystem/LiveTimeControlBar';
+import PostExamInsightsCard from '../../ecosystem/PostExamInsightsCard';
+import type { ItemDiagnosticDTO } from '../../ecosystem/types';
 
 interface GroupExamSummary {
   id: number;
@@ -47,6 +51,7 @@ interface RaschStudentRow {
   grade_reason: string;
   next_grade_hint: string;
   missed_questions: string[];
+  dtm_scores?: Record<string, number>;
 }
 
 interface GroupRaschReport {
@@ -78,6 +83,8 @@ interface GroupRaschReport {
     grade_distribution: Record<string, number>;
   };
   students: RaschStudentRow[];
+  item_diagnostics?: ItemDiagnosticDTO[];
+  broken_key_items?: ItemDiagnosticDTO[];
   recalibrated?: boolean;
 }
 
@@ -100,6 +107,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
   const [loadingExams, setLoadingExams] = useState(true);
   const [loadingReport, setLoadingReport] = useState(false);
   const [calibrating, setCalibrating] = useState(false);
+  const [regrading, setRegrading] = useState(false);
   const [openingExam, setOpeningExam] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [expandedStudentId, setExpandedStudentId] = useState<number | null>(null);
@@ -329,6 +337,60 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
         )}
       </div>
 
+      {/* Post-Exam Weak Topics, Growth Delta & 1-Click Homework */}
+      <PostExamInsightsCard groupId={groupId} testId={selectedTestId ? Number(selectedTestId) : undefined} />
+
+      {/* Live Time Control Bar for Active Attempts */}
+      {selectedTestId && (
+        <LiveTimeControlBar
+          testId={Number(selectedTestId)}
+          groupId={groupId}
+          onChanged={() => void loadReport(Number(selectedTestId))}
+        />
+      )}
+
+      {/* Automatic Broken-Key Alert + One-Click Regrade */}
+      {report && (report.broken_key_items?.length ?? 0) > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-1 text-xs text-rose-800 dark:text-rose-200">
+            <div className="font-extrabold">
+              {t('eco_broken_key_title', 'Kalit xatoligi gumoni')} ({report.broken_key_items!.length})
+            </div>
+            <div className="flex flex-wrap gap-1.5 tabular-nums">
+              {report.broken_key_items!.map((item) => (
+                <span key={item.label} className="px-2 py-0.5 rounded-md bg-rose-500/15 font-bold">
+                  #{item.label} (Outfit {item.outfit_mnsq.toFixed(2)}, r_pb {item.r_pb.toFixed(2)})
+                </span>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={regrading}
+            onClick={async () => {
+              if (!selectedTestId) return;
+              setRegrading(true);
+              setErr('');
+              try {
+                const res = await EcosystemApi.regradeExam(Number(selectedTestId), { group_id: groupId });
+                setNotice(`${t('eco_regrade_done', 'Qayta hisoblandi')}: ${res.regraded_count}`);
+                await loadReport(Number(selectedTestId));
+              } catch (e) {
+                setErr(e instanceof Error ? e.message : t('error', 'Xato'));
+              } finally {
+                setRegrading(false);
+              }
+            }}
+            className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2 cursor-pointer"
+          >
+            {regrading ? t('saving', 'Saqlanmoqda...') : t('eco_regrade_btn', 'Qayta hisoblash (Regrade)')}
+          </button>
+        </div>
+      )}
+
       {/* Live Progress Bar & One-Click Rasch Actions */}
       {stats && (
         <div className="st-card" style={{ padding: 14, display: 'grid', gap: 12 }}>
@@ -479,6 +541,14 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                               {st.rasch_theta != null && <span className="badge tabular-nums">θ = {st.rasch_theta.toFixed(2)}</span>}
                             </div>
                             {st.next_grade_hint && <div className="muted small">{st.next_grade_hint}</div>}
+                            {st.dtm_scores && (
+                              <div className="small tabular-nums flex flex-wrap gap-2">
+                                <strong>{t('eco_dtm_label', 'DTM (T × max / 65)')}:</strong>
+                                <span className="badge">93 → {st.dtm_scores['93'] ?? 0}</span>
+                                <span className="badge">63 → {st.dtm_scores['63'] ?? 0}</span>
+                                <span className="badge">11 → {st.dtm_scores['11'] ?? 0}</span>
+                              </div>
+                            )}
                             {st.missed_questions.length > 0 && (
                               <div className="small">
                                 <strong>

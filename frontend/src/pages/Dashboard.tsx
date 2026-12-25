@@ -24,6 +24,7 @@ import { formatDisplayName } from '../lib/displayName';
 import { useSubject } from '../lib/useSubject';
 import { daysLeft, useEntitlement, useTier } from '../lib/useTier';
 import TargetPickerModal, { type StudentTargetData } from '../components/TargetPickerModal';
+import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 
 const GoalModal = lazy(() => import('../components/GoalModal'));
 const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
@@ -122,17 +123,23 @@ export default function Dashboard() {
   }, [user?.id]);
 
   const name = formatDisplayName(user?.full_name, user?.email) || t('user_default', "O'quvchi");
-  const firstName = (user?.first_name || name.split(' ')[0] || '').trim() || "O'quvchi";
+  const firstName = (user?.first_name || name.split(' ')[0] || '').trim() || t('user_default', "O'quvchi");
   const accent = SUBJECT_ACCENT[subject] || '#10b981';
 
+  const fallbackExamLabel = t('dsh_exam_national_cert', 'Milliy sertifikat');
+  const fallbackSubjLabel = t(`subject_${subject}`, 'Ona tili');
+  const fallbackGrade = user?.target_grade || 'A+';
   const target: StudentTargetData = data?.student_target ?? {
     target_exam_type: 'milliy_sertifikat',
     target_subject: subject === 'english' ? 'ingliz_tili' : subject === 'chemistry' ? 'kimyo' : subject === 'biology' ? 'biologiya' : subject === 'law' ? 'huquq' : 'ona_tili',
-    target_grade: user?.target_grade || 'A+',
+    target_grade: fallbackGrade,
     api_subject: subject,
-    exam_type_label: 'Milliy sertifikat',
-    subject_label: t(`subject_${subject}`, 'Ona tili'),
-    label_uz: `${t(`subject_${subject}`, 'Ona tili')} · Milliy sertifikat · Maqsad: ${user?.target_grade || 'A+'}`,
+    exam_type_label: fallbackExamLabel,
+    subject_label: fallbackSubjLabel,
+    label_uz: t('dsh_target_fallback_label', '{subject} · {exam} · Maqsad: {grade}')
+      .replace('{subject}', fallbackSubjLabel)
+      .replace('{exam}', fallbackExamLabel)
+      .replace('{grade}', fallbackGrade),
     is_configured: false,
   };
 
@@ -149,6 +156,7 @@ export default function Dashboard() {
 
   return (
     <div className="shome">
+      <UnifiedResultStrip />
       {failed && (
         <div className="shome-card" role="alert">
           <p>{t('dsh_error', "Ma'lumotlarni yuklab bo'lmadi.")}</p>

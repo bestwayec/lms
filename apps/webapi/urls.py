@@ -38,6 +38,12 @@ from . import (
     views_target,
     views_group_rasch,
 )
+from apps.exam_ecosystem import views as views_eco
+from apps.exam_ecosystem import views_live as views_eco_live
+from apps.exam_ecosystem import views_post_exam as views_eco_post
+from apps.exam_ecosystem import views_profile as views_eco_profile
+from apps.exam_ecosystem import views_sprint2 as views_eco_s2
+from apps.exam_ecosystem import views_topics as views_eco_topics
 from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_blitz,
@@ -387,6 +393,143 @@ urlpatterns = [
         name="tests-daily-blitz",
     ),
     path("subjects/", views_placement.subjects_list_view, name="subjects-list"),
+    path(
+        "profile/active-subject/",
+        views_eco_profile.ActiveSubjectView.as_view(),
+        name="profile-active-subject",
+    ),
+    path(
+        "panel/ecosystem/subject-profiles/",
+        views_eco.PanelSubjectProfilesView.as_view(),
+        name="panel-ecosystem-subject-profiles",
+    ),
+    path(
+        "panel/ecosystem/subject-profiles/<slug:subject_code>/",
+        views_eco.PanelSubjectProfileDetailView.as_view(),
+        name="panel-ecosystem-subject-profile-detail",
+    ),
+    path(
+        "panel/ecosystem/audit-events/",
+        views_eco.PanelEcosystemAuditEventsView.as_view(),
+        name="panel-ecosystem-audit-events",
+    ),
+    path(
+        "ecosystem/results/summary/",
+        views_eco.ResultsSummaryView.as_view(),
+        name="ecosystem-results-summary",
+    ),
+    path(
+        "ecosystem/results/history/",
+        views_eco.ResultsHistoryView.as_view(),
+        name="ecosystem-results-history",
+    ),
+    path(
+        "ecosystem/results/<int:result_id>/",
+        views_eco.ResultDetailView.as_view(),
+        name="ecosystem-result-detail",
+    ),
+    path(
+        "ecosystem/center/overview/",
+        views_eco.CenterOverviewView.as_view(),
+        name="ecosystem-center-overview",
+    ),
+    path(
+        "ecosystem/attempts/<int:attempt_id>/timer/",
+        views_eco_s2.AttemptTimerStatusView.as_view(),
+        name="ecosystem-attempt-timer",
+    ),
+    path(
+        "ecosystem/attempts/<int:attempt_id>/time-control/",
+        views_eco_s2.AttemptTimeControlView.as_view(),
+        name="ecosystem-attempt-time-control",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/bulk-time-control/",
+        views_eco_s2.ExamBulkTimeControlView.as_view(),
+        name="ecosystem-exam-bulk-time-control",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/active-attempts/",
+        views_eco_s2.ExamActiveAttemptsView.as_view(),
+        name="ecosystem-exam-active-attempts",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/diagnostics/",
+        views_eco_s2.ExamDiagnosticsView.as_view(),
+        name="ecosystem-exam-diagnostics",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/regrade/",
+        views_eco_s2.ExamRegradeView.as_view(),
+        name="ecosystem-exam-regrade",
+    ),
+    # -- Sprint 3: 6-Digit PIN Live Sessions --------------------------------
+    path(
+        "ecosystem/live/sessions/",
+        views_eco_live.LiveSessionsListCreateView.as_view(),
+        name="ecosystem-live-sessions",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/host/",
+        views_eco_live.LiveSessionHostView.as_view(),
+        name="ecosystem-live-host",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/control/",
+        views_eco_live.LiveSessionControlView.as_view(),
+        name="ecosystem-live-control",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/calibrate/",
+        views_eco_live.LiveSessionCalibrateView.as_view(),
+        name="ecosystem-live-calibrate",
+    ),
+    path(
+        "ecosystem/live/sessions/<str:pin>/export-excel/",
+        views_eco_live.LiveSessionExportExcelView.as_view(),
+        name="ecosystem-live-export-excel",
+    ),
+    path(
+        "ecosystem/live/join/",
+        views_eco_live.LivePinJoinView.as_view(),
+        name="ecosystem-live-join",
+    ),
+    path(
+        "ecosystem/live/<str:pin>/state/",
+        views_eco_live.LivePinStateView.as_view(),
+        name="ecosystem-live-state",
+    ),
+    # -- Sprint 4: Topic Mastery, Drills, Post-Exam & Center Analytics ------
+    path(
+        "ecosystem/topics/",
+        views_eco_topics.TopicsOverviewView.as_view(),
+        name="ecosystem-topics-overview",
+    ),
+    path(
+        "ecosystem/topics/start-drill/",
+        views_eco_topics.StartTopicDrillView.as_view(),
+        name="ecosystem-topics-start-drill",
+    ),
+    path(
+        "ecosystem/teacher/groups/<int:group_id>/post-exam-insights/",
+        views_eco_post.GroupPostExamInsightsView.as_view(),
+        name="ecosystem-group-post-exam-insights",
+    ),
+    path(
+        "ecosystem/teacher/groups/<int:group_id>/assign-weak-homework/",
+        views_eco_post.AssignWeakTopicHomeworkView.as_view(),
+        name="ecosystem-group-assign-weak-homework",
+    ),
+    path(
+        "ecosystem/center/analytics/",
+        views_eco_post.CenterAnalyticsView.as_view(),
+        name="ecosystem-center-analytics",
+    ),
+    path(
+        "ecosystem/center/export-excel/",
+        views_eco_post.CenterExportExcelView.as_view(),
+        name="ecosystem-center-export-excel",
+    ),
     path(
         "profile/switch-subject/",
         views_placement.switch_subject_view,
@@ -1246,6 +1389,16 @@ urlpatterns = [
         "panel/essay-rubrics/",
         views_essay_rubrics.panel_essay_rubrics_view,
         name="panel-essay-rubrics",
+    ),
+    path(
+        "panel/essay-rubrics/failed-submissions/",
+        views_essay_rubrics.panel_essay_failed_submissions_view,
+        name="panel-essay-rubrics-failed-submissions",
+    ),
+    path(
+        "panel/essay-rubrics/submissions/<int:submission_id>/retry-ai/",
+        views_essay_rubrics.panel_essay_retry_ai_view,
+        name="panel-essay-rubrics-retry-ai",
     ),
     path(
         "panel/essay-rubrics/<int:rubric_id>/",

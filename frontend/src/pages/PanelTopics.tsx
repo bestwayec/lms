@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useLang } from '../i18n/LangContext';
 import { Panel } from '../lib/api';
 import { num, str } from '../lib/billingPanelGames';
 import { AwardIcon, LockIcon } from '../components/icons';
-import PanelEssayRubricsCard from '../components/panel/PanelEssayRubricsCard';
+import PanelEssayRubricsTab from '../ecosystem/PanelEssayRubricsTab';
 
 interface TopicForm {
   title: string;
@@ -35,14 +36,14 @@ const EMPTY: TopicForm = {
 };
 
 /**
- * Essay topics — full EssayTopicSerializer fields, parity with
- * templates/panel/essay_topic_list.html + essay_topic_form.html:
- * title, description, category, word limits, time limit, outline,
- * grammar strictness, national_cert_scale, password (write-only),
- * is_active. GET/POST /panel/topics/, GET/PATCH/DELETE /panel/topics/<id>/.
+ * Essay topics & AI Essay Rubrics + Retry Queue (/panel/topics and /panel/essays).
  */
 export default function PanelTopics() {
   const { t } = useLang();
+  const { pathname } = useLocation();
+  const [activeTab, setActiveTab] = useState<'topics' | 'rubrics'>(() =>
+    pathname.startsWith('/panel/essays') ? 'rubrics' : 'topics',
+  );
   const [topics, setTopics] = useState<Record<string, unknown>[]>([]);
   const [categories, setCategories] = useState<{ value: string; label: string }[]>([]);
   const [q, setQ] = useState('');
@@ -59,8 +60,8 @@ export default function PanelTopics() {
         setCategories(r.categories);
         setErr(null);
       })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : 'Failed.'));
-  }, [q, category]);
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : t('error')));
+  }, [q, category, t]);
 
   useEffect(() => {
     const id = setTimeout(load, 300);
@@ -108,7 +109,7 @@ export default function PanelTopics() {
       setShowForm(false);
       load();
     } catch (e2) {
-      setErr(e2 instanceof Error ? e2.message : 'Save failed.');
+      setErr(e2 instanceof Error ? e2.message : t('error'));
     }
   };
 
@@ -118,7 +119,7 @@ export default function PanelTopics() {
       await Panel.deleteTopic(id);
       load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
@@ -130,7 +131,7 @@ export default function PanelTopics() {
       await Panel.updateTopic(id, { password: '' });
       load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed.');
+      setErr(e instanceof Error ? e.message : t('error'));
     }
   };
 
@@ -148,7 +149,44 @@ export default function PanelTopics() {
 
   return (
     <div>
-      <h1>{t('essay_topics')}</h1>
+      <h1>{t('panel_nav_essays_rubrics', 'Esse va rubrikalar')}</h1>
+      <div
+        role="tablist"
+        aria-label={t('panel_nav_essays_rubrics', 'Esse va rubrikalar')}
+        className="flex flex-nowrap overflow-x-auto gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 mb-4"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'topics'}
+          onClick={() => setActiveTab('topics')}
+          className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'topics'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          {t('rub_tab_topics', 'Esse mavzulari')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'rubrics'}
+          onClick={() => setActiveTab('rubrics')}
+          className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'rubrics'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          {t('rub_tab_rubrics', 'AI rubrikalar va qayta tekshirish')}
+        </button>
+      </div>
+
+      {activeTab === 'rubrics' ? (
+        <PanelEssayRubricsTab />
+      ) : (
+        <>
       {err && <p className="error">{err}</p>}
       <div className="toolbar">
         <input placeholder={t('panel_search_topics')} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -339,7 +377,8 @@ export default function PanelTopics() {
           </table>
         </div>
       )}
-      <PanelEssayRubricsCard />
+        </>
+      )}
     </div>
   );
 }

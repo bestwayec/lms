@@ -54,6 +54,9 @@ const PasswordResetConfirm = lazyPage(() => import('./pages/PasswordResetConfirm
 const MyCertificates = lazyPage(() => import('./pages/MyCertificates'));
 const Plans = lazyPage(() => import('./pages/Plans'));
 const PublicPlans = lazyPage(() => import('./pages/PublicPlans'));
+const TopicsShell = lazyPage(() => import('./pages/TopicsShell'));
+const LiveShell = lazyPage(() => import('./pages/LiveShell'));
+const LiveHostConsole = lazyPage(() => import('./pages/LiveHostConsole'));
 const Profile = lazyPage(() => import('./pages/Profile'));
 const Register = lazyPage(() => import('./pages/Register'));
 const Results = lazyPage(() => import('./pages/Results'));
@@ -221,6 +224,9 @@ function AnimatedRoutes() {
             <Route path="/my-homework" element={<MyHomework />} />
             <Route path="/homework" element={<Navigate to="/my-homework" replace />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/topics" element={<TopicsShell />} />
+            <Route path="/live" element={<LiveShell />} />
+            <Route path="/live/:pin" element={<LiveShell />} />
             <Route path="/tests" element={<Tests />} />
             <Route path="/tests/create" element={<SmartTestCreate />} />
             <Route path="/smart-test-create" element={<Navigate to="/tests/create" replace />} />
@@ -362,6 +368,7 @@ function AnimatedRoutes() {
               <Route path="/teacher/rash-builder/:testId" element={<RashBuilderPage />} />
               <Route path="/teacher/studio" element={<TeacherStudio />} />
               <Route path="/teacher/titul" element={<TeacherTitul />} />
+              <Route path="/teacher/live" element={<LiveHostConsole />} />
               <Route path="/teacher/studio/new" element={<TeacherStudioEditor />} />
               <Route path="/teacher/studio/:id/edit" element={<TeacherStudioEditor />} />
               <Route path="/teacher/studio/:id/results" element={<TeacherStudioResults />} />

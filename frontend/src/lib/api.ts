@@ -336,6 +336,18 @@ export interface AuthUser {
   telegram_identity_verified_at?: string | null;
   primary_group_id?: number | null;
   enrolled_subjects?: string[];
+  active_subject_code?: string;
+  subject_capabilities?: {
+    subject_code: string;
+    legacy_subject?: string;
+    title?: string;
+    has_essay_module: boolean;
+    default_rasch_duration_minutes?: number;
+    allowed_duration_presets?: number[];
+    allow_custom_duration?: boolean;
+    allow_unlimited_practice?: boolean;
+    badge_label?: string;
+  };
   plan?: string;
   is_paid?: boolean;
   tariff?: string;
@@ -458,6 +470,14 @@ export function normalizeUser(raw: Record<string, unknown>): AuthUser {
     enrolled_subjects: Array.isArray(raw.enrolled_subjects)
       ? raw.enrolled_subjects.filter((s): s is string => typeof s === 'string')
       : [],
+    active_subject_code:
+      typeof raw.active_subject_code === 'string' && raw.active_subject_code
+        ? raw.active_subject_code
+        : undefined,
+    subject_capabilities:
+      typeof raw.subject_capabilities === 'object' && raw.subject_capabilities !== null
+        ? (raw.subject_capabilities as AuthUser['subject_capabilities'])
+        : undefined,
     plan:
       isAdmin
         ? 'ADMIN_UNLIMITED'
@@ -4475,6 +4495,8 @@ export interface TeacherManagementItem {
   phone: string;
   role: string;
   branch?: { id: number; name: string; branch_code: string; region: string } | null;
+  center_id?: number | null;
+  center_name?: string;
   subject: string;
   can_create_test: boolean;
   can_create_essay_topic: boolean;
@@ -4650,7 +4672,8 @@ export const TeacherManagementApi = {
   list: () =>
     api<{
       results: TeacherManagementItem[];
-      branches: { id: number; name: string; branch_code: string; region: string }[];
+      branches: { id: number; name: string; branch_code: string; region: string; center_id?: number | null }[];
+      centers?: { id: number; name: string; slug: string }[];
       total: number;
     }>('/api/v1/panel/teachers/'),
   assign: (data: {
@@ -4659,6 +4682,7 @@ export const TeacherManagementApi = {
     name?: string;
     password?: string;
     branch_id: number | null | '';
+    center_id?: number | null | '';
     subject: string;
     phone?: string;
     can_create_test?: boolean;

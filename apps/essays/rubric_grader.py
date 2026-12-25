@@ -726,14 +726,17 @@ def grade_essay_with_rubric(
     ) from last_exc
 
 
-def compute_rubric_version_hash(rubric: EssayRubric) -> str:
+def compute_rubric_version_hash(rubric: EssayRubric, *, criteria: list[Any] | None = None) -> str:
     """Alias for rubric_hash() used by the rubric Admin API."""
+    _ = criteria
     return rubric_hash(rubric)
 
 
-def should_include_corrected_essay(user: Any) -> bool:
+def should_include_corrected_essay(user: Any, rubric: EssayRubric | None = None) -> bool:
     """Whether the caller's subscription/role permits AI corrected_essay output."""
     if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if rubric is not None and not getattr(rubric, "include_corrected_essay_default", True):
         return False
     if getattr(user, "is_superuser", False) or getattr(user, "role", None) in ("admin", "teacher"):
         return True

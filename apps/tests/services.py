@@ -663,7 +663,17 @@ class StartAttemptService:
         if package and not is_english_assessment(test):
             media_state["rash_scoring_policy"] = scoring_policy_snapshot(package)
         try:
+            from apps.exam_ecosystem.time_control import compute_attempt_deadline
+
             selected_mode = mode if mode in ["strict", "practice"] else "strict"
+            now_ts = timezone.now()
+            att_untimed = not bool(test.has_time_limit)
+            att_deadline = compute_attempt_deadline(
+                now_ts,
+                test.time_limit_minutes if test.has_time_limit else None,
+                available_until=test.available_until,
+                is_untimed=att_untimed,
+            )
             attempt = TestAttempt.objects.create(
                 test=test,
                 student=student,
@@ -673,6 +683,8 @@ class StartAttemptService:
                 session_token=uuid.uuid4().hex,
                 media_state=media_state,
                 content_version=getattr(test, "content_version", 1) or 1,
+                deadline_at=att_deadline,
+                is_untimed=att_untimed,
                 # Teachers/admins only preview: kept out of stats and ratings;
                 # a free trial of one part is never a real result either.
                 is_preview=is_admin_or_teacher or trial_part is not None,
@@ -1509,6 +1521,23 @@ class SubmitAttemptService:
         # sync queries entirely instead of rescanning released answers.
         if outcome.wrong_answers:
             SubmitAttemptService._sync_mistake_notebook(attempt_id, student)
+        try:
+            from apps.exam_ecosystem.services import sync_attempt_to_unified_result
+
+            eco_ctx = getattr(outcome, "_eco_sync_ctx", None)
+            if eco_ctx is not None:
+                att_obj, res_obj, ans_list, q_map, is_new_res = eco_ctx
+                sync_attempt_to_unified_result(
+                    att_obj,
+                    result=res_obj,
+                    answers=ans_list,
+                    questions_by_id=q_map,
+                    is_new_attempt=is_new_res,
+                )
+            else:
+                sync_attempt_to_unified_result(attempt_id)
+        except Exception:
+            logger.exception("UnifiedExamResult sync after submit failed: attempt=%s", attempt_id)
         return outcome
 
     @staticmethod
@@ -2501,42 +2530,59 @@ class SubmitAttemptService:
         )
         # Refresh path (finalize) or concurrent winner: overwrite with the
         # deterministic re-grade — same inputs always produce same outputs.
-        Result.objects.filter(pk=result.pk).update(
-            total_questions=total_questions,
-            correct_answers=correct_count,
-            wrong_answers=wrong_count,
-            unanswered=unanswered_count,
-            score=total_score,
-            max_score=max_score,
-            percentage=percentage,
-            is_passed=is_passed and grading_status == "graded",
-            time_taken_seconds=time_taken,
-            grading_status=grading_status,
-            objective_score=agg.objective_earned,
-            writing_score=agg.writing_earned,
-            scoring_profile=profile,
-            scoring_version=version,
-            rubric_version=ExamBridgeService._rubric_version(),
-            rasch_score=rasch_score,
-            max_rasch_score=max_rasch_score,
-            rasch_grade=rasch_grade,
-            rasch_mode=rasch_mode,
-            rasch_explanation=rasch_explanation,
-        )
+        if not _created:
+            Result.objects.filter(pk=result.pk).update(
+                total_questions=total_questions,
+                correct_answers=correct_count,
+                wrong_answers=wrong_count,
+                unanswered=unanswered_count,
+                score=total_score,
+                max_score=max_score,
+                percentage=percentage,
+                is_passed=is_passed and grading_status == "graded",
+                time_taken_seconds=time_taken,
+                grading_status=grading_status,
+                objective_score=agg.objective_earned,
+                writing_score=agg.writing_earned,
+                scoring_profile=profile,
+                scoring_version=version,
+                rubric_version=ExamBridgeService._rubric_version(),
+                rasch_score=rasch_score,
+                max_rasch_score=max_rasch_score,
+                rasch_grade=rasch_grade,
+                rasch_mode=rasch_mode,
+                rasch_explanation=rasch_explanation,
+            )
         # NOTE: no refresh_from_db() here — downstream code only needs
         # result.id, and callers/tests re-query for fresh values. Saves 1 query.
-        for sec in agg.sections:
-            ResultSectionScore.objects.update_or_create(
-                result=result,
-                section_code=sec.section_code,
-                defaults={
-                    "section_id": sec.section_id,
-                    "section_name": sec.section_name,
-                    "earned": sec.earned,
-                    "maximum": sec.maximum,
-                    "weight": sec.weight,
-                },
+        if _created and agg.sections:
+            ResultSectionScore.objects.bulk_create(
+                [
+                    ResultSectionScore(
+                        result=result,
+                        section_code=sec.section_code,
+                        section_id=sec.section_id,
+                        section_name=sec.section_name,
+                        earned=sec.earned,
+                        maximum=sec.maximum,
+                        weight=sec.weight,
+                    )
+                    for sec in agg.sections
+                ]
             )
+        else:
+            for sec in agg.sections:
+                ResultSectionScore.objects.update_or_create(
+                    result=result,
+                    section_code=sec.section_code,
+                    defaults={
+                        "section_id": sec.section_id,
+                        "section_name": sec.section_name,
+                        "earned": sec.earned,
+                        "maximum": sec.maximum,
+                        "weight": sec.weight,
+                    },
+                )
 
         if rash:
             from apps.tests.rash_results import update_rash_result
@@ -2614,7 +2660,9 @@ class SubmitAttemptService:
             certificate_status as _cert_status,
         )
 
-        return AttemptResult(
+        attempt.status = new_status
+        attempt.completed_at = now
+        outcome = AttemptResult(
             attempt_id=attempt.id,
             total_questions=total_questions,
             correct_answers=correct_count,
@@ -2633,6 +2681,12 @@ class SubmitAttemptService:
                 result, is_milliy=_is_milliy, profile=profile
             ),
         )
+        object.__setattr__(
+            outcome,
+            "_eco_sync_ctx",
+            (attempt, result, answers, {q.id: q for q in all_questions}, _created),
+        )
+        return outcome
 
     @staticmethod
     def _dispatch_if_newly_eligible(attempt: TestAttempt) -> None:

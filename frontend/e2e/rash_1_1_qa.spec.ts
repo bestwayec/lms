@@ -521,60 +521,27 @@ async function assertCleanTopbarGeometry(
               },
             );
 
-            if (expectSwitcher !== 'none') {
-              if (visibleSwitchers.length !== 1) {
-                issues.push(`expected 1 visible subject switcher, found ${visibleSwitchers.length}`);
-              } else {
-                const sw = visibleSwitchers[0];
-                const root = sw.closest<HTMLElement>('.subject-switcher-root');
-                const goal = root?.querySelector<HTMLElement>('.subject-goal-control');
-                const swr = sw.getBoundingClientRect();
-                const inRail = expectSwitcher === 'rail' || w < 1280;
+            // Subject switching is strictly profile-only (/profile#subject-choose):
+            // zero interactive subject switchers are allowed in the global topbar/rail.
+            if (visibleSwitchers.length > 0) {
+              issues.push(`unexpected visible interactive subject switcher (${visibleSwitchers.length}) in global layout`);
+            }
 
-                if (inRail) {
-                  const rail = sw.closest<HTMLElement>('.gx-subject-rail');
-                  if (!rail) {
-                    issues.push(`expected switcher inside .gx-subject-rail at ${w}px`);
-                  } else {
-                    const rr = rail.getBoundingClientRect();
-                    if (hr.bottom > rr.top + 1) {
-                      issues.push(`topbar bottom (${hr.bottom.toFixed(1)}) overlaps subject rail top (${rr.top.toFixed(1)})`);
-                    }
-                    if (rr.right > w + 1) {
-                      issues.push(`subject rail right (${rr.right.toFixed(1)}) exceeds viewport ${w}`);
-                    }
-                  }
-                } else {
-                  if (!header.contains(sw)) {
-                    issues.push(`expected inline switcher inside topbar at ${w}px`);
-                  }
-                  if (swr.top < hr.top - 1 || swr.bottom > hr.bottom + 1) {
+            if (expectSwitcher !== 'none' && w >= 1024) {
+              const ctxPill = header.querySelector<HTMLElement>('a[href="/profile#subject-choose"]');
+              if (ctxPill) {
+                const pr = ctxPill.getBoundingClientRect();
+                if (pr.width > 0 && pr.height > 0) {
+                  if (pr.top < hr.top - 1 || pr.bottom > hr.bottom + 1) {
                     issues.push(
-                      `inline switcher overflows topbar vertically (${swr.top.toFixed(1)}..${swr.bottom.toFixed(1)} vs ${hr.top.toFixed(1)}..${hr.bottom.toFixed(1)})`,
+                      `context pill overflows topbar vertically (${pr.top.toFixed(1)}..${pr.bottom.toFixed(1)} vs ${hr.top.toFixed(1)}..${hr.bottom.toFixed(1)})`,
                     );
                   }
-                }
-
-                if (goal) {
-                  const gr = goal.getBoundingClientRect();
-                  if (gr.width <= 0 || gr.height <= 0) {
-                    issues.push('exam goal selector not visible');
-                  } else {
-                    const horizOverlap = Math.min(swr.right, gr.right) - Math.max(swr.left, gr.left);
-                    const vertOverlap = Math.min(swr.bottom, gr.bottom) - Math.max(swr.top, gr.top);
-                    if (horizOverlap > 1 && vertOverlap > 1) {
-                      issues.push(
-                        `subject pills (${swr.left.toFixed(1)}..${swr.right.toFixed(1)}, ${swr.top.toFixed(1)}..${swr.bottom.toFixed(1)}) overlap exam goal (${gr.left.toFixed(1)}..${gr.right.toFixed(1)}, ${gr.top.toFixed(1)}..${gr.bottom.toFixed(1)})`,
-                      );
-                    }
-                    if (gr.right > w + 1) {
-                      issues.push(`exam goal right (${gr.right.toFixed(1)}) exceeds viewport ${w}`);
-                    }
+                  if (pr.right > w + 1) {
+                    issues.push(`context pill right (${pr.right.toFixed(1)}) exceeds viewport ${w}`);
                   }
                 }
               }
-            } else if (visibleSwitchers.length > 0) {
-              issues.push(`unexpected visible subject switcher (${visibleSwitchers.length}) on non-student workspace`);
             }
 
             return { issues };

@@ -95,7 +95,7 @@ CHANNEL_LAYERS = {
             "hosts": [os.environ.get("REDIS_URL", "redis://redis:6379/1")],
             "capacity": 100,  # max connections per process pool
             "expiry": 60,  # channel message TTL (seconds)
-            "group_expiry": 3600,  # stale groups reaped after 1h
+            "group_expiry": 14400,  # 4h TTL so long 3h live exams never drop WS groups
         },
     },
 }

@@ -1,9 +1,10 @@
 import { workspaceLanding } from '../lib/routeTitle';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, FileText, Home, PenLine, ShieldCheck, Trophy, User, Users } from 'lucide-react';
+import { BarChart3, FileText, Home, PenLine, Radio, ShieldCheck, User, Users } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import { hasEssayModuleForUser } from '../ecosystem/subjectState';
 import { hapticSelect } from '../lib/haptics';
 import type { WorkspaceMode } from '../lib/routeTitle';
 
@@ -152,7 +153,7 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
           },
         ]
       : (() => {
-          // Student primary navigation: strictly 4 clean core items.
+          const essayEnabled = hasEssayModuleForUser(user);
           return [
             {
               to: '/dashboard/student',
@@ -166,17 +167,28 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
               Icon: FileText,
               isActive: pathname.startsWith('/tests'),
             },
+            ...(essayEnabled
+              ? [
+                  {
+                    to: '/essays',
+                    label: t('nav_student_essays', 'AI Esse'),
+                    Icon: PenLine,
+                    isActive: pathname.startsWith('/essays'),
+                  },
+                ]
+              : []),
             {
-              to: '/essays',
-              label: t('nav_student_essays', 'AI Esse'),
-              Icon: PenLine,
-              isActive: pathname.startsWith('/essays'),
+              to: '/live',
+              label: t('eco_live_title', 'PIN Live'),
+              Icon: Radio,
+              isActive: pathname.startsWith('/live'),
             },
             {
-              to: '/results',
-              label: t('nav_student_results', 'Natijalarim'),
-              Icon: Trophy,
-              isActive: pathname.startsWith('/results'),
+              to: '/profile',
+              label: t('bnav_profile', 'Profil'),
+              Icon: User,
+              onClick: handleProfileClick,
+              isActive: pathname.startsWith('/profile'),
             },
           ];
         })();

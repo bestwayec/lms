@@ -14,13 +14,15 @@ import {
 } from 'lucide-react';
 import LimitExceededModal from '../components/LimitExceededModal';
 import MockCodeCard from '../components/MockCodeCard';
+import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
+import { formatContextPillLabel } from '../ecosystem/subjectState';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Billing, DashboardApi, MockTests, type ApiError, type BillingEntitlement } from '../lib/api';
 import { listTestsPage, type TestListItem } from '../lib/testing';
 import { paywallSubject, type PaywallSubject } from '../lib/paywall';
 import { listState } from '../lib/listState';
-import { isValidSubject, useSubject, VALID_SUBJECTS, type Subject } from '../lib/useSubject';
+import { isValidSubject, useSubject, type Subject } from '../lib/useSubject';
 import { useVisualViewport } from '../lib/useVisualViewport';
 
 const PAGE_SIZE = 20;
@@ -48,8 +50,6 @@ interface MyStatus {
 
 type Item = TestListItem & { section_names?: string[]; my_status?: MyStatus };
 const EMPTY_ITEMS: Item[] = [];
-
-const SUBJECT_FILTER_ORDER: SubjectFilter[] = ['all', 'uzbek', 'chemistry', 'biology', 'law', 'english'];
 
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
 const isEnglishTest = (i: Item) =>
@@ -126,14 +126,9 @@ export default function Tests() {
   const { user } = useAuth();
   const activeSubject = useSubject();
   const selectedParam = searchParams.get('subject');
-  const subjectFilter: SubjectFilter =
-    selectedParam === 'all'
-      ? 'all'
-      : isValidSubject(selectedParam)
-        ? selectedParam
-        : activeSubject;
+  const subjectFilter: SubjectFilter = isValidSubject(selectedParam) ? selectedParam : activeSubject;
 
-  const dashboardSubject: Subject = subjectFilter === 'all' ? activeSubject : subjectFilter;
+  const dashboardSubject: Subject = subjectFilter;
 
   const practiceSkill = searchParams.get('skill') || '';
   const practiceType = searchParams.get('type') || '';
@@ -189,27 +184,15 @@ export default function Tests() {
   if (subjectFilter !== previousFilter) {
     setPreviousFilter(subjectFilter);
     setCategory('all');
+    setQuery('');
+    setDifficulty('');
+    setResume(null);
     setPage(1);
   }
 
-  const pickSubjectFilter = (next: SubjectFilter) => {
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('subject', next);
-    setSearchParams(nextParams);
-    if (next !== 'all' && VALID_SUBJECTS.includes(next)) {
-      try {
-        localStorage.setItem('lms_subject', next);
-        localStorage.setItem('active_subject', next);
-      } catch {
-        /* ignore private storage errors */
-      }
-      window.dispatchEvent(new CustomEvent('subject-changed', { detail: next }));
-    }
-  };
-
   useEffect(() => {
     let alive = true;
-    const apiSubject = subjectFilter === 'all' ? undefined : subjectFilter;
+    const apiSubject = subjectFilter;
     listTestsPage(page, apiSubject)
       .then((p) => {
         if (!alive) return;
@@ -252,10 +235,8 @@ export default function Tests() {
     const filtered = tests.filter((i) => {
       if (q && !(lower(i.title).includes(q) || lower(i.course_title).includes(q))) return false;
       if (difficulty && String(i.difficulty ?? '') !== difficulty) return false;
-      if (subjectFilter !== 'all') {
-        const resolved = resolveItemSubject(i);
-        if (resolved !== subjectFilter) return false;
-      }
+      const resolved = resolveItemSubject(i);
+      if (resolved !== subjectFilter) return false;
       switch (category) {
         case 'topic_test':
           return isTopicTest(i);
@@ -407,23 +388,18 @@ export default function Tests() {
         )}
       </header>
 
-      {/* 5-Subject Filter Pill Strip */}
-      <div className="st-chip-row" role="tablist" aria-label={t('all_subjects')}>
-        {SUBJECT_FILTER_ORDER.map((sf) => {
-          const active = subjectFilter === sf;
-          return (
-            <button
-              key={sf}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`st-chip${active ? ' is-active' : ''}`}
-              onClick={() => pickSubjectFilter(sf)}
-            >
-              {sf === 'all' ? t('cat_filter_all') : t(`subject_${sf}`)}
-            </button>
-          );
-        })}
+      <UnifiedResultStrip />
+
+      {/* Read-only active subject indicator linking to Profile chooser */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to="/profile#subject-choose"
+          style={{ textDecoration: 'none' }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+        >
+          <span>{formatContextPillLabel(user, lang)}</span>
+          <span className="opacity-70">· {t('eco_change_in_profile', 'Profilda o‘zgartirish')}</span>
+        </Link>
       </div>
 
       {isPracticeActive && (
@@ -548,11 +524,9 @@ export default function Tests() {
             {subjectFilter === 'english' ? t('tl_empty_english') : t('cat_no_tests_subject')}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
-            {subjectFilter !== 'all' && (
-              <button type="button" className="st-btn-3d st-btn-3d--emerald" onClick={() => pickSubjectFilter('all')}>
-                {t('cat_filter_all')}
-              </button>
-            )}
+            <Link to="/profile#subject-choose" className="st-btn-3d st-btn-3d--emerald">
+              {t('eco_change_in_profile', 'Profilda o‘zgartirish')}
+            </Link>
             {isStaff && (
               <Link to="/teacher/ai-converter" className="st-btn-3d st-btn-3d--neutral">
                 <Sparkles size={16} aria-hidden="true" /> {t('tl_create')}

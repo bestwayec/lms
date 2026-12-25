@@ -19,6 +19,7 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
   const { t } = useLang();
   const [grant, setGrant] = useState<GrantState | null>(null);
   const [limit, setLimit] = useState('');
+  const [expiresAt, setExpiresAt] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
         const found = (res.results ?? []).find((g) => g.feature === 'titul_omr') ?? null;
         setGrant(found);
         setLimit(found?.monthly_scan_limit != null ? String(found.monthly_scan_limit) : '');
+        setExpiresAt(found?.expires_at ? found.expires_at.slice(0, 10) : '');
       })
       .catch(() => {
         if (active) setGrant(null);
@@ -38,19 +40,20 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
     };
   }, [teacherId]);
 
-  async function toggle() {
+  async function saveGrant(nextActive: boolean) {
     setSaving(true);
     try {
-      const nextActive = !(grant?.is_active ?? false);
       const updated = await api<GrantState>(`/api/v1/panel/teachers/${teacherId}/grants/`, {
         method: 'POST',
         body: JSON.stringify({
           feature: 'titul_omr',
           is_active: nextActive,
           monthly_scan_limit: limit.trim() ? Number(limit) : null,
+          expires_at: expiresAt.trim() ? `${expiresAt.trim()}T23:59:59Z` : null,
         }),
       });
       setGrant(updated);
+      setExpiresAt(updated.expires_at ? updated.expires_at.slice(0, 10) : '');
     } finally {
       setSaving(false);
     }
@@ -83,11 +86,31 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
         style={{ width: 66, minHeight: 30, fontSize: 12, padding: '2px 6px' }}
         aria-label={t('titul_limit_aria', 'Oylik Titul skan limiti')}
       />
+      <input
+        type="date"
+        value={expiresAt}
+        onChange={(e) => setExpiresAt(e.target.value)}
+        className="input tabular-nums"
+        style={{ width: 126, minHeight: 30, fontSize: 12, padding: '2px 6px' }}
+        aria-label={t('titul_expires_aria', 'Titul ruxsati tugash sanasi')}
+        title={t('titul_expires_aria', 'Titul ruxsati tugash sanasi')}
+      />
+      {isOn && (
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={saving}
+          onClick={() => void saveGrant(true)}
+          style={{ whiteSpace: 'nowrap' }}
+        >
+          {t('titul_save_grant', 'Saqlash')}
+        </button>
+      )}
       <button
         type="button"
         className={`btn sm ${isOn ? 'secondary' : 'primary'}`}
         disabled={saving}
-        onClick={() => void toggle()}
+        onClick={() => void saveGrant(!(grant?.is_active ?? false))}
         style={{ whiteSpace: 'nowrap' }}
       >
         {saving ? '...' : isOn ? t('action_disable', "O'chirish") : t('action_enable', 'Yoqish')}

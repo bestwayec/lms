@@ -16,6 +16,14 @@ import { useLang } from '../i18n/LangContext';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import FormulaText from '../components/FormulaText';
 import { Tests as TestsApi } from '../lib/api';
+import { EcosystemApi } from '../ecosystem/api';
+import ChemistryReferenceModal from '../ecosystem/cbt/ChemistryReferenceModal';
+import {
+  clearCbtFullDraft,
+  loadCbtFullDraft,
+  saveCbtFullDraft,
+  shouldUseSplitScreen,
+} from '../ecosystem/cbt/cbtDraftStorage';
 
 const PeriodicTableModal = lazy(() => import('../components/PeriodicTableModal'));
 const SolubilityTableModal = lazy(() => import('../components/SolubilityTableModal'));
@@ -337,6 +345,9 @@ export default function TakeTest() {
   const [saved, setSaved] = useState<Record<number, boolean>>({});
   const [failed, setFailed] = useState<Record<number, string>>({});
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [isPausedByProctor, setIsPausedByProctor] = useState(false);
+  const [isUntimedExam, setIsUntimedExam] = useState(false);
+  const [showChemRefModal, setShowChemRefModal] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -531,19 +542,30 @@ export default function TakeTest() {
             a.attempt_last_revision ?? 0,
           ),
         );
+        const fullDraft = loadCbtFullDraft(
+          typeof localStorage !== 'undefined' ? localStorage : null,
+          attemptId,
+        );
+        if (fullDraft && typeof fullDraft.currentQIndex === 'number' && fullDraft.currentQIndex > 0) {
+          setCurrentQIndex(Math.min(fullDraft.currentQIndex, Math.max(0, (a.questions?.length ?? 1) - 1)));
+        }
+        if (fullDraft?.eliminated && Object.keys(fullDraft.eliminated).length > 0) {
+          setEliminated((prev) => (Object.keys(prev).length > 0 ? prev : fullDraft.eliminated));
+        }
         setAnswers((prev) => {
           if (Object.keys(prev).length > 0) return prev;
           const init: Answers = {};
           for (const q of a.questions ?? []) {
             const d: DraftMap[number] | undefined = draft[q.id];
+            const fd = fullDraft?.answers?.[q.id];
             init[q.id] = {
-              choices: d ? [...d.choices] : [...(q.selected_choice_ids ?? [])],
+              choices: d ? [...d.choices] : fd ? [...fd.choices] : [...(q.selected_choice_ids ?? [])],
               // Server does not return text answers on the attempt endpoint,
               // so a local draft is the only resume source for text questions.
-              text: d ? d.text : String(q.text_answer ?? ''),
-              gaps: d?.gaps ?? { ...(q.gap_answers ?? {}) },
-              matching: d?.matching ?? { ...(q.matching ?? {}) },
-              written: d?.written ?? String(q.written_text ?? ''),
+              text: d ? d.text : fd ? fd.text : String(q.text_answer ?? ''),
+              gaps: d?.gaps ?? fd?.gaps ?? { ...(q.gap_answers ?? {}) },
+              matching: d?.matching ?? fd?.matching ?? { ...(q.matching ?? {}) },
+              written: d?.written ?? fd?.written ?? String(q.written_text ?? ''),
             };
           }
           return init;
@@ -565,7 +587,7 @@ export default function TakeTest() {
           if (Object.keys(prev).length > 0) return prev;
           const f: Record<number, boolean> = {};
           for (const q of a.questions ?? []) {
-            if (draft[q.id]?.flagged) {
+            if (draft[q.id]?.flagged || fullDraft?.flags?.includes(q.id)) {
               f[q.id] = true;
             }
           }
@@ -633,7 +655,7 @@ export default function TakeTest() {
   // Countdown — backend auto-timeouts on expiry (AttemptDetailView +
   // SaveAnswerService), so at zero we auto-submit once. Recomputing from the
   // absolute deadline keeps the clock accurate even when the tab is throttled.
-  const hasCountdown = remaining !== null;
+  const hasCountdown = remaining !== null && !isPausedByProctor && !isUntimedExam;
   useEffect(() => {
     if (!hasCountdown) return;
     const tick = () => {
@@ -712,6 +734,7 @@ export default function TakeTest() {
         setResult(r);
         clearDraft(attemptId);
         try {
+          clearCbtFullDraft(localStorage, attemptId);
           localStorage.removeItem(`cbt_q_index_${attemptId}`);
           localStorage.removeItem(`cbt_eliminated_${attemptId}`);
           localStorage.removeItem(`cbt_session_token_${attemptId}`);
@@ -763,6 +786,96 @@ export default function TakeTest() {
     [attempt, answers, saved, failed, attemptId, submitting, t, handleReliabilityFailure],
   );
 
+  // Authoritative server timer poll (handles live pause, resume, +N min, untimed)
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    let alive = true;
+    const poll = () => {
+      EcosystemApi.getAttemptTimer(Number(attemptId))
+        .then((timer) => {
+          if (!alive) return;
+          setIsPausedByProctor(Boolean(timer.is_paused));
+          setIsUntimedExam(Boolean(timer.is_untimed));
+          if (timer.is_untimed) {
+            applyRemaining(null);
+          } else if (typeof timer.remaining_seconds === 'number') {
+            applyRemaining(timer.remaining_seconds);
+          }
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const id = setInterval(poll, isPausedByProctor ? 5000 : 15000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [attempt, attemptId, result, submitting, isPausedByProctor, applyRemaining]);
+
+  // Resilient full-answer snapshot (`cbt_attempt_draft_<attemptId>`)
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    saveCbtFullDraft(typeof localStorage !== 'undefined' ? localStorage : null, attemptId, {
+      answers,
+      flags: Object.keys(flagged)
+        .filter((k) => flagged[Number(k)])
+        .map(Number),
+      eliminated,
+      currentQIndex,
+      updatedAt: Date.now(),
+    });
+  }, [attempt, attemptId, answers, flagged, eliminated, currentQIndex, result, submitting]);
+
+  // Telegram Mini App background resilience: flush drafts via sendBeacon / keepalive fetch
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    const flushBeacon = () => {
+      try {
+        const batch = (attempt.questions ?? [])
+          .filter((q) => {
+            const a = answers[q.id];
+            return a && ((a.choices?.length ?? 0) > 0 || Boolean(a.text?.trim()));
+          })
+          .slice(0, 60)
+          .map((q) => ({
+            question_id: q.id,
+            choice_ids: answers[q.id]?.choices ?? [],
+            text_answer: answers[q.id]?.text ?? '',
+          }));
+        if (batch.length === 0) return;
+        const payload = JSON.stringify({ attempt_id: Number(attemptId), answers: batch });
+        const { access } = getTokens();
+        if (access && typeof fetch === 'function') {
+          void fetch(`/api/tests/attempts/${attemptId}/save-batch/`, {
+            method: 'POST',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${access}`,
+            },
+            body: payload,
+          }).catch(() => undefined);
+        } else if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          navigator.sendBeacon(
+            `/api/tests/attempts/${attemptId}/save-batch/`,
+            new Blob([payload], { type: 'application/json' }),
+          );
+        }
+      } catch {
+        /* best effort background save */
+      }
+    };
+    const onHidden = () => {
+      if (document.hidden) flushBeacon();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', flushBeacon);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', flushBeacon);
+    };
+  }, [attempt, attemptId, answers, result, submitting]);
+
   // Record visibility changes in strict mode for review without changing the exam state.
   useEffect(() => {
     if (!attempt?.is_strict_mode || attempt.status !== 'in_progress' || submitting || result) return;
@@ -790,7 +903,7 @@ export default function TakeTest() {
       attempt.is_timed !== false &&
       (attempt.time_limit_minutes === undefined || attempt.time_limit_minutes > 0);
 
-    if (isTimedExam && remaining !== null && remaining <= 0 && !result && !submittedRef.current) {
+    if (isTimedExam && !isPausedByProctor && !isUntimedExam && remaining !== null && remaining <= 0 && !result && !submittedRef.current) {
       doSubmit(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1373,7 +1486,7 @@ export default function TakeTest() {
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
-                title="Qayta tekshirish uchun shubhali deb belgilash (CBT Flag)"
+                title={t('cbt_flag_title', 'Qayta tekshirish uchun shubhali deb belgilash (CBT Flag)')}
               >
                 <span>🚩</span>
                 <span>{flagged[q.id] ? (t('flagged_active') || 'Shubhali') : (t('flag_question') || 'Belgilash')}</span>
@@ -1416,12 +1529,12 @@ export default function TakeTest() {
                     }}
                   >
                     <span>⚖️</span>
-                    <span>HUQUQIY KAZUS VA MATN TAHLILI</span>
+                    <span>{t('cbt_case_heading', 'HUQUQIY KAZUS VA MATN TAHLILI')}</span>
                   </div>
                 )}
                 {contextText && (
                   <aside
-                    aria-label="Kazus matni"
+                    aria-label={t('cbt_case_aria', 'Kazus matni')}
                     style={{
                       padding: '12px 14px',
                       marginBottom: 12,
@@ -1538,7 +1651,7 @@ export default function TakeTest() {
                   >
                     <label style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>✍️</span>
-                      <span>Javobingizni kiriting:</span>
+                      <span>{t('cbt_enter_answer_label', 'Javobingizni kiriting:')}</span>
                     </label>
                     <input
                       type="text"
@@ -1939,7 +2052,7 @@ export default function TakeTest() {
                   const cur = answers[q.id] ?? emptyEntry();
                   if (cur.text.trim()) save(q, cur);
                 }}
-                placeholder="Javobingizni kiriting..."
+                placeholder={t('cbt_enter_answer_placeholder', 'Javobingizni kiriting...')}
                 style={{
                   width: '100%',
                   minHeight: 48,
@@ -2159,6 +2272,22 @@ export default function TakeTest() {
 
   return (
     <div className="take-test-page-container">
+      {isPausedByProctor && !result && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+        >
+          <div className="max-w-sm w-full rounded-2xl border border-amber-500/40 bg-white dark:bg-slate-900 p-6 text-center shadow-2xl space-y-2">
+            <h2 className="text-lg font-extrabold text-amber-700 dark:text-amber-300 m-0">
+              {t('eco_attempt_paused_title', 'Imtihon vaqtincha to‘xtatildi')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 m-0">
+              {t('eco_attempt_paused_desc', 'Ustoz yoki administrator vaqtni davom ettirguncha kuting. Javoblaringiz saqlangan.')}
+            </p>
+          </div>
+        </div>
+      )}
       {/* Sticky Top Bar for Exam Runner */}
       <header className="take-test-sticky-top">
         <div className="gx-exam-toolbar">
@@ -2188,7 +2317,7 @@ export default function TakeTest() {
                 cursor: 'pointer',
                 flexShrink: 0,
               }}
-              title="Imtihondan chiqish (xavfsiz tasdiqlash bilan)"
+              title={t('cbt_exit_title', 'Imtihondan chiqish (xavfsiz tasdiqlash bilan)')}
             >
               <ChevronLeft size={16} />
               <span className="hide-on-phone">{t('exit', 'Chiqish')}</span>
@@ -2262,7 +2391,7 @@ export default function TakeTest() {
                   fontWeight: 800,
                   boxShadow: '0 0 10px rgba(245, 158, 11, 0.35)',
                 }}
-                title="Internet aloqasi yo'q. Javoblar oflayn saqlanmoqda"
+                title={t('cbt_offline_title', 'Internet aloqasi yo‘q. Javoblar oflayn saqlanmoqda')}
               >
                 <span aria-hidden="true">⚡</span>
                 <span>{t('exam_offline', 'Oflayn')}</span>
@@ -2314,7 +2443,7 @@ export default function TakeTest() {
             {tools.periodicTable && (
             <button
               type="button"
-              onClick={() => setShowPeriodicModal(true)}
+              onClick={() => setShowChemRefModal(true)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2465,7 +2594,7 @@ export default function TakeTest() {
           }}
         >
           <span style={{ fontSize: '18px' }}>⚡</span>
-          <span>Oflayn rejim: Javoblaringiz IndexedDB xotirasida xavfsiz saqlanmoqda.</span>
+          <span>{t('cbt_offline_banner', 'Oflayn rejim: Javoblaringiz IndexedDB xotirasida xavfsiz saqlanmoqda.')}</span>
         </div>
       )}
       {justSynced && (
@@ -2486,7 +2615,7 @@ export default function TakeTest() {
           }}
         >
           <span style={{ fontSize: '18px' }}>✅</span>
-          <span>Sinxronlandi: Barcha oflayn javoblar serverga muvaffaqiyatli yuklandi!</span>
+          <span>{t('cbt_synced_banner', 'Sinxronlandi: Barcha oflayn javoblar serverga muvaffaqiyatli yuklandi!')}</span>
         </div>
       )}
       {expiredNotice && (
@@ -2537,6 +2666,14 @@ export default function TakeTest() {
           sectionName={activeSection?.name}
           playLimit={currentQuestion?.passage?.audio_play_limit ?? attempt.audio_play_limit ?? null}
           storageKey={`cbt_audio_plays_${attemptId}_${currentQuestion?.passage?.id ?? activeSection?.id ?? 'main'}`}
+        />
+      )}
+
+      {/* Unified Chemistry 118-element Periodic & Solubility Table Modal */}
+      {showChemRefModal && (
+        <ChemistryReferenceModal
+          open={showChemRefModal}
+          onClose={() => setShowChemRefModal(false)}
         />
       )}
 
@@ -2726,7 +2863,12 @@ export default function TakeTest() {
             exit={{ opacity: 0, x: -12 }}
             transition={{ duration: 0.15 }}
           >
-            {currentQuestion.passage ? (
+            {currentQuestion.passage ||
+            shouldUseSplitScreen(
+              attempt?.subject,
+              '',
+              currentQuestion.text,
+            ) ? (
               isMobile ? (
                 <div>
                   <div style={{ marginBottom: 10 }}>
@@ -2737,12 +2879,18 @@ export default function TakeTest() {
                       onClick={() => setMobilePassageOpen((v) => !v)}
                       style={{ width: '100%', justifyContent: 'space-between' }}
                     >
-                      <span>📖 {currentQuestion.passage.title || t('cbt_passage_open')}</span>
+                      <span>📖 {currentQuestion.passage?.title || t('cbt_passage_open')}</span>
                       <span>{mobilePassageOpen ? t('cbt_passage_close') : t('cbt_passage_open')}</span>
                     </button>
                     {mobilePassageOpen && (
                       <div style={{ marginTop: 8 }}>
-                        <PassageCard passage={currentQuestion.passage} />
+                        {currentQuestion.passage ? (
+                          <PassageCard passage={currentQuestion.passage} />
+                        ) : (
+                          <div className="st-card p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                            {currentQuestion.text}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2750,7 +2898,13 @@ export default function TakeTest() {
                 </div>
               ) : (
                 <div className="single-q-split has-passage">
-                  <PassageCard passage={currentQuestion.passage} />
+                  {currentQuestion.passage ? (
+                    <PassageCard passage={currentQuestion.passage} />
+                  ) : (
+                    <div className="st-card p-4 text-sm leading-relaxed whitespace-pre-wrap overflow-y-auto max-h-[70vh]">
+                      {currentQuestion.text}
+                    </div>
+                  )}
                   <div>{renderQuestionCard(currentQuestion, safeQIndex, true)}</div>
                 </div>
               )
@@ -2828,7 +2982,7 @@ export default function TakeTest() {
               }}
             >
               <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--success-text)' }}>{answeredCount}</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--success-text)', fontWeight: 600 }}>Javob berilgan</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--success-text)', fontWeight: 600 }}>{t('cbt_answered_label', 'Javob berilgan')}</div>
             </div>
 
             <div
@@ -3352,14 +3506,14 @@ export default function TakeTest() {
               cursor: 'pointer',
               transition: 'background 0.15s ease',
             }}
-            title="Savollar palitrasini ochish"
+            title={t('cbt_open_palette_aria', 'Savollar palitrasini ochish')}
           >
             <span>
-              {safeQIndex + 1}/{attempt.questions.length}-savol
+              {t('question', 'Savol')} {safeQIndex + 1}/{attempt.questions.length}
             </span>
             <span style={{ opacity: 0.4 }}>|</span>
             <span style={{ color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              Palitra ☰
+              {t('take_palette_title', 'Savollar palitrasi')} ☰
             </span>
             {flaggedCount > 0 && (
               <span
