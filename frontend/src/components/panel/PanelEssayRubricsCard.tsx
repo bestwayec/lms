@@ -61,6 +61,28 @@ function slugifyName(raw: string): string {
  * /api/v1/panel/essay-rubrics/ (list, create, edit with dynamic criteria,
  * active/default toggles, and confirmed deletion).
  */
+const ONA_TILI_12_CRITERIA: RubricCriterionDraft[] = [
+  { code: 'c1_mavzu', name: '1. Mavzuni yoritish', description: '', max_score: 2, is_active: true },
+  { code: 'c2_tuzilma', name: '2. Reja va tuzilma', description: '', max_score: 2, is_active: true },
+  { code: 'c3_dalil', name: '3. Dalil va misollar', description: '', max_score: 2, is_active: true },
+  { code: 'c4_mantiq', name: '4. Mantiqiy izchillik', description: '', max_score: 2, is_active: true },
+  { code: 'c5_xulosa', name: '5. Xulosa va yakun', description: '', max_score: 2, is_active: true },
+  { code: 'c6_leksika', name: '6. Leksik boylik', description: '', max_score: 2, is_active: true },
+  { code: 'c7_uslub', name: '7. Uslubiy ravonlik', description: '', max_score: 2, is_active: true },
+  { code: 'c8_imlo', name: '8. Imlo me’yorlari', description: '', max_score: 2, is_active: true },
+  { code: 'c9_tinish', name: '9. Tinish belgilari', description: '', max_score: 2, is_active: true },
+  { code: 'c10_grammatika', name: '10. Grammatik aniqlik', description: '', max_score: 2, is_active: true },
+  { code: 'c11_ijodkorlik', name: '11. Mustaqil fikr', description: '', max_score: 2, is_active: true },
+  { code: 'c12_hajm', name: '12. So‘z hajmi talabi', description: '', max_score: 2, is_active: true },
+];
+
+const MULTILEVEL_CRITERIA: RubricCriterionDraft[] = [
+  { code: 'task_achievement', name: 'Task Achievement', description: '', max_score: 5, is_active: true },
+  { code: 'coherence_cohesion', name: 'Coherence & Cohesion', description: '', max_score: 5, is_active: true },
+  { code: 'lexical_resource', name: 'Lexical Resource', description: '', max_score: 5, is_active: true },
+  { code: 'grammar_accuracy', name: 'Grammatical Range & Accuracy', description: '', max_score: 5, is_active: true },
+];
+
 export default function PanelEssayRubricsCard() {
   const { t } = useLang();
   const [items, setItems] = useState<RubricItem[]>([]);
@@ -85,9 +107,7 @@ export default function PanelEssayRubricsCard() {
   const [isActive, setIsActive] = useState(true);
   const [isDefault, setIsDefault] = useState(false);
   const [includeCorrected, setIncludeCorrected] = useState(false);
-  const [criteria, setCriteria] = useState<RubricCriterionDraft[]>([
-    { code: 'content', name: 'Mazmun', description: '', max_score: 10, is_active: true },
-  ]);
+  const [criteria, setCriteria] = useState<RubricCriterionDraft[]>([{ ...EMPTY_CRITERION }]);
 
   const reload = useCallback(async () => {
     setError('');
@@ -510,15 +530,39 @@ export default function PanelEssayRubricsCard() {
                   {t('rub_total_max', 'Jami: {score} ball').replace('{score}', String(totalMaxScore))}
                 </span>
               </div>
-              <button
-                type="button"
-                className="btn secondary sm"
-                style={{ gap: 5 }}
-                onClick={() => setCriteria((prev) => [...prev, { ...EMPTY_CRITERION }])}
-              >
-                <Plus size={14} aria-hidden />
-                <span>{t('rub_add_criterion', "Mezon qo'shish")}</span>
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => {
+                    setSubject('uzbek');
+                    setLanguage('uz');
+                    setCriteria(ONA_TILI_12_CRITERIA.map((c) => ({ ...c })));
+                  }}
+                >
+                  {t('rub_preset_ona_tili_12', 'Ona tili (12 mezon, 24 ball)')}
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => {
+                    setSubject('english');
+                    setLanguage('en');
+                    setCriteria(MULTILEVEL_CRITERIA.map((c) => ({ ...c })));
+                  }}
+                >
+                  {t('rub_preset_multilevel', 'Ingliz tili (Multilevel)')}
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary sm"
+                  style={{ gap: 5 }}
+                  onClick={() => setCriteria((prev) => [...prev, { ...EMPTY_CRITERION }])}
+                >
+                  <Plus size={14} aria-hidden />
+                  <span>{t('rub_add_criterion', "Mezon qo'shish")}</span>
+                </button>
+              </div>
             </div>
 
             {criteria.map((c, idx) => (

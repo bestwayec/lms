@@ -90,6 +90,8 @@ export default function EssayTopics() {
   if (subject !== previousSubject) {
     setPreviousSubject(subject);
     setType('all');
+    setQuery('');
+    setMineFilter('all');
   }
 
   useEffect(() => {

@@ -789,10 +789,20 @@ def get_host_snapshot(session: LivePinSession) -> dict[str, Any]:
         for p in parts
     ]
     cal = session.calibration_summary_json if isinstance(session.calibration_summary_json, dict) else {}
+    host_name = ""
+    if session.host_teacher_id and getattr(session, "host_teacher", None) is not None:
+        host_name = session.host_teacher.get_full_name() or session.host_teacher.email
+    group_name = ""
+    if session.group_id and getattr(session, "group", None) is not None:
+        group_name = session.group.name
     return {
         "session_id": session.pk,
         "pin_code": session.pin_code,
         "test_id": session.test_id,
+        "group_id": session.group_id,
+        "group_name": group_name,
+        "host_teacher_id": session.host_teacher_id,
+        "host_teacher_name": host_name,
         "title": session.title,
         "subject_code": session.subject_code,
         "status": session.status,

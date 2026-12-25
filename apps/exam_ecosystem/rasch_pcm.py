@@ -650,6 +650,13 @@ def regrade_exam(
             item_labels=item_labels,
             lang=lang,
         )
+        for idx_d, diag in enumerate(cal["item_diagnostics"]):
+            if idx_d < len(questions):
+                diag["question_id"] = questions[idx_d].pk
+        for diag in cal["broken_key_items"]:
+            idx_d = diag.get("item_index")
+            if isinstance(idx_d, int) and 0 <= idx_d < len(questions):
+                diag["question_id"] = questions[idx_d].pk
 
         # Persist updated metrics onto Result and UnifiedExamResult
         for i, att in enumerate(attempts):
@@ -719,3 +726,144 @@ def regrade_exam(
         "broken_key_items": cal["broken_key_items"],
         "leaderboard": cal["persons"],
     }
+
+
+def get_exam_diagnostics(
+    test: Any,
+    *,
+    group_id: int | None = None,
+    lang: str = "uz",
+) -> dict[str, Any]:
+    """Read-only Infit/Outfit/r_pb diagnostics + current answer keys for inline Superadmin editing."""
+    from apps.tests.models import StudentAnswer, TestAttempt
+
+    from .grading_ast import single_answer_matches
+
+    questions = list(test.questions.prefetch_related("choices").order_by("position", "id"))
+    letters = ("A", "B", "C", "D", "E")
+    correct_choices_by_qid: dict[int, set[int]] = {}
+    question_meta: list[dict[str, Any]] = []
+    max_scores: list[int] = []
+    item_labels: list[str] = []
+
+    for idx_q, q in enumerate(questions):
+        choices = sorted(q.choices.all(), key=lambda c: (getattr(c, "position", 0) or 0, c.pk))
+        correct_ids = {c.pk for c in choices if c.is_correct}
+        correct_choices_by_qid[q.pk] = correct_ids
+        max_scores.append(max(1, int(round(float(q.points or 1)))))
+        lbl = str(q.position or (idx_q + 1))
+        item_labels.append(lbl)
+
+        current_key = ""
+        if choices:
+            for c_idx, ch in enumerate(choices):
+                if ch.is_correct:
+                    current_key = letters[c_idx] if c_idx < len(letters) else str(ch.pk)
+                    break
+        else:
+            current_key = str(getattr(q, "correct_text", "") or "")
+
+        question_meta.append(
+            {
+                "question_id": q.pk,
+                "position": q.position or (idx_q + 1),
+                "label": lbl,
+                "question_type": q.question_type,
+                "text": str(q.text or "")[:180],
+                "current_correct_answer": current_key,
+                "has_choices": bool(choices),
+                "choices": [
+                    {
+                        "id": ch.pk,
+                        "letter": letters[c_idx] if c_idx < len(letters) else str(c_idx + 1),
+                        "text": str(ch.text or "")[:120],
+                        "is_correct": bool(ch.is_correct),
+                    }
+                    for c_idx, ch in enumerate(choices)
+                ],
+            }
+        )
+
+    att_qs = (
+        TestAttempt.objects.filter(
+            test=test,
+            status__in=(
+                TestAttempt.Status.COMPLETED,
+                TestAttempt.Status.TIMEOUT,
+                TestAttempt.Status.PENDING_GRADING,
+            ),
+            voided_at__isnull=True,
+            is_preview=False,
+        )
+        .prefetch_related("answers", "answers__selected_choices")
+        .order_by("id")
+    )
+    if group_id is not None:
+        att_qs = att_qs.filter(classroom_group_id=group_id)
+    attempts = list(att_qs)
+
+    subject = str(getattr(test, "subject", "ona_tili") or "ona_tili")
+    matrix: list[list[int]] = []
+    for att in attempts:
+        ans_map: dict[int, StudentAnswer] = {a.question_id: a for a in att.answers.all()}
+        row_scores: list[int] = []
+        for idx_q, q in enumerate(questions):
+            ans = ans_map.get(q.pk)
+            m = max_scores[idx_q]
+            earned = 0
+            if ans is not None:
+                expected_ids = correct_choices_by_qid.get(q.pk, set())
+                picked = {c.pk for c in ans.selected_choices.all()}
+                if expected_ids and picked:
+                    earned = m if picked == expected_ids else 0
+                elif q.correct_text:
+                    earned = m if single_answer_matches(ans.text_answer, q.correct_text, subject=subject) else 0
+                elif ans.is_correct:
+                    earned = m
+            row_scores.append(earned)
+        matrix.append(row_scores)
+
+    if matrix and questions:
+        cal = calibrate_pcm_jmle(matrix, max_scores, item_labels=item_labels, lang=lang)
+        diag_list = cal["item_diagnostics"]
+        broken_list = cal["broken_key_items"]
+        cal_mode = cal["calibration_mode"]
+    else:
+        diag_list = [
+            {
+                "item_index": idx_q,
+                "label": meta["label"],
+                "max_score": max_scores[idx_q],
+                "difficulty_b": 0.0,
+                "thresholds": [0.0],
+                "infit_mnsq": 1.0,
+                "outfit_mnsq": 1.0,
+                "r_pb": 0.0,
+                "broken_key_suspected": False,
+                "diagnostic_reason": "",
+            }
+            for idx_q, meta in enumerate(question_meta)
+        ]
+        broken_list = []
+        cal_mode = "anchored_preliminary"
+
+    merged_items: list[dict[str, Any]] = []
+    for idx_q, meta in enumerate(question_meta):
+        diag = diag_list[idx_q] if idx_q < len(diag_list) else {}
+        merged_items.append({**meta, **diag, "question_id": meta["question_id"]})
+
+    for b in broken_list:
+        idx_d = b.get("item_index")
+        if isinstance(idx_d, int) and 0 <= idx_d < len(question_meta):
+            b["question_id"] = question_meta[idx_d]["question_id"]
+
+    return {
+        "test_id": test.pk,
+        "title": test.title,
+        "subject": subject,
+        "attempts_count": len(attempts),
+        "calibration_mode": cal_mode,
+        "item_diagnostics": merged_items,
+        "broken_key_items": broken_list,
+    }
+

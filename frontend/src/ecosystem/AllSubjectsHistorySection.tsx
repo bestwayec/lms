@@ -112,7 +112,7 @@ export default function AllSubjectsHistorySection() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 m-0">
-                  {formatDateLocalized(row.completed_at, lang)} · {row.source_mode}
+                  {formatDateLocalized(row.completed_at, lang)} · {t(`eco_mode_${row.source_mode}`, row.source_mode)}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0 tabular-nums">

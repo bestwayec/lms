@@ -77,7 +77,7 @@ export const PANEL_NAV_GROUPS: PanelNavGroup[] = [
         labelKey: 'panel_nav_essays_rubrics',
         labelFallback: 'Esse va rubrikalar',
         icon: PenLine,
-        isActive: (p) => p.startsWith('/panel/topics'),
+        isActive: (p) => p.startsWith('/panel/topics') || p.startsWith('/panel/essays'),
       },
     ],
   },

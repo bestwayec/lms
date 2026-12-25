@@ -62,7 +62,7 @@ def _clear_invalid_pin(key: str) -> None:
 
 
 def _get_session_by_pin(pin: str) -> LivePinSession:
-    qs = LivePinSession.objects.select_related("test", "host_teacher").filter(pin_code=str(pin).strip())
+    qs = LivePinSession.objects.select_related("test", "host_teacher", "group").filter(pin_code=str(pin).strip())
     session = qs.filter(status__in=LivePinSession.ACTIVE_STATUSES).first() or qs.order_by("-created_at").first()
     if session is None:
         from django.http import Http404
@@ -75,6 +75,8 @@ class LiveSessionsListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
+        from django.db.models import Count, Q
+
         user = request.user
         super_access = bool(getattr(user, "is_superuser", False) or is_platform_admin(user))
         if not super_access and getattr(user, "role", "") != "teacher":
@@ -82,7 +84,11 @@ class LiveSessionsListCreateView(APIView):
                 {"code": "LIVE_ACCESS_DENIED", "detail": eco_msg("LIVE_ACCESS_DENIED", resolve_lang(request))},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        qs = LivePinSession.objects.select_related("test", "host_teacher", "group").order_by("-created_at")
+        qs = (
+            LivePinSession.objects.select_related("test", "host_teacher", "group")
+            .annotate(active_participant_count=Count("participants", filter=~Q(participants__status="KICKED")))
+            .order_by("-created_at")
+        )
         if not super_access:
             qs = qs.filter(host_teacher=user)
         status_filter = request.query_params.get("status")
@@ -102,9 +108,14 @@ class LiveSessionsListCreateView(APIView):
                 "subject_code": s.subject_code,
                 "status": s.status,
                 "test_id": s.test_id,
+                "group_id": s.group_id,
+                "group_name": s.group.name if s.group_id and s.group else "",
+                "host_teacher_id": s.host_teacher_id,
+                "host_teacher_name": (s.host_teacher.get_full_name() or s.host_teacher.email) if s.host_teacher_id and s.host_teacher else "",
+                "center_id": s.center_id,
                 "duration_minutes": s.duration_minutes,
                 "is_untimed": bool(s.is_untimed),
-                "participant_count": s.participants.exclude(status="KICKED").count(),
+                "participant_count": int(getattr(s, "active_participant_count", 0) or 0),
                 "created_at": s.created_at.isoformat(),
             }
             for s in qs[:100]
@@ -128,6 +139,11 @@ class LiveSessionsListCreateView(APIView):
         group = None
         if data.get("group_id"):
             group = StudentGroup.objects.filter(pk=int(data["group_id"])).first()
+            if group is not None and not super_access and group.teacher_id != user.pk:
+                return Response(
+                    {"code": "LIVE_ACCESS_DENIED", "detail": eco_msg("LIVE_ACCESS_DENIED", lang)},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         try:
             session = create_live_session(
                 host_teacher=user,

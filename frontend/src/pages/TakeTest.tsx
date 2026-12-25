@@ -1486,7 +1486,7 @@ export default function TakeTest() {
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
-                title="Qayta tekshirish uchun shubhali deb belgilash (CBT Flag)"
+                title={t('cbt_flag_title', 'Qayta tekshirish uchun shubhali deb belgilash (CBT Flag)')}
               >
                 <span>🚩</span>
                 <span>{flagged[q.id] ? (t('flagged_active') || 'Shubhali') : (t('flag_question') || 'Belgilash')}</span>
@@ -1529,12 +1529,12 @@ export default function TakeTest() {
                     }}
                   >
                     <span>⚖️</span>
-                    <span>HUQUQIY KAZUS VA MATN TAHLILI</span>
+                    <span>{t('cbt_case_heading', 'HUQUQIY KAZUS VA MATN TAHLILI')}</span>
                   </div>
                 )}
                 {contextText && (
                   <aside
-                    aria-label="Kazus matni"
+                    aria-label={t('cbt_case_aria', 'Kazus matni')}
                     style={{
                       padding: '12px 14px',
                       marginBottom: 12,
@@ -1651,7 +1651,7 @@ export default function TakeTest() {
                   >
                     <label style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>✍️</span>
-                      <span>Javobingizni kiriting:</span>
+                      <span>{t('cbt_enter_answer_label', 'Javobingizni kiriting:')}</span>
                     </label>
                     <input
                       type="text"
@@ -2052,7 +2052,7 @@ export default function TakeTest() {
                   const cur = answers[q.id] ?? emptyEntry();
                   if (cur.text.trim()) save(q, cur);
                 }}
-                placeholder="Javobingizni kiriting..."
+                placeholder={t('cbt_enter_answer_placeholder', 'Javobingizni kiriting...')}
                 style={{
                   width: '100%',
                   minHeight: 48,
@@ -2317,7 +2317,7 @@ export default function TakeTest() {
                 cursor: 'pointer',
                 flexShrink: 0,
               }}
-              title="Imtihondan chiqish (xavfsiz tasdiqlash bilan)"
+              title={t('cbt_exit_title', 'Imtihondan chiqish (xavfsiz tasdiqlash bilan)')}
             >
               <ChevronLeft size={16} />
               <span className="hide-on-phone">{t('exit', 'Chiqish')}</span>
@@ -2391,7 +2391,7 @@ export default function TakeTest() {
                   fontWeight: 800,
                   boxShadow: '0 0 10px rgba(245, 158, 11, 0.35)',
                 }}
-                title="Internet aloqasi yo'q. Javoblar oflayn saqlanmoqda"
+                title={t('cbt_offline_title', 'Internet aloqasi yo‘q. Javoblar oflayn saqlanmoqda')}
               >
                 <span aria-hidden="true">⚡</span>
                 <span>{t('exam_offline', 'Oflayn')}</span>
@@ -2594,7 +2594,7 @@ export default function TakeTest() {
           }}
         >
           <span style={{ fontSize: '18px' }}>⚡</span>
-          <span>Oflayn rejim: Javoblaringiz IndexedDB xotirasida xavfsiz saqlanmoqda.</span>
+          <span>{t('cbt_offline_banner', 'Oflayn rejim: Javoblaringiz IndexedDB xotirasida xavfsiz saqlanmoqda.')}</span>
         </div>
       )}
       {justSynced && (
@@ -2615,7 +2615,7 @@ export default function TakeTest() {
           }}
         >
           <span style={{ fontSize: '18px' }}>✅</span>
-          <span>Sinxronlandi: Barcha oflayn javoblar serverga muvaffaqiyatli yuklandi!</span>
+          <span>{t('cbt_synced_banner', 'Sinxronlandi: Barcha oflayn javoblar serverga muvaffaqiyatli yuklandi!')}</span>
         </div>
       )}
       {expiredNotice && (
@@ -2982,7 +2982,7 @@ export default function TakeTest() {
               }}
             >
               <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--success-text)' }}>{answeredCount}</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--success-text)', fontWeight: 600 }}>Javob berilgan</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--success-text)', fontWeight: 600 }}>{t('cbt_answered_label', 'Javob berilgan')}</div>
             </div>
 
             <div
@@ -3506,14 +3506,14 @@ export default function TakeTest() {
               cursor: 'pointer',
               transition: 'background 0.15s ease',
             }}
-            title="Savollar palitrasini ochish"
+            title={t('cbt_open_palette_aria', 'Savollar palitrasini ochish')}
           >
             <span>
-              {safeQIndex + 1}/{attempt.questions.length}-savol
+              {t('question', 'Savol')} {safeQIndex + 1}/{attempt.questions.length}
             </span>
             <span style={{ opacity: 0.4 }}>|</span>
             <span style={{ color: 'var(--warning-text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              Palitra ☰
+              {t('take_palette_title', 'Savollar palitrasi')} ☰
             </span>
             {flaggedCount > 0 && (
               <span

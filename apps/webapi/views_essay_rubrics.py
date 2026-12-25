@@ -89,12 +89,23 @@ def _serialize_sample(s: EssayRubricSample) -> dict[str, Any]:
     }
 
 
-def _serialize_rubric(r: EssayRubric, *, include_details: bool = True) -> dict[str, Any]:
-    active_criteria = list(r.criteria.filter(is_active=True).order_by("order", "pk"))
-    all_criteria = (
-        list(r.criteria.all().order_by("order", "pk")) if include_details else active_criteria
+def _record_rubric_audit(actor, subject_id: int, action: str, details: dict[str, Any], reason: str = "") -> None:
+    from apps.accounts.models import AdministrativeAuditEvent
+
+    AdministrativeAuditEvent.objects.create(
+        actor_id=actor.pk,
+        subject_id=subject_id,
+        action=action[:40],
+        reason=(reason or "")[:500],
+        details=details,
     )
-    all_samples = list(r.samples.all().order_by("order", "pk")) if include_details else []
+
+
+def _serialize_rubric(r: EssayRubric, *, include_details: bool = True) -> dict[str, Any]:
+    prefetched_criteria = sorted(r.criteria.all(), key=lambda c: (c.order, c.pk))
+    active_criteria = [c for c in prefetched_criteria if c.is_active]
+    all_criteria = prefetched_criteria if include_details else active_criteria
+    all_samples = sorted(r.samples.all(), key=lambda s: (s.order, s.pk)) if include_details else []
     max_total = sum((c.max_score for c in active_criteria), Decimal("0"))
 
     data: dict[str, Any] = {
@@ -268,6 +279,13 @@ def panel_essay_rubrics_view(request):
             status=status.HTTP_409_CONFLICT,
         )
 
+    _record_rubric_audit(
+        request.user,
+        rubric.pk,
+        "essay_rubric_create",
+        {"slug": rubric.slug, "subject": rubric.subject, "name": rubric.name},
+        reason=f"Created rubric {rubric.slug}",
+    )
     return Response(_serialize_rubric(rubric, include_details=True), status=status.HTTP_201_CREATED)
 
 
@@ -287,7 +305,17 @@ def panel_essay_rubric_detail_view(request, rubric_id: int):
         return Response(_serialize_rubric(rubric, include_details=True))
 
     if request.method == "DELETE":
+        rid = rubric.pk
+        rslug = rubric.slug
+        rname = rubric.name
         rubric.delete()
+        _record_rubric_audit(
+            request.user,
+            rid,
+            "essay_rubric_delete",
+            {"slug": rslug, "name": rname},
+            reason=f"Deleted rubric {rslug}",
+        )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     payload = request.data if isinstance(request.data, dict) else {}
@@ -328,6 +356,13 @@ def panel_essay_rubric_detail_view(request, rubric_id: int):
         )
 
     rubric.refresh_from_db()
+    _record_rubric_audit(
+        request.user,
+        rubric.pk,
+        "essay_rubric_update",
+        {"slug": rubric.slug, "version": rubric.version, "is_active": rubric.is_active},
+        reason=f"Updated rubric {rubric.slug} v{rubric.version}",
+    )
     return Response(_serialize_rubric(rubric, include_details=True))
 
 
@@ -438,3 +473,110 @@ def essay_rubric_grade_view(request, rubric_id: int):
     if result.get("error_code") == "validation_error":
         http_status = status.HTTP_400_BAD_REQUEST
     return Response(result, status=http_status)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def panel_essay_failed_submissions_view(request):
+    """Superadmin-only list of retryable failed essay AI grading submissions (zero N+1)."""
+    denied = _require_admin(request.user)
+    if denied:
+        return denied
+
+    from apps.essays.models import EssaySubmission
+
+    qs = (
+        EssaySubmission.objects.filter(status=EssaySubmission.Status.ERROR)
+        .select_related("student", "topic")
+        .order_by("-updated_at", "-id")[:50]
+    )
+    rows = []
+    for sub in qs:
+        student = sub.student
+        topic = sub.topic
+        rows.append(
+            {
+                "id": sub.pk,
+                "student_id": sub.student_id,
+                "student_name": (student.get_full_name() or student.email) if student else "",
+                "student_email": student.email if student else "",
+                "topic_id": sub.topic_id,
+                "topic_title": (
+                    (topic.title if topic else "")
+                    or getattr(sub, "custom_topic_title", "")
+                    or f"#{sub.pk}"
+                ),
+                "subject": getattr(topic, "category", "") or getattr(sub, "subject", "") or "ona_tili",
+                "status": "GRADING_FAILED_RETRYABLE",
+                "raw_status": sub.status,
+                "error_message": str(getattr(sub, "error_message", "") or "")[:300],
+                "word_count": int(getattr(sub, "word_count", 0) or 0),
+                "updated_at": sub.updated_at.isoformat() if sub.updated_at else None,
+            }
+        )
+    return Response({"count": len(rows), "results": rows}, status=status.HTTP_200_OK)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def panel_essay_retry_ai_view(request, submission_id: int):
+    """Superadmin-only 1-click AI grading retry for a GRADING_FAILED_RETRYABLE submission."""
+    denied = _require_admin(request.user)
+    if denied:
+        return denied
+
+    from apps.essays.models import EssaySubmission
+    from apps.essays.services import start_grading
+    from apps.exam_ecosystem.models import UnifiedExamResult
+
+    submission = get_object_or_404(
+        EssaySubmission.objects.select_related("student", "topic"),
+        pk=submission_id,
+    )
+    if submission.status not in (
+        EssaySubmission.Status.ERROR,
+        EssaySubmission.Status.PENDING_TEACHER,
+    ):
+        return Response(
+            {
+                "code": "ESSAY_NOT_RETRYABLE",
+                "detail": "Faqat xatolik yoki qayta urinish holatidagi esselarni qayta tekshirish mumkin.",
+                "status": submission.status,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    submission.status = EssaySubmission.Status.PENDING
+    if hasattr(submission, "error_message"):
+        submission.error_message = ""
+        submission.save(update_fields=["status", "error_message", "updated_at"])
+    else:
+        submission.save(update_fields=["status", "updated_at"])
+
+    UnifiedExamResult.objects.filter(essay_submission_id=submission.pk).update(
+        status=UnifiedExamResult.Status.AI_PENDING,
+    )
+
+    result = start_grading(submission, fail_status=EssaySubmission.Status.ERROR)
+    _record_rubric_audit(
+        request.user,
+        submission.pk,
+        "essay_ai_retry",
+        {
+            "submission_id": submission.pk,
+            "student_id": submission.student_id,
+            "mode": result.get("mode", ""),
+            "success": bool(result.get("success", True)),
+        },
+        reason=f"Admin retried AI grading for essay #{submission.pk}",
+    )
+    return Response(
+        {
+            "id": submission.pk,
+            "status": "AI_PENDING",
+            "mode": result.get("mode", ""),
+            "enqueued": bool(result.get("success", True)),
+        },
+        status=status.HTTP_202_ACCEPTED,
+    )
+

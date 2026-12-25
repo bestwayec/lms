@@ -146,7 +146,14 @@ export interface ActiveAttemptRow {
 
 export interface ItemDiagnosticDTO {
   item_index: number;
+  question_id?: number;
+  position?: number;
   label: string;
+  question_type?: string;
+  text?: string;
+  current_correct_answer?: string;
+  has_choices?: boolean;
+  choices?: Array<{ id: number; letter: string; text: string; is_correct: boolean }>;
   max_score: number;
   difficulty_b: number;
   thresholds: number[];
@@ -157,6 +164,16 @@ export interface ItemDiagnosticDTO {
   diagnostic_reason: string;
 }
 
+export interface ExamDiagnosticsDTO {
+  test_id: number;
+  title: string;
+  subject: string;
+  attempts_count: number;
+  calibration_mode: string;
+  item_diagnostics: ItemDiagnosticDTO[];
+  broken_key_items: ItemDiagnosticDTO[];
+}
+
 export interface RegradeResultDTO {
   test_id: number;
   group_id: number | null;
@@ -165,4 +182,31 @@ export interface RegradeResultDTO {
   calibration_mode: string;
   item_diagnostics: ItemDiagnosticDTO[];
   broken_key_items: ItemDiagnosticDTO[];
+}
+
+export interface AuditEventDTO {
+  id: number;
+  action: string;
+  actor_id: number;
+  actor_name: string;
+  actor_email: string;
+  subject_id: number;
+  reason: string;
+  details: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface FailedEssaySubmissionDTO {
+  id: number;
+  student_id: number;
+  student_name: string;
+  student_email: string;
+  topic_id: number | null;
+  topic_title: string;
+  subject: string;
+  status: string;
+  raw_status: string;
+  error_message: string;
+  word_count: number;
+  updated_at: string | null;
 }

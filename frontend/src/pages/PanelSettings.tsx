@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, Building2, CheckCircle2, Clock, Cpu, FlaskConical, FolderOpen, MessageSquare, RefreshCw, Save, Wifi } from 'lucide-react';
+import { Activity, Building2, CheckCircle2, Clock, Cpu, FlaskConical, FolderOpen, MessageSquare, RefreshCw, Save, Shield, Wifi } from 'lucide-react';
 import { Alert } from '../components/ui';
+import PanelAuditTrailTab from '../ecosystem/PanelAuditTrailTab';
 import PanelSubjectProfilesTab from '../ecosystem/PanelSubjectProfilesTab';
 import PanelCenterAnalyticsTab from '../ecosystem/PanelCenterAnalyticsTab';
 import { api } from '../lib/api';
@@ -62,7 +63,7 @@ export default function PanelSettings() {
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
   const [connResult, setConnResult] = useState<ConnectionResult | null>(null);
-  const [activeTab, setActiveTab] = useState<'ai' | 'subjects' | 'center'>('ai');
+  const [activeTab, setActiveTab] = useState<'ai' | 'subjects' | 'center' | 'audit'>('ai');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -183,16 +184,16 @@ export default function PanelSettings() {
         </div>
       </header>
 
-      <div role="tablist" aria-label={t('pset_title', 'AI va tizim sozlamalari')} className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div role="tablist" aria-label={t('pset_title', 'AI va tizim sozlamalari')} className="flex flex-nowrap overflow-x-auto gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'ai'}
           onClick={() => setActiveTab('ai')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
             activeTab === 'ai'
-              ? 'bg-emerald-600 text-white'
-              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
           }`}
         >
           <Cpu size={14} aria-hidden />
@@ -203,10 +204,10 @@ export default function PanelSettings() {
           role="tab"
           aria-selected={activeTab === 'subjects'}
           onClick={() => setActiveTab('subjects')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
             activeTab === 'subjects'
-              ? 'bg-emerald-600 text-white'
-              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
           }`}
         >
           <Clock size={14} aria-hidden />
@@ -217,14 +218,28 @@ export default function PanelSettings() {
           role="tab"
           aria-selected={activeTab === 'center'}
           onClick={() => setActiveTab('center')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
             activeTab === 'center'
-              ? 'bg-emerald-600 text-white'
-              : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
           }`}
         >
           <Building2 size={14} aria-hidden />
           <span>{t('eco_center_tab_title', 'Markaz va ustozlar tahlili')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'audit'}
+          onClick={() => setActiveTab('audit')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'audit'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Shield size={14} aria-hidden />
+          <span>{t('eco_audit_tab_title', 'Audit jurnali')}</span>
         </button>
       </div>
 
@@ -232,6 +247,8 @@ export default function PanelSettings() {
         <PanelSubjectProfilesTab />
       ) : activeTab === 'center' ? (
         <PanelCenterAnalyticsTab />
+      ) : activeTab === 'audit' ? (
+        <PanelAuditTrailTab />
       ) : (
         <>
       {err && <Alert tone="danger" onClose={() => setErr('')}>{err}</Alert>}

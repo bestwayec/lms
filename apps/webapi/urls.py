@@ -409,6 +409,11 @@ urlpatterns = [
         name="panel-ecosystem-subject-profile-detail",
     ),
     path(
+        "panel/ecosystem/audit-events/",
+        views_eco.PanelEcosystemAuditEventsView.as_view(),
+        name="panel-ecosystem-audit-events",
+    ),
+    path(
         "ecosystem/results/summary/",
         views_eco.ResultsSummaryView.as_view(),
         name="ecosystem-results-summary",
@@ -447,6 +452,11 @@ urlpatterns = [
         "ecosystem/exams/<int:test_id>/active-attempts/",
         views_eco_s2.ExamActiveAttemptsView.as_view(),
         name="ecosystem-exam-active-attempts",
+    ),
+    path(
+        "ecosystem/exams/<int:test_id>/diagnostics/",
+        views_eco_s2.ExamDiagnosticsView.as_view(),
+        name="ecosystem-exam-diagnostics",
     ),
     path(
         "ecosystem/exams/<int:test_id>/regrade/",
@@ -1379,6 +1389,16 @@ urlpatterns = [
         "panel/essay-rubrics/",
         views_essay_rubrics.panel_essay_rubrics_view,
         name="panel-essay-rubrics",
+    ),
+    path(
+        "panel/essay-rubrics/failed-submissions/",
+        views_essay_rubrics.panel_essay_failed_submissions_view,
+        name="panel-essay-rubrics-failed-submissions",
+    ),
+    path(
+        "panel/essay-rubrics/submissions/<int:submission_id>/retry-ai/",
+        views_essay_rubrics.panel_essay_retry_ai_view,
+        name="panel-essay-rubrics-retry-ai",
     ),
     path(
         "panel/essay-rubrics/<int:rubric_id>/",

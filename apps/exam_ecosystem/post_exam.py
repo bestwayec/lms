@@ -180,14 +180,22 @@ def get_center_analytics(
     if not super_access:
         if role not in ("center_admin", "teacher") or not user_center_id:
             return {"code": "CENTER_ACCESS_DENIED", "detail": eco_msg("CENTER_ACCESS_DENIED", lang)}, 403
-        if center_id not in (None, "", "all") and int(center_id) != int(user_center_id):
-            return {"code": "CENTER_ACCESS_DENIED", "detail": eco_msg("CENTER_ACCESS_DENIED", lang)}, 403
+        if center_id not in (None, "", "all"):
+            try:
+                req_cid = int(center_id)
+            except (TypeError, ValueError):
+                return {"code": "CENTER_ACCESS_DENIED", "detail": eco_msg("CENTER_ACCESS_DENIED", lang)}, 400
+            if req_cid != int(user_center_id):
+                return {"code": "CENTER_ACCESS_DENIED", "detail": eco_msg("CENTER_ACCESS_DENIED", lang)}, 403
         target_center_id: int | None = int(user_center_id)
     else:
         if center_id in (None, "", "all"):
             target_center_id = None
         else:
-            target_center_id = int(center_id)
+            try:
+                target_center_id = int(center_id)
+            except (TypeError, ValueError):
+                return {"code": "CENTER_ACCESS_DENIED", "detail": eco_msg("CENTER_ACCESS_DENIED", lang)}, 400
 
     res_qs = UnifiedExamResult.objects.exclude(status=UnifiedExamResult.Status.IN_PROGRESS)
     teacher_qs = User.objects.filter(role=User.Role.TEACHER, is_active=True)
@@ -200,18 +208,27 @@ def get_center_analytics(
         group_qs = group_qs.filter(Q(branch__center_id=target_center_id) | Q(teacher__learning_center_id=target_center_id))
         live_qs = live_qs.filter(center_id=target_center_id)
 
+    teacher_list = list(teacher_qs.only("id", "first_name", "last_name", "email").order_by("first_name", "email")[:50])
+    teacher_ids = [t.pk for t in teacher_list]
+    group_counts = {
+        row["teacher_id"]: int(row["cnt"] or 0)
+        for row in group_qs.filter(teacher_id__in=teacher_ids).values("teacher_id").annotate(cnt=Count("id"))
+    } if teacher_ids else {}
+    res_aggs = {
+        row["teacher_id"]: (int(row["cnt"] or 0), row["avg_t"])
+        for row in res_qs.filter(teacher_id__in=teacher_ids).values("teacher_id").annotate(cnt=Count("id"), avg_t=Avg("t_score_75"))
+    } if teacher_ids else {}
+
     teachers_data: list[dict[str, Any]] = []
-    for t_user in teacher_qs.order_by("first_name", "email")[:50]:
-        t_groups = group_qs.filter(teacher=t_user).count()
-        t_res = res_qs.filter(teacher=t_user)
-        t_agg = t_res.aggregate(cnt=Count("id"), avg_t=Avg("t_score_75"))
+    for t_user in teacher_list:
+        cnt, avg_t = res_aggs.get(t_user.pk, (0, None))
         teachers_data.append(
             {
                 "teacher_id": t_user.pk,
                 "full_name": t_user.get_full_name() or t_user.email,
-                "active_groups": t_groups,
-                "completed_exams": int(t_agg["cnt"] or 0),
-                "avg_t_score_75": round(float(t_agg["avg_t"] or 0), 2) if t_agg["avg_t"] is not None else None,
+                "active_groups": group_counts.get(t_user.pk, 0),
+                "completed_exams": cnt,
+                "avg_t_score_75": round(float(avg_t), 2) if avg_t is not None else None,
             }
         )
 

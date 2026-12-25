@@ -23,7 +23,7 @@ interface CenterAnalyticsDTO {
 }
 
 export default function PanelCenterAnalyticsTab() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [centerFilter, setCenterFilter] = useState<string>('all');
   const [data, setData] = useState<CenterAnalyticsDTO | null>(null);
 
@@ -43,8 +43,10 @@ export default function PanelCenterAnalyticsTab() {
 
   const handleExport = async () => {
     const { access } = getTokens();
+    const headers: Record<string, string> = { 'Accept-Language': lang };
+    if (access) headers.Authorization = `Bearer ${access}`;
     const res = await fetch(`/api/v1/ecosystem/center/export-excel/?center_id=${encodeURIComponent(centerFilter)}`, {
-      headers: access ? { Authorization: `Bearer ${access}` } : {},
+      headers,
     });
     if (!res.ok) return;
     const blob = await res.blob();

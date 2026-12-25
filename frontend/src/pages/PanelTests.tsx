@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Clock, FileText, Radio } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
+import PanelExamControlTab from '../ecosystem/PanelExamControlTab';
 import { useLang } from '../i18n/LangContext';
 import { isPlatformAdmin, Panel } from '../lib/api';
 import { isRaschEligibleSubject } from '../lib/panelGovernance';
+import LiveHostConsole from './LiveHostConsole';
 import PermanentDeletionReview from './PermanentDeletionReview';
 import TestManagementReview from './TestManagementReview';
 
@@ -65,6 +68,8 @@ export default function PanelTests() {
   const { t } = useLang();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState<'tests' | 'control' | 'live_pin'>('tests');
+  const [controlExamId, setControlExamId] = useState<number | null>(null);
   const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
   const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
   const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
@@ -384,6 +389,65 @@ export default function PanelTests() {
         </div>
       </header>
 
+      <div
+        role="tablist"
+        aria-label={t('panel_test_control_center')}
+        className="flex flex-nowrap overflow-x-auto gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 mb-3"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'tests'}
+          onClick={() => setActiveTab('tests')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'tests'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <FileText size={14} aria-hidden />
+          <span>{t('eco_pt_tab_tests', 'Barcha testlar')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'control'}
+          onClick={() => setActiveTab('control')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'control'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Clock size={14} aria-hidden />
+          <span>{t('eco_pt_tab_control', 'Jonli vaqt va kalit/Regrade')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'live_pin'}
+          onClick={() => setActiveTab('live_pin')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            activeTab === 'live_pin'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Radio size={14} aria-hidden />
+          <span>{t('eco_pt_tab_live_pin', 'Barcha PIN Live sessiyalar')}</span>
+        </button>
+      </div>
+
+      {activeTab === 'control' ? (
+        <PanelExamControlTab
+          exams={tests.map((item) => ({ id: item.id, title: item.title, subject: item.subject }))}
+          initialTestId={controlExamId}
+        />
+      ) : activeTab === 'live_pin' ? (
+        <LiveHostConsole superadminMode />
+      ) : (
+        <>
+
       {/* Metrics Summary Header */}
       {!stats && <div className="pt-kpis pt-kpis--pending" aria-hidden="true">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="st-card pt-kpi" />)}</div>}
       {stats && (
@@ -572,6 +636,13 @@ export default function PanelTests() {
                     : []),
                   ...(isPlatformAdmin(user) ? [{
                     id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x),
+                  }, {
+                    id: 'live-control-regrade',
+                    label: t('eco_pt_open_control', 'Vaqt va Regrade'),
+                    onClick: () => {
+                      setControlExamId(x.id);
+                      setActiveTab('control');
+                    },
                   }, {
                     id: 'attempts', label: t('ta_title'), onClick: () => navigate(`/panel/tests/${x.id}/attempts`),
                   }, {
@@ -970,6 +1041,8 @@ export default function PanelTests() {
           </>
         )}
       </Modal>
+        </>
+      )}
     </div>
   );
 }

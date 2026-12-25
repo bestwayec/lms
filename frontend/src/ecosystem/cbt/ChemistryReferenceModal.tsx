@@ -181,7 +181,9 @@ export default function ChemistryReferenceModal({ open, onClose }: ChemistryRefe
                 <table className="w-full border-collapse text-xs text-center tabular-nums">
                   <thead>
                     <tr>
-                      <th className="p-1.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">Ion</th>
+                      <th className="p-1.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+                        {t('chem_ion_header', 'Ion')}
+                      </th>
                       {ANIONS.map((an) => (
                         <th key={an} className="p-1.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 font-bold">
                           {an}

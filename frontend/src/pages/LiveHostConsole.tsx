@@ -9,11 +9,13 @@ import {
   Play,
   Plus,
   Radio,
+  Shield,
   Square,
   Unlock,
   UserX,
 } from 'lucide-react';
 import ExamDurationPicker from '../ecosystem/ExamDurationPicker';
+import PostExamInsightsCard from '../ecosystem/PostExamInsightsCard';
 import { formatCountdownLabel } from '../ecosystem/durationHelpers';
 import { api, getTokens } from '../lib/api';
 import { useLang } from '../i18n/LangContext';
@@ -24,6 +26,10 @@ interface LiveSessionRow {
   title: string;
   subject_code: string;
   status: string;
+  group_id?: number | null;
+  group_name?: string;
+  host_teacher_id?: number;
+  host_teacher_name?: string;
   duration_minutes: number | null;
   is_untimed: boolean;
   participant_count: number;
@@ -33,6 +39,10 @@ interface HostSnapshot {
   session_id: number;
   pin_code: string;
   test_id: number;
+  group_id?: number | null;
+  group_name?: string;
+  host_teacher_id?: number;
+  host_teacher_name?: string;
   title: string;
   subject_code: string;
   status: string;
@@ -70,8 +80,8 @@ interface TestOption {
   title: string;
 }
 
-export default function LiveHostConsole() {
-  const { t } = useLang();
+export default function LiveHostConsole({ superadminMode = false }: { superadminMode?: boolean }) {
+  const { t, lang } = useLang();
   const [sessions, setSessions] = useState<LiveSessionRow[]>([]);
   const [tests, setTests] = useState<TestOption[]>([]);
   const [activePin, setActivePin] = useState<string | null>(null);
@@ -86,8 +96,12 @@ export default function LiveHostConsole() {
   const [shuffleQ, setShuffleQ] = useState(true);
   const [shuffleO, setShuffleO] = useState(true);
   const [revealAnswers, setRevealAnswers] = useState(false);
+  const [customAddMin, setCustomAddMin] = useState(15);
   const [notice, setNotice] = useState('');
   const [err, setErr] = useState('');
+
+  const statusLabel = (raw: string) => t(`eco_live_st_${raw}`, raw);
+  const participantStatusLabel = (raw: string) => t(`eco_live_p_${raw}`, raw);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -191,7 +205,7 @@ export default function LiveHostConsole() {
         body: JSON.stringify({ action, ...extra }),
       });
       setSnapshot(snap);
-      setNotice(`${action} ✓`);
+      setNotice(`${t('eco_live_action_ok', 'Amal bajarildi')} (${statusLabel(snap.status)})`);
       void loadSessions();
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('error', 'Xato'));
@@ -213,8 +227,10 @@ export default function LiveHostConsole() {
   const handleExport = async () => {
     if (!activePin) return;
     const { access } = getTokens();
+    const headers: Record<string, string> = { 'Accept-Language': lang };
+    if (access) headers.Authorization = `Bearer ${access}`;
     const res = await fetch(`/api/v1/ecosystem/live/sessions/${activePin}/export-excel/`, {
-      headers: access ? { Authorization: `Bearer ${access}` } : {},
+      headers,
     });
     if (!res.ok) return;
     const blob = await res.blob();
@@ -227,20 +243,26 @@ export default function LiveHostConsole() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+    <div className={superadminMode ? 'space-y-4' : 'max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-4'}>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Radio size={22} className="text-amber-500" />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Radio size={22} className="text-amber-500" aria-hidden />
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 m-0">
             {t('eco_live_host_title', 'PIN Live boshqaruv paneli')}
           </h1>
+          {superadminMode && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 px-2.5 py-0.5 text-xs font-bold">
+              <Shield size={12} aria-hidden />
+              <span>{t('eco_live_superadmin_badge', 'Platforma nazorati (barcha ustozlar)')}</span>
+            </span>
+          )}
         </div>
         <button
           type="button"
           onClick={() => setShowCreate((v) => !v)}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold px-4 py-2 cursor-pointer"
         >
-          <Plus size={15} /> {t('eco_live_create_btn', 'Yangi sessiya')}
+          <Plus size={15} aria-hidden /> {t('eco_live_create_btn', 'Yangi sessiya')}
         </button>
       </header>
 
@@ -308,9 +330,13 @@ export default function LiveHostConsole() {
         </section>
       )}
 
-      {sessions.length > 0 && (
+      {sessions.length === 0 ? (
+        <p className="text-xs text-slate-500 dark:text-slate-400 m-0">
+          {t('eco_live_no_sessions', 'Hozircha PIN Live sessiyalar yo‘q.')}
+        </p>
+      ) : (
         <div className="flex flex-wrap gap-1.5">
-          {sessions.slice(0, 8).map((s) => (
+          {sessions.slice(0, superadminMode ? 24 : 8).map((s) => (
             <button
               key={s.pin_code}
               type="button"
@@ -321,7 +347,8 @@ export default function LiveHostConsole() {
                   : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
-              {s.pin_code} · {s.status} ({s.participant_count})
+              {s.pin_code} · {statusLabel(s.status)} ({s.participant_count})
+              {superadminMode && s.host_teacher_name ? ` · ${s.host_teacher_name}` : ''}
             </button>
           ))}
         </div>
@@ -333,7 +360,11 @@ export default function LiveHostConsole() {
             <div className="flex items-center gap-4">
               {qrDataUrl && <img src={qrDataUrl} alt={`QR ${snapshot.pin_code}`} className="w-24 h-24 rounded-xl border border-slate-200" />}
               <div>
-                <div className="text-xs font-bold uppercase text-slate-500">{snapshot.status}</div>
+                <div className="text-xs font-bold uppercase text-slate-500">
+                  {statusLabel(snapshot.status)}
+                  {snapshot.host_teacher_name ? ` · ${t('eco_live_host_teacher', 'Ustoz')}: ${snapshot.host_teacher_name}` : ''}
+                  {snapshot.group_name ? ` · ${snapshot.group_name}` : ''}
+                </div>
                 <div className="text-4xl font-black tracking-[0.2em] tabular-nums text-emerald-600 dark:text-emerald-400">
                   {snapshot.pin_code}
                 </div>
@@ -345,7 +376,7 @@ export default function LiveHostConsole() {
                   }}
                   className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
                 >
-                  <Copy size={12} /> {t('eco_live_copy_link', 'Havolani nusxalash')}
+                  <Copy size={12} aria-hidden /> {t('eco_live_copy_link', 'Havolani nusxalash')}
                 </button>
               </div>
             </div>
@@ -357,34 +388,52 @@ export default function LiveHostConsole() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 items-center">
             {(snapshot.status === 'LOBBY_OPEN' || snapshot.status === 'LOBBY_LOCKED') && (
               <>
                 <button type="button" onClick={() => void runControl('start')} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 cursor-pointer">
-                  <Play size={13} /> {t('eco_live_start_exam', 'Boshlash')}
+                  <Play size={13} aria-hidden /> {t('eco_live_start_exam', 'Boshlash')}
                 </button>
                 <button type="button" onClick={() => void runControl(snapshot.status === 'LOBBY_OPEN' ? 'lock_lobby' : 'unlock_lobby')} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 cursor-pointer">
-                  {snapshot.status === 'LOBBY_OPEN' ? <Lock size={13} /> : <Unlock size={13} />}
+                  {snapshot.status === 'LOBBY_OPEN' ? <Lock size={13} aria-hidden /> : <Unlock size={13} aria-hidden />}
                   <span>{snapshot.status === 'LOBBY_OPEN' ? t('eco_live_lock', 'Lobini yopish') : t('eco_live_unlock', 'Lobini ochish')}</span>
                 </button>
               </>
             )}
             {snapshot.status === 'RUNNING' && (
               <button type="button" onClick={() => void runControl('pause')} className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-bold px-3 py-2 cursor-pointer">
-                <Pause size={13} /> {t('eco_tc_pause', 'Pauza')}
+                <Pause size={13} aria-hidden /> {t('eco_tc_pause', 'Pauza')}
               </button>
             )}
             {snapshot.status === 'PAUSED' && (
               <button type="button" onClick={() => void runControl('resume')} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs font-bold px-3 py-2 cursor-pointer">
-                <Play size={13} /> {t('eco_tc_resume', 'Davom ettirish')}
+                <Play size={13} aria-hidden /> {t('eco_tc_resume', 'Davom ettirish')}
               </button>
             )}
             {(snapshot.status === 'RUNNING' || snapshot.status === 'PAUSED') && (
               <>
                 <button type="button" onClick={() => void runControl('add_minutes', { minutes: 5 })} className="rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 cursor-pointer">+5</button>
                 <button type="button" onClick={() => void runControl('add_minutes', { minutes: 10 })} className="rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 cursor-pointer">+10</button>
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={customAddMin}
+                    onChange={(e) => setCustomAddMin(Math.max(1, Math.min(180, Number(e.target.value) || 5)))}
+                    aria-label={t('eco_tc_add_custom', 'Qo‘shimcha daqiqa')}
+                    className="w-14 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1.5 text-xs font-bold tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void runControl('add_minutes', { minutes: customAddMin })}
+                    className="rounded-xl bg-indigo-600 text-white text-xs font-bold px-2.5 py-2 cursor-pointer"
+                  >
+                    +{customAddMin}
+                  </button>
+                </div>
                 <button type="button" onClick={() => void runControl('end_session')} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold px-3.5 py-2 cursor-pointer">
-                  <Square size={12} /> {t('eco_live_end_btn', 'Sessiyani yakunlash')}
+                  <Square size={12} aria-hidden /> {t('eco_live_end_btn', 'Sessiyani yakunlash')}
                 </button>
               </>
             )}
@@ -394,14 +443,22 @@ export default function LiveHostConsole() {
             {(snapshot.status === 'ENDED' || snapshot.status === 'CALIBRATED') && (
               <>
                 <button type="button" onClick={() => void handleCalibrate()} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold px-3.5 py-2 cursor-pointer">
-                  <FlaskConical size={13} /> {t('eco_live_calibrate_btn', 'Rasch bilan kalibrlash')}
+                  <FlaskConical size={13} aria-hidden /> {t('eco_live_calibrate_btn', 'Rasch bilan kalibrlash')}
                 </button>
                 <button type="button" onClick={() => void handleExport()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold px-3 py-2 cursor-pointer">
-                  <Download size={13} /> Excel (.xlsx)
+                  <Download size={13} aria-hidden /> Excel (.xlsx)
                 </button>
               </>
             )}
           </div>
+
+          {(snapshot.status === 'ENDED' || snapshot.status === 'CALIBRATED') && snapshot.group_id ? (
+            <PostExamInsightsCard
+              groupId={snapshot.group_id}
+              testId={snapshot.test_id}
+              liveSessionId={snapshot.session_id}
+            />
+          ) : null}
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs border-collapse tabular-nums">
@@ -417,7 +474,7 @@ export default function LiveHostConsole() {
                 {snapshot.roster.map((p) => (
                   <tr key={p.id} className="border-b border-slate-100 dark:border-slate-800/60">
                     <td className="py-2 pr-3 font-bold">{p.display_name}</td>
-                    <td className="py-2 pr-3">{p.status}</td>
+                    <td className="py-2 pr-3">{participantStatusLabel(p.status)}</td>
                     <td className="py-2 pr-3">{p.answered_count}/{p.total_questions}</td>
                     <td className="py-2 text-right">
                       {p.status !== 'KICKED' && (
@@ -426,7 +483,7 @@ export default function LiveHostConsole() {
                           onClick={() => void runControl('kick_participant', { participant_id: p.id })}
                           className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold cursor-pointer"
                         >
-                          <UserX size={13} /> {t('eco_live_kick', 'Chiqarish')}
+                          <UserX size={13} aria-hidden /> {t('eco_live_kick', 'Chiqarish')}
                         </button>
                       )}
                     </td>

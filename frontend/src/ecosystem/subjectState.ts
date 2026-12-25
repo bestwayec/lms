@@ -120,8 +120,24 @@ export function applySubjectSwitchSideEffects(
   cache: { clear: () => void },
   nextLegacySubject: string,
   emitEvent?: (legacySubject: string) => void,
+  storage?: Pick<Storage, 'length' | 'key' | 'removeItem'> | null,
 ): void {
   cache.clear();
+  try {
+    const store = storage !== undefined ? storage : typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    if (store) {
+      const toRemove: string[] = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k && (k.startsWith('eco_') || k.startsWith('grandec_subj_') || k.startsWith('lms_subj_'))) {
+          toRemove.push(k);
+        }
+      }
+      for (const k of toRemove) store.removeItem(k);
+    }
+  } catch {
+    /* ignore storage errors in restricted environments */
+  }
   if (emitEvent) {
     emitEvent(nextLegacySubject);
   }

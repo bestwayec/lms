@@ -460,18 +460,27 @@ def panel_teachers_view(request):
         teachers = teachers.filter(branch_id__in=scope_ids)
     teachers = (
         teachers.distinct()
-        .select_related("branch", "profile")
+        .select_related("branch", "learning_center", "profile")
         .prefetch_related("managed_groups__students")
         .order_by("-date_joined")
     )
     teacher_items = [_serialize_teacher(t) for t in teachers]
     branches = [
-        {"id": b.id, "name": b.name, "branch_code": b.branch_code, "region": b.region}
+        {"id": b.id, "name": b.name, "branch_code": b.branch_code, "region": b.region, "center_id": b.center_id}
         for b in _manageable_branches(user).filter(is_active=True).order_by("name")
     ]
+    centers = (
+        [
+            {"id": c.id, "name": c.name, "slug": c.slug}
+            for c in LearningCenter.objects.filter(is_active=True).order_by("name")[:100]
+        ]
+        if is_global
+        else []
+    )
     return Response({
         "results": teacher_items,
         "branches": branches,
+        "centers": centers,
         "total": len(teacher_items),
     })
 
@@ -559,7 +568,7 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
 
         if unassign:
             teacher.branch = None
-        elif target_branch is not None and teacher.branch_id != target_branch.id:
+        if target_branch is not None and teacher.branch_id != target_branch.id:
             current = target_branch.users.filter(role="teacher", is_active=True).exclude(pk=teacher.pk).count()
             if current >= target_branch.max_teachers_limit and not request.user.is_superuser:
                 transaction.set_rollback(True)
@@ -570,6 +579,15 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
             teacher.branch = target_branch
             if target_branch.center_id:
                 teacher.learning_center_id = target_branch.center_id
+
+        old_center_id = teacher.learning_center_id
+        if is_global and "center_id" in data:
+            raw_cid = data.get("center_id")
+            if raw_cid in (None, "", 0, "0"):
+                teacher.learning_center = None
+            else:
+                target_center = get_object_or_404(LearningCenter, id=int(raw_cid))
+                teacher.learning_center = target_center
 
         if "can_create_test" in data:
             teacher.can_create_test = bool(data["can_create_test"])
@@ -588,7 +606,8 @@ def _assign_teacher(request, *, is_global: bool, scope_ids: set[int] | None) -> 
         record_account_change(
             request.user, teacher, "account.teacher_updated", previous_role=old_role,
             previous_active=was_active, active=teacher.is_active, previous_branch_id=old_branch_id,
-            branch_id=teacher.branch_id, can_create_test=teacher.can_create_test,
+            branch_id=teacher.branch_id, previous_center_id=old_center_id,
+            center_id=teacher.learning_center_id, can_create_test=teacher.can_create_test,
             can_create_essay_topic=teacher.can_create_essay_topic,
         )
 
@@ -632,6 +651,7 @@ def _serialize_teacher(teacher: User) -> dict[str, Any]:
             "region": teacher.branch.region,
         }
 
+    center_obj = getattr(teacher, "learning_center", None)
     return {
         "id": teacher.id,
         "name": teacher.get_full_name() or teacher.email,
@@ -640,6 +660,8 @@ def _serialize_teacher(teacher: User) -> dict[str, Any]:
         "phone": getattr(prof, "phone", "") or "",
         "role": teacher.role,
         "branch": branch_info,
+        "center_id": teacher.learning_center_id,
+        "center_name": center_obj.name if center_obj else "",
         "subject": getattr(prof, "active_subject", "uzbek") or "uzbek",
         "can_create_test": teacher.can_create_test,
         "can_create_essay_topic": teacher.can_create_essay_topic,

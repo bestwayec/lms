@@ -14,17 +14,24 @@ export default function UnifiedResultStrip() {
   const activeSubject = getActiveSubjectCode(user);
   const key = ecosystemKeys.resultsSummary(activeSubject);
 
-  const [summary, setSummary] = useState<ResultsSummaryDTO | null>(
-    () => queryClient.getQueryData<ResultsSummaryDTO>(key) ?? null,
-  );
+  const [loaded, setLoaded] = useState<{ subject: string; data: ResultsSummaryDTO | null }>(() => ({
+    subject: activeSubject,
+    data: queryClient.getQueryData<ResultsSummaryDTO>(key) ?? null,
+  }));
   const [selected, setSelected] = useState<UnifiedExamResultDTO | null>(null);
+
+  const [prevSubject, setPrevSubject] = useState(activeSubject);
+  if (activeSubject !== prevSubject) {
+    setPrevSubject(activeSubject);
+    setSelected(null);
+  }
 
   useEffect(() => {
     const syncFromCache = () => {
       const cached = queryClient.getQueryData<ResultsSummaryDTO>(
         ecosystemKeys.resultsSummary(activeSubject),
       );
-      if (cached) setSummary(cached);
+      setLoaded({ subject: activeSubject, data: cached ?? null });
     };
     const unsubscribe = queryClient.subscribe(syncFromCache);
 
@@ -35,10 +42,10 @@ export default function UnifiedResultStrip() {
     EcosystemApi.getResultsSummary(activeSubject)
       .then((res) => {
         queryClient.setQueryData(ecosystemKeys.resultsSummary(activeSubject), res);
-        if (alive) setSummary(res);
+        if (alive) setLoaded({ subject: activeSubject, data: res });
       })
       .catch(() => {
-        if (alive && !cached) setSummary(null);
+        if (alive && !cached) setLoaded({ subject: activeSubject, data: null });
       });
 
     return () => {
@@ -47,6 +54,7 @@ export default function UnifiedResultStrip() {
     };
   }, [activeSubject, lang]);
 
+  const summary = loaded.subject === activeSubject ? loaded.data : null;
   const latest = summary?.latest_result ?? null;
   const total = summary?.total_attempts ?? 0;
 

@@ -243,3 +243,61 @@ class CenterOverviewView(APIView):
             lang=lang,
         )
         return Response(payload, status=code_status)
+
+
+class PanelEcosystemAuditEventsView(APIView):
+    """Superadmin-only bounded read-only AdministrativeAuditEvent trail (latest <=100)."""
+
+    permission_classes = [IsEcosystemSuperadmin]
+
+    def get(self, request: Request) -> Response:
+        from apps.accounts.models import User
+
+        action_filter = str(request.query_params.get("action") or "").strip()
+        try:
+            limit = int(request.query_params.get("limit") or 100)
+        except (TypeError, ValueError):
+            limit = 100
+        limit = max(1, min(limit, 100))
+
+        qs = AdministrativeAuditEvent.objects.order_by("-created_at", "-id")
+        if action_filter:
+            qs = qs.filter(action=action_filter)
+        rows = list(qs[:limit])
+
+        actor_ids = {r.actor_id for r in rows if r.actor_id}
+        actors = {
+            u.pk: u
+            for u in User.objects.filter(pk__in=actor_ids).only("id", "email", "first_name", "last_name")
+        }
+        available_actions = list(
+            AdministrativeAuditEvent.objects.values_list("action", flat=True).distinct().order_by("action")[:100]
+        )
+
+        results = []
+        for r in rows:
+            actor = actors.get(r.actor_id)
+            actor_name = (actor.get_full_name() or actor.email) if actor is not None else f"#{r.actor_id}"
+            results.append(
+                {
+                    "id": r.pk,
+                    "action": r.action,
+                    "actor_id": r.actor_id,
+                    "actor_name": actor_name,
+                    "actor_email": actor.email if actor is not None else "",
+                    "subject_id": r.subject_id,
+                    "reason": r.reason,
+                    "details": r.details if isinstance(r.details, dict) else {},
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
+                }
+            )
+
+        return Response(
+            {
+                "count": len(results),
+                "available_actions": available_actions,
+                "results": results,
+            },
+            status=status.HTTP_200_OK,
+        )
+

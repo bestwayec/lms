@@ -19,9 +19,11 @@ interface PostExamInsightsDTO {
 export default function PostExamInsightsCard({
   groupId,
   testId,
+  liveSessionId,
 }: {
   groupId: number;
   testId?: number;
+  liveSessionId?: number;
 }) {
   const { t } = useLang();
   const [insights, setInsights] = useState<PostExamInsightsDTO | null>(null);
@@ -53,6 +55,7 @@ export default function PostExamInsightsCard({
         method: 'POST',
         body: JSON.stringify({
           test_id: testId,
+          ...(liveSessionId ? { live_session_id: liveSessionId } : {}),
           topic_slugs: insights.weak_topics.map((w) => w.topic_slug),
           question_count: 15,
           difficulty: 'mixed',

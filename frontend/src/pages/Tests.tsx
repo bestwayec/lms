@@ -184,6 +184,9 @@ export default function Tests() {
   if (subjectFilter !== previousFilter) {
     setPreviousFilter(subjectFilter);
     setCategory('all');
+    setQuery('');
+    setDifficulty('');
+    setResume(null);
     setPage(1);
   }
 

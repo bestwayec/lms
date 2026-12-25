@@ -47,25 +47,33 @@ export default function TopicsShell() {
   const navigate = useNavigate();
   const activeSubject = getActiveSubjectCode(user);
 
-  const [data, setData] = useState<TopicsOverviewPayload | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; data: TopicsOverviewPayload | null } | null>(null);
   const [difficulty, setDifficulty] = useState<'all' | 'easy' | 'medium' | 'hard'>('all');
   const [questionCount, setQuestionCount] = useState<10 | 15 | 20>(15);
   const [starting, setStarting] = useState(false);
   const [err, setErr] = useState('');
+  const loadKey = `${activeSubject}:${lang}`;
+  const data = loaded?.key === loadKey ? loaded.data : null;
+
+  const [prevSubject, setPrevSubject] = useState(activeSubject);
+  if (activeSubject !== prevSubject) {
+    setPrevSubject(activeSubject);
+    setErr('');
+  }
 
   useEffect(() => {
     let alive = true;
     api<TopicsOverviewPayload>(`/api/v1/ecosystem/topics/?subject=${encodeURIComponent(activeSubject)}`)
       .then((res) => {
-        if (alive) setData(res);
+        if (alive) setLoaded({ key: loadKey, data: res });
       })
       .catch(() => {
-        if (alive) setData(null);
+        if (alive) setLoaded({ key: loadKey, data: null });
       });
     return () => {
       alive = false;
     };
-  }, [activeSubject, lang]);
+  }, [activeSubject, lang, loadKey]);
 
   const startDrill = async (mode: 'recommended' | 'manual', slugs?: string[], countOverride?: number) => {
     setStarting(true);

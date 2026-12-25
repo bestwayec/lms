@@ -3,6 +3,9 @@ import type {
   ActiveAttemptRow,
   ActiveSubjectPayload,
   AttemptTimerDTO,
+  AuditEventDTO,
+  ExamDiagnosticsDTO,
+  FailedEssaySubmissionDTO,
   RegradeResultDTO,
   ResultsHistoryDTO,
   ResultsSummaryDTO,
@@ -51,6 +54,11 @@ export const EcosystemApi = {
     );
   },
 
+  getExamDiagnostics: (testId: number, groupId?: number) => {
+    const qs = groupId ? `?group_id=${groupId}` : '';
+    return api<ExamDiagnosticsDTO>(`/api/v1/ecosystem/exams/${testId}/diagnostics/${qs}`);
+  },
+
   regradeExam: (
     testId: number,
     payload: {
@@ -62,6 +70,7 @@ export const EcosystemApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
   getActiveSubject: () => api<ActiveSubjectPayload>('/api/v1/profile/active-subject/'),
 
   updateActiveSubject: (payload: {
@@ -111,4 +120,22 @@ export const EcosystemApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  panelListAuditEvents: (action = '', limit = 100) => {
+    const qs = new URLSearchParams();
+    if (action) qs.set('action', action);
+    qs.set('limit', String(limit));
+    return api<{ count: number; available_actions: string[]; results: AuditEventDTO[] }>(
+      `/api/v1/panel/ecosystem/audit-events/?${qs.toString()}`,
+    );
+  },
+
+  panelListFailedEssays: () =>
+    api<{ count: number; results: FailedEssaySubmissionDTO[] }>('/api/v1/panel/essay-rubrics/failed-submissions/'),
+
+  panelRetryFailedEssay: (submissionId: number) =>
+    api<{ id: number; status: string; mode: string; enqueued: boolean }>(
+      `/api/v1/panel/essay-rubrics/submissions/${submissionId}/retry-ai/`,
+      { method: 'POST' },
+    ),
 };

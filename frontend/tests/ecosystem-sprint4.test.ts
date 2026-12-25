@@ -20,7 +20,8 @@ test('TopicsShell, PostExamInsightsCard, PanelCenterAnalyticsTab, and TakeTest l
   assert.equal(settings.includes('PanelSubjectProfilesTab'), true);
 
   const panelTopics = read('src/pages/PanelTopics.tsx');
-  assert.equal(panelTopics.includes('PanelEssayRubricsCard'), true);
+  assert.equal(panelTopics.includes('PanelEssayRubricsTab'), true);
+  assert.equal(read('src/ecosystem/PanelEssayRubricsTab.tsx').includes('PanelEssayRubricsCard'), true);
 
   const takeTest = read('src/pages/TakeTest.tsx');
   assert.equal(takeTest.includes('loadCbtFullDraft'), true);

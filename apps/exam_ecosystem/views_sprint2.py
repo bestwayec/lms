@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from apps.tests.models import Test, TestAttempt
 
 from .i18n import eco_msg, resolve_lang
-from .rasch_pcm import regrade_exam
+from .rasch_pcm import get_exam_diagnostics, regrade_exam
 from .time_control import (
     _serialize_timer_state,
     apply_bulk_time_control,
@@ -131,6 +131,25 @@ class ExamActiveAttemptsView(APIView):
         group_id = int(group_id_raw) if str(group_id_raw or "").isdigit() else None
         rows = list_active_attempts_for_exam(test, group_id=group_id)
         return Response({"test_id": test.pk, "active_count": len(rows), "attempts": rows}, status=status.HTTP_200_OK)
+
+
+class ExamDiagnosticsView(APIView):
+    """GET /api/v1/ecosystem/exams/<test_id>/diagnostics/"""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request: Request, test_id: int) -> Response:
+        lang = resolve_lang(request)
+        test = get_object_or_404(Test.objects.select_related("course"), pk=test_id)
+        if not can_control_exam_time(request.user, test):
+            return Response(
+                {"code": "REGRADE_DENIED", "detail": eco_msg("REGRADE_DENIED", lang)},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        group_id_raw = request.query_params.get("group_id")
+        group_id = int(group_id_raw) if str(group_id_raw or "").isdigit() else None
+        payload = get_exam_diagnostics(test, group_id=group_id, lang=lang)
+        return Response(payload, status=status.HTTP_200_OK)
 
 
 class ExamRegradeView(APIView):

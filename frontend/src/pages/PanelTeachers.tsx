@@ -12,6 +12,7 @@ import PanelTeacherTitulToggle from '../components/panel/PanelTeacherTitulToggle
 
 type Teacher = TeacherManagementItem;
 type Branch = NonNullable<Teacher['branch']>;
+type CenterOption = { id: number; name: string; slug: string };
 type Dialog = { kind: 'new' } | { kind: 'edit' | 'details' | 'status' | 'delete'; teacher: Teacher };
 
 export default function PanelTeachers() {
@@ -20,7 +21,7 @@ export default function PanelTeachers() {
   const { error: showError, success: showSuccess } = useToast();
   const navigate = useNavigate();
   const platformAdmin = isPlatformAdmin(actor);
-  const [data, setData] = useState<{ results: Teacher[]; branches: Branch[] }>();
+  const [data, setData] = useState<{ results: Teacher[]; branches: Branch[]; centers?: CenterOption[] }>();
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [branch, setBranch] = useState('');
@@ -61,7 +62,7 @@ export default function PanelTeachers() {
     const isPureAdmin = (teacher.role === 'admin' || teacher.role === 'superadmin') && teacher.groups_count === 0;
     if (isPureAdmin) return false;
     return (
-      (!query || [teacher.name, teacher.email, teacher.branch?.name].some((name) => name?.toLocaleLowerCase().includes(query))) &&
+      (!query || [teacher.name, teacher.email, teacher.branch?.name, teacher.center_name].some((name) => name?.toLocaleLowerCase().includes(query))) &&
       (!branch || String(teacher.branch?.id) === branch) && (!subject || teacher.subject === subject)
     );
   });
@@ -112,7 +113,11 @@ export default function PanelTeachers() {
             </div>
             <div className="gx-teacher-record__branch">
               <strong>{labelSubject(teacher.subject)}</strong>
-              <small><Building2 size={13} aria-hidden />{teacher.branch?.name || t('next93_no_branch')}</small>
+              <small>
+                <Building2 size={13} aria-hidden />
+                {teacher.center_name ? `${teacher.center_name} · ` : ''}
+                {teacher.branch?.name || t('next93_no_branch')}
+              </small>
             </div>
             <dl className="gx-teacher-record__metrics tabular-nums">
               <div><dt>{t('groups')}</dt><dd>{teacher.groups_count}</dd></div>
@@ -141,6 +146,7 @@ export default function PanelTeachers() {
       <dl className="pt-preview">
         <dt>{t('email')}</dt><dd>{current.email}</dd>
         {current.phone && <><dt>{t('tf_phone')}</dt><dd>{current.phone}</dd></>}
+        <dt>{t('eco_teacher_center', 'O‘quv markazi')}</dt><dd>{current.center_name || t('eco_teacher_no_center', 'Markaz biriktirilmagan')}</dd>
         <dt>{t('status_header')}</dt><dd>{statusLabel(current)}</dd>
         <dt>{t('panel_total_students', 'Students')}</dt><dd>{current.students_count}</dd>
       </dl>
@@ -162,7 +168,7 @@ export default function PanelTeachers() {
       <p>{t(current.is_active ? 'panel_confirm_block' : 'panel_confirm_unblock')}</p>
     </Modal>}
     {(dialog?.kind === 'new' || dialog?.kind === 'edit') && <TeacherEditor teacher={current}
-      branches={data?.branches ?? []} global={platformAdmin} busy={saving} onClose={close} save={save} />}
+      branches={data?.branches ?? []} centers={data?.centers ?? []} global={platformAdmin} busy={saving} onClose={close} save={save} />}
     {dialog?.kind === 'delete' && current && (
       <PermanentDeletionReview
         resource="account"
@@ -182,8 +188,8 @@ export default function PanelTeachers() {
   </div>;
 }
 
-function TeacherEditor({ teacher, branches, global, busy, onClose, save }: {
-  teacher?: Teacher; branches: Branch[]; global: boolean; busy: boolean; onClose: () => void;
+function TeacherEditor({ teacher, branches, centers, global, busy, onClose, save }: {
+  teacher?: Teacher; branches: Branch[]; centers: CenterOption[]; global: boolean; busy: boolean; onClose: () => void;
   save: (payload: Parameters<typeof TeacherManagementApi.assign>[0]) => Promise<void>;
 }) {
   const { t } = useLang();
@@ -192,10 +198,12 @@ function TeacherEditor({ teacher, branches, global, busy, onClose, save }: {
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) || '').trim();
     const branch = field('branch');
+    const center = field('center_id');
     void save({
       teacher_id: teacher?.id, name: field('name'), email: field('email'), phone: field('phone'),
       password: teacher ? undefined : field('password') || undefined,
       branch_id: branch ? Number(branch) : teacher?.branch && global ? 0 : null,
+      ...(global ? { center_id: center ? Number(center) : 0 } : {}),
       subject: field('subject'), can_create_test: form.has('tests'), can_create_essay_topic: form.has('essays'),
       is_active: form.has('active'),
     });
@@ -211,6 +219,14 @@ function TeacherEditor({ teacher, branches, global, busy, onClose, save }: {
       <label>{t('tf_phone')}<input name="phone" type="tel" defaultValue={teacher?.phone} /></label>
       {!teacher && <label>{t('password')}<input name="password" type="password" autoComplete="new-password"
         placeholder={t('next93_password_optional')} /></label>}
+      {global && (
+        <label>{t('eco_teacher_center', 'O‘quv markazi')}
+          <select name="center_id" defaultValue={teacher?.center_id ? String(teacher.center_id) : ''}>
+            <option value="">{t('eco_teacher_no_center', 'Markaz biriktirilmagan')}</option>
+            {centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+      )}
       <label>{t('next93_branch')}<select name="branch" required={!global} defaultValue={teacher?.branch?.id ?? (global ? '' : branches[0]?.id)}>
         {global && <option value="">{t('next93_no_branch')}</option>}
         {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}

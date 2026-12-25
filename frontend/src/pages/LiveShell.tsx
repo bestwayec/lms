@@ -21,6 +21,12 @@ export default function LiveShell() {
   const [activePin, setActivePin] = useState<string | null>(routePin || null);
   const [joining, setJoining] = useState(false);
   const [err, setErr] = useState('');
+  const userSubjectKey = `${user?.active_subject_code || user?.active_subject || ''}`;
+  const [prevSubjKey, setPrevSubjKey] = useState(userSubjectKey);
+  if (userSubjectKey !== prevSubjKey) {
+    setPrevSubjKey(userSubjectKey);
+    setErr('');
+  }
 
   const { state, mode } = useLiveSessionSocket(activePin);
   const isHostCapable = canTeach(user) || isPlatformAdmin(user);
@@ -152,7 +158,7 @@ export default function LiveShell() {
               <div className="grid grid-cols-3 gap-2.5 text-center tabular-nums">
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                   <div className="text-[10px] font-bold uppercase text-slate-500">{t('eco_live_status', 'Holat')}</div>
-                  <div className="text-sm font-extrabold mt-0.5">{state.status}</div>
+                  <div className="text-sm font-extrabold mt-0.5">{t(`eco_live_st_${state.status}`, state.status)}</div>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                   <div className="text-[10px] font-bold uppercase text-slate-500">{t('eco_live_participants', 'Ishtirokchilar')}</div>

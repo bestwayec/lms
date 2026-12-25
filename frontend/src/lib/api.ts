@@ -4495,6 +4495,8 @@ export interface TeacherManagementItem {
   phone: string;
   role: string;
   branch?: { id: number; name: string; branch_code: string; region: string } | null;
+  center_id?: number | null;
+  center_name?: string;
   subject: string;
   can_create_test: boolean;
   can_create_essay_topic: boolean;
@@ -4670,7 +4672,8 @@ export const TeacherManagementApi = {
   list: () =>
     api<{
       results: TeacherManagementItem[];
-      branches: { id: number; name: string; branch_code: string; region: string }[];
+      branches: { id: number; name: string; branch_code: string; region: string; center_id?: number | null }[];
+      centers?: { id: number; name: string; slug: string }[];
       total: number;
     }>('/api/v1/panel/teachers/'),
   assign: (data: {
@@ -4679,6 +4682,7 @@ export const TeacherManagementApi = {
     name?: string;
     password?: string;
     branch_id: number | null | '';
+    center_id?: number | null | '';
     subject: string;
     phone?: string;
     can_create_test?: boolean;
