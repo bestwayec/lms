@@ -22,6 +22,7 @@ import {
 import type { WorkspaceMode } from '../lib/routeTitle';
 import Brand from './Brand';
 import FooterCredit from './FooterCredit';
+import LanguageSwitcher from './LanguageSwitcher';
 import { openTelegramUrl } from '../pages/tma/telegram';
 
 interface MobileNavDrawerProps {
@@ -134,7 +135,7 @@ export default function MobileNavDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Yopish"
+                aria-label={t('close', 'Yopish')}
                 style={{
                   width: 44,
                   height: 44,
@@ -154,7 +155,7 @@ export default function MobileNavDrawer({
 
             {/* Multi-Role Workspace Switcher */}
             {availableWorkspaces.length > 1 && onSelectWorkspace && (
-              <div className="ui-seg" style={{ marginBottom: 12 }} role="group" aria-label="Ish maydoni">
+              <div className="ui-seg" style={{ marginBottom: 12 }} role="group" aria-label={t('workspace_switch_label', 'Ish maydoni')}>
                 {availableWorkspaces.map((mode) => (
                   <button
                     key={mode}
@@ -165,7 +166,13 @@ export default function MobileNavDrawer({
                       onClose();
                     }}
                   >
-                    {mode === 'admin' ? 'Admin' : mode === 'teacher' ? 'Ustoz' : mode === 'parent' ? 'Ota-ona' : "O'quvchi"}
+                    {mode === 'admin'
+                      ? t('workspace_mode_admin', 'Admin')
+                      : mode === 'teacher'
+                        ? t('workspace_mode_teacher', 'Ustoz')
+                        : mode === 'parent'
+                          ? t('workspace_mode_parent', 'Ota-ona')
+                          : t('workspace_mode_student', "O'quvchi")}
                   </button>
                 ))}
               </div>
@@ -201,24 +208,24 @@ export default function MobileNavDrawer({
                   </p>
                   <NavLink to="/teacher" end style={linkStyle} onClick={onClose}>
                     <HomeIcon size={18} />
-                    <span>Ustoz paneli</span>
+                    <span>{t('nav_teacher_home', 'Ustoz paneli')}</span>
                   </NavLink>
                   <NavLink to="/groups" style={linkStyle} onClick={onClose}>
                     <FolderOpenIcon size={18} />
-                    <span>Guruhlarim</span>
+                    <span>{t('nav_teacher_groups', 'Guruhlarim')}</span>
                   </NavLink>
                   <NavLink to="/teacher/studio" style={linkStyle} onClick={onClose}>
                     <SparklesIcon size={18} />
-                    <span>Imtihonlarim</span>
+                    <span>{t('nav_teacher_exams', 'Imtihonlarim')}</span>
                   </NavLink>
                   <NavLink to="/teacher/essays" style={linkStyle} onClick={onClose}>
                     <PenLineIcon size={18} />
-                    <span>Esse navbati</span>
+                    <span>{t('nav_teacher_essays', 'Esse navbati')}</span>
                   </NavLink>
                   {caps?.can_use_titul_omr === true && (
                     <NavLink to="/teacher/titul" style={linkStyle} onClick={onClose}>
                       <CameraIcon size={18} />
-                      <span>Titul (OMR)</span>
+                      <span>{t('nav_teacher_titul', 'Titul (OMR)')}</span>
                     </NavLink>
                   )}
                 </>
@@ -231,25 +238,25 @@ export default function MobileNavDrawer({
                   </p>
                   <NavLink to="/dashboard/student" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><HomeIcon size={18} /></span>
-                    <span>Bosh sahifa</span>
+                    <span>{t('nav_student_home', 'Bosh sahifa')}</span>
                   </NavLink>
                   <NavLink to="/tests" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--success-text)' }}><FileTextIcon size={18} /></span>
-                    <span>Imtihonlar</span>
+                    <span>{t('nav_student_exams', 'Imtihonlar')}</span>
                   </NavLink>
                   <NavLink to="/essays" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--info-text)' }}><PenLineIcon size={18} /></span>
-                    <span>AI Esse</span>
+                    <span>{t('nav_student_essays', 'AI Esse')}</span>
                   </NavLink>
                   <NavLink to="/results" style={linkStyle} onClick={onClose}>
                     <span style={{ color: 'var(--warning-text)' }}><TrophyIcon size={18} /></span>
-                    <span>Natijalarim</span>
+                    <span>{t('nav_student_results', 'Natijalarim')}</span>
                   </NavLink>
                 </>
               )}
             </nav>
 
-            {/* Bottom Actions: Theme Toggle & Telegram Bot */}
+            {/* Bottom Actions: Language, Theme Toggle & Telegram Bot */}
             <div
               style={{
                 borderTop: '1px solid var(--border-subtle)',
@@ -260,6 +267,10 @@ export default function MobileNavDrawer({
                 gap: 10,
               }}
             >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>{t('lang_switcher_label', 'Til')}</span>
+                <LanguageSwitcher />
+              </div>
               {/* Theme Toggle: 2-Segment Switch */}
               <div style={{ display: 'grid', gap: 6 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>

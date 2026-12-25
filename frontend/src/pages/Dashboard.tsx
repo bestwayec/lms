@@ -140,7 +140,7 @@ export default function Dashboard() {
   const firstExam = exams[0];
   const resumeRoute = data?.resume?.route;
   const startExamRoute = resumeRoute || (firstExam ? `/tests/${firstExam.id}` : `/tests?subject=${target.api_subject}`);
-  const startExamLabel = resumeRoute ? 'Imtihonni davom ettirish' : 'Imtihonni boshlash';
+  const startExamLabel = resumeRoute ? t('dsh_resume_exam', 'Imtihonni davom ettirish') : t('dsh_start_exam', 'Imtihonni boshlash');
 
   const avgPct = data?.indicators?.average_percentage;
   const accPct = data?.indicators?.accuracy_percentage;
@@ -159,8 +159,10 @@ export default function Dashboard() {
       )}
 
       {!data && !failed && (
-        <div className="shome-card shome-loading" role="status" aria-live="polite">
-          {t('loading', 'Yuklanmoqda...')}
+        <div className="shome-card shome-loading" role="status" aria-live="polite" style={{ display: 'grid', gap: 12 }}>
+          <div className="g-skeleton" style={{ height: 26, width: '48%' }} />
+          <div className="g-skeleton" style={{ height: 18, width: '72%' }} />
+          <span className="sr-only">{t('loading', 'Yuklanmoqda...')}</span>
         </div>
       )}
 
@@ -174,14 +176,14 @@ export default function Dashboard() {
           >
             <div className="shome-hero__top">
               <div style={{ minWidth: 0 }}>
-                <p className="shome-hero__eyebrow">Salom, {firstName}</p>
+                <p className="shome-hero__eyebrow">{t('dsh_hello_name', 'Salom, {name}').replace('{name}', firstName)}</p>
                 <h1 id="shome-hero-title" className="shome-hero__title">
                   {target.subject_label} · {target.exam_type_label}
                 </h1>
                 <div className="shome-hero__chips shome-target__actions">
                   <span className="shome-chip shome-chip--target">
                     <Target size={14} aria-hidden="true" />
-                    <span>Maqsad: <strong>{target.target_grade}</strong></span>
+                    <span>{t('dsh_target_label', 'Maqsad')}: <strong>{target.target_grade}</strong></span>
                   </span>
                   <button
                     type="button"
@@ -189,7 +191,7 @@ export default function Dashboard() {
                     onClick={() => setTargetModalOpen(true)}
                   >
                     <Sparkles size={13} aria-hidden="true" />
-                    <span>Maqsadni o‘zgartirish</span>
+                    <span>{t('dsh_change_target', 'Maqsadni o‘zgartirish')}</span>
                   </button>
                   <button
                     type="button"
@@ -197,7 +199,7 @@ export default function Dashboard() {
                     onClick={() => setGoalModalOpen(true)}
                   >
                     <Settings size={13} aria-hidden="true" />
-                    <span>Kunlik reja</span>
+                    <span>{t('dsh_daily_plan', 'Kunlik reja')}</span>
                   </button>
                 </div>
               </div>
@@ -212,52 +214,58 @@ export default function Dashboard() {
           </section>
 
           {/* 2) Compact Progress Summary */}
-          <section className="shome-metrics" aria-label="Qisqa natijalar xulosasi">
+          <section className="shome-metrics" aria-label={t('dsh_metrics_aria', 'Qisqa natijalar xulosasi')}>
             <div className="shome-metric shome-level">
               <span className="shome-metric__label">
-                <Award size={14} aria-hidden="true" /> Oxirgi Rasch daraja
+                <Award size={14} aria-hidden="true" /> {t('dsh_latest_rasch', 'Oxirgi Rasch daraja')}
               </span>
-              <strong className="shome-metric__value shome-level__value">{latestGrade || '—'}</strong>
+              <strong className="shome-metric__value shome-level__value tabular-nums">{latestGrade || '—'}</strong>
               {data.rash_best?.score != null ? (
-                <span className="shome-metric__sub shome-level__note">T-ball: {data.rash_best.score.toFixed(1)}</span>
+                <span className="shome-metric__sub shome-level__note tabular-nums">{t('dsh_tscore', 'T-ball')}: {data.rash_best.score.toFixed(1)}</span>
               ) : (data.indicators?.tests_taken ?? 0) > 0 ? (
-                <span className="shome-metric__sub shome-level__note">{data.indicators?.tests_taken} ta imtihon</span>
+                <span className="shome-metric__sub shome-level__note tabular-nums">
+                  {t('dsh_exams_count', '{count} ta imtihon').replace('{count}', String(data.indicators?.tests_taken))}
+                </span>
               ) : null}
             </div>
 
             <div className="shome-metric">
               <span className="shome-metric__label">
-                <TrendingUp size={14} aria-hidden="true" /> O‘rtacha ball
+                <TrendingUp size={14} aria-hidden="true" /> {t('dsh_avg_score', 'O‘rtacha ball')}
               </span>
               <strong className="shome-metric__value tabular-nums">
                 {avgPct != null ? `${Math.round(avgPct)}%` : '—'}
               </strong>
-              <span className="shome-metric__sub">
-                {data.indicators?.best_percentage != null ? `Eng yuqori: ${Math.round(data.indicators.best_percentage)}%` : 'Hali natija yo‘q'}
+              <span className="shome-metric__sub tabular-nums">
+                {data.indicators?.best_percentage != null
+                  ? t('dsh_best_pct', 'Eng yuqori: {pct}%').replace('{pct}', String(Math.round(data.indicators.best_percentage)))
+                  : t('dsh_no_result_yet', 'Hali natija yo‘q')}
               </span>
             </div>
 
             <div className="shome-metric">
               <span className="shome-metric__label">
-                <Target size={14} aria-hidden="true" /> Aniqlik
+                <Target size={14} aria-hidden="true" /> {t('dsh_accuracy', 'Aniqlik')}
               </span>
               <strong className="shome-metric__value tabular-nums">
                 {accPct != null ? `${Math.round(accPct)}%` : '—'}
               </strong>
-              <span className="shome-metric__sub">To‘g‘ri javoblar ulushi</span>
+              <span className="shome-metric__sub">{t('dsh_accuracy_sub', 'To‘g‘ri javoblar ulushi')}</span>
             </div>
 
             <div className="shome-metric shome-metric--action">
               <span className="shome-metric__label">
-                <RotateCcw size={14} aria-hidden="true" /> Xatolar ustida mashq
+                <RotateCcw size={14} aria-hidden="true" /> {t('dsh_practice_mistakes', 'Xatolar ustida mashq')}
               </span>
-              <strong className="shome-metric__value tabular-nums">{dueMistakes} ta</strong>
+              <strong className="shome-metric__value tabular-nums">
+                {t('dsh_items_count', '{count} ta').replace('{count}', String(dueMistakes))}
+              </strong>
               <Link
                 to={tier.isPaid || tier.isAdmin ? `/tests?subject=${target.api_subject}&mode=practice` : '/subscribe'}
                 className="btn secondary sm"
                 style={{ alignSelf: 'flex-start', marginTop: 4 }}
               >
-                {tier.isPaid || tier.isAdmin ? 'Mashqni boshlash →' : 'PRO bilan ochish →'}
+                {tier.isPaid || tier.isAdmin ? t('dsh_start_practice', 'Mashqni boshlash →') : t('dsh_unlock_pro', 'PRO bilan ochish →')}
               </Link>
             </div>
           </section>
@@ -267,7 +275,7 @@ export default function Dashboard() {
             <div className="shome-exams__head">
               <h2 id="shome-exams-title">{t('dsh_available_exams_title', 'Maqsadingizga mos imtihonlar')}</h2>
               <Link to={`/tests?subject=${target.api_subject}`} className="btn ghost sm">
-                Barcha imtihonlar →
+                {t('dsh_all_exams', 'Barcha imtihonlar →')}
               </Link>
             </div>
 
@@ -276,11 +284,11 @@ export default function Dashboard() {
                 <p>{t('dsh_available_exams_empty', "Ushbu fan bo'yicha hozircha nashr etilgan imtihon yo'q.")}</p>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                   <Link to="/tests" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
-                    <span>Imtihonni boshlash</span>
+                    <span>{t('dsh_start_exam', 'Imtihonni boshlash')}</span>
                     <ArrowRight size={15} aria-hidden="true" />
                   </Link>
                   <button type="button" className="btn secondary sm" onClick={() => setTargetModalOpen(true)}>
-                    Boshqa fan tanlash
+                    {t('dsh_pick_other_subject', 'Boshqa fan tanlash')}
                   </button>
                 </div>
               </div>
@@ -294,18 +302,18 @@ export default function Dashboard() {
                       {exam.is_english && <span className="st-pill st-pill--amber">IELTS / CEFR</span>}
                     </div>
                     <h3 className="shome-exam-card__title">{exam.title}</h3>
-                    <div className="shome-exam-card__meta">
+                    <div className="shome-exam-card__meta tabular-nums">
                       <span>
-                        <Hash size={13} aria-hidden="true" /> {exam.question_count} savol
+                        <Hash size={13} aria-hidden="true" /> {t('dsh_q_count', '{count} savol').replace('{count}', String(exam.question_count))}
                       </span>
                       {exam.duration_minutes > 0 && (
                         <span>
-                          <Clock size={13} aria-hidden="true" /> {exam.duration_minutes} daq
+                          <Clock size={13} aria-hidden="true" /> {t('dsh_min_count', '{count} daq').replace('{count}', String(exam.duration_minutes))}
                         </span>
                       )}
                     </div>
                     <Link to={`/tests/${exam.id}`} className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" style={{ marginTop: 'auto', justifyContent: 'center' }}>
-                      <span>Boshlash</span>
+                      <span>{t('start_btn', 'Boshlash')}</span>
                       <ArrowRight size={14} aria-hidden="true" />
                     </Link>
                   </article>

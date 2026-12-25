@@ -156,25 +156,25 @@ export default function BottomNav({ onOpenProfile, workspace = 'student' }: Bott
           return [
             {
               to: '/dashboard/student',
-              label: 'Bosh sahifa',
+              label: t('nav_student_home', 'Bosh sahifa'),
               Icon: Home,
               isActive: pathname === '/' || pathname === '/dashboard/student' || pathname === '/dashboard',
             },
             {
               to: '/tests',
-              label: 'Imtihonlar',
+              label: t('nav_student_exams', 'Imtihonlar'),
               Icon: FileText,
               isActive: pathname.startsWith('/tests'),
             },
             {
               to: '/essays',
-              label: 'AI Esse',
+              label: t('nav_student_essays', 'AI Esse'),
               Icon: PenLine,
               isActive: pathname.startsWith('/essays'),
             },
             {
               to: '/results',
-              label: 'Natijalarim',
+              label: t('nav_student_results', 'Natijalarim'),
               Icon: Trophy,
               isActive: pathname.startsWith('/results'),
             },

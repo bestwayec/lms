@@ -31,17 +31,19 @@ function isProtectedPath(pathname: string): boolean {
   return !PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-/** Keep local language preference or default strictly to Uzbek (uz). */
+/** Adopt user's saved profile language when this device has no local override yet. */
 function adoptServerLang(language: unknown): void {
   try {
     const existing = localStorage.getItem('lms_lang');
-    if (!existing) {
-      storeLang('uz');
+    if (existing === 'uz' || existing === 'ru' || existing === 'en') {
       return;
     }
     if (language === 'uz' || language === 'ru' || language === 'en') {
-      // Local choice always wins if already set
+      storeLang(language);
+      window.dispatchEvent(new CustomEvent('grandec-lang-sync', { detail: language }));
+      return;
     }
+    storeLang('uz');
   } catch {
     /* ignore */
   }

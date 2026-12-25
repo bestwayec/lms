@@ -27,6 +27,18 @@ export function LangProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  // Listen for server profile language adoption on fresh devices / Telegram Mini App login
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (next === 'uz' || next === 'ru' || next === 'en') {
+        setLangState(next);
+      }
+    };
+    window.addEventListener('grandec-lang-sync', onSync);
+    return () => window.removeEventListener('grandec-lang-sync', onSync);
+  }, []);
+
   const setLang = useCallback(
     (next: AppLang) => {
       setLangState(next);

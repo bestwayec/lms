@@ -61,6 +61,7 @@ export default function LanguageSwitcher() {
             type="button"
             className={`lang-btn${lang === l ? ' active' : ''}`}
             aria-pressed={lang === l}
+            title={LANG_LABELS[l]}
             onClick={() => setLang(l)}
           >
             {LANG_SHORT[l]}

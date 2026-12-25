@@ -14,6 +14,7 @@ import {
 import { Alert } from '../ui';
 import { api, getTokens } from '../../lib/api';
 import { useCapabilities } from '../../lib/entitlements';
+import { useLang } from '../../i18n/LangContext';
 
 interface GroupExamSummary {
   id: number;
@@ -92,6 +93,7 @@ const GRADE_TONE: Record<string, string> = {
 
 export default function GroupRaschPanel({ groupId }: { groupId: number }) {
   const { caps } = useCapabilities();
+  const { t, lang } = useLang();
   const [exams, setExams] = useState<GroupExamSummary[]>([]);
   const [selectedTestId, setSelectedTestId] = useState<number | ''>('');
   const [report, setReport] = useState<GroupRaschReport | null>(null);
@@ -114,11 +116,11 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
       );
       setReport(data);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Rasch natijalarini yuklab bo'lmadi.");
+      setErr(e instanceof Error ? e.message : t('grasch_load_err', "Rasch natijalarini yuklab bo'lmadi."));
     } finally {
       setLoadingReport(false);
     }
-  }, [groupId]);
+  }, [groupId, t]);
 
   useEffect(() => {
     let active = true;
@@ -131,7 +133,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
         setErr('');
       })
       .catch((e: unknown) => {
-        if (active) setErr(e instanceof Error ? e.message : "Guruh imtihonlarini yuklab bo'lmadi.");
+        if (active) setErr(e instanceof Error ? e.message : t('grasch_exams_err', "Guruh imtihonlarini yuklab bo'lmadi."));
       })
       .finally(() => {
         if (active) setLoadingExams(false);
@@ -139,7 +141,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
     return () => {
       active = false;
     };
-  }, [groupId]);
+  }, [groupId, t]);
 
   useEffect(() => {
     if (!selectedTestId) return;
@@ -154,7 +156,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
         }
       })
       .catch((e: unknown) => {
-        if (active) setErr(e instanceof Error ? e.message : "Rasch natijalarini yuklab bo'lmadi.");
+        if (active) setErr(e instanceof Error ? e.message : t('grasch_load_err', "Rasch natijalarini yuklab bo'lmadi."));
       })
       .finally(() => {
         if (active) setLoadingReport(false);
@@ -162,7 +164,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
     return () => {
       active = false;
     };
-  }, [groupId, selectedTestId]);
+  }, [groupId, selectedTestId, lang, t]);
 
   const handleOpenExam = async () => {
     if (!selectedTestId) return;
@@ -174,10 +176,10 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
         method: 'POST',
         body: JSON.stringify({ test_id: Number(selectedTestId) }),
       });
-      setNotice('Imtihon guruhga ochildi! Havola va Telegram taklifini ulashishingiz mumkin.');
+      setNotice(t('grasch_opened_ok', 'Imtihon guruhga ochildi! Havola va Telegram taklifini ulashishingiz mumkin.'));
       await loadReport(Number(selectedTestId));
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Imtihonni ochib bo'lmadi.");
+      setErr(e instanceof Error ? e.message : t('grasch_open_err', "Imtihonni ochib bo'lmadi."));
     } finally {
       setOpeningExam(false);
     }
@@ -195,10 +197,12 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
       );
       setReport(updated);
       setNotice(
-        `1PL Rasch tekshiruvi tugadi (${updated.stats.submitted_count} ta urinish yangilandi — ${updated.stats.calibration_mode}).`,
+        t('grasch_calibrated_ok', '1PL Rasch tekshiruvi tugadi ({count} ta urinish yangilandi — {mode}).')
+          .replace('{count}', String(updated.stats.submitted_count))
+          .replace('{mode}', updated.stats.calibration_mode),
       );
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Rasch hisoblashda xatolik yuz berdi.");
+      setErr(e instanceof Error ? e.message : t('grasch_calibrate_err', 'Rasch hisoblashda xatolik yuz berdi.'));
     } finally {
       setCalibrating(false);
     }
@@ -210,10 +214,12 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
     setErr('');
     try {
       const tokens = getTokens();
+      const headers: Record<string, string> = { 'Accept-Language': lang };
+      if (tokens?.access) headers.Authorization = `Bearer ${tokens.access}`;
       const resp = await fetch(`/api/v1/teacher/groups/${groupId}/exams/${selectedTestId}/export-excel/`, {
-        headers: tokens?.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+        headers,
       });
-      if (!resp.ok) throw new Error('Excel yuklab olishda xatolik yuz berdi.');
+      if (!resp.ok) throw new Error(t('grasch_excel_err', 'Excel yuklab olishda xatolik yuz berdi.'));
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -222,7 +228,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Excel yuklab olishda xatolik yuz berdi.');
+      setErr(e instanceof Error ? e.message : t('grasch_excel_err', 'Excel yuklab olishda xatolik yuz berdi.'));
     } finally {
       setDownloading(false);
     }
@@ -256,17 +262,21 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
           <label style={{ display: 'grid', gap: 4, flex: '1 1 240px', minWidth: 0, fontSize: 12.5, fontWeight: 700 }}>
-            <span>Imtihonni tanlang</span>
+            <span>{t('grasch_select_exam', 'Imtihonni tanlang')}</span>
             <select
               value={selectedTestId}
               onChange={(e) => setSelectedTestId(e.target.value ? Number(e.target.value) : '')}
               disabled={loadingExams || exams.length === 0}
               style={{ minHeight: 40 }}
             >
-              {exams.length === 0 && <option value="">Nashr etilgan test topilmadi</option>}
+              {exams.length === 0 && <option value="">{t('grasch_no_exams', 'Nashr etilgan test topilmadi')}</option>}
               {exams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.title} ({ex.question_count} savol · {ex.submitted_count}/{ex.total_students} topshirdi)
+                  {t('grasch_exam_option', '{title} ({q} savol · {done}/{total} topshirdi)')
+                    .replace('{title}', ex.title)
+                    .replace('{q}', String(ex.question_count))
+                    .replace('{done}', String(ex.submitted_count))
+                    .replace('{total}', String(ex.total_students))}
                 </option>
               ))}
             </select>
@@ -280,7 +290,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
             onClick={() => void handleOpenExam()}
           >
             <Link2 size={15} aria-hidden />
-            <span>{openingExam ? 'Ochilmoqda...' : 'Guruhga imtihon ochish'}</span>
+            <span>{openingExam ? t('grasch_opening', 'Ochilmoqda...') : t('grasch_open_btn', 'Guruhga imtihon ochish')}</span>
           </button>
 
           {caps?.can_use_titul_omr === true && (
@@ -290,7 +300,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
               style={{ minHeight: 40, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
             >
               <Camera size={15} aria-hidden />
-              <span>Titul (OMR)</span>
+              <span>{t('nav_teacher_titul', 'Titul (OMR)')}</span>
             </Link>
           )}
         </div>
@@ -304,7 +314,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
               onClick={() => copyLink('web', report.group.invite_url)}
             >
               {copiedKey === 'web' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-              <span>{copiedKey === 'web' ? 'Nusxa olindi' : 'Web havolani nusxa olish'}</span>
+              <span>{copiedKey === 'web' ? t('copied', 'Nusxa olindi') : t('grasch_copy_web', 'Web havolani nusxa olish')}</span>
             </button>
             <button
               type="button"
@@ -313,7 +323,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
               onClick={() => copyLink('tg', report.group.telegram_url)}
             >
               {copiedKey === 'tg' ? <Check size={14} aria-hidden /> : <Send size={14} aria-hidden />}
-              <span>{copiedKey === 'tg' ? 'Nusxa olindi' : 'Telegram havolani nusxa olish'}</span>
+              <span>{copiedKey === 'tg' ? t('copied', 'Nusxa olindi') : t('grasch_copy_tg', 'Telegram havolani nusxa olish')}</span>
             </button>
           </div>
         )}
@@ -325,14 +335,19 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 800 }}>
-                Topshirdi: <span className="tabular-nums">{stats.submitted_count} / {stats.total_students} o‘quvchi</span>
+                {t('grasch_submitted_label', 'Topshirdi')}:{' '}
+                <span className="tabular-nums">
+                  {t('grasch_submitted_count', '{done} / {total} o‘quvchi')
+                    .replace('{done}', String(stats.submitted_count))
+                    .replace('{total}', String(stats.total_students))}
+                </span>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                 <span className={`st-pill ${stats.is_calibrated ? 'st-pill--emerald' : 'st-pill--amber'}`}>
                   {stats.calibration_mode}
                 </span>
-                <span className="st-pill">O‘rtacha ball: {stats.average_pct}%</span>
-                <span className="st-pill">O‘rtacha Rasch: {stats.average_rasch}</span>
+                <span className="st-pill tabular-nums">{t('grasch_avg_pct', 'O‘rtacha ball')}: {stats.average_pct}%</span>
+                <span className="st-pill tabular-nums">{t('grasch_avg_rasch', 'O‘rtacha Rasch')}: {stats.average_rasch}</span>
               </div>
             </div>
 
@@ -345,7 +360,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
                 <FlaskConical size={15} aria-hidden />
-                <span>{calibrating ? 'Hisoblanmoqda...' : 'Hammasini Rasch bilan tekshirish'}</span>
+                <span>{calibrating ? t('grasch_calibrating', 'Hisoblanmoqda...') : t('grasch_calibrate_btn', 'Hammasini Rasch bilan tekshirish')}</span>
               </button>
 
               <button
@@ -356,7 +371,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
                 <Download size={15} aria-hidden />
-                <span>{downloading ? 'Yuklanmoqda...' : 'Excel (.xlsx) yuklab olish'}</span>
+                <span>{downloading ? t('grasch_downloading', 'Yuklanmoqda...') : t('grasch_excel_btn', 'Excel (.xlsx) yuklab olish')}</span>
               </button>
             </div>
           </div>
@@ -396,23 +411,23 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
 
       {/* Ranked Rasch Table */}
       {loadingReport ? (
-        <p className="muted small">Rasch jadvali yuklanmoqda...</p>
+        <div className="g-skeleton" style={{ height: 120 }} aria-busy="true" />
       ) : report && report.students.length === 0 ? (
-        <p className="muted small">Guruhda hali o‘quvchilar yo‘q.</p>
+        <p className="muted small">{t('grasch_empty_students', 'Guruhda hali o‘quvchilar yo‘q.')}</p>
       ) : report ? (
         <div style={{ overflowX: 'auto' }}>
           <table className="data" style={{ fontSize: 13 }}>
             <thead>
               <tr>
                 <th>№</th>
-                <th>Ism</th>
-                <th>Manba</th>
-                <th>Xom ball</th>
-                <th>Ball %</th>
-                <th>Aniqlik %</th>
-                <th>Rasch ball</th>
-                <th>Daraja</th>
-                <th>Xato savollar</th>
+                <th>{t('grasch_col_name', 'Ism')}</th>
+                <th>{t('grasch_col_source', 'Manba')}</th>
+                <th>{t('grasch_col_raw', 'Xom ball')}</th>
+                <th>{t('grasch_col_pct', 'Ball %')}</th>
+                <th>{t('grasch_col_acc', 'Aniqlik %')}</th>
+                <th>{t('grasch_col_rasch', 'Rasch ball')}</th>
+                <th>{t('grasch_col_grade', 'Daraja')}</th>
+                <th>{t('grasch_col_missed', 'Xato savollar')}</th>
               </tr>
             </thead>
             <tbody>
@@ -429,7 +444,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                         <strong>{st.full_name}</strong>
                         <span className="muted small" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           {st.submitted ? (isOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : null}
-                          {st.submitted ? 'Batafsil tushuntirish' : 'Kutilmoqda'}
+                          {st.submitted ? t('grasch_expand_hint', 'Batafsil tushuntirish') : t('grasch_pending', 'Kutilmoqda')}
                         </span>
                       </td>
                       <td><span className="badge">{st.source}</span></td>
@@ -450,7 +465,7 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                         {st.submitted
                           ? st.missed_questions.length > 0
                             ? st.missed_questions.slice(0, 8).join(', ') + (st.missed_questions.length > 8 ? ` (+${st.missed_questions.length - 8})` : '')
-                            : 'Hammasi to‘g‘ri'
+                            : t('grasch_all_correct', 'Hammasi to‘g‘ri')
                           : '—'}
                       </td>
                     </tr>
@@ -459,14 +474,16 @@ export default function GroupRaschPanel({ groupId }: { groupId: number }) {
                         <td colSpan={9} style={{ background: 'var(--bg-elevated)', padding: '12px 14px' }}>
                           <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
                             <div>
-                              <strong>Nega shu daraja chiqdi?</strong>{' '}
+                              <strong>{t('grasch_why_title', 'Nega shu daraja chiqdi?')}</strong>{' '}
                               {st.grade_reason}{' '}
-                              {st.rasch_theta != null && <span className="badge">θ = {st.rasch_theta.toFixed(2)}</span>}
+                              {st.rasch_theta != null && <span className="badge tabular-nums">θ = {st.rasch_theta.toFixed(2)}</span>}
                             </div>
                             {st.next_grade_hint && <div className="muted small">{st.next_grade_hint}</div>}
                             {st.missed_questions.length > 0 && (
                               <div className="small">
-                                <strong>Xato qilingan savollar ({st.missed_questions.length} ta):</strong>{' '}
+                                <strong>
+                                  {t('grasch_missed_count', 'Xato qilingan savollar ({count} ta):').replace('{count}', String(st.missed_questions.length))}
+                                </strong>{' '}
                                 {st.missed_questions.join(', ')}
                               </div>
                             )}

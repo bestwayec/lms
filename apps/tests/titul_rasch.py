@@ -80,8 +80,10 @@ def build_why_grade_explanation(
     total_items: int,
     cohort_size: int,
     small_group_stabilized: bool = False,
+    lang: str = "uz",
 ) -> dict[str, str]:
-    """Generate the Uzbek ``"Nima uchun [Daraja]?"`` explanation payload."""
+    """Generate the localized ``"Why [Grade]?"`` explanation payload (``uz``/``ru``/``en``)."""
+    active_lang = lang if lang in ("uz", "ru", "en") else "uz"
     t_val = _safe_finite_float(t_score, 0.0)
     th_str = (
         f"{_safe_finite_float(theta):+.2f}" if theta is not None and math.isfinite(theta) else "0.00"
@@ -92,29 +94,70 @@ def build_why_grade_explanation(
             next_tier = (g, cutoff)
             break
 
-    if grade == "NC":
-        reason = (
-            f"1PL Rasch (T = 50 + 10·Z) shkalasi bo'yicha {t_val:.1f} ball (< 46 ball) "
-            f"to'plandingiz ({raw_correct}/{total_items} to'g'ri, θ = {th_str}). "
-            f"Sertifikat darajasi uchun kamida 46.0 ball (C) talab etiladi."
+    if active_lang == "ru":
+        if grade == "NC":
+            reason = (
+                f"По шкале 1PL Rasch (T = 50 + 10·Z) вы набрали {t_val:.1f} балла (< 46) "
+                f"({raw_correct}/{total_items} верно, θ = {th_str}). "
+                f"Для сертификата требуется минимум 46.0 балла (C)."
+            )
+        else:
+            reason = (
+                f"Модель 1PL Rasch (T = 50 + 10·Z) с учётом сложности вопросов перевела "
+                f"{raw_correct}/{total_items} в {t_val:.1f} балла (θ = {th_str}) — это уровень {grade}."
+            )
+        if small_group_stabilized:
+            reason += f" (Для малой группы N={cohort_size} < 20 применён стабилизатор.)"
+        next_hint = (
+            f"До следующего уровня {next_tier[0]} ({next_tier[1]:.0f}+ баллов) осталось {max(0.1, round(next_tier[1] - t_val, 1)):.1f} балла."
+            if next_tier
+            else "Достигнут высший уровень A+ (70+ баллов)!"
         )
-    else:
-        reason = (
-            f"1PL Rasch (T = 50 + 10·Z) modeli savollar qiyinligini inobatga olib "
-            f"{raw_correct}/{total_items} natijangizni {t_val:.1f} ballga (θ = {th_str}) "
-            f"tenglashtirdi — bu {grade} darajasiga mos keladi."
+        title = f"Почему {grade}?"
+    elif active_lang == "en":
+        if grade == "NC":
+            reason = (
+                f"On the 1PL Rasch scale (T = 50 + 10·Z) you scored {t_val:.1f} (< 46) "
+                f"({raw_correct}/{total_items} correct, θ = {th_str}). "
+                f"At least 46.0 (C) is required for a certificate grade."
+            )
+        else:
+            reason = (
+                f"The 1PL Rasch model (T = 50 + 10·Z) adjusted for item difficulty and mapped "
+                f"{raw_correct}/{total_items} to {t_val:.1f} (θ = {th_str}) — matching grade {grade}."
+            )
+        if small_group_stabilized:
+            reason += f" (Empirical-Bayes stabilizer applied for small cohort N={cohort_size} < 20.)"
+        next_hint = (
+            f"{max(0.1, round(next_tier[1] - t_val, 1)):.1f} points remaining to reach {next_tier[0]} ({next_tier[1]:.0f}+)."
+            if next_tier
+            else "Top grade A+ (70+) achieved!"
         )
-    if small_group_stabilized:
-        reason += f" (Kichik guruh N={cohort_size} < 20 uchun stabilizator qo'llandi.)"
-
-    if next_tier:
-        gap = max(0.1, round(next_tier[1] - t_val, 1))
-        next_hint = f"Keyingi {next_tier[0]} ({next_tier[1]:.0f}+ ball) darajasigacha {gap:.1f} ball qoldi."
+        title = f"Why {grade}?"
     else:
-        next_hint = "Eng yuqori A+ (70+ ball) darajasiga erishildi!"
+        if grade == "NC":
+            reason = (
+                f"1PL Rasch (T = 50 + 10·Z) shkalasi bo'yicha {t_val:.1f} ball (< 46 ball) "
+                f"to'plandingiz ({raw_correct}/{total_items} to'g'ri, θ = {th_str}). "
+                f"Sertifikat darajasi uchun kamida 46.0 ball (C) talab etiladi."
+            )
+        else:
+            reason = (
+                f"1PL Rasch (T = 50 + 10·Z) modeli savollar qiyinligini inobatga olib "
+                f"{raw_correct}/{total_items} natijangizni {t_val:.1f} ballga (θ = {th_str}) "
+                f"tenglashtirdi — bu {grade} darajasiga mos keladi."
+            )
+        if small_group_stabilized:
+            reason += f" (Kichik guruh N={cohort_size} < 20 uchun stabilizator qo'llandi.)"
+        next_hint = (
+            f"Keyingi {next_tier[0]} ({next_tier[1]:.0f}+ ball) darajasigacha {max(0.1, round(next_tier[1] - t_val, 1)):.1f} ball qoldi."
+            if next_tier
+            else "Eng yuqori A+ (70+ ball) darajasiga erishildi!"
+        )
+        title = f"Nima uchun {grade}?"
 
     return {
-        "title": f"Nima uchun {grade}?",
+        "title": title,
         "summary": reason,
         "next_grade_hint": next_hint,
         "formula": "T = 50 + 10 · Z",

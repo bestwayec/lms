@@ -15,6 +15,7 @@ import {
   classifyPlanProtectionBadges,
   computeTokenRemainingSeconds,
   formatCountdown,
+  formatModelLabel,
   formatModelLabelUz,
   hasActiveExamBlocker,
   isReviewTokenStaleError,
@@ -45,7 +46,7 @@ export default function ImpactPreviewDeleteModal({
   onClose,
   onDeleted,
 }: ImpactPreviewDeleteModalProps) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { user } = useAuth();
 
   const [dependencyMode, setDependencyMode] = useState<DependencyMode>('default');
@@ -492,7 +493,7 @@ export default function ImpactPreviewDeleteModal({
                 <li key={`${d.category}-${d.model}-${d.name}`} className={`rc-dep is-${d.category}`}>
                   <span className="rc-dep__cat">{t(`rc_cat_${d.category}`, d.category)}</span>
                   <span className="rc-dep__name">
-                    {d.links ? t('rc_model_links') : formatModelLabelUz(d.model, t(`rc_model_${d.model.replace('.', '_')}`, d.name))}
+                    {d.links ? t('rc_model_links') : formatModelLabel(d.model, lang, t(`rc_model_${d.model.replace('.', '_')}`, d.name)) || formatModelLabelUz(d.model)}
                   </span>
                   <b className="tabular-nums">{d.count}</b>
                   {d.samples.length > 0 && (

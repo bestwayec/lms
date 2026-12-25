@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import { useLang } from '../../i18n/LangContext';
 
 interface GrantState {
   is_active: boolean;
@@ -15,6 +16,7 @@ interface GrantState {
  * /api/v1/panel/teachers/<id>/grants/, recording every change in AuditLog.
  */
 export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: number }) {
+  const { t } = useLang();
   const [grant, setGrant] = useState<GrantState | null>(null);
   const [limit, setLimit] = useState('');
   const [saving, setSaving] = useState(false);
@@ -69,17 +71,17 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
           border: isOn ? undefined : '1px solid var(--border-subtle)',
         }}
       >
-        {isOn ? 'Titul: Faol' : "Titul: O'chiq"}
+        {isOn ? t('titul_status_on', 'Titul: Faol') : t('titul_status_off', "Titul: O'chiq")}
       </span>
       <input
         type="number"
         min={0}
-        placeholder="Limit"
+        placeholder={t('titul_limit_placeholder', 'Limit')}
         value={limit}
         onChange={(e) => setLimit(e.target.value)}
-        className="input"
+        className="input tabular-nums"
         style={{ width: 66, minHeight: 30, fontSize: 12, padding: '2px 6px' }}
-        aria-label="Oylik Titul skan limiti"
+        aria-label={t('titul_limit_aria', 'Oylik Titul skan limiti')}
       />
       <button
         type="button"
@@ -88,7 +90,7 @@ export default function PanelTeacherTitulToggle({ teacherId }: { teacherId: numb
         onClick={() => void toggle()}
         style={{ whiteSpace: 'nowrap' }}
       >
-        {saving ? '...' : isOn ? "O'chirish" : 'Yoqish'}
+        {saving ? '...' : isOn ? t('action_disable', "O'chirish") : t('action_enable', 'Yoqish')}
       </button>
     </div>
   );
