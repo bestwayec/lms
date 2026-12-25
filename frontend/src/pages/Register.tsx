@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { GoogleAuth, landingFor, ReferralApi } from '../lib/api';
@@ -10,11 +10,13 @@ import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
+import TelegramAuthButton from '../components/TelegramAuthButton';
 
 export default function Register() {
-  const { register, loginWithGoogle, error } = useAuth();
+  const { register, loginWithTelegram, loginWithGoogle, error } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
@@ -132,35 +134,20 @@ export default function Register() {
         <p className="muted">{t('register_subtitle')}</p>
 
         <div style={{ margin: '16px 0 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Link
-            to="/login"
-            className="btn"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 10,
-              width: '100%',
-              minHeight: 48,
-              background: 'var(--telegram-solid)',
-              border: 'none',
-              color: '#ffffff',
-              fontWeight: 800,
-              fontSize: 14,
-              padding: '13px 18px',
-              borderRadius: 12,
-              textDecoration: 'none',
-              boxShadow: 'var(--shadow-sm)',
+          <TelegramAuthButton
+            compact
+            onSuccess={(tokens, rawUser, meta) => {
+              const adopted = loginWithTelegram(tokens, rawUser);
+              const nextUrl = safeNext(searchParams.get('next'));
+              if (nextUrl) {
+                navigate(nextUrl);
+              } else if (meta?.isNewUser || rawUser.needs_subject_onboarding) {
+                navigate('/profile#subject-choose');
+              } else {
+                navigate(landingFor(adopted));
+              }
             }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.19-.08-.05-.19-.02-.27 0-.12.03-1.99 1.27-5.61 3.72-.53.36-1.01.54-1.44.53-.47-.01-1.38-.27-2.06-.49-.83-.27-1.49-.42-1.43-.88.03-.24.38-.49 1.03-.75 4.04-1.76 6.74-2.92 8.09-3.51 3.85-1.65 4.65-1.94 5.17-1.95.12 0 .37.03.54.17.14.12.18.28.2.45-.02.07-.02.19-.04.28z"
-                fill="#ffffff"
-              />
-            </svg>
-            📱 Telegram orqali 1-klikda kirish / ro‘yxatdan o‘tish
-          </Link>
+          />
 
           {hasGoogle && (
             <button

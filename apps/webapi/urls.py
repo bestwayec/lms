@@ -2,6 +2,7 @@ from apps.tests import views as views_tests
 from django.urls import include, path
 
 from apps.accounts import google_auth as google_auth_views
+from apps.accounts import views_telegram_auth as tg_auth_v1
 from apps.telegram_app.views import tma_auth_view as telegram_webapp_auth
 from apps.accounts import views as views_accounts
 from apps.accounts import views_gamification
@@ -925,6 +926,15 @@ urlpatterns = [
         views_billing.voucher_redeem_view,
         name="billing-vouchers-redeem",
     ),
+    # -- Unified Telegram Auth (Config, Widget, WebApp, Bot Deep-Link, Link/Unlink) --
+    path("auth/telegram/config/", tg_auth_v1.TelegramAuthConfigView.as_view(), name="v1-auth-telegram-config"),
+    path("auth/telegram/widget/", tg_auth_v1.TelegramWidgetLoginV1View.as_view(), name="v1-auth-telegram-widget"),
+    path("auth/telegram/webapp/", tg_auth_v1.TelegramWebAppLoginV1View.as_view(), name="v1-auth-telegram-webapp"),
+    path("auth/telegram/bot-session/", tg_auth_v1.TelegramBotSessionCreateView.as_view(), name="v1-auth-telegram-bot-session"),
+    path("auth/telegram/bot-session/<str:token>/", tg_auth_v1.TelegramBotSessionPollView.as_view(), name="v1-auth-telegram-bot-session-poll"),
+    path("auth/telegram/link/start/", tg_auth_v1.TelegramLinkStartView.as_view(), name="v1-auth-telegram-link-start"),
+    path("auth/telegram/link/widget/", tg_auth_v1.TelegramLinkWidgetView.as_view(), name="v1-auth-telegram-link-widget"),
+    path("auth/telegram/unlink/", tg_auth_v1.TelegramUnlinkView.as_view(), name="v1-auth-telegram-unlink"),
     # -- Google OAuth ----------------------------------------------------
     path("auth/telegram-webapp/", telegram_webapp_auth, name="auth-telegram-webapp"),
     path("auth/google/", google_auth_views.google_auth_verify, name="auth-google"),

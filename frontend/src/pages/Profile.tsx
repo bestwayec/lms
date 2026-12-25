@@ -1,11 +1,10 @@
 import { formatDisplayName, initialsOf } from '../lib/displayName';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang, type AppLang } from '../i18n/LangContext';
 import { useTranslation } from '../i18n/useTranslation';
 import { useTheme, type Theme } from '../theme/themeState';
-import { isPlatformAdmin, ProfileApi } from '../lib/api';
+import { isPlatformAdmin } from '../lib/api';
 import {
   MonitorIcon,
   MoonIcon,
@@ -19,44 +18,13 @@ import MyFeedback from '../components/MyFeedback';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 import SubjectChooserSection from '../ecosystem/SubjectChooserSection';
 import AllSubjectsHistorySection from '../ecosystem/AllSubjectsHistorySection';
+import TelegramLinkCard from '../components/TelegramLinkCard';
 
 export default function Profile() {
-  const { user, updateUserLocal } = useAuth();
+  const { user } = useAuth();
   const { lang, setLang } = useLang();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const { t } = useTranslation();
-
-  const [telegramId, setTelegramId] = useState(
-    user?.telegram_chat_id ? String(user.telegram_chat_id) : ''
-  );
-  const [tgLoading, setTgLoading] = useState(false);
-  const [tgSuccess, setTgSuccess] = useState<string | null>(null);
-  const [tgError, setTgError] = useState<string | null>(null);
-
-  const handleLinkTelegram = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!telegramId.trim()) {
-      setTgError('Iltimos, Telegram ID raqamingizni kiriting.');
-      return;
-    }
-    const parsedId = Number(telegramId.trim());
-    if (!Number.isFinite(parsedId) || parsedId <= 0) {
-      setTgError(t('pf_tg_bad_id'));
-      return;
-    }
-    setTgLoading(true);
-    setTgError(null);
-    setTgSuccess(null);
-    try {
-      const res = await ProfileApi.linkTelegram(parsedId);
-      setTgSuccess(res.message || t('pf_tg_linked'));
-      updateUserLocal({ telegram_chat_id: res.telegram_chat_id });
-    } catch (err) {
-      setTgError(err instanceof Error && err.message ? err.message : t('pf_tg_failed'));
-    } finally {
-      setTgLoading(false);
-    }
-  };
 
   if (!user) return null;
 
@@ -272,131 +240,8 @@ export default function Profile() {
         <AllSubjectsHistorySection />
       </div>
 
-      {/* Telegram Account Linking Card */}
-      <div
-        className="card"
-        style={{
-          marginTop: 24,
-          padding: 24,
-          background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.05) 100%)',
-          border: '1px solid rgba(14, 165, 233, 0.35)',
-          borderRadius: 16,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 12,
-                background: 'rgba(14, 165, 233, 0.2)',
-                color: 'var(--info-text)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 22,
-              }}
-            >
-              ✈️
-            </div>
-            <div>
-              <h2 style={{ fontSize: 18, margin: 0, fontWeight: 800 }}>{t('pf_tg_title')}</h2>
-              <p className="muted small" style={{ margin: '2px 0 0' }}>
-                {t('pf_tg_sub')}
-              </p>
-            </div>
-          </div>
-          {user.telegram_chat_id ? (
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                padding: '4px 12px',
-                borderRadius: 20,
-                background: 'rgba(16, 185, 129, 0.2)',
-                color: 'var(--success-text)',
-                border: '1px solid rgba(16, 185, 129, 0.4)',
-              }}
-            >
-              {t('pf_tg_active').replace('{id}', String(user.telegram_chat_id))}
-            </span>
-          ) : (
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                padding: '4px 12px',
-                borderRadius: 20,
-                background: 'rgba(245, 158, 11, 0.15)',
-                color: 'var(--warning-text)',
-                border: '1px solid rgba(245, 158, 11, 0.3)',
-              }}
-            >
-              {t('pf_tg_not_linked')}
-            </span>
-          )}
-        </div>
-
-        {tgSuccess && (
-          <div
-            style={{
-              background: 'rgba(16, 185, 129, 0.15)',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              color: 'var(--success-text)',
-              padding: '10px 16px',
-              borderRadius: 10,
-              marginBottom: 14,
-              fontWeight: 600,
-              fontSize: 13,
-            }}
-          >
-            ✅ {tgSuccess}
-          </div>
-        )}
-
-        {tgError && (
-          <div
-            style={{
-              background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.4)',
-              color: 'var(--danger-text)',
-              padding: '10px 16px',
-              borderRadius: 10,
-              marginBottom: 14,
-              fontWeight: 600,
-              fontSize: 13,
-            }}
-          >
-            ⚠️ {tgError}
-          </div>
-        )}
-
-        <form onSubmit={handleLinkTelegram} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ flex: '1 1 260px' }}>
-            <input
-              type="text"
-              value={telegramId}
-              onChange={(e) => setTelegramId(e.target.value)}
-              placeholder={t('pf_tg_ph')}
-              inputMode="numeric"
-              required
-              style={{ width: '100%', fontWeight: 700, letterSpacing: '0.5px' }}
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={tgLoading}
-            className="btn primary sm"
-            style={{ fontWeight: 800, minWidth: 160, minHeight: 44 }}
-          >
-            {tgLoading ? t('pf_tg_linking') : user.telegram_chat_id ? t('pf_tg_update') : t('pf_tg_link')}
-          </button>
-        </form>
-        <span className="muted small" style={{ display: 'block', marginTop: 8 }}>
-          {t('pf_tg_hint')} <strong>@userinfobot</strong>, <strong>@getmyid_bot</strong>
-        </span>
-      </div>
+      {/* Unified Telegram Account Linking Card */}
+      <TelegramLinkCard />
 
       {/* Parent Monitoring Smart Alerts */}
       <div style={{ marginTop: 24 }}>

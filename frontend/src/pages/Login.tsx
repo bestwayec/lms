@@ -12,12 +12,13 @@ import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
+import TelegramAuthButton from '../components/TelegramAuthButton';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
 export default function Login() {
   const { login, loginWithTelegram, loginWithGoogle, error } = useAuth();
-  const { lang, t, setLang } = useLang();
+  const { lang, t } = useLang();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlError = searchParams.get('error');
@@ -115,13 +116,13 @@ export default function Login() {
     window.location.href = GoogleAuth.startUrl;
   };
 
-  // -- Telegram bot login (mirrors old login.html flow) --------------------
+  // -- Telegram bot login (fallback 6-digit code state) --------------------
   const [tgPhase, setTgPhase] = useState<TgPhase>('idle');
   const [tgToken, setTgToken] = useState<string | null>(null);
   const [tgDeepLink, setTgDeepLink] = useState<string | null>(null);
   const [tgCode, setTgCode] = useState('');
   const [tgError, setTgError] = useState<string | null>(null);
-  const [tgBusy, setTgBusy] = useState(() => typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp?.initData));
+  const [tgBusy, setTgBusy] = useState(false);
   const pollRef = useRef<number | null>(null);
 
   const stopPolling = useCallback(() => {
@@ -131,44 +132,29 @@ export default function Login() {
     }
   }, []);
 
-  const adoptTelegramLogin = useCallback((tokens: { access: string; refresh: string }, user: Record<string, unknown>) => {
-    stopPolling();
-    setTgPhase('done');
-    const adopted = loginWithTelegram(tokens, user);
-    navigate(safeNext(searchParams.get('next')) || landingFor(adopted));
-  }, [stopPolling, loginWithTelegram, searchParams, navigate]);
+  const adoptTelegramLogin = useCallback(
+    (tokens: { access: string; refresh: string }, user: Record<string, unknown>, meta?: { isNewUser?: boolean }) => {
+      stopPolling();
+      setTgPhase('done');
+      const adopted = loginWithTelegram(tokens, user);
+      const nextUrl = safeNext(searchParams.get('next'));
+      if (nextUrl) {
+        navigate(nextUrl);
+        return;
+      }
+      const needsOnboarding = Boolean(meta?.isNewUser || user.is_new_user || user.needs_subject_onboarding);
+      if (needsOnboarding && adopted.role === 'student') {
+        navigate('/profile#subject-choose');
+        return;
+      }
+      navigate(landingFor(adopted));
+    },
+    [stopPolling, loginWithTelegram, searchParams, navigate],
+  );
 
   useEffect(() => {
-    // 1-Click Auto-login if inside Telegram Mini App (TMA)
-    const tg = (window as unknown as { Telegram?: { WebApp?: { initData?: string; initDataUnsafe?: { user?: { language_code?: string } }; ready?: () => void; expand?: () => void } } })?.Telegram;
-    const tgWebApp = tg?.WebApp;
-    if (tgWebApp) {
-      const tgLang = tgWebApp.initDataUnsafe?.user?.language_code?.toLowerCase();
-      if (tgLang) {
-        const detected = tgLang.startsWith('ru') ? 'ru' : tgLang.startsWith('en') ? 'en' : 'uz';
-        setLang(detected);
-      }
-      if (tgWebApp.initData) {
-      try {
-        tgWebApp.ready?.();
-        tgWebApp.expand?.();
-      } catch {
-        /* ignore */
-      }
-      TelegramAuth.loginWithInitData(tgWebApp.initData)
-        .then((res) => {
-          adoptTelegramLogin(res.tokens, res.user);
-        })
-        .catch(() => {
-          setTgBusy(false);
-        });
-      }
-    }
-
     return stopPolling;
-  }, [setLang, adoptTelegramLogin, stopPolling]);
-
-
+  }, [stopPolling]);
 
   const pollStatus = async (token: string) => {
     try {
@@ -195,40 +181,6 @@ export default function Login() {
       }
     } catch {
       /* transient network error — keep polling */
-    }
-  };
-
-  const startTelegramAuth = async () => {
-    stopPolling();
-    setTgError(null);
-    setTgBusy(true);
-    // Reserve the popup synchronously in the click handler. Opening it after
-    // awaiting the API call is blocked by many browsers as an unsolicited
-    // popup, which made the Telegram button appear to do nothing.
-    const telegramWindow = window.open('', '_blank');
-    try {
-      const data = await TelegramAuth.start();
-      if (!data.deep_link || !data.deep_link.startsWith('https://t.me/')) {
-        throw new Error('Bad deep link');
-      }
-      setTgToken(data.token);
-      setTgDeepLink(data.deep_link);
-      setTgPhase('waiting');
-      if (telegramWindow && !telegramWindow.closed) {
-        telegramWindow.opener = null;
-        telegramWindow.location.href = data.deep_link;
-        telegramWindow.focus();
-      }
-      pollRef.current = window.setInterval(() => void pollStatus(data.token), 2000);
-    } catch {
-      // Close only the blank popup we created for this attempt.
-      if (telegramWindow && !telegramWindow.closed) telegramWindow.close();
-      setTgPhase('idle');
-      setTgToken(null);
-      setTgDeepLink(null);
-      setTgError(t('code_invalid_js'));
-    } finally {
-      setTgBusy(false);
     }
   };
 
@@ -401,43 +353,13 @@ export default function Login() {
               </div>
             </div>
 
-            {/* Hero CTA: Telegram 1-click */}
+            {/* Unified Telegram Auth: 1-Click Bot Deep-Link + Optional Widget + TMA Auto-Login */}
             {tgPhase === 'idle' && (
-              <button
-                type="button"
-                className="btn"
-                disabled={tgBusy}
-                onClick={() => void startTelegramAuth()}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 10,
-                  minHeight: 48,
-                  background: '#1F6391', // Telegram blue at 6.6:1 with white text
-                  border: 'none',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: 15,
-                  padding: '14px 18px',
-                  borderRadius: 12,
-                  boxShadow: '0 4px 16px rgba(34, 158, 217, 0.35)',
-                  cursor: tgBusy ? 'wait' : 'pointer',
-                  transition: 'transform 0.15s, box-shadow 0.15s',
-                  marginBottom: 12,
-                }}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.19-.08-.05-.19-.02-.27 0-.12.03-1.99 1.27-5.61 3.72-.53.36-1.01.54-1.44.53-.47-.01-1.38-.27-2.06-.49-.83-.27-1.49-.42-1.43-.88.03-.24.38-.49 1.03-.75 4.04-1.76 6.74-2.92 8.09-3.51 3.85-1.65 4.65-1.94 5.17-1.95.12 0 .37.03.54.17.14.12.18.28.2.45-.02.07-.02.19-.04.28z"
-                    fill="#ffffff"
-                  />
-                </svg>
-                {tgBusy
-                  ? (lang === 'en' ? 'Opening Telegram...' : lang === 'ru' ? 'Открывается Telegram...' : 'Telegram ochilmoqda...')
-                  : t('login_with_telegram')}
-              </button>
+              <div style={{ marginBottom: 12 }}>
+                <TelegramAuthButton
+                  onSuccess={(tokens, rawUser, meta) => adoptTelegramLogin(tokens, rawUser, meta)}
+                />
+              </div>
             )}
 
             {/* Telegram Interactive Verification State */}

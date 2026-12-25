@@ -9,6 +9,25 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.24. Unified Telegram Auth & Ecosystem Finish (PR #179) (2026-12-25)
+- **Maqsad:** GRANDEC Ecosystem 2.0 ni yagona kriptografik Telegram autentifikatsiya qatlami (Login Widget + Telegram Mini App `initData` + 1-klik `@uz_essaygrader_bot` Deep-Link + `/profile` bog'lash/uzish), xavfsiz `?next=` deep-link yo'naltirish va 3 tilli (`uz`/`ru`/`en`) natija bildirishnomalari bilan yakunlash.
+- **Bajarildi:**
+  - **Backend (`apps/accounts/services/telegram_auth.py`, `apps/accounts/views_telegram_auth.py`, `apps/notifications/models.py`, `migrations/0022_telegramauthtoken_approved_payload_json_and_more.py`, `apps/notifications/bot/handlers.py`, `apps/webapi/urls.py`, `apps/webapi/serializers.py`, `apps/accounts/serializers.py`, `apps/accounts/views.py`):**
+    - `verify_telegram_widget_payload` (`SHA-256(bot_token)`) va `verify_telegram_webapp_init_data` (`HMAC("WebAppData", bot_token)`) qat'iy ajratildi, constant-time `hmac.compare_digest`, `auth_date` (`<= 300s`, kelajak og'ishi `<= 60s`) va atomik kesh replay himoyasi qo'shildi.
+    - `resolve_or_create_telegram_user`: avval `telegram_chat_id`, keyin eski `tg_<id>@telegram.tma` / `@grandec.uz` qatorlarini xavfsiz backfill, aks holda `tg_<id>@grandec.uz` kanonik talaba hisobi yaratiladi; dublikat foydalanuvchi yaratilmaydi; bloklangan hisoblar `403 ACCOUNT_DISABLED`.
+    - `TelegramAuthToken` ga additiv `token_hash` (faqat SHA-256 saqlanadi), `status` (`PENDING|APPROVED|CONSUMED|EXPIRED`), `purpose` (`LOGIN|LINK`), `link_user`, `approved_telegram_id`, `approved_payload_json`, `expires_at` (`TTL=180s`) qo'shildi.
+    - `/api/v1/auth/telegram/{config,widget,webapp,bot-session,bot-session/<token>,link/start,link/widget,unlink}/` endpointlari ulandi; `@uz_essaygrader_bot` `/start auth_<token>` va `/start link_<token>` handlerlari 3 tilda (`uz`/`ru`/`en`) ishga tushirildi; `AdministrativeAuditEvent` yoziladi.
+    - Lockout himoyasi: faqat haqiqiy email va paroli bor foydalanuvchi Telegramni uza oladi (`400 CANNOT_UNLINK_ONLY_AUTH_METHOD`); band Telegram ID `409 TELEGRAM_ALREADY_LINKED`.
+    - `/panel/users` da `telegram_linked` va `telegram_username` ko'rsatildi; `disconnect-telegram` admin-only (`403` non-admin).
+  - **Fail-safe Natija Xabarnomasi (`apps/exam_ecosystem/telegram_notify.py`, `apps/exam_ecosystem/services.py`):**
+    - `sync_attempt_to_unified_result` va `sync_essay_to_unified_result` ga best-effort 3 tilli Telegram natija kartasi ulandi (`NotificationPreference` va dedup keshini hurmat qiladi).
+  - **Frontend (`TelegramAuthButton.tsx`, `TelegramLinkCard.tsx`, `Login.tsx`, `Register.tsx`, `Profile.tsx`, `PanelUsers.tsx`, `lib/api.ts`, `translations.json`):**
+    - `Login.tsx` va `Register.tsx` da 1-klik Bot Deep-Link (taymer + auto-polling + havola nusxalash + Bekor qilish), ixtiyoriy Login Widget va TMA silent auto-auth ulandi; xavfsiz `?next=` va birinchi kirishda `/profile#subject-choose` yo'naltirish saqlandi.
+    - `Profile.tsx` dagi eski raqamli Telegram ID kiritish formasi toza `TelegramLinkCard` bilan almashtirildi.
+    - `translations.json` ga `20` ta yangi `tg_*` kaliti 100% simmetrik qo'shildi (`6,282` kalit `uz`/`ru`/`en`).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`58/58` o'tdi), `npx tsc --noEmit` (`0`), `npm run lint` (`0 errors`), `npm test` (`159/159`), `npm run build` (`✓ built in 5.41s`).
+- **Jarayonda:** PR #179 ochish va GitHub Actions 7/7 CI tekshiruvi (merge dan oldin to'xtatiladi).
+
 ### 4.23. GRANDEC Smart Paste 2.0 — JSON Quick Paster Studio (CBT + 1PL/PCM Rasch + PIN Live) (2026-12-25)
 - **Maqsad:** `feat/smart-paste-json-cbt-rasch` tarmog'ida BestWay uslubidagi tezkor JSON importni GRANDEC Test Ecosystem 2.0 (Zero-Eval AST Grader, 1PL+PCM Rasch, Essay fan himoyasi, moslashuvchan vaqt va 6 xonali PIN Live) uchun tubdan qayta qurish va barcha fragmentlashgan eski JSON importerlarni yagona kanonik Smart Paste 2.0 studiyasiga birlashtirish.
 - **Bajarildi:**

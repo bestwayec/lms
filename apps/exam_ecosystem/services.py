@@ -234,6 +234,13 @@ def sync_attempt_to_unified_result(
         source_key=source_key,
         defaults=defaults,
     )
+    if obj.status == UnifiedExamResult.Status.GRADED:
+        try:
+            from .telegram_notify import notify_user_exam_result_via_telegram
+
+            notify_user_exam_result_via_telegram(obj)
+        except Exception:
+            logger.debug("Telegram notification skipped for attempt=%s", attempt.pk, exc_info=True)
     return obj
 
 
@@ -320,6 +327,13 @@ def sync_essay_to_unified_result(submission_or_id: Any) -> UnifiedExamResult | N
             "completed_at": sub.graded_at or sub.updated_at or sub.created_at,
         },
     )
+    if obj.status == UnifiedExamResult.Status.GRADED:
+        try:
+            from .telegram_notify import notify_user_exam_result_via_telegram
+
+            notify_user_exam_result_via_telegram(obj)
+        except Exception:
+            logger.debug("Telegram notification skipped for essay=%s", sub.pk, exc_info=True)
     return obj
 
 
