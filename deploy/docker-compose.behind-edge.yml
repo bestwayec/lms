@@ -1,0 +1,37 @@
+# ============================================================================
+# LMS Platform — Behind Shared Edge Proxy Override
+#
+# Usage on VPS when `/opt/edge-proxy/` (edge-nginx) owns host ports 80/443:
+#   COMPOSE_FILE=docker-compose.prod.yml:deploy/docker-compose.behind-edge.yml
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml -f deploy/docker-compose.behind-edge.yml up -d
+#
+# Guarantees:
+#   - Removes ALL host 80/443 bindings (`ports: !reset []`).
+#   - Runs internal HTTP nginx on container port 80 with ulimits.nofile=65536.
+#   - Attaches `nginx` to external `edge-proxy-net` with alias `lms-edge-upstream`.
+#   - Preserves `default` network so `nginx` reaches `web:8000`.
+# ============================================================================
+
+services:
+  nginx:
+    ports: !reset []
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes: !override
+      - ./deploy/nginx/nginx-main.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/default.behind-edge.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/logs:/var/log/nginx
+      - static_volume:/app/staticfiles:ro
+      - media_volume:/app/media:ro
+      - spa_volume:/app/spa:ro
+    networks:
+      default: {}
+      edge-proxy-net:
+        aliases:
+          - lms-edge-upstream
+
+networks:
+  edge-proxy-net:
+    external: true

@@ -9,6 +9,21 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.27. Flagship GRANDEC Landing Page & Edge-Safe Deploy Templates (PR #182) (2026-12-26)
+- **Maqsad:** Asl GRANDEC akademik flagship bosh sahifasini (`#070B12` Dark default / `#F8FAFC` Light, Gold + Emerald, interaktiv 3-tabli workbench, assimetrik Bento, 3-qadam, auditoriya kartalari, multi-platforma va 3-ustunli footer) qurish hamda `/opt/edge-proxy/` ortida port to'qnashuvisiz ishlovchi edge-safe deploy shablonlarini qo'shish.
+- **Bajarildi:**
+  - **Flagship Landing (`frontend/src/pages/Landing.tsx`, `frontend/src/styles/landing.css`, `frontend/src/i18n/translations.json`):**
+    - Pure CSS radial emerald-gold aura va arxitektura hairline grid, `tabular-nums`, sticky bir qatorli topbar (`UZ | RU | EN`, Sun/Moon, `Kirish`, `Boshlash`, `390px` mobil menyu).
+    - Assimetrik Hero va jonli 3-tabli interaktiv workbench (`Rasch & Natija`, `PIN Live & QR`, `AI Esse & Paste`).
+    - Assimetrik Bento grid (`1PL+PCM Rasch & DTM` SVG egri chizig'i, `Smart Paste 2.0 & 1-klik PIN Live`, `AI Esse`, `Zaif Mavzular Xaritasi`, `9 Fan Milliy Sertifikat Banki`), 3-qadam (`01 -> 02 -> 03`), 3 ta auditoriya kartasi, multi-platforma strip (`@uz_essaygrader_bot` & Web CBT/PIN Live), final CTA banner, 3-ustunli footer, `GRANDEC` watermark va `FooterCredit` Instagram havolasi.
+    - `translations.json` ga `141` ta 100% simmetrik `glp_*` kaliti (`uz`/`ru`/`en`) qo'shildi (`6,471` kalit, `0` bo'sh qiymat).
+  - **Edge-Safe Deploy Templates (`deploy/docker-compose.behind-edge.yml`, `deploy/nginx/default.behind-edge.conf`, `deploy/remote-deploy.sh`):**
+    - `ports: !reset []` bilan host `80/443` bog'lanishi olib tashlandi; `edge-proxy-net` (`lms-edge-upstream`) tarmog'i va `ulimits.nofile: 65536` ulandi.
+    - Ichki HTTP port `80` Nginx shabloni SPA, `/static/`, `/_private_media/` & `/internal/media/`, `/api/`, `/admin/`, `/ws/`, `/healthz/`, `client_max_body_size 50m` va `proxy_buffering off` ni saqlaydi.
+    - `remote-deploy.sh` `.env.prod` dagi `COMPOSE_FILE` yoki `docker-compose.behind-edge.yml` ni avtomatik aniqlaydi va standalone host-80/443 preflightni o'tkazib yuboradi.
+  - **Testlar va tekshiruv:** `frontend/tests/flagship-landing-pr182.test.ts` (`169/169` passed), `tests/test_edge_safe_deploy_pr182.py` (`35/35` pytest passed), `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `npx tsc --noEmit` (`0`), `npm run lint` (`0 errors`), `npm run build` (`4.33s`).
+- **Jarayonda:** PR #182 push, 7/7 CI GREEN, squash-merge, GHCR image va `bestway-vps` dual-site edge cutover.
+
 ### 4.26. Telegram Auth Overhaul & Next Phase Growth/Retention Loop (PR #181) (2026-12-26)
 - **Maqsad:** Jonli `grandec.uz/login` dagi dublikat/aralash-til Telegram tugmasini bartaraf etish, mobil/desktop bot deep-link polling va HMAC tekshiruvini mustahkamlash, ustozlar uchun 1-klik ulashish + SVG QR sinfxona uzatishini hamda o'quvchilar uchun imtihondan keyingi zaif mavzular + Telegram ulash siklini ishga tushirish.
 - **Bajarildi:**
