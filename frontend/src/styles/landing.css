@@ -290,6 +290,22 @@
   border-top: 1px solid var(--glp-border);
 }
 
+.glp-menu__lang :is(.lang-btn, .lang-toggle, .lang-option) {
+  min-height: 2.75rem;
+}
+
+.glp-menu__lang .lang-menu {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  max-width: 100%;
+  background: var(--glp-surface-solid);
+  border-color: var(--glp-border-strong);
+}
+
+.glp-menu__lang .lang-option {
+  color: var(--glp-ink);
+}
+
 /* ─── Buttons ──────────────────────────────────────────────────────────── */
 .glp-btn {
   display: inline-flex;
@@ -1413,7 +1429,14 @@
 
 @media (max-width: 390px) {
   .glp-nav {
-    gap: 0.35rem;
+    gap: 0.25rem;
+  }
+  .glp-actions {
+    gap: 0.3rem;
+  }
+  .glp-nav-login {
+    padding-inline: 0.55rem;
+    font-size: 0.78rem;
   }
   .glp-nav .gx-brand__name {
     font-size: 0.92rem;

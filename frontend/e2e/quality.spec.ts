@@ -62,7 +62,7 @@ test('landing navigation opens and closes by keyboard at 320px', async ({ page }
   await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
   await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
   await page.goto('/');
-  const menu = page.locator('.lp2-menu');
+  const menu = page.locator('.glp-menu');
   const trigger = menu.locator('summary');
   await expect(trigger).toBeVisible();
   await page.keyboard.press('Tab');
@@ -89,11 +89,11 @@ test('landing navigation opens and closes by keyboard at 320px', async ({ page }
   expect(option.right).toBeLessThanOrEqual(320);
   expect(option.height).toBeGreaterThanOrEqual(44);
   await english.click();
-  await menu.locator('a[href="#pricing"]').click();
-  await expect(page).toHaveURL(/#pricing$/);
+  await menu.locator('a[href="#rasch-ai"]').click();
+  await expect(page).toHaveURL(/#rasch-ai$/);
   await expect(menu).not.toHaveAttribute('open', '');
-  expect(await page.locator('.lp2-nav').evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBe(0);
-  await expect(page.locator('.lp2-subject')).toHaveCount(5);
+  expect(await page.locator('.glp-nav').evaluate((nav) => nav.scrollWidth - nav.clientWidth)).toBe(0);
+  await expect(page.locator('.glp-subject-pill')).toHaveCount(9);
 });
 
 test('landing product previews show localized headings', async ({ page }) => {
@@ -101,9 +101,9 @@ test('landing product previews show localized headings', async ({ page }) => {
   await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
   await page.goto('/');
   for (const [locale, heading] of [
-    ['EN', 'Inside GRANDEC'],
-    ['UZ', 'GRANDEC qanday ishlaydi'],
-    ['RU', 'Как работает GRANDEC'],
+    ['EN', 'Why choose the GRANDEC Ecosystem?'],
+    ['UZ', 'Nega aynan GRANDEC Ekotizimi?'],
+    ['RU', 'Почему выбирают экосистему GRANDEC?'],
   ]) {
     const language = page.getByRole('group', { name: 'Language' }).getByRole('button', { name: locale, exact: true });
     await language.click();
@@ -111,7 +111,7 @@ test('landing product previews show localized headings', async ({ page }) => {
   }
 });
 
-test('the public hero renders both real product images without loading the Telegram SDK', async ({ page }) => {
+test('the public hero renders interactive workbench tabs without loading the Telegram SDK', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.addInitScript(() => localStorage.setItem('lms_lang', 'en'));
   await page.route('**/api/**', (route) => route.fulfill({ json: { authenticated: false, user: null, results: [] } }));
@@ -120,12 +120,13 @@ test('the public hero renders both real product images without loading the Teleg
     if (request.url().includes('/telegram-web-app.js')) sdkRequests.push(request.url());
   });
   await page.goto('/');
-  const preview = page.locator('.lp2-hero__product');
-  await expect(preview.getByRole('img', { name: 'GRANDEC exam screen with a sample practice question' })).toBeVisible();
-  await expect(preview.getByRole('img', { name: 'Home screen of the GRANDEC Telegram Mini App' })).toBeVisible();
-  expect(await preview.locator('img').evaluateAll((images) => images.every((image) => (
-    image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
-  )))).toBe(true);
+  const workbench = page.locator('.glp-wb');
+  await expect(workbench).toBeVisible();
+  await expect(workbench.getByText('72.4 pts')).toBeVisible();
+  await workbench.getByRole('tab', { name: 'PIN Live & QR' }).click();
+  await expect(workbench.getByText('PIN: 482 910')).toBeVisible();
+  await workbench.getByRole('tab', { name: 'AI Essay & Paste' }).click();
+  await expect(workbench.getByText('68 / 75')).toBeVisible();
   expect(sdkRequests).toEqual([]);
 });
 
