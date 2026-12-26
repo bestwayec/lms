@@ -143,6 +143,11 @@ def _check_replay(namespace: str, signature_hex: str, ttl_seconds: int) -> None:
         )
 
 
+TELEGRAM_WIDGET_ALLOWED_FIELDS = frozenset(
+    {"id", "first_name", "last_name", "username", "photo_url", "auth_date"}
+)
+
+
 def verify_telegram_widget_payload(
     payload: dict[str, Any],
     bot_token: str,
@@ -163,11 +168,20 @@ def verify_telegram_widget_payload(
         raise TelegramAuthError("Hash parametri topilmadi.", code="MISSING_HASH", status_code=401)
     received_hash = received_hash.strip().lower()
 
-    check_items = [
-        f"{k}={payload[k]}"
-        for k in sorted(payload.keys())
-        if k != "hash" and payload[k] is not None
-    ]
+    # Official Telegram Login Widget fields only; skip omitted / None optional keys
+    # and coerce ints (id, auth_date) consistently to str before HMAC signing.
+    check_items: list[str] = []
+    for k in sorted(TELEGRAM_WIDGET_ALLOWED_FIELDS):
+        if k not in payload:
+            continue
+        val = payload[k]
+        if val is None or isinstance(val, bool):
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            val_str = str(int(val)) if isinstance(val, int) else str(val)
+        else:
+            val_str = str(val)
+        check_items.append(f"{k}={val_str}")
     data_check_string = "\n".join(check_items)
 
     # Official Telegram Login Widget key derivation: SHA-256(bot_token)
@@ -185,6 +199,7 @@ def verify_telegram_widget_payload(
     auth_date = _validate_auth_date(payload.get("auth_date"), max_age_seconds)
     tg_id = _parse_positive_tg_id(payload.get("id"))
 
+    # Replay nonce is consumed ONLY AFTER signature, auth_date, and ID validation pass
     if consume_replay:
         _check_replay("widget", received_hash, max_age_seconds + 300)
 
@@ -362,41 +377,51 @@ def resolve_or_create_telegram_user(telegram_user: dict[str, Any]) -> tuple[Any,
         # Create a clean new student account with canonical synthetic email
         base_local = f"tg_{tg_id}"
         suffix = 0
-        while True:
-            local = base_local if suffix == 0 else f"{base_local}_{suffix}"
-            email = f"{local}@grandec.uz"
-            if not User.objects.filter(email__iexact=email).exists():
-                break
-            suffix += 1
+        user = None
+        for _attempt in range(5):
+            while True:
+                local = base_local if suffix == 0 else f"{base_local}_{suffix}"
+                email = f"{local}@grandec.uz"
+                if not User.objects.filter(email__iexact=email).exists():
+                    break
+                suffix += 1
 
-        try:
-            with transaction.atomic():
-                user = User.objects.create(
-                    email=email,
-                    first_name=first_name,
-                    last_name=last_name,
-                    role=User.Role.STUDENT,
-                    language=detected_lang,
-                    telegram_chat_id=tg_id,
-                    telegram_username=tg_username,
-                    telegram_identity_verified_at=timezone.now(),
-                    is_active=True,
-                )
-                user.set_unusable_password()
-                user.save(update_fields=["password"])
-        except IntegrityError:
-            user = User.objects.filter(telegram_chat_id=tg_id).first()
-            if user is None:
-                raise
-            if not user.is_active or getattr(user, "is_banned", False):
-                raise TelegramAccountDisabled()
-            if user.telegram_identity_verified_at is None:
-                raise TelegramIdentityUnverified(
-                    "Telegram hisobining eski bog'lanishi qayta tasdiqlanishi kerak."
-                )
-            _sync_verified_telegram_metadata(user, tg_username)
-            Profile.objects.get_or_create(user=user)
-            return user, False
+            try:
+                with transaction.atomic():
+                    user = User.objects.create(
+                        email=email,
+                        first_name=first_name,
+                        last_name=last_name,
+                        role=User.Role.STUDENT,
+                        language=detected_lang,
+                        telegram_chat_id=tg_id,
+                        telegram_username=tg_username,
+                        telegram_identity_verified_at=timezone.now(),
+                        is_active=True,
+                    )
+                    user.set_unusable_password()
+                    user.save(update_fields=["password"])
+                    break
+            except IntegrityError:
+                existing = User.objects.select_for_update().filter(telegram_chat_id=tg_id).first()
+                if existing is not None:
+                    if not existing.is_active or getattr(existing, "is_banned", False):
+                        raise TelegramAccountDisabled()
+                    if existing.telegram_identity_verified_at is None:
+                        raise TelegramIdentityUnverified(
+                            "Telegram hisobining eski bog'lanishi qayta tasdiqlanishi kerak."
+                        )
+                    _sync_verified_telegram_metadata(existing, tg_username)
+                    Profile.objects.get_or_create(user=existing)
+                    return existing, False
+                suffix += 1
+
+        if user is None:
+            raise TelegramAuthError(
+                "Hisob yaratishda vaqtinchalik xatolik yuz berdi. Qaytadan urinib ko'ring.",
+                code="ACCOUNT_CREATE_CONFLICT",
+                status_code=409,
+            )
 
         Profile.objects.get_or_create(user=user)
         return user, True
@@ -420,8 +445,19 @@ def build_auth_response_payload(
     ser = UserProfileSerializer(user, context={"request": request} if request else {})
     active_subject_code = ser.get_active_subject_code(user)
     subject_capabilities = ser.get_subject_capabilities(user)
-    needs_subject_onboarding = bool(is_new_user or not getattr(profile, "onboarding_completed", False))
     admin_flag = is_platform_admin(user)
+    role_val = str(getattr(user, "role", "student") or "student").lower()
+    is_privileged = bool(
+        admin_flag
+        or getattr(user, "is_staff", False)
+        or getattr(user, "is_superuser", False)
+        or role_val in ("teacher", "admin")
+    )
+    needs_subject_onboarding = (
+        False
+        if is_privileged
+        else bool(is_new_user or not getattr(profile, "onboarding_completed", False))
+    )
 
     payload: dict[str, Any] = {
         "status": "ok",

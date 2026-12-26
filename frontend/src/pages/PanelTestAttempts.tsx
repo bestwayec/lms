@@ -5,7 +5,8 @@ import { Alert, Modal } from '../components/ui';
 import PanelConfirmationSection from '../components/panel/PanelConfirmationSection';
 import { useLang } from '../i18n/LangContext';
 import { Panel, Resources, type AdminAttemptPage, type AdminAttemptReview } from '../lib/api';
-import { formatDate } from '../lib/billingPanelGames';
+import { formatDateDMY } from '../lib/dateFormat';
+import { formatDisplayEmail } from '../lib/displayIdentity';
 import { validateDestructiveConfirmation } from '../lib/panelGovernance';
 
 type Action = 'void' | 'regrade' | 'terminate';
@@ -71,12 +72,15 @@ export default function PanelTestAttempts() {
         <div className="pu-list">
           {data.results.map((a) => (
             <article key={a.id} className="ta-row">
-              <div className="pu-row__identity"><strong>{a.student.name}</strong><small>{a.student.email}</small></div>
+              <div className="pu-row__identity">
+                <strong>{a.student.name}</strong>
+                <small>{formatDisplayEmail(a.student.email, t('tg_user_badge'))}</small>
+              </div>
               <span className={`badge ${a.voided_at ? 'rose' : a.status === 'in_progress' ? 'amber' : 'green'}`}>
                 {t(`ta_status_${a.voided_at ? 'voided' : a.status}`)}
               </span>
               <span>{a.percentage !== null ? `${a.score}/${a.max_score} · ${a.percentage}%` : '—'}</span>
-              <small>{formatDate(a.completed_at || a.started_at)}</small>
+              <small>{formatDateDMY(a.completed_at || a.started_at)}</small>
               <button type="button" className="btn sm" onClick={() => setSelected(a.id)}>{t('ta_review')}</button>
             </article>
           ))}
@@ -230,7 +234,7 @@ function AttemptReview({ attemptId, onClose, onChanged }: { attemptId: number; o
               <ul className="tm-list">
                 {review.history.map((h, i) => (
                   <li key={i}>
-                    {formatDate(h.created_at)} · {t(`ta_event_${h.action.replace('attempt.', '')}`, h.action)} · {h.reason}
+                    {formatDateDMY(h.created_at)} · {t(`ta_event_${h.action.replace('attempt.', '')}`, h.action)} · {h.reason}
                   </li>
                 ))}
               </ul>

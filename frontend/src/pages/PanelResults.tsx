@@ -6,6 +6,7 @@ import { useAuth } from '../auth/authState';
 import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
+import { formatDisplayEmail } from '../lib/displayIdentity';
 
 interface UserLabel {
   id: number;
@@ -224,7 +225,11 @@ export default function PanelResults() {
                   <td><input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Select ${r.id}`} /></td>
                   <td>
                     <div><strong>{r.student?.display_name || '—'}</strong></div>
-                    <small className="muted">{r.student?.is_telegram_placeholder ? (r.student?.username ? `@${r.student.username}` : t('s2_tg_user')) : r.student?.email}</small>
+                    <small className="muted">
+                      {r.student?.is_telegram_placeholder
+                        ? (r.student?.username ? `@${r.student.username}` : t('tg_user_badge'))
+                        : formatDisplayEmail(r.student?.email, t('tg_user_badge'))}
+                    </small>
                   </td>
                   <td>{r.test.title}</td>
                   <td>{r.percentage.toFixed(1)}% ({r.score}/{r.max_score})</td>

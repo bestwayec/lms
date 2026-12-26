@@ -4,6 +4,7 @@ import { Alert, Modal } from '../components/ui';
 import { useLang } from '../i18n/LangContext';
 import { api, BillingApi, type PaymentReceiptItem } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
+import { formatDisplayEmail } from '../lib/displayIdentity';
 import PanelSubscriptions from './PanelSubscriptions';
 
 type Plan = {
@@ -184,7 +185,10 @@ function Payments() {
       Object.entries(data.completed_totals).map(([c, v]) => `${v} ${c}`).join(' · ')}</p>}
     {!data ? <p role="status">{t('loading')}</p> : !data.results.length ? <p className="muted">{t('pu_no_payments')}</p> : <div className="pu-list">
       {data.results.map((p) => <article key={p.id} className="ta-row">
-        <div className="pu-row__identity"><strong>{p.user.name}</strong><small>{p.user.email}</small></div>
+        <div className="pu-row__identity">
+          <strong>{p.user.name}</strong>
+          <small>{formatDisplayEmail(p.user.email, t('tg_user_badge'))}</small>
+        </div>
         <span className={`badge ${p.status === 'completed' ? 'green' : p.status === 'refunded' ? 'rose' : 'amber'}`}>{t(`bl_status_${p.status}`, p.status)}</span>
         <span>{p.amount} {p.currency}{p.plan ? ` · ${p.plan}` : ''}<small className="muted"> · {p.method}</small></span>
         <small>{formatDate(p.completed_at || p.created_at)}</small>
@@ -326,7 +330,8 @@ function Receipts() {
         {data.results.map((r) => (
           <article key={r.id} className="ta-row">
             <div className="pu-row__identity">
-              <strong>{r.user_name}</strong><small>{r.user_email}</small>
+              <strong>{r.user_name}</strong>
+              <small>{formatDisplayEmail(r.user_email, t('tg_user_badge'))}</small>
             </div>
             <span className={`badge ${statusColor(r.status)}`} style={{ background: statusBg(r.status) }}>{statusLabel(r.status)}</span>
             <span>{r.amount} UZS{r.reference_code ? ` · ${r.reference_code}` : ''}</span>

@@ -23,6 +23,8 @@ export default function TelegramLinkCard() {
 
   const pollTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
+  const activeTokenRef = useRef<string | null>(null);
+  const pollInFlightRef = useRef(false);
 
   const clearTimers = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -34,6 +36,56 @@ export default function TelegramLinkCard() {
       countdownTimerRef.current = null;
     }
   }, []);
+
+  const pollLinkOnce = useCallback(async () => {
+    const token = activeTokenRef.current;
+    if (!token || pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
+    try {
+      const poll = await TelegramAuth.pollBotSession(token);
+      if (activeTokenRef.current !== token) return;
+      if (poll.status === 'LINKED') {
+        clearTimers();
+        activeTokenRef.current = null;
+        setWaiting(false);
+        setBotUrl(null);
+        updateUserLocal({
+          telegram_linked: true,
+          telegram_chat_id: poll.telegram_chat_id ?? user?.telegram_chat_id ?? null,
+          telegram_username: poll.telegram_username || '',
+        });
+        setSuccessMsg(t('tg_link_success'));
+      } else if (poll.status === 'EXPIRED' || poll.status === 'NOT_FOUND' || poll.httpStatus === 410) {
+        clearTimers();
+        activeTokenRef.current = null;
+        setWaiting(false);
+        setBotUrl(null);
+        setErrorMsg(t('tg_auth_expired'));
+      } else if (poll.status === 'RATE_LIMITED' || poll.httpStatus === 429) {
+        clearTimers();
+        setWaiting(false);
+        setErrorMsg(t('tg_auth_rate_limited'));
+      }
+    } catch {
+      /* ignore transient poll error */
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [clearTimers, t, updateUserLocal, user?.telegram_chat_id]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void pollLinkOnce();
+    };
+    const onFocus = () => void pollLinkOnce();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [waiting, pollLinkOnce]);
 
   useEffect(() => {
     let alive = true;
@@ -58,6 +110,7 @@ export default function TelegramLinkCard() {
 
   const startLink = async () => {
     clearTimers();
+    activeTokenRef.current = null;
     setSuccessMsg(null);
     setErrorMsg(null);
     setCopied(false);
@@ -65,6 +118,7 @@ export default function TelegramLinkCard() {
     const popup = window.open('', '_blank');
     try {
       const started = await TelegramAuth.startLinkSession();
+      activeTokenRef.current = started.session_token;
       setBotUrl(started.bot_url);
       setRemaining(started.expires_in || 180);
       setWaiting(true);
@@ -78,6 +132,7 @@ export default function TelegramLinkCard() {
         setRemaining((prev) => {
           if (prev <= 1) {
             clearTimers();
+            activeTokenRef.current = null;
             setWaiting(false);
             setBotUrl(null);
             setErrorMsg(t('tg_auth_expired'));
@@ -87,28 +142,8 @@ export default function TelegramLinkCard() {
         });
       }, 1000);
 
-      pollTimerRef.current = window.setInterval(async () => {
-        try {
-          const poll = await TelegramAuth.pollBotSession(started.session_token);
-          if (poll.status === 'LINKED') {
-            clearTimers();
-            setWaiting(false);
-            setBotUrl(null);
-            updateUserLocal({
-              telegram_linked: true,
-              telegram_chat_id: poll.telegram_chat_id ?? user.telegram_chat_id,
-              telegram_username: poll.telegram_username || '',
-            });
-            setSuccessMsg(t('tg_link_success'));
-          } else if (poll.status === 'EXPIRED' || poll.status === 'NOT_FOUND') {
-            clearTimers();
-            setWaiting(false);
-            setBotUrl(null);
-            setErrorMsg(t('tg_auth_expired'));
-          }
-        } catch {
-          /* ignore transient poll error */
-        }
+      pollTimerRef.current = window.setInterval(() => {
+        void pollLinkOnce();
       }, 2000);
     } catch (err) {
       if (popup && !popup.closed) popup.close();

@@ -12,18 +12,20 @@ import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
+import { resolveInitialAuthTab } from '../lib/telegramAuthSession';
 import TelegramAuthButton from '../components/TelegramAuthButton';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
 export default function Login() {
   const { login, loginWithTelegram, loginWithGoogle, error } = useAuth();
-  const { lang, t } = useLang();
+  const { t } = useLang();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlError = searchParams.get('error');
+  const nextParam = searchParams.get('next');
 
-  const [authTab, setAuthTab] = useState<'student' | 'staff'>('student');
+  const [authTab, setAuthTab] = useState<'student' | 'staff'>(() => resolveInitialAuthTab(nextParam));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,8 +33,7 @@ export default function Login() {
   const [googleError, setGoogleError] = useState<string | null>(null);
   const hasGoogle = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID && import.meta.env.VITE_GOOGLE_CLIENT_ID.trim() !== "");
 
-  // Friendly error message for URL error code
-    // Silently clean up ?error=google_not_configured from address bar
+  // Silently clean up ?error=google_not_configured from address bar
   useEffect(() => {
     if (urlError === 'google_not_configured' || (typeof window !== 'undefined' && window.location.search.includes('google_not_configured'))) {
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -45,15 +46,15 @@ export default function Login() {
       case 'google_not_configured':
         return null;
       case 'google_cancelled':
-        return 'Google orqali kirish bekor qilindi.';
+        return t('login_err_google_cancelled');
       case 'google_invalid_state':
-        return 'Xavfsizlik tekshiruvidan o‘tmadi. Iltimos, qaytadan urinib ko‘ring.';
+        return t('login_err_google_state');
       case 'email_exists':
-        return 'Bu email allaqachon ro‘yxatdan o‘tgan. Iltimos, parol bilan kiring.';
+        return t('login_err_email_exists');
       case 'account_inactive':
-        return 'Ushbu hisob faol emas. Qo‘llab-quvvatlash xizmatiga murojaat qiling.';
+        return t('login_err_account_inactive');
       default:
-        return 'Avtorizatsiyada xatolik yuz berdi.';
+        return t('login_err_generic');
     }
   };
 
@@ -91,9 +92,9 @@ export default function Login() {
             if (resp.credential) {
               try {
                 const user = await loginWithGoogle(resp.credential);
-                navigate(landingFor(user));
+                navigate(safeNext(searchParams.get('next')) || landingFor(user));
               } catch (err) {
-                setGoogleError(err instanceof Error ? err.message : 'Google orqali kirishda xatolik yuz berdi.');
+                setGoogleError(err instanceof Error ? err.message : t('login_err_google_generic'));
                 setGoogleBusy(false);
               }
             }
@@ -133,11 +134,15 @@ export default function Login() {
   }, []);
 
   const adoptTelegramLogin = useCallback(
-    (tokens: { access: string; refresh: string }, user: Record<string, unknown>, meta?: { isNewUser?: boolean }) => {
+    (
+      tokens: { access: string; refresh: string },
+      user: Record<string, unknown>,
+      meta?: { isNewUser?: boolean; next?: string | null },
+    ) => {
       stopPolling();
       setTgPhase('done');
       const adopted = loginWithTelegram(tokens, user);
-      const nextUrl = safeNext(searchParams.get('next'));
+      const nextUrl = safeNext(searchParams.get('next')) || safeNext(meta?.next);
       if (nextUrl) {
         navigate(nextUrl);
         return;
@@ -263,11 +268,13 @@ export default function Login() {
         <h1>{t('login')}</h1>
         <p className="muted">{t('login_subtitle')}</p>
 
-        {/* Auth Role Tabs: Student (1-Click Passwordless) vs Staff/Admin (Email & Password) */}
+        {/* Auth Role Tabs: Student (Telegram) vs Staff & Admin (Email & Password) */}
         <div
           role="tablist"
+          aria-label={t('login')}
           style={{
-            display: 'flex',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
             background: 'var(--bg-elevated)',
             borderRadius: 12,
             padding: 4,
@@ -283,9 +290,8 @@ export default function Login() {
             aria-selected={authTab === 'student'}
             onClick={() => setAuthTab('student')}
             style={{
-              flex: 1,
-              minHeight: 44,
-              padding: '8px 10px',
+              minHeight: 42,
+              padding: '8px 12px',
               borderRadius: 8,
               border: 'none',
               background: authTab === 'student' ? 'var(--brand-primary)' : 'transparent',
@@ -297,10 +303,12 @@ export default function Login() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
-            {lang === 'en' ? '⚡ Students (Telegram 1-click)' : lang === 'ru' ? '⚡ Ученики (Telegram 1-клик)' : "⚡ O‘quvchilar (Telegram 1-klik)"}
+            {t('login_tab_student')}
           </button>
           <button
             type="button"
@@ -308,9 +316,8 @@ export default function Login() {
             aria-selected={authTab === 'staff'}
             onClick={() => setAuthTab('staff')}
             style={{
-              flex: 1,
-              minHeight: 44,
-              padding: '8px 10px',
+              minHeight: 42,
+              padding: '8px 12px',
               borderRadius: 8,
               border: 'none',
               background: authTab === 'staff' ? 'var(--brand-primary)' : 'transparent',
@@ -322,10 +329,12 @@ export default function Login() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
-            {lang === 'en' ? '🔑 Teachers & Admin' : lang === 'ru' ? '🔑 Учителя и Админ' : "🔑 O‘qituvchilar va Admin"}
+            {t('login_tab_staff')}
           </button>
         </div>
 
@@ -337,26 +346,23 @@ export default function Login() {
                 border: '1px solid var(--info-border)',
                 borderRadius: 12,
                 padding: '12px 14px',
-                marginBottom: 18,
+                marginBottom: 16,
                 textAlign: 'center',
               }}
             >
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--info-text)', marginBottom: 4 }}>
-                {lang === 'en' ? '⚡ No password needed!' : lang === 'ru' ? '⚡ Пароль запоминать не нужно!' : '⚡ Parol eslab qolish shart emas!'}
+                {t('login_tg_banner_title')}
               </div>
               <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>
-                {lang === 'en'
-                  ? 'Sign in securely in one click using your Telegram account.'
-                  : lang === 'ru'
-                  ? 'Безопасный вход в один клик через ваш аккаунт Telegram.'
-                  : 'Telegram hisobingiz orqali bir marta bosishda xavfsiz kiring.'}
+                {t('login_tg_banner_desc')}
               </div>
             </div>
 
-            {/* Unified Telegram Auth: 1-Click Bot Deep-Link + Optional Widget + TMA Auto-Login */}
+            {/* Unified Telegram Auth: 1-Click Bot Deep-Link + Collapsible Widget + TMA Auto-Login */}
             {tgPhase === 'idle' && (
               <div style={{ marginBottom: 12 }}>
                 <TelegramAuthButton
+                  nextPath={safeNext(nextParam)}
                   onSuccess={(tokens, rawUser, meta) => adoptTelegramLogin(tokens, rawUser, meta)}
                 />
               </div>
@@ -374,7 +380,6 @@ export default function Login() {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <span style={{ fontSize: 20 }}>⚡️</span>
                   <strong style={{ fontSize: 14, color: 'var(--info-text)' }}>
                     {t('telegram_1click_authenticating')}
                   </strong>
@@ -438,22 +443,6 @@ export default function Login() {
             {tgPhase === 'code' && (
               <form onSubmit={(e) => void submitTelegramCode(e)} className="form" style={{ marginBottom: 14 }}>
                 <div style={{ textAlign: 'center', marginBottom: 6 }}>
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 42,
-                      height: 42,
-                      borderRadius: '50%',
-                      background: 'rgba(56, 189, 248, 0.12)',
-                      color: 'var(--info-text)',
-                      fontSize: 20,
-                      marginBottom: 8,
-                    }}
-                  >
-                    ⚡
-                  </div>
                   <h4 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>
                     {t('telegram_login_step2')}
                   </h4>
@@ -508,7 +497,7 @@ export default function Login() {
                       padding: '4px 6px',
                     }}
                   >
-                    ← {t('cancel') || 'Bekor qilish'}
+                    ← {t('cancel')}
                   </button>
                 </div>
               </form>
@@ -538,13 +527,13 @@ export default function Login() {
                   opacity: googleBusy ? 0.7 : 1,
                 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
                   <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                 </svg>
-                {googleBusy ? 'Google hisobiga ulanmoqda...' : '🌐 Google orqali kirish'}
+                {googleBusy ? t('login_google_connecting') : t('login_google_cta')}
               </button>
             )}
 
@@ -556,11 +545,7 @@ export default function Login() {
         ) : (
           <div>
             <p className="muted small" style={{ marginBottom: 16 }}>
-              {lang === 'en'
-                ? 'Sign in with your staff email and password for teachers and administrators.'
-                : lang === 'ru'
-                ? 'Вход по служебной электронной почте и паролю для учителей и администраторов.'
-                : 'Ustozlar va adminlar uchun xizmat pochtasi hamda maxfiy parol orqali kirish.'}
+              {t('login_staff_desc')}
             </p>
             <form onSubmit={onSubmit} className="form">
               <div className="floating">
@@ -592,15 +577,50 @@ export default function Login() {
                 {busy ? '…' : t('login')}
               </button>
             </form>
-            <p className="muted" style={{ marginTop: 16, textAlign: 'center' }}>
-              <Link to="/password-reset">{t('forgot_password')}</Link>
-            </p>
+            <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+              <Link to="/password-reset" className="muted small">
+                {t('forgot_password')}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setAuthTab('student')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--info-text)',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  padding: '4px 8px',
+                  minHeight: 34,
+                }}
+              >
+                {t('login_staff_tg_shortcut')}
+              </button>
+            </div>
           </div>
         )}
 
-        <p className="muted" style={{ marginTop: 24, textAlign: 'center' }}>
-          <Link to="/register">{t('register')}</Link>
-        </p>
+        <div
+          style={{
+            marginTop: 20,
+            paddingTop: 16,
+            borderTop: '1px solid var(--border-subtle)',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          {authTab === 'student' && (
+            <p className="muted small" style={{ margin: 0, fontSize: 12 }}>
+              {t('login_tg_auto_signup_hint')}
+            </p>
+          )}
+          <p className="muted small" style={{ margin: 0 }}>
+            <Link to="/register">{t('login_register_email_cta')}</Link>
+          </p>
+        </div>
 
         <FooterCredit compact />
       </div>

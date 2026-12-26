@@ -9,6 +9,25 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.26. Telegram Auth Overhaul & Next Phase Growth/Retention Loop (PR #181) (2026-12-26)
+- **Maqsad:** Jonli `grandec.uz/login` dagi dublikat/aralash-til Telegram tugmasini bartaraf etish, mobil/desktop bot deep-link polling va HMAC tekshiruvini mustahkamlash, ustozlar uchun 1-klik ulashish + SVG QR sinfxona uzatishini hamda o'quvchilar uchun imtihondan keyingi zaif mavzular + Telegram ulash siklini ishga tushirish.
+- **Bajarildi:**
+  - **Telegram Auth Backend & Bot (`apps/accounts/services/telegram_auth.py`, `apps/notifications/bot/handlers.py`):**
+    - `verify_telegram_widget_payload` faqat rasmiy Telegram Login Widget maydonlari (`id`, `first_name`, `last_name`, `username`, `photo_url`, `auth_date`) bilan `data_check_string` tuzadi (`None`/ixtiyoriy maydonlarni o'tkazib yuboradi, int qiymatlarni izchil `str` ga aylantiradi); replay kesh faqat imzo, `auth_date` va `id` tekshiruvi o'tgandan keyingina band qilinadi.
+    - `resolve_or_create_telegram_user` da `IntegrityError` poyga holatlari `transaction.atomic()` ichida xavfsiz qayta yechiladi; `build_auth_response_payload` da ulangan Ustoz/Admin/Staff hech qachon talaba onboardingiga (`/profile#subject-choose`) tushirilmaydi va roli saqlanadi.
+    - `@uz_essaygrader_bot` `/start auth_<token>` (va `/start link_<token>`) foydalanuvchi tilini aniqlab (`uz`/`ru`/`en`), tasdiq xabari bilan 1-bosishda qaytish tugmasini (`🌐 grandec.uz ga qaytish` -> `https://grandec.uz/login`), muddati o'tgan/ishlatilgan token uchun esa qulay qayta kirish xabari + havola tugmasini yuboradi.
+  - **Telegram Auth Frontend (`TelegramAuthButton.tsx`, `TelegramLinkCard.tsx`, `telegramAuthSession.ts`, `Login.tsx`, `Register.tsx`, `lib/api.ts`):**
+    - Dublikat ruscha Telegram Widget iframe standart ko'rinishdan olib tashlandi va `tg_auth_widget_toggle` ortiga yashirildi; TMA ichida toza yuklanish + qayta urinish holati qo'shildi.
+    - `sessionStorage` (`grandec_tg_bot_auth_session`) orqali mobil sahifa qayta yuklanganda polling avtomatik davom etadi; `visibilitychange` va `focus` hodisalarida foydalanuvchi Telegramdan qaytishi bilan darhol poll yuboriladi; `410`/`429`/`403` uchun lokalizatsiyalangan xato bannerlari + 1-klik qayta urinish ulandi.
+    - `Login.tsx`: bir qatorli `O'quvchi` / `Ustoz va Admin` tablari, `?next=/panel|/teacher|/enterprise` bo'yicha aqlli standart tab (`resolveInitialAuthTab`), Ustoz tabida Telegram orqali kirish havolasi va toza ro'yxatdan o'tish ierarxiyasi (barcha satrlar `t(...)` orqali 3 tilda).
+  - **Next Phase Growth, Teacher Speed & Retention (`shareHelpers.ts`, `ClassroomShareCard.tsx`, `PostExamNextActionCard.tsx`, `LiveHostConsole.tsx`, `Groups.tsx`, `Results.tsx`, `LiveShell.tsx`, `EssayResult.tsx`):**
+    - `LiveHostConsole.tsx` va `Groups.tsx` ga 1-klik havola nusxalash, Telegramda ulashish (`t.me/share/url`) va mijoz-tomon SVG QR + Proyektor QR modali (`ClassroomShareCard`) ulandi.
+    - `Results.tsx`, `LiveShell.tsx` va `EssayResult.tsx` da **"Keyingi qadam"** (`PostExamNextActionCard`) ulandi: imtihonning zaif mavzulari + `/topics` mashqiga 1-klik CTA hamda Telegram ulanmagan talabalar uchun `/profile` eslatmasi.
+    - `PanelUsers.tsx`, `PanelTestAttempts.tsx`, `PanelResults.tsx`, `PanelBilling.tsx`, `PanelSubscriptions.tsx`, `Groups.tsx`, `LiveHostConsole.tsx` da barcha sintetik `tg_<id>@telegram.tma` va `@grandec.uz` emaillar yashirilib, sanalar `DD.MM.YYYY` formatiga keltirildi.
+    - `translations.json` ga `40` ta simmetrik `uz`/`ru`/`en` kalit qo'shildi (`6,330` ta kalit, `0` bo'sh qiymat).
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`27/27`), `npx tsc --noEmit` (`0`), `npm run lint` (`0 warnings, 0 errors`), `npm test` (`167/167`), `npm run build` (`✓ built in 2.37s`).
+- **Jarayonda:** PR #181 ochish va GitHub Actions 7/7 CI tekshiruvi (merge dan oldin to'xtatiladi).
+
 ### 4.25. Security Hardening & Live UI/UX Polish (PR #180) (2026-12-25)
 - **Maqsad:** `bot-1` loglarida Telegram bot token sizishini to'liq bartaraf etish, `web`/`nginx`/`bot` konteynerlarida `ulimit -n` (`nofile: 65536`) ni ko'tarish va jonli UI/UX kamchiliklarini 3 tilda (`uz`/`ru`/`en`) tuzatish.
 - **Bajarildi:**

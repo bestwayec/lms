@@ -7,6 +7,7 @@ import PanelConfirmationSection from '../components/panel/PanelConfirmationSecti
 import { useLang } from '../i18n/LangContext';
 import { Panel, api, type AccountLifecycleAction, type AccountResolution, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
+import { formatDisplayEmail, isSyntheticTelegramEmail } from '../lib/displayIdentity';
 import { classifyUserProtectionBadges, validateDestructiveConfirmation } from '../lib/panelGovernance';
 import AccountRetentionDialog from './AccountRetentionDialog';
 import PermanentDeletionReview from './PermanentDeletionReview';
@@ -21,7 +22,7 @@ type Action = {
 type Lifecycle = { action: AccountLifecycleAction; ids: number[]; targetLabel: string };
 
 function isTgPlaceholder(email: string) {
-  return email.startsWith('tg_') && email.endsWith('@telegram.tma');
+  return isSyntheticTelegramEmail(email);
 }
 
 function displayName(user: PanelUser, tgFallback = 'Telegram foydalanuvchi') {
@@ -31,8 +32,7 @@ function displayName(user: PanelUser, tgFallback = 'Telegram foydalanuvchi') {
 }
 
 function displayContact(user: PanelUser, tgFallback = 'Telegram foydalanuvchi') {
-  if (isTgPlaceholder(user.email)) return tgFallback;
-  return user.email;
+  return formatDisplayEmail(user.email, tgFallback);
 }
 
 export default function PanelUsers() {
@@ -132,7 +132,11 @@ export default function PanelUsers() {
   const resolve = (user: PanelUser, kind: AccountResolution) => {
     if (kind === 'archive' || kind === 'restore' || kind === 'revoke_sessions') {
       setAction(undefined);
-      setLifecycle({ action: kind, ids: [user.id], targetLabel: `${displayName(user)} (${user.email})` });
+      setLifecycle({
+        action: kind,
+        ids: [user.id],
+        targetLabel: `${displayName(user, t('tg_user_badge'))} (${displayContact(user, t('tg_user_badge'))})`,
+      });
     } else {
       setAction({ kind, user });
     }
@@ -727,7 +731,7 @@ function AccountDetails({ user, actorId, activeSuperadminCount, editable, allowA
     <Modal
       open
       title={t('pu_account')}
-      subtitle={user.email}
+      subtitle={displayContact(user, t('tg_user_badge'))}
       onClose={() => { if (!busy) close(); }}
       footer={
         <>
@@ -1050,7 +1054,7 @@ function RetireServiceAccountDialog({ user, close, done }: { user: PanelUser; cl
       {error && <div style={{ marginBottom: 12 }}><Alert tone="danger">{error}</Alert></div>}
       <PanelConfirmationSection
         formId="pu-retire-service"
-        targetLabel={`${displayName(user)} (${user.email})`}
+        targetLabel={`${displayName(user, t('tg_user_badge'))} (${displayContact(user, t('tg_user_badge'))})`}
         phrase={phrase}
         reason={reason}
         onReasonChange={setReason}

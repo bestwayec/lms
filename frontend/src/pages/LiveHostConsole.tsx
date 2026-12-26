@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import {
-  Copy,
   Download,
   FlaskConical,
   Lock,
@@ -14,10 +12,13 @@ import {
   Unlock,
   UserX,
 } from 'lucide-react';
+import ClassroomShareCard from '../components/ClassroomShareCard';
 import ExamDurationPicker from '../ecosystem/ExamDurationPicker';
 import PostExamInsightsCard from '../ecosystem/PostExamInsightsCard';
 import { formatCountdownLabel } from '../ecosystem/durationHelpers';
 import { api, getTokens } from '../lib/api';
+import { formatOwnerLabel } from '../lib/displayIdentity';
+import { buildLiveJoinUrl } from '../lib/shareHelpers';
 import { useLang } from '../i18n/LangContext';
 
 interface LiveSessionRow {
@@ -100,7 +101,6 @@ export default function LiveHostConsole({
     }
   });
   const [snapshot, setSnapshot] = useState<HostSnapshot | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState('');
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newTestId, setNewTestId] = useState<number | ''>('');
@@ -174,12 +174,6 @@ export default function LiveHostConsole({
     };
     poll();
     const id = setInterval(poll, 5000);
-    const joinUrl = `${window.location.origin}/live?pin=${activePin}`;
-    QRCode.toDataURL(joinUrl, { width: 160, margin: 1 })
-      .then((url) => {
-        if (alive) setQrDataUrl(url);
-      })
-      .catch(() => undefined);
     return () => {
       alive = false;
       clearInterval(id);
@@ -366,7 +360,7 @@ export default function LiveHostConsole({
               }`}
             >
               {s.pin_code} · {statusLabel(s.status)} ({s.participant_count})
-              {superadminMode && s.host_teacher_name ? ` · ${s.host_teacher_name}` : ''}
+              {superadminMode && s.host_teacher_name ? ` · ${formatOwnerLabel(s.host_teacher_name, t('tg_user_badge'))}` : ''}
             </button>
           ))}
         </div>
@@ -375,27 +369,16 @@ export default function LiveHostConsole({
       {snapshot && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              {qrDataUrl && <img src={qrDataUrl} alt={`QR ${snapshot.pin_code}`} className="w-24 h-24 rounded-xl border border-slate-200" />}
-              <div>
-                <div className="text-xs font-bold uppercase text-slate-500">
-                  {statusLabel(snapshot.status)}
-                  {snapshot.host_teacher_name ? ` · ${t('eco_live_host_teacher', 'Ustoz')}: ${snapshot.host_teacher_name}` : ''}
-                  {snapshot.group_name ? ` · ${snapshot.group_name}` : ''}
-                </div>
-                <div className="text-4xl font-black tracking-[0.2em] tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {snapshot.pin_code}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(`${window.location.origin}/live?pin=${snapshot.pin_code}`);
-                    setNotice(t('copied', 'Nusxa olindi'));
-                  }}
-                  className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
-                >
-                  <Copy size={12} aria-hidden /> {t('eco_live_copy_link', 'Havolani nusxalash')}
-                </button>
+            <div>
+              <div className="text-xs font-bold uppercase text-slate-500">
+                {statusLabel(snapshot.status)}
+                {snapshot.host_teacher_name
+                  ? ` · ${t('eco_live_host_teacher', 'Ustoz')}: ${formatOwnerLabel(snapshot.host_teacher_name, t('tg_user_badge'))}`
+                  : ''}
+                {snapshot.group_name ? ` · ${snapshot.group_name}` : ''}
+              </div>
+              <div className="text-4xl font-black tracking-[0.2em] tabular-nums text-emerald-600 dark:text-emerald-400">
+                {snapshot.pin_code}
               </div>
             </div>
             <div className="text-right tabular-nums">
@@ -405,6 +388,17 @@ export default function LiveHostConsole({
               </div>
             </div>
           </div>
+
+          {/* Client-side SVG QRCode + 1-click Copy Link & Telegram Share */}
+          <ClassroomShareCard
+            joinUrl={buildLiveJoinUrl(snapshot.pin_code)}
+            telegramText={t('share_live_tg_text')
+              .replace('{title}', snapshot.title || t('eco_live_title'))
+              .replace('{pin}', snapshot.pin_code)}
+            codeLabel={`PIN ${snapshot.pin_code}`}
+            heading={t('share_classroom_title')}
+            onCopied={() => setNotice(t('share_copied_toast'))}
+          />
 
           <div className="flex flex-wrap gap-2 items-center">
             {(snapshot.status === 'LOBBY_OPEN' || snapshot.status === 'LOBBY_LOCKED') && (
@@ -491,7 +485,9 @@ export default function LiveHostConsole({
               <tbody>
                 {snapshot.roster.map((p) => (
                   <tr key={p.id} className="border-b border-slate-100 dark:border-slate-800/60">
-                    <td className="py-2 pr-3 font-bold">{p.display_name}</td>
+                    <td className="py-2 pr-3 font-bold">
+                      {formatOwnerLabel(p.display_name, t('tg_user_badge'))}
+                    </td>
                     <td className="py-2 pr-3">{participantStatusLabel(p.status)}</td>
                     <td className="py-2 pr-3">{p.answered_count}/{p.total_questions}</td>
                     <td className="py-2 text-right">

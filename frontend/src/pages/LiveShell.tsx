@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Award, CheckCircle2, Clock, Radio, Wifi, WifiOff } from 'lucide-react';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
+import PostExamNextActionCard from '../components/PostExamNextActionCard';
 import { formatCountdownLabel } from '../ecosystem/durationHelpers';
 import { useLiveSessionSocket } from '../ecosystem/live/useLiveSessionSocket';
 import { api, canTeach, isPlatformAdmin, type ApiError } from '../lib/api';
@@ -185,20 +186,23 @@ export default function LiveShell() {
               )}
 
               {(state.status === 'ENDED' || state.status === 'CALIBRATED') && state.result && (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3 tabular-nums">
-                  <div className="flex items-center gap-2.5">
-                    <Award size={22} className="text-emerald-600 dark:text-emerald-400" />
-                    <div>
-                      <div className="text-sm font-black">
-                        {state.result.grade_label} · {state.result.t_score_75.toFixed(1)} / 75
-                      </div>
-                      <div className="text-xs text-slate-600 dark:text-slate-300">
-                        {state.result.raw_score}/{state.result.max_score} ({state.result.score_pct}%)
-                        {state.result.rank ? ` · #${state.result.rank}` : ''}
+                <>
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3 tabular-nums">
+                    <div className="flex items-center gap-2.5">
+                      <Award size={22} className="text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <div className="text-sm font-black">
+                          {state.result.grade_label} · {state.result.t_score_75.toFixed(1)} / 75
+                        </div>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">
+                          {state.result.raw_score}/{state.result.max_score} ({state.result.score_pct}%)
+                          {state.result.rank ? ` · #${state.result.rank}` : ''}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
+                  <PostExamNextActionCard />
+                </>
               )}
             </>
           )}

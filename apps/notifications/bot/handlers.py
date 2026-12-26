@@ -679,11 +679,21 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
                 active_lang = resolve_lang(unified_user, explicit=fallback_lang) if unified_user else fallback_lang
                 if unified_outcome == "linked" and unified_user:
                     link_ok = {
-                        "uz": f"✅ Telegram hisobingiz <b>{unified_user.email}</b> profiliga muvaffaqiyatli bog'landi! Endi saytga (grandec.uz) qaytishingiz mumkin.",
-                        "ru": f"✅ Ваш Telegram успешно привязан к профилю <b>{unified_user.email}</b>! Можете вернуться на grandec.uz.",
-                        "en": f"✅ Your Telegram account is now linked to <b>{unified_user.email}</b>! You can return to grandec.uz.",
+                        "uz": f"✅ Telegram hisobingiz <b>{html.escape(unified_user.email)}</b> profiliga muvaffaqiyatli bog'landi! Endi saytga (grandec.uz) qaytishingiz mumkin.",
+                        "ru": f"✅ Ваш Telegram успешно привязан к профилю <b>{html.escape(unified_user.email)}</b>! Можете вернуться на grandec.uz.",
+                        "en": f"✅ Your Telegram account is now linked to <b>{html.escape(unified_user.email)}</b>! You can return to grandec.uz.",
                     }
-                    await update.message.reply_text(link_ok[active_lang], parse_mode="HTML")
+                    link_btn = {
+                        "uz": "🌐 grandec.uz ga qaytish",
+                        "ru": "🌐 Вернуться на grandec.uz",
+                        "en": "🌐 Return to grandec.uz",
+                    }
+                    profile_url = f"{_site_url()}/profile"
+                    await update.message.reply_text(
+                        link_ok[active_lang],
+                        parse_mode="HTML",
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(link_btn[active_lang], url=profile_url)]]),
+                    )
                     return
                 err_map = {
                     "already_linked": {
@@ -1196,8 +1206,16 @@ async def _handle_auth_token(
         await update.message.reply_text("Xatolik: Telegram foydalanuvchi aniqlanmadi.")
         return
 
+    from apps.accounts.models import User as UserModel
+
     tg_lang_raw = (getattr(tg_user, "language_code", "") or "").lower()
-    active_lang = "ru" if tg_lang_raw.startswith("ru") else ("en" if tg_lang_raw.startswith("en") else "uz")
+    fallback_lang = "ru" if tg_lang_raw.startswith("ru") else ("en" if tg_lang_raw.startswith("en") else "uz")
+    saved_lang = await _run_db(
+        lambda: UserModel.objects.filter(telegram_chat_id=tg_user.id)
+        .values_list("language", flat=True)
+        .first()
+    )
+    active_lang = saved_lang if saved_lang in ("uz", "ru", "en") else fallback_lang
 
     # First check unified hashed bot login session (purpose=LOGIN, TTL=180s)
     unified_outcome, _unified_sess, _ = await _run_db(
@@ -1214,42 +1232,61 @@ async def _handle_auth_token(
     )
     if unified_outcome != "not_found":
         _clear_auth_state(context)
+        site_url = (
+            getattr(settings, "FRONTEND_URL", None)
+            or getattr(settings, "SITE_URL", "https://grandec.uz")
+        ).rstrip("/")
+        login_url = f"{site_url}/login"
+
         if unified_outcome == "approved":
-            site_url = (getattr(settings, "FRONTEND_URL", None) or getattr(settings, "SITE_URL", "https://grandec.uz")).rstrip("/")
             ok_texts = {
-                "uz": "🎉 <b>Kirish tasdiqlandi!</b>\n\nBrauzeringizga (grandec.uz) qayting — tizim avtomatik ravishda ochiladi.",
-                "ru": "🎉 <b>Вход подтверждён!</b>\n\nВернитесь в браузер (grandec.uz) — вход выполнится автоматически.",
-                "en": "🎉 <b>Login approved!</b>\n\nReturn to your browser (grandec.uz) — you will be signed in automatically.",
+                "uz": "✅ <b>Kirish tasdiqlandi!</b>\n\nBrauzeringizga (grandec.uz) qayting — tizim avtomatik ravishda ochiladi.",
+                "ru": "✅ <b>Вход подтверждён!</b>\n\nВернитесь в браузер (grandec.uz) — вход выполнится автоматически.",
+                "en": "✅ <b>Login confirmed!</b>\n\nReturn to your browser (grandec.uz) — you will be signed in automatically.",
             }
             btn_labels = {
-                "uz": "🚀 grandec.uz ga qaytish",
-                "ru": "🚀 Вернуться на grandec.uz",
-                "en": "🚀 Return to grandec.uz",
+                "uz": "🌐 grandec.uz ga qaytish",
+                "ru": "🌐 Вернуться на grandec.uz",
+                "en": "🌐 Return to grandec.uz",
             }
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton(btn_labels[active_lang], url=f"{site_url}/login")]
+                [InlineKeyboardButton(btn_labels[active_lang], url=login_url)]
             ])
-            await update.message.reply_text(ok_texts[active_lang], parse_mode="HTML", reply_markup=keyboard)
+            await update.message.reply_text(
+                ok_texts[active_lang], parse_mode="HTML", reply_markup=keyboard
+            )
             return
 
         err_texts = {
             "expired": {
-                "uz": "⏰ Kirish havolasining muddati tugagan. Veb-saytda qaytadan bosing.",
-                "ru": "⏰ Срок действия ссылки истёк. Нажмите ещё раз на сайте.",
-                "en": "⏰ This login link has expired. Please try again on the website.",
+                "uz": "⏰ Kirish havolasining muddati tugagan.\n\ngrandec.uz sahifasiga qaytib, <b>Kirish</b> tugmasini qaytadan bosing.",
+                "ru": "⏰ Срок действия ссылки для входа истёк.\n\nВернитесь на grandec.uz и нажмите <b>Войти</b> ещё раз.",
+                "en": "⏰ This login link has expired.\n\nPlease return to grandec.uz and tap <b>Login</b> again.",
             },
             "used": {
-                "uz": "❌ Bu kirish havolasi allaqachon ishlatilgan.",
-                "ru": "❌ Эта ссылка для входа уже использована.",
-                "en": "❌ This login link has already been used.",
+                "uz": "ℹ️ Bu kirish havolasi allaqachon ishlatilgan.\n\nYangi kirish uchun grandec.uz sahifasida <b>Kirish</b> tugmasini qaytadan bosing.",
+                "ru": "ℹ️ Эта ссылка для входа уже использована.\n\nВернитесь на grandec.uz и нажмите <b>Войти</b> снова.",
+                "en": "ℹ️ This login link has already been used.\n\nPlease return to grandec.uz and tap <b>Login</b> again.",
             },
             "invalid": {
-                "uz": "❌ Kirish havolasi noto'g'ri.",
-                "ru": "❌ Недействительная ссылка для входа.",
-                "en": "❌ Invalid login link.",
+                "uz": "❌ Kirish havolasi noto'g'ri.\n\ngrandec.uz sahifasiga qaytib, <b>Kirish</b> tugmasini qaytadan bosing.",
+                "ru": "❌ Недействительная ссылка для входа.\n\nВернитесь на grandec.uz и нажмите <b>Войти</b> ещё раз.",
+                "en": "❌ Invalid login link.\n\nPlease return to grandec.uz and tap <b>Login</b> again.",
             },
         }
-        await update.message.reply_text(err_texts.get(unified_outcome, err_texts["invalid"])[active_lang])
+        retry_btn_labels = {
+            "uz": "🌐 grandec.uz da qaytadan kirish",
+            "ru": "🌐 Войти снова на grandec.uz",
+            "en": "🌐 Login again on grandec.uz",
+        }
+        retry_keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton(retry_btn_labels[active_lang], url=login_url)]
+        ])
+        await update.message.reply_text(
+            err_texts.get(unified_outcome, err_texts["invalid"])[active_lang],
+            parse_mode="HTML",
+            reply_markup=retry_keyboard,
+        )
         return
 
     try:

@@ -8,6 +8,7 @@ import TestAddictiveResults, {
 import ScoringSummaryCard from '../components/ScoringSummaryCard';
 import AiResultAnalysisCard from '../components/AiResultAnalysisCard';
 import WeakTopicsPracticeCard from '../components/WeakTopicsPracticeCard';
+import PostExamNextActionCard from '../components/PostExamNextActionCard';
 import CefrResultSummary, { type CefrSummary } from './tests/CefrResultSummary';
 import QuestionReview from '../components/QuestionReview';
 import QuestionIssueButton from '../components/QuestionIssueButton';
@@ -468,6 +469,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
 
       <WeakTopicsPracticeCard resultId={detail.id} />
 
+      <PostExamNextActionCard resultId={detail.id} />
+
       <AiResultAnalysisCard resultId={detail.id} />
         {pending && (
           <div className="st-card" style={{ borderColor: 'var(--st-streak-border)', textAlign: 'center' }}>
@@ -490,6 +493,8 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <ScoringSummaryCard data={detail} />
+
+      <PostExamNextActionCard resultId={detail.id} />
 
       <WeakTopicsPracticeCard resultId={detail.id} />
 

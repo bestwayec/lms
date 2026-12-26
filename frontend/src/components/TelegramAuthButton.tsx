@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, ExternalLink, Loader2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { TelegramAuth, type TelegramAuthConfig, type TokenPair } from '../lib/api';
+import {
+  clearPendingTelegramSession,
+  loadPendingTelegramSession,
+  savePendingTelegramSession,
+  type PendingTelegramBotSession,
+} from '../lib/telegramAuthSession';
 
 interface TelegramAuthButtonProps {
-  onSuccess: (tokens: TokenPair, user: Record<string, unknown>, meta?: { isNewUser?: boolean }) => void;
+  onSuccess: (
+    tokens: TokenPair,
+    user: Record<string, unknown>,
+    meta?: { isNewUser?: boolean; next?: string | null },
+  ) => void;
   compact?: boolean;
+  nextPath?: string | null;
 }
 
 declare global {
@@ -14,26 +25,39 @@ declare global {
   }
 }
 
-export default function TelegramAuthButton({ onSuccess, compact = false }: TelegramAuthButtonProps) {
+export default function TelegramAuthButton({
+  onSuccess,
+  compact = false,
+  nextPath = null,
+}: TelegramAuthButtonProps) {
   const { t, setLang } = useLang();
+  const hasTmaInitData =
+    typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp?.initData);
+
   const [config, setConfig] = useState<TelegramAuthConfig>({
     bot_username: 'uz_essaygrader_bot',
     widget_enabled: false,
     deeplink_enabled: true,
   });
-  const [phase, setPhase] = useState<'idle' | 'waiting' | 'error'>('idle');
-  const [busy, setBusy] = useState(
-    () => typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp?.initData),
+  const [phase, setPhase] = useState<'idle' | 'tma_loading' | 'waiting' | 'error'>(() =>
+    hasTmaInitData ? 'tma_loading' : 'idle',
   );
+  const [busy, setBusy] = useState(hasTmaInitData);
+  const [tmaFailed, setTmaFailed] = useState(false);
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(180);
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showWidget, setShowWidget] = useState(false);
 
   const pollTimerRef = useRef<number | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
+  const activeSessionRef = useRef<PendingTelegramBotSession | null>(null);
+  const pollInFlightRef = useRef(false);
   const widgetRef = useRef<HTMLDivElement | null>(null);
   const tmaTriedRef = useRef(false);
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
 
   const clearTimers = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -46,6 +70,98 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
     }
   }, []);
 
+  const stopSession = useCallback(
+    (clearStorage = true) => {
+      clearTimers();
+      activeSessionRef.current = null;
+      pollInFlightRef.current = false;
+      setBotUrl(null);
+      if (clearStorage) clearPendingTelegramSession();
+    },
+    [clearTimers],
+  );
+
+  const pollOnce = useCallback(async () => {
+    const sess = activeSessionRef.current;
+    if (!sess || pollInFlightRef.current) return;
+    if (Date.now() >= sess.expires_at) {
+      stopSession(true);
+      setPhase('error');
+      setErrorMsg(t('tg_auth_expired'));
+      return;
+    }
+
+    pollInFlightRef.current = true;
+    try {
+      const poll = await TelegramAuth.pollBotSession(sess.session_token);
+      // Guard against stale response if user canceled mid-flight
+      if (activeSessionRef.current?.session_token !== sess.session_token) return;
+
+      if (poll.status === 'APPROVED' && poll.tokens && poll.user) {
+        const savedNext = sess.next;
+        stopSession(true);
+        setPhase('idle');
+        onSuccessRef.current(poll.tokens, poll.user, {
+          isNewUser: Boolean(poll.is_new_user ?? poll.user.is_new_user),
+          next: savedNext,
+        });
+      } else if (
+        poll.status === 'EXPIRED' ||
+        poll.status === 'CONSUMED' ||
+        poll.status === 'NOT_FOUND' ||
+        poll.httpStatus === 410
+      ) {
+        stopSession(true);
+        setPhase('error');
+        setErrorMsg(t('tg_auth_expired'));
+      } else if (poll.status === 'RATE_LIMITED' || poll.httpStatus === 429) {
+        clearTimers();
+        setPhase('error');
+        setErrorMsg(t('tg_auth_rate_limited'));
+      } else if (poll.status === 'DISABLED' || poll.httpStatus === 403) {
+        stopSession(true);
+        setPhase('error');
+        setErrorMsg(t('tg_auth_account_disabled'));
+      }
+    } catch {
+      /* ignore transient network hiccup while waiting */
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [clearTimers, stopSession, t]);
+
+  const attachWaitingLoop = useCallback(
+    (sess: PendingTelegramBotSession) => {
+      clearTimers();
+      activeSessionRef.current = sess;
+      setBotUrl(sess.bot_url);
+      setConfig((prev) =>
+        sess.bot_username && prev.bot_username !== sess.bot_username
+          ? { ...prev, bot_username: sess.bot_username }
+          : prev,
+      );
+      setRemaining(Math.max(1, Math.ceil((sess.expires_at - Date.now()) / 1000)));
+      setPhase('waiting');
+      setShowWidget(false);
+
+      countdownTimerRef.current = window.setInterval(() => {
+        const left = Math.max(0, Math.ceil((sess.expires_at - Date.now()) / 1000));
+        setRemaining(left);
+        if (left <= 0) {
+          stopSession(true);
+          setPhase('error');
+          setErrorMsg(t('tg_auth_expired'));
+        }
+      }, 1000);
+
+      pollTimerRef.current = window.setInterval(() => {
+        void pollOnce();
+      }, 2000);
+    },
+    [clearTimers, pollOnce, stopSession, t],
+  );
+
+  // Load non-secret public Telegram config
   useEffect(() => {
     let alive = true;
     TelegramAuth.getConfig()
@@ -61,12 +177,47 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
     };
   }, [clearTimers]);
 
-  // Silent auto-login when opened inside Telegram Mini App
+  // Immediate poll when user switches back from Telegram app on mobile/desktop
   useEffect(() => {
-    if (tmaTriedRef.current) return;
+    if (phase !== 'waiting') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pollOnce();
+      }
+    };
+    const onFocus = () => {
+      void pollOnce();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [phase, pollOnce]);
+
+  // Auto-resume pending deep-link session after mobile browser reload
+  useEffect(() => {
+    if (hasTmaInitData) return;
+    const pending = loadPendingTelegramSession();
+    if (!pending) return;
+    attachWaitingLoop(pending);
+    void pollOnce();
+  }, [attachWaitingLoop, hasTmaInitData, pollOnce]);
+
+  // Seamless Telegram Mini App auto-login (with explicit retry on failure)
+  const runTmaAuth = useCallback(() => {
     const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
-    if (!wa?.initData) return;
-    tmaTriedRef.current = true;
+    if (!wa?.initData) {
+      setPhase('idle');
+      setBusy(false);
+      return;
+    }
+    setPhase('tma_loading');
+    setBusy(true);
+    setTmaFailed(false);
+    setErrorMsg(null);
+
     const tgLang = wa.initDataUnsafe?.user?.language_code?.toLowerCase();
     if (tgLang) {
       setLang(tgLang.startsWith('ru') ? 'ru' : tgLang.startsWith('en') ? 'en' : 'uz');
@@ -77,18 +228,32 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
     } catch {
       /* ignore */
     }
+
     TelegramAuth.loginWithInitData(wa.initData)
       .then((res) => {
-        onSuccess(res.tokens, res.user, { isNewUser: Boolean(res.user?.is_new_user) });
+        onSuccessRef.current(res.tokens, res.user, {
+          isNewUser: Boolean(res.user?.is_new_user),
+        });
       })
-      .catch(() => {
+      .catch((err) => {
+        setTmaFailed(true);
+        setPhase('error');
+        setErrorMsg(err instanceof Error ? err.message : t('tg_auth_tma_err'));
         setBusy(false);
       });
-  }, [onSuccess, setLang]);
+  }, [setLang, t]);
 
-  // Mount official Telegram Login Widget when backend enables it
   useEffect(() => {
-    if (!config.widget_enabled || !widgetRef.current || phase === 'waiting') return;
+    if (tmaTriedRef.current || !hasTmaInitData) return;
+    tmaTriedRef.current = true;
+    runTmaAuth();
+  }, [hasTmaInitData, runTmaAuth]);
+
+  // Mount official Telegram Login Widget ONLY when explicitly opened by the user
+  useEffect(() => {
+    if (!showWidget || !config.widget_enabled || !widgetRef.current || phase === 'waiting') {
+      return;
+    }
     const container = widgetRef.current;
     container.innerHTML = '';
 
@@ -97,7 +262,10 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
       setErrorMsg(null);
       TelegramAuth.loginWithWidgetV1(tgUser)
         .then((res) => {
-          onSuccess(res.tokens, res.user, { isNewUser: Boolean(res.user?.is_new_user) });
+          clearPendingTelegramSession();
+          onSuccessRef.current(res.tokens, res.user, {
+            isNewUser: Boolean(res.user?.is_new_user),
+          });
         })
         .catch((err) => {
           setErrorMsg(err instanceof Error ? err.message : t('tg_auth_err_generic'));
@@ -120,12 +288,13 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
       container.innerHTML = '';
       delete window.__grandecTgWidgetLogin;
     };
-  }, [config.widget_enabled, config.bot_username, compact, phase, onSuccess, t]);
+  }, [showWidget, config.widget_enabled, config.bot_username, compact, phase, t]);
 
   const startDeepLink = async () => {
-    clearTimers();
+    stopSession(true);
     setErrorMsg(null);
     setCopied(false);
+    setTmaFailed(false);
     setBusy(true);
     const popup = window.open('', '_blank');
     try {
@@ -133,53 +302,33 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
       if (!started.bot_url || !started.bot_url.startsWith('https://t.me/')) {
         throw new Error(t('tg_auth_err_generic'));
       }
-      setBotUrl(started.bot_url);
-      setRemaining(started.expires_in || 180);
-      setPhase('waiting');
+      const ttlSeconds = Math.max(30, started.expires_in || 180);
+      const pending: PendingTelegramBotSession = {
+        session_token: started.session_token,
+        bot_url: started.bot_url,
+        bot_username: started.bot_username || config.bot_username || 'uz_essaygrader_bot',
+        expires_at: Date.now() + ttlSeconds * 1000,
+        next: nextPath,
+      };
+      savePendingTelegramSession(pending);
+      attachWaitingLoop(pending);
 
       if (popup && !popup.closed) {
         popup.opener = null;
         popup.location.href = started.bot_url;
         popup.focus();
       }
-
-      countdownTimerRef.current = window.setInterval(() => {
-        setRemaining((prev) => {
-          if (prev <= 1) {
-            clearTimers();
-            setPhase('idle');
-            setBotUrl(null);
-            setErrorMsg(t('tg_auth_expired'));
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      pollTimerRef.current = window.setInterval(async () => {
-        try {
-          const poll = await TelegramAuth.pollBotSession(started.session_token);
-          if (poll.status === 'APPROVED' && poll.tokens && poll.user) {
-            clearTimers();
-            setPhase('idle');
-            setBotUrl(null);
-            onSuccess(poll.tokens, poll.user, {
-              isNewUser: Boolean(poll.is_new_user ?? poll.user.is_new_user),
-            });
-          } else if (poll.status === 'EXPIRED' || poll.status === 'CONSUMED' || poll.status === 'NOT_FOUND') {
-            clearTimers();
-            setPhase('idle');
-            setBotUrl(null);
-            setErrorMsg(t('tg_auth_expired'));
-          }
-        } catch {
-          /* ignore transient poll error */
-        }
-      }, 2000);
     } catch (err) {
       if (popup && !popup.closed) popup.close();
       setPhase('error');
-      setErrorMsg(err instanceof Error ? err.message : t('tg_auth_err_generic'));
+      const status = (err as { status?: number })?.status;
+      if (status === 429) {
+        setErrorMsg(t('tg_auth_rate_limited'));
+      } else if (status === 403) {
+        setErrorMsg(t('tg_auth_account_disabled'));
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : t('tg_auth_err_generic'));
+      }
     } finally {
       setBusy(false);
     }
@@ -197,14 +346,38 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
   };
 
   const handleCancel = () => {
-    clearTimers();
+    stopSession(true);
     setPhase('idle');
-    setBotUrl(null);
     setErrorMsg(null);
   };
 
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
   const ss = String(remaining % 60).padStart(2, '0');
+
+  // Inside Telegram Mini App: clean loading card without flashing web buttons
+  if (phase === 'tma_loading') {
+    return (
+      <div
+        role="status"
+        style={{
+          width: '100%',
+          padding: '16px 14px',
+          borderRadius: 12,
+          background: 'rgba(14, 165, 233, 0.08)',
+          border: '1px solid rgba(14, 165, 233, 0.28)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          fontWeight: 700,
+          fontSize: 14,
+        }}
+      >
+        <Loader2 size={18} className="animate-spin" aria-hidden />
+        <span>{t('tg_auth_tma_loading')}</span>
+      </div>
+    );
+  }
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -233,7 +406,7 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
           }}
         >
           {busy ? (
-            <Loader2 size={18} className="animate-spin" />
+            <Loader2 size={18} className="animate-spin" aria-hidden />
           ) : (
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
@@ -259,7 +432,7 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
-              <Loader2 size={16} className="animate-spin" />
+              <Loader2 size={16} className="animate-spin" aria-hidden />
               {t('tg_auth_waiting')}
             </span>
             <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 800, fontSize: 12 }}>
@@ -278,8 +451,8 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
                 className="btn sm primary"
                 style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38 }}
               >
-                <ExternalLink size={14} />
-                {t('tg_auth_open_bot')}
+                <ExternalLink size={14} aria-hidden />
+                {t('tg_auth_reopen_bot')}
               </a>
             )}
             {botUrl && (
@@ -289,7 +462,7 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
                 onClick={() => void handleCopy()}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38 }}
               >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
                 {copied ? t('tg_auth_copied') : t('tg_auth_copy_link')}
               </button>
             )}
@@ -299,25 +472,81 @@ export default function TelegramAuthButton({ onSuccess, compact = false }: Teleg
               onClick={handleCancel}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 38 }}
             >
-              <X size={14} />
+              <X size={14} aria-hidden />
               {t('tg_auth_cancel')}
             </button>
           </div>
         </div>
       )}
 
-      {config.widget_enabled && phase !== 'waiting' && (
-        <div
-          ref={widgetRef}
-          style={{ display: 'flex', justifyContent: 'center', minHeight: 40 }}
-          aria-label={t('tg_auth_widget_label')}
-        />
+      {/* Optional secondary Telegram Browser Widget — hidden by default to avoid duplicate CTA */}
+      {!hasTmaInitData && config.widget_enabled && phase !== 'waiting' && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            aria-expanded={showWidget}
+            onClick={() => setShowWidget((v) => !v)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'var(--text-muted)',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '4px 8px',
+              minHeight: 32,
+            }}
+          >
+            <span>{t('tg_auth_widget_toggle')}</span>
+            {showWidget ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+          </button>
+          {showWidget && (
+            <div
+              ref={widgetRef}
+              style={{ display: 'flex', justifyContent: 'center', minHeight: 40 }}
+              aria-label={t('tg_auth_widget_label')}
+            />
+          )}
+        </div>
       )}
 
       {errorMsg && (
-        <p className="error" role="alert" style={{ margin: 0, fontSize: 13 }}>
-          {errorMsg}
-        </p>
+        <div
+          role="alert"
+          style={{
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: 'rgba(239, 68, 68, 0.08)',
+            border: '1px solid rgba(239, 68, 68, 0.28)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span className="error" style={{ margin: 0, fontSize: 13 }}>
+            {errorMsg}
+          </span>
+          <button
+            type="button"
+            className="btn sm"
+            onClick={() => {
+              if (tmaFailed && hasTmaInitData) {
+                runTmaAuth();
+              } else {
+                void startDeepLink();
+              }
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 34 }}
+          >
+            <RefreshCw size={13} aria-hidden />
+            <span>{t('tg_auth_retry')}</span>
+          </button>
+        </div>
       )}
     </div>
   );

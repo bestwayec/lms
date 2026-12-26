@@ -6,6 +6,7 @@ import { essayStatus } from '../lib/essays';
 import { useAuth } from '../auth/authState';
 import { Essays } from '../lib/api';
 import ScoreCardModal from '../components/ScoreCardModal';
+import PostExamNextActionCard from '../components/PostExamNextActionCard';
 import InlineEssayHighlighter, { type HighlightError } from '../components/InlineEssayHighlighter';
 import {
   countEssayWords,
@@ -795,6 +796,8 @@ export default function EssayResult() {
               </div>
             </details>
           )}
+
+          <PostExamNextActionCard />
 
           <div className="er-actions er-actions--footer">
             <button type="button" className="ui-btn" onClick={() => window.print()}>
