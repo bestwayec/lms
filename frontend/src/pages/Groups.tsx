@@ -7,7 +7,10 @@ import { Alert, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import { useLang } from '../i18n/LangContext';
 import { School, WhiteLabelApi, ClassroomApi, api, isPlatformAdmin, Panel } from '../lib/api';
-import { formatDateDMY } from '../lib/dateFormat';
+import { formatDateDMY, formatDateTimeDMY } from '../lib/dateFormat';
+import { formatDisplayEmail, isSyntheticTelegramEmail } from '../lib/displayIdentity';
+import { buildGroupInviteUrl, buildTelegramShareUrl } from '../lib/shareHelpers';
+import ClassroomShareCard from '../components/ClassroomShareCard';
 import { useAuth } from '../auth/authState';
 import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
@@ -213,18 +216,17 @@ export default function Groups() {
   };
 
   const copyInviteLink = (group: SchoolGroup) => {
-    const link = `https://grandec.uz/join/${group.invite_token || group.invite_code || group.id}`;
+    const link = buildGroupInviteUrl(group.invite_token || group.invite_code || group.id);
     void navigator.clipboard.writeText(link);
     flash(t('group_invite_copied', 'Invitation link copied.'));
   };
 
   const shareToTelegram = (group: SchoolGroup) => {
-    const link = `https://grandec.uz/join/${group.invite_token || group.invite_code || group.id}`;
-    const text = `Assalomu alaykum! "${group.name}" guruhimizga qo'shiling va avtomatik ravishda 365 kunlik PRO tarifiga ega bo'ling: ${link}`;
-    window.open(
-      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`,
-      '_blank',
-    );
+    const link = buildGroupInviteUrl(group.invite_token || group.invite_code || group.id);
+    const text = t('share_group_tg_text')
+      .replace('{group}', group.name)
+      .replace('{link}', link);
+    window.open(buildTelegramShareUrl(link, text), '_blank', 'noopener,noreferrer');
   };
 
   const openBrandingModal = async () => {
@@ -739,12 +741,22 @@ export default function Groups() {
                     {/* Telegram 1-Click Link, Linking Wizard, Localized Summary & Diagnostics */}
                     {open && tab === 'telegram' && (() => {
                       const code = g.invite_code || g.group_code || String(g.id);
-                      const studentJoinLink = `https://grandec.uz/join/${code}`;
+                      const studentJoinLink = buildGroupInviteUrl(g.invite_token || code);
                       const manualCmd = `/ulash ${code}`;
                       const isBroadcasting = broadcastingId === g.id;
                       const isTgConnected = Boolean(g.telegram_chat_id);
                       return (
                         <div className="tg-panel" style={{ display: 'grid', gap: 12 }}>
+                          <ClassroomShareCard
+                            compact
+                            joinUrl={studentJoinLink}
+                            telegramText={t('share_group_tg_text')
+                              .replace('{group}', g.name)
+                              .replace('{link}', studentJoinLink)}
+                            codeLabel={`#${code}`}
+                            heading={t('share_classroom_title')}
+                            onCopied={() => flash(t('group_invite_copied', 'Invitation link copied.'))}
+                          />
                           {!isTgConnected && (
                             <div className="st-card" style={{ padding: 14, borderColor: 'var(--st-streak-border)', display: 'grid', gap: 6 }}>
                               <strong style={{ fontSize: 13.5 }}>{t('tgp_wizard_title')}</strong>
@@ -1073,7 +1085,9 @@ export default function Groups() {
                             <li key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: 6 }}>
                               <div>
                                 <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.full_name}</span>{' '}
-                                <span className="muted" style={{ fontSize: '0.8rem' }}>({s.email})</span>
+                                <span className="muted" style={{ fontSize: '0.8rem' }}>
+                                  ({formatDisplayEmail(s.email, t('tg_user_badge'))})
+                                </span>
                               </div>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                 <button
@@ -1162,7 +1176,10 @@ export default function Groups() {
                               .filter((s) => !students.some((m) => m.id === s.id))
                               .map((s) => (
                                 <li key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 0' }}>
-                                  <span>{s.full_name || `${s.first_name} ${s.last_name}`.trim() || s.email} ({s.email})</span>
+                                  <span>
+                                    {s.full_name || `${s.first_name} ${s.last_name}`.trim() || formatDisplayEmail(s.email, t('tg_user_badge'))}{' '}
+                                    ({formatDisplayEmail(s.email, t('tg_user_badge'))})
+                                  </span>
                                   <button
                                     className="btn sm ghost"
                                     style={{ marginLeft: 8 }}
@@ -1206,7 +1223,9 @@ export default function Groups() {
                                     <td style={{ padding: '6px 8px' }}>
                                       <span style={{ fontWeight: 600 }}>{h.student_name}</span>
                                       <br />
-                                      <span style={{ opacity: 0.6, fontSize: '0.75rem' }}>{h.student_email}</span>
+                                      <span style={{ opacity: 0.6, fontSize: '0.75rem' }}>
+                                        {formatDisplayEmail(h.student_email, t('tg_user_badge'))}
+                                      </span>
                                     </td>
                                     <td style={{ padding: '6px 8px' }}>
                                       <span
@@ -1227,10 +1246,10 @@ export default function Groups() {
                                       </span>
                                     </td>
                                     <td style={{ padding: '6px 8px', opacity: 0.8, fontSize: '0.8rem' }}>
-                                      {h.joined_at ? new Date(h.joined_at).toLocaleString() : '—'}
+                                      {formatDateTimeDMY(h.joined_at)}
                                       {h.removed_at && (
                                         <div style={{ color: 'var(--danger-text)', fontSize: '0.75rem' }}>
-                                          Chiqdi: {new Date(h.removed_at).toLocaleString()}
+                                          Chiqdi: {formatDateTimeDMY(h.removed_at)}
                                         </div>
                                       )}
                                     </td>
@@ -1288,12 +1307,12 @@ export default function Groups() {
                                       <td>
                                         <strong>{s.full_name}</strong>
                                         <div className="muted small">
-                        {s.email.startsWith('tg_') || s.email.includes('@tma') ? (
+                        {isSyntheticTelegramEmail(s.email) ? (
                           <span className="badge" style={{ background: 'rgba(56, 189, 248, 0.12)', color: 'var(--info-text)', fontSize: '0.7rem' }}>
-                            📱 Telegram
+                            {t('tg_user_badge')}
                           </span>
                         ) : (
-                          s.email
+                          formatDisplayEmail(s.email, t('tg_user_badge'))
                         )}
                       </div>
                                       </td>

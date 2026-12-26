@@ -6,6 +6,7 @@ import { useToast } from '../context/toastState';
 import { useLang } from '../i18n/LangContext';
 import { api } from '../lib/api';
 import { formatDateDMY } from '../lib/dateFormat';
+import { formatDisplayEmail } from '../lib/displayIdentity';
 
 type TabKey = 'subscriptions' | 'receipts' | 'sponsorships' | 'vouchers';
 
@@ -369,7 +370,11 @@ export default function PanelSubscriptions({ embedded = false }: { embedded?: bo
                     </td>
                     <td>
                       <div><strong>{s.user?.display_name || '—'}</strong></div>
-                      <small className="muted">{s.user?.is_telegram_placeholder ? (s.user?.username ? `@${s.user.username}` : t('s2_tg_user')) : s.user?.email}</small>
+                      <small className="muted">
+                        {s.user?.is_telegram_placeholder
+                          ? (s.user?.username ? `@${s.user.username}` : t('tg_user_badge'))
+                          : formatDisplayEmail(s.user?.email, t('tg_user_badge'))}
+                      </small>
                     </td>
                     <td><span className="badge indigo">{s.plan_name || s.plan_type}</span></td>
                     <td>
@@ -419,7 +424,7 @@ export default function PanelSubscriptions({ embedded = false }: { embedded?: bo
                   <tr key={r.id}>
                     <td><input type="checkbox" checked={selectedIds.includes(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Select ${r.id}`} /></td>
                     <td>{r.reference_code || `#${r.id}`}</td>
-                    <td>{r.user_name || r.user_email || '—'}</td>
+                    <td>{r.user_name || formatDisplayEmail(r.user_email, t('tg_user_badge'))}</td>
                     <td>{r.plan || '—'}</td>
                     <td>{r.amount ?? '—'}</td>
                     <td><span className="badge">{r.status}</span></td>

@@ -1591,7 +1591,15 @@ export interface TelegramBotSessionStart {
 }
 
 export interface TelegramBotSessionPoll {
-  status: 'PENDING' | 'APPROVED' | 'LINKED' | 'CONSUMED' | 'EXPIRED' | 'NOT_FOUND';
+  status:
+    | 'PENDING'
+    | 'APPROVED'
+    | 'LINKED'
+    | 'CONSUMED'
+    | 'EXPIRED'
+    | 'NOT_FOUND'
+    | 'RATE_LIMITED'
+    | 'DISABLED';
   tokens?: TokenPair;
   user?: Record<string, unknown>;
   is_new_user?: boolean;
@@ -1600,6 +1608,7 @@ export interface TelegramBotSessionPoll {
   telegram_username?: string;
   error?: string;
   code?: string;
+  httpStatus?: number;
 }
 
 export const TelegramAuth = {
@@ -1617,6 +1626,12 @@ export const TelegramAuth = {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
     });
+    if (res.status === 429) {
+      const err = new Error(trUi('tg_auth_rate_limited')) as Error & { status?: number; code?: string };
+      err.status = 429;
+      err.code = 'RATE_LIMITED';
+      throw err;
+    }
     if (!res.ok) await throwForResponse(res, trUi('tg_auth_err_generic'));
     return (await res.json()) as TelegramBotSessionStart;
   },
@@ -1626,10 +1641,20 @@ export const TelegramAuth = {
       { method: 'GET', credentials: 'include' },
     );
     const data = (await res.json().catch(() => ({}))) as TelegramBotSessionPoll;
-    if (res.status === 410) return { status: data.status || 'EXPIRED', error: data.error };
-    if (res.status === 404) return { status: 'NOT_FOUND', error: data.error };
+    if (res.status === 410) {
+      return { status: data.status || 'EXPIRED', error: data.error, code: data.code, httpStatus: 410 };
+    }
+    if (res.status === 429) {
+      return { status: 'RATE_LIMITED', error: data.error, code: data.code || 'RATE_LIMITED', httpStatus: 429 };
+    }
+    if (res.status === 403) {
+      return { status: 'DISABLED', error: data.error, code: data.code || 'ACCOUNT_DISABLED', httpStatus: 403 };
+    }
+    if (res.status === 404) {
+      return { status: 'NOT_FOUND', error: data.error, code: data.code, httpStatus: 404 };
+    }
     if (!res.ok) throw new Error(data.error || trUi('tg_auth_err_generic'));
-    return data;
+    return { ...data, httpStatus: res.status };
   },
   loginWithWidgetV1: async (data: Record<string, unknown>): Promise<TelegramAuthLogin> => {
     const res = await fetch(`${API_BASE}/api/v1/auth/telegram/widget/`, {
