@@ -183,7 +183,8 @@
   margin-inline-start: auto;
 }
 
-.glp-desktop-only {
+.glp-desktop-only,
+.glp-btn.glp-desktop-only {
   display: none;
 }
 
@@ -1482,7 +1483,8 @@
 
 @media (min-width: 62rem) {
   .glp-links,
-  .glp-desktop-only {
+  .glp-desktop-only,
+  .glp-btn.glp-desktop-only {
     display: inline-flex;
   }
   .glp-menu {
