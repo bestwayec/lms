@@ -10,6 +10,13 @@ from drf_spectacular.views import (
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
+from rest_framework import permissions as drf_permissions
+
+_SCHEMA_PERMISSIONS = (
+    [drf_permissions.AllowAny]
+    if settings.DEBUG
+    else [drf_permissions.IsAdminUser]
+)
 
 from apps.core.spa import serve_spa_shell
 from apps.telegram_app.views import tma_index_view
@@ -27,16 +34,26 @@ def api_not_found_view(request, resource: str = "") -> JsonResponse:
 urlpatterns = [
     # Django admin
     path("admin/", admin.site.urls),
-    # API schema & docs
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    # API schema & docs (admin-only when DEBUG=False)
+    path(
+        "api/schema/",
+        SpectacularAPIView.as_view(permission_classes=_SCHEMA_PERMISSIONS),
+        name="schema",
+    ),
     path(
         "api/docs/",
-        SpectacularSwaggerView.as_view(url_name="schema"),
+        SpectacularSwaggerView.as_view(
+            url_name="schema",
+            permission_classes=_SCHEMA_PERMISSIONS,
+        ),
         name="swagger-ui",
     ),
     path(
         "api/schema/redoc/",
-        SpectacularRedocView.as_view(url_name="schema"),
+        SpectacularRedocView.as_view(
+            url_name="schema",
+            permission_classes=_SCHEMA_PERMISSIONS,
+        ),
         name="redoc",
     ),
     # Health check (container orchestration)

@@ -762,9 +762,46 @@ class OpenAPISchemaTests(LMSBaseTestCase):
             content = content.decode("utf-8")
         return yaml.safe_load(content)
 
+    def setUp(self):
+        super().setUp()
+        self.api_client = APIClient()
+        self.api_client.force_authenticate(user=self.admin_user)
+
+    def test_schema_requires_admin_when_debug_false(self):
+        """Production (DEBUG=False): /api/schema/, /api/docs/, /api/schema/redoc/ require admin."""
+        import importlib
+        import config.urls as root_urls
+        from django.test import override_settings
+        from django.urls import clear_url_caches
+
+        anon = APIClient()
+        student_client = APIClient()
+        student_client.force_authenticate(user=self.student)
+        with override_settings(DEBUG=False):
+            importlib.reload(root_urls)
+            clear_url_caches()
+            try:
+                for path in ("/api/schema/", "/api/docs/", "/api/schema/redoc/"):
+                    self.assertIn(
+                        anon.get(path).status_code,
+                        (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+                    )
+                    self.assertEqual(
+                        student_client.get(path).status_code,
+                        status.HTTP_403_FORBIDDEN,
+                    )
+                    self.assertEqual(
+                        self.api_client.get(path).status_code,
+                        status.HTTP_200_OK,
+                    )
+            finally:
+                with override_settings(DEBUG=True):
+                    importlib.reload(root_urls)
+                    clear_url_caches()
+
     def test_schema_endpoint(self):
         """GET /api/schema/ — OpenAPI JSON schema."""
-        response = self.client.get("/api/schema/")
+        response = self.api_client.get("/api/schema/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         schema = self._parse_schema(response)
         self.assertEqual(schema["info"]["title"], "LMS Platform API")
@@ -773,17 +810,17 @@ class OpenAPISchemaTests(LMSBaseTestCase):
 
     def test_swagger_ui(self):
         """GET /api/docs/ — Swagger UI sahifasi."""
-        response = self.client.get("/api/docs/")
+        response = self.api_client.get("/api/docs/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_redoc(self):
         """GET /api/schema/redoc/ — Redoc sahifasi."""
-        response = self.client.get("/api/schema/redoc/")
+        response = self.api_client.get("/api/schema/redoc/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     def test_schema_has_auth_endpoints(self):
         """Schema Auth endpointlarini ichiga oladi."""
-        response = self.client.get("/api/schema/")
+        response = self.api_client.get("/api/schema/")
         schema = self._parse_schema(response)
         paths = schema["paths"]
 
@@ -793,7 +830,7 @@ class OpenAPISchemaTests(LMSBaseTestCase):
 
     def test_schema_has_test_endpoints(self):
         """Schema Test endpointlarini ichiga oladi."""
-        response = self.client.get("/api/schema/")
+        response = self.api_client.get("/api/schema/")
         schema = self._parse_schema(response)
         paths = schema["paths"]
 
@@ -804,7 +841,7 @@ class OpenAPISchemaTests(LMSBaseTestCase):
 
     def test_schema_has_certificate_endpoints(self):
         """Schema Certificate endpointlarini ichiga oladi."""
-        response = self.client.get("/api/schema/")
+        response = self.api_client.get("/api/schema/")
         schema = self._parse_schema(response)
         paths = schema["paths"]
 
@@ -813,7 +850,7 @@ class OpenAPISchemaTests(LMSBaseTestCase):
 
     def test_schema_has_jwt_bearer(self):
         """Schema JWT Bearer security scheme ni ichiga oladi."""
-        response = self.client.get("/api/schema/")
+        response = self.api_client.get("/api/schema/")
         schema = self._parse_schema(response)
         components = schema.get("components", {})
         security_schemes = components.get("securitySchemes", {})
