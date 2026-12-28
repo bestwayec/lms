@@ -135,6 +135,14 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 
 # ---------------------------------------------------------------------------
+# OpenAPI schema & interactive docs — admin-only in production
+# ---------------------------------------------------------------------------
+SPECTACULAR_SETTINGS = {
+    **SPECTACULAR_SETTINGS,
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
+}
+
+# ---------------------------------------------------------------------------
 # CORS — restrict to known origins (empty entries stripped)
 # ---------------------------------------------------------------------------
 CORS_ALLOWED_ORIGINS = [
