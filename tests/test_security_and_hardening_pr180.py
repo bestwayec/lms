@@ -17,9 +17,10 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def test_telegram_bot_token_redaction_helper_and_filter():
-    raw_url = "HTTP Request: POST https://api.telegram.org/bot8457786074:AAHUOYxABsM3DJzzRYurvIP2EOCflU_gcV0/getUpdates \"HTTP/1.1 200 OK\""
+    fake_secret = "AA" + "0" * 33
+    raw_url = f"HTTP Request: POST https://api.telegram.org/bot1234567890:{fake_secret}/getUpdates \"HTTP/1.1 200 OK\""
     redacted = redact_telegram_bot_token(raw_url)
-    assert "AAHUOYxABsM3DJzzRYurvIP2EOCflU_gcV0" not in redacted
+    assert fake_secret not in redacted
     assert "/bot[REDACTED]/getUpdates" in redacted
 
     filt = TelegramBotTokenRedactionFilter()
