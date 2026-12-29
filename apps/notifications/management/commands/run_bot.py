@@ -54,7 +54,7 @@ class Command(BaseCommand):
             while True:
                 time.sleep(3600)
 
-        self.stdout.write(self.style.SUCCESS(f"Bot token topildi: ...{token[-8:]}"))
+        self.stdout.write(self.style.SUCCESS("Bot token topildi: [CONFIGURED]"))
 
         # Prevent httpx/httpcore from logging Telegram Bot API URLs containing tokens.
         from apps.core.logging_filters import configure_telegram_http_logging
@@ -91,9 +91,13 @@ class Command(BaseCommand):
 
     def _run_polling(self, app):
         """Run bot with long polling (development)."""
+        bot_username = (
+            getattr(settings, "TELEGRAM_BOT_NAME", "")
+            or "uz_essaygrader_bot"
+        ).strip().lstrip("@")
         self.stdout.write(self.style.SUCCESS("Bot polling rejimda ishga tushdi..."))
         self.stdout.write(self.style.SUCCESS("To'xtatish uchun: Ctrl+C"))
-        self.stdout.write(self.style.SUCCESS("Bot: @uz_essaygrader_bot"))
+        self.stdout.write(self.style.SUCCESS(f"Bot: @{bot_username}"))
 
         app.run_polling(
             drop_pending_updates=False,

@@ -39,7 +39,7 @@ export default function TelegramAuthButton({
     widget_enabled: false,
     deeplink_enabled: true,
   });
-  const [phase, setPhase] = useState<'idle' | 'tma_loading' | 'waiting' | 'error'>(() =>
+  const [phase, setPhase] = useState<'idle' | 'tma_loading' | 'waiting' | 'approved' | 'error'>(() =>
     hasTmaInitData ? 'tma_loading' : 'idle',
   );
   const [busy, setBusy] = useState(hasTmaInitData);
@@ -99,12 +99,16 @@ export default function TelegramAuthButton({
 
       if (poll.status === 'APPROVED' && poll.tokens && poll.user) {
         const savedNext = sess.next;
+        const approvedTokens = poll.tokens;
+        const approvedUser = poll.user;
         stopSession(true);
-        setPhase('idle');
-        onSuccessRef.current(poll.tokens, poll.user, {
-          isNewUser: Boolean(poll.is_new_user ?? poll.user.is_new_user),
-          next: savedNext,
-        });
+        setPhase('approved');
+        window.setTimeout(() => {
+          onSuccessRef.current(approvedTokens, approvedUser, {
+            isNewUser: Boolean(poll.is_new_user ?? approvedUser.is_new_user),
+            next: savedNext,
+          });
+        }, 240);
       } else if (
         poll.status === 'EXPIRED' ||
         poll.status === 'CONSUMED' ||
@@ -156,7 +160,7 @@ export default function TelegramAuthButton({
 
       pollTimerRef.current = window.setInterval(() => {
         void pollOnce();
-      }, 2000);
+      }, 1500);
     },
     [clearTimers, pollOnce, stopSession, t],
   );
@@ -375,6 +379,32 @@ export default function TelegramAuthButton({
       >
         <Loader2 size={18} className="animate-spin" aria-hidden />
         <span>{t('tg_auth_tma_loading')}</span>
+      </div>
+    );
+  }
+
+  // Confirmed inside Telegram: instant crisp confirmation before redirect
+  if (phase === 'approved') {
+    return (
+      <div
+        role="status"
+        style={{
+          width: '100%',
+          padding: '16px 14px',
+          borderRadius: 12,
+          background: 'rgba(16, 185, 129, 0.12)',
+          border: '1px solid rgba(16, 185, 129, 0.38)',
+          color: '#10B981',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          fontWeight: 800,
+          fontSize: 14,
+        }}
+      >
+        <Check size={18} aria-hidden />
+        <span>{t('tg_auth_approved')}</span>
       </div>
     );
   }

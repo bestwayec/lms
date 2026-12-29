@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -99,11 +99,56 @@ function rememberSubject(subject: Subject) {
   window.dispatchEvent(new CustomEvent('subject-changed', { detail: subject }));
 }
 
+function revealDelay(ms: number): CSSProperties {
+  return { '--glp-reveal-delay': `${ms}ms` } as CSSProperties;
+}
+
+/**
+ * Lightweight 60fps scroll-reveal hook (zero external animation libraries).
+ * Respects prefers-reduced-motion and reveals immediately if Observer is absent.
+ */
+function useScrollReveal(rootRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-reveal]'));
+    if (nodes.length === 0) return undefined;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((el) => el.classList.add('is-revealed'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -32px 0px' },
+    );
+
+    nodes.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [rootRef]);
+}
+
 export default function Landing() {
   const { t } = useLang();
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useScrollReveal(rootRef);
 
   const [manualTheme, setManualTheme] = useState<'dark' | 'light' | null>(() =>
     hasExplicitStoredTheme() ? resolvedTheme : 'dark',
@@ -138,7 +183,7 @@ export default function Landing() {
   );
 
   return (
-    <div className="glp" data-lp-theme={activeTheme}>
+    <div ref={rootRef} className="glp" data-lp-theme={activeTheme}>
       <SEO title={t('glp_seo_title')} description={t('glp_seo_desc')} canonical="https://grandec.uz/" />
 
       <div className="glp-aura" aria-hidden="true" />
@@ -307,7 +352,7 @@ export default function Landing() {
               </div>
 
               {wbTab === 'rasch' && (
-                <div className="glp-wb__panel" role="tabpanel">
+                <div key="rasch" className="glp-wb__panel" role="tabpanel">
                   <div className="glp-wb__score-card">
                     <div>
                       <span className="glp-wb__kicker">{t('glp_wb_rasch_label')}</span>
@@ -352,7 +397,7 @@ export default function Landing() {
               )}
 
               {wbTab === 'live' && (
-                <div className="glp-wb__panel" role="tabpanel">
+                <div key="live" className="glp-wb__panel" role="tabpanel">
                   <div className="glp-wb__live-head">
                     <div>
                       <span className="glp-wb__kicker">{t('glp_wb_live_room')}</span>
@@ -389,7 +434,7 @@ export default function Landing() {
               )}
 
               {wbTab === 'essay' && (
-                <div className="glp-wb__panel" role="tabpanel">
+                <div key="essay" className="glp-wb__panel" role="tabpanel">
                   <div className="glp-wb__score-card">
                     <div>
                       <span className="glp-wb__kicker">{t('glp_wb_essay_title')}</span>
@@ -438,7 +483,7 @@ export default function Landing() {
 
         {/* ─── Asymmetric Bento Feature Grid ────────────────────────────── */}
         <section id="rasch-ai" className="glp-section glp-wrap" aria-labelledby="glp-bento-heading">
-          <div className="glp-section__head">
+          <div className="glp-section__head" data-reveal>
             <span className="glp-section__eyebrow">{t('glp_bento_eyebrow')}</span>
             <h2 id="glp-bento-heading">{t('glp_bento_title')}</h2>
             <p className="glp-section__sub">{t('glp_bento_subtitle')}</p>
@@ -446,7 +491,7 @@ export default function Landing() {
 
           <div className="glp-bento">
             {/* Wide Card (7 cols): 1PL + PCM Rasch & DTM Shkalasi */}
-            <article className="glp-bcard glp-bcard--rasch">
+            <article className="glp-bcard glp-bcard--rasch" data-reveal style={revealDelay(40)}>
               <div className="glp-bcard__top">
                 <span className="glp-tag glp-tag--emerald">{t('glp_bento_rasch_tag')}</span>
                 <BarChart3 size={18} className="glp-bcard__icon" aria-hidden="true" />
@@ -490,7 +535,7 @@ export default function Landing() {
             </article>
 
             {/* Featured Card (5 cols): Smart Paste 2.0 & 1-klik PIN Live */}
-            <article className="glp-bcard glp-bcard--paste">
+            <article className="glp-bcard glp-bcard--paste" data-reveal style={revealDelay(110)}>
               <div className="glp-bcard__top">
                 <span className="glp-tag glp-tag--gold">{t('glp_bento_paste_tag')}</span>
                 <Zap size={18} className="glp-bcard__icon glp-bcard__icon--gold" aria-hidden="true" />
@@ -520,7 +565,7 @@ export default function Landing() {
             </article>
 
             {/* Focused Card (4 cols): AI Esse Tekshiruvi */}
-            <article className="glp-bcard glp-bcard--essay">
+            <article className="glp-bcard glp-bcard--essay" data-reveal style={revealDelay(60)}>
               <div className="glp-bcard__top">
                 <span className="glp-tag glp-tag--gold">{t('glp_bento_essay_tag')}</span>
                 <PenLine size={18} className="glp-bcard__icon glp-bcard__icon--gold" aria-hidden="true" />
@@ -534,7 +579,7 @@ export default function Landing() {
             </article>
 
             {/* Focused Card (4 cols): Zaif Mavzular Xaritasi */}
-            <article className="glp-bcard glp-bcard--weak">
+            <article className="glp-bcard glp-bcard--weak" data-reveal style={revealDelay(130)}>
               <div className="glp-bcard__top">
                 <span className="glp-tag glp-tag--emerald">{t('glp_bento_weak_tag')}</span>
                 <Compass size={18} className="glp-bcard__icon" aria-hidden="true" />
@@ -549,7 +594,7 @@ export default function Landing() {
             </article>
 
             {/* Focused Card (4 cols): 9 Fan Milliy Sertifikat Banki */}
-            <article className="glp-bcard glp-bcard--bank">
+            <article className="glp-bcard glp-bcard--bank" data-reveal style={revealDelay(200)}>
               <div className="glp-bcard__top">
                 <span className="glp-tag glp-tag--emerald">{t('glp_bento_bank_tag')}</span>
                 <Layers size={18} className="glp-bcard__icon" aria-hidden="true" />
@@ -574,7 +619,7 @@ export default function Landing() {
 
         {/* ─── 3-Step Progression ──────────────────────────────────────── */}
         <section id="ecosystem" className="glp-section glp-wrap" aria-labelledby="glp-steps-heading">
-          <div className="glp-section__head">
+          <div className="glp-section__head" data-reveal>
             <span className="glp-section__eyebrow">{t('glp_steps_eyebrow')}</span>
             <h2 id="glp-steps-heading">{t('glp_steps_title')}</h2>
           </div>
@@ -584,8 +629,8 @@ export default function Landing() {
               { n: '01', title: 'glp_step1_title', desc: 'glp_step1_desc' },
               { n: '02', title: 'glp_step2_title', desc: 'glp_step2_desc' },
               { n: '03', title: 'glp_step3_title', desc: 'glp_step3_desc' },
-            ].map((step) => (
-              <article key={step.n} className="glp-step">
+            ].map((step, idx) => (
+              <article key={step.n} className="glp-step" data-reveal style={revealDelay(idx * 80)}>
                 <span className="glp-step__num glp-num">{step.n}</span>
                 <h3>{t(step.title)}</h3>
                 <p>{t(step.desc)}</p>
@@ -596,13 +641,13 @@ export default function Landing() {
 
         {/* ─── Audience Value Cards ────────────────────────────────────── */}
         <section id="audience" className="glp-section glp-wrap" aria-labelledby="glp-aud-heading">
-          <div className="glp-section__head">
+          <div className="glp-section__head" data-reveal>
             <span className="glp-section__eyebrow">{t('glp_aud_eyebrow')}</span>
             <h2 id="glp-aud-heading">{t('glp_aud_title')}</h2>
           </div>
 
           <div className="glp-aud-grid">
-            <article className="glp-aud-card">
+            <article className="glp-aud-card" data-reveal style={revealDelay(40)}>
               <span className="glp-aud-icon glp-aud-icon--emerald">
                 <GraduationCap size={22} aria-hidden="true" />
               </span>
@@ -615,7 +660,7 @@ export default function Landing() {
               </ul>
             </article>
 
-            <article className="glp-aud-card">
+            <article className="glp-aud-card" data-reveal style={revealDelay(120)}>
               <span className="glp-aud-icon glp-aud-icon--gold">
                 <Users size={22} aria-hidden="true" />
               </span>
@@ -628,7 +673,7 @@ export default function Landing() {
               </ul>
             </article>
 
-            <article className="glp-aud-card">
+            <article className="glp-aud-card" data-reveal style={revealDelay(200)}>
               <span className="glp-aud-icon glp-aud-icon--teal">
                 <Building2 size={22} aria-hidden="true" />
               </span>
@@ -645,13 +690,13 @@ export default function Landing() {
 
         {/* ─── Multi-Platform Strip ────────────────────────────────────── */}
         <section id="platform" className="glp-section glp-wrap" aria-labelledby="glp-plat-heading">
-          <div className="glp-section__head">
+          <div className="glp-section__head" data-reveal>
             <span className="glp-section__eyebrow">{t('glp_plat_eyebrow')}</span>
             <h2 id="glp-plat-heading">{t('glp_plat_title')}</h2>
           </div>
 
           <div className="glp-plat-grid">
-            <article className="glp-plat-card glp-plat-card--tg">
+            <article className="glp-plat-card glp-plat-card--tg" data-reveal style={revealDelay(40)}>
               <div className="glp-plat-card__icon">
                 <Bot size={26} aria-hidden="true" />
               </div>
@@ -668,7 +713,7 @@ export default function Landing() {
               </div>
             </article>
 
-            <article className="glp-plat-card glp-plat-card--web">
+            <article className="glp-plat-card glp-plat-card--web" data-reveal style={revealDelay(120)}>
               <div className="glp-plat-card__icon glp-plat-card__icon--gold">
                 <Monitor size={26} aria-hidden="true" />
               </div>
@@ -689,7 +734,7 @@ export default function Landing() {
 
         {/* ─── Final Luminous CTA Banner ───────────────────────────────── */}
         <section className="glp-section glp-wrap">
-          <div className="glp-final-cta">
+          <div className="glp-final-cta" data-reveal>
             <div className="glp-final-cta__copy">
               <span className="glp-section__eyebrow">{t('glp_final_eyebrow')}</span>
               <h2>{t('glp_final_title')}</h2>

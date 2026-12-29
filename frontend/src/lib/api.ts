@@ -1736,14 +1736,14 @@ export const TelegramAuth = {
     let promise!: Promise<TelegramAuthLogin>;
     promise = (async () => {
       try {
-        const res = await fetch(`${API_BASE}/tma/api/auth/`, {
+        const res = await fetch(`${API_BASE}/api/v1/auth/telegram/webapp/`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ init_data: initData }),
         });
         if (!res.ok) await throwForResponse(res, 'Telegram WebApp avtorizatsiyasida xatolik.');
-        return await parseJsonSuccess<TelegramAuthLogin>(res, '/tma/api/auth/', 'POST', 'tma-auth', trUi);
+        return await parseJsonSuccess<TelegramAuthLogin>(res, '/api/v1/auth/telegram/webapp/', 'POST', 'tma-auth', trUi);
       } finally {
         if (inflightInitData?.promise === promise) inflightInitData = null;
       }

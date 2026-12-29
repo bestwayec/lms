@@ -13,6 +13,7 @@ import {
   SessionAuth,
   TelegramAuth,
   getTokens,
+  landingFor,
   login as apiLogin,
   logout as apiLogout,
   normalizeUser,
@@ -21,7 +22,7 @@ import {
 } from '../lib/api';
 import type { AuthUser, TokenPair } from '../lib/api';
 import { storeLang } from '../i18n/LangContext';
-import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript } from '../pages/tma/telegram';
+import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript, syncTelegramTheme } from '../pages/tma/telegram';
 
 /** Public SPA paths where an expired session must NOT force a /login bounce. */
 const PUBLIC_PREFIXES = ['/tma', '/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
@@ -75,10 +76,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // and fallback to active Django session.
   useEffect(() => {
     let mounted = true;
+    let cleanupThemeListener: (() => void) | null = null;
     const restore = () => {
       if (!mounted) return;
-      // 1. Initialize Telegram WebApp viewport and settings if opened inside Telegram
+      // 1. Initialize Telegram WebApp viewport, closing guard, and theme sync
       const tma = initTelegramWebApp();
+      if (tma && typeof tma.onEvent === 'function') {
+        const onThemeChanged = () => syncTelegramTheme(tma);
+        tma.onEvent('themeChanged', onThemeChanged);
+        cleanupThemeListener = () => {
+          try {
+            tma.offEvent?.('themeChanged', onThemeChanged);
+          } catch {
+            /* ignore older clients */
+          }
+        };
+      }
       const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
       const isMiniApp = /^\/tma\/?$/.test(window.location.pathname);
       const params = new URLSearchParams(window.location.search);
@@ -117,8 +130,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               const targetParam = data.start_param || startParam;
               if (targetParam) {
                 handleDeepLink(targetParam);
-              } else if (window.location.pathname === '/login' || window.location.pathname === '/register') {
-                window.location.assign('/dashboard');
+              } else if (
+                window.location.pathname === '/' ||
+                window.location.pathname === '/login' ||
+                window.location.pathname === '/register'
+              ) {
+                window.location.assign(landingFor(resolved));
               }
             }
           })
@@ -186,7 +203,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     if (hasTelegramLaunch()) void loadTelegramScript().then(restore);
     else restore();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      cleanupThemeListener?.();
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
