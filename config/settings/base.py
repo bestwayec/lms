@@ -537,7 +537,11 @@ EMAIL_BACKEND = env(
 # ---------------------------------------------------------------------------
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
 # Bot username (without @) — used for deep links, CTAs and auth widgets.
-TELEGRAM_BOT_NAME = env("TELEGRAM_BOT_NAME", default="uz_essaygrader_bot")
+TELEGRAM_BOT_NAME = (
+    env("TELEGRAM_BOT_USERNAME", default="")
+    or env("TELEGRAM_BOT_NAME", default="")
+    or "uz_essaygrader_bot"
+).strip().lstrip("@")
 TELEGRAM_API_URL = "https://api.telegram.org"
 ADMIN_TELEGRAM_ID = env.int("ADMIN_TELEGRAM_ID", default=0)
 SUPERADMIN_TELEGRAM_IDS = set()

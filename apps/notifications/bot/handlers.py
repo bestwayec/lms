@@ -487,6 +487,56 @@ def _site_url() -> str:
     return getattr(settings, "SITE_URL", "https://grandec.uz").rstrip("/")
 
 
+def _resolve_tg_lang(tg_user, user=None) -> str:
+    """Resolve user language ('uz' | 'ru' | 'en') from DB profile or Telegram client."""
+    saved = getattr(user, "language", "") if user is not None else ""
+    if saved in ("uz", "ru", "en"):
+        return saved
+    raw = (getattr(tg_user, "language_code", "") or "").lower()
+    if raw.startswith("ru"):
+        return "ru"
+    if raw.startswith("en"):
+        return "en"
+    return "uz"
+
+
+def _mini_app_launcher_rows(lang: str = "uz", site_url: str | None = None) -> list[list[InlineKeyboardButton]]:
+    """Primary Telegram Mini App + PIN Live + Browser inline buttons (uz/ru/en)."""
+    base = (site_url or _site_url()).rstrip("/")
+    labels = {
+        "uz": (
+            "📱 Mini App’ni ochish (Test ishlash)",
+            "🎯 PIN Live imtihonga kirish",
+            "🌐 Brauzerda ochish",
+        ),
+        "ru": (
+            "📱 Открыть Mini App (Решать тесты)",
+            "🎯 Войти в PIN Live экзамен",
+            "🌐 Открыть в браузере",
+        ),
+        "en": (
+            "📱 Open Mini App (Take Tests)",
+            "🎯 Join PIN Live Exam",
+            "🌐 Open in Browser",
+        ),
+    }
+    tma_label, live_label, web_label = labels.get(lang, labels["uz"])
+    return [
+        [InlineKeyboardButton(tma_label, web_app=WebAppInfo(url=f"{base}/tests"))],
+        [InlineKeyboardButton(live_label, web_app=WebAppInfo(url=f"{base}/live"))],
+        [InlineKeyboardButton(web_label, url=base)],
+    ]
+
+
+def _prepend_launcher_rows(
+    markup: InlineKeyboardMarkup, lang: str = "uz", site_url: str | None = None
+) -> InlineKeyboardMarkup:
+    """Prepend Mini App / PIN Live / Browser launcher rows onto an existing menu keyboard."""
+    return InlineKeyboardMarkup(
+        [*_mini_app_launcher_rows(lang, site_url), *markup.inline_keyboard]
+    )
+
+
 async def _reply_account_state(update: Update, state: str) -> None:
     """Explain why the bot cannot open the menu instead of a generic error."""
     if state == "unverified":
@@ -1023,18 +1073,42 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
     # First-time user onboarding: choose a role before an account exists.
     if state == "new":
+        active_lang = _resolve_tg_lang(tg_user)
+        first_name_esc = html.escape(tg_user.first_name or "")
+        new_welcome = {
+            "uz": (
+                f"Assalomu alaykum, <b>{first_name_esc}</b>! 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — Milliy sertifikat, Attestatsiya va IELTS/Multilevel "
+                f"tayyorgarlik platformasiga xush kelibsiz!\n\n"
+                f"Platformadagi rolingizni tanlang yoki Mini App’ni darhol oching:"
+            ),
+            "ru": (
+                f"Здравствуйте, <b>{first_name_esc}</b>! 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — платформа подготовки к Миллий сертификат, Аттестации и IELTS/Multilevel!\n\n"
+                f"Выберите вашу роль или сразу откройте Mini App:"
+            ),
+            "en": (
+                f"Hello, <b>{first_name_esc}</b>! 👋\n\n"
+                f"🎓 Welcome to <b>GRANDEC</b> — National Certificate, Attestation, and IELTS/Multilevel platform!\n\n"
+                f"Choose your role or open the Mini App right away:"
+            ),
+        }
+        role_labels = {
+            "uz": ("🎓 Men o'quvchiman", "👨‍🏫 Men o'qituvchiman"),
+            "ru": ("🎓 Я ученик", "👨‍🏫 Я преподаватель"),
+            "en": ("🎓 I am a student", "👨‍🏫 I am a teacher"),
+        }
+        student_btn, teacher_btn = role_labels[active_lang]
         await update.message.reply_text(
-            f"Assalomu alaykum, <b>{html.escape(tg_user.first_name or '')}</b>! 👋\n\n"
-            f"🎓 <b>GRANDEC</b> — Milliy sertifikat, Attestatsiya va IELTS/Multilevel "
-            f"tayyorgarlik platformasiga xush kelibsiz!\n\n"
-            f"Platformadagi rolingizni tanlang:",
+            new_welcome[active_lang],
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(
                 [
+                    *_mini_app_launcher_rows(active_lang),
                     [
-                        InlineKeyboardButton("🎓 Men o'quvchiman", callback_data="role_select_student"),
-                        InlineKeyboardButton("👨‍🏫 Men o'qituvchiman", callback_data="role_select_teacher"),
-                    ]
+                        InlineKeyboardButton(student_btn, callback_data="role_select_student"),
+                        InlineKeyboardButton(teacher_btn, callback_data="role_select_teacher"),
+                    ],
                 ]
             ),
         )
@@ -1049,60 +1123,139 @@ async def start_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     role = _get_user_role(user, tg_user.id)
+    active_lang = _resolve_tg_lang(tg_user, user)
     name = html.escape(user.first_name or tg_user.first_name or "")
 
     if role == "admin":
+        admin_greetings = {
+            "uz": (
+                f"👑 <b>Assalomu alaykum, Administrator ({name})!</b>\n\n"
+                f"🏢 <b>GRANDEC</b> — Boshqaruv tizimi:\n\n"
+                f"• 📥 <b>To'lov cheklari</b> — Foydalanuvchilar to'lovlarini tasdiqlash\n"
+                f"• 📈 <b>Umumiy statistika</b> — O'quvchilar, esselar va testlar monitoringi\n"
+                f"• 👨‍🏫 <b>O'qituvchilarni tasdiqlash</b> — Yangi ustozlarni faollashtirish\n"
+                f"• 🌐 <b>Web panel</b> — {html.escape(_site_url())}/panel\n\n"
+                f"Boshqaruv uchun quyidagi menyudan foydalaning 👇"
+            ),
+            "ru": (
+                f"👑 <b>Здравствуйте, Администратор ({name})!</b>\n\n"
+                f"🏢 <b>GRANDEC</b> — Система управления:\n\n"
+                f"• 📥 <b>Чеки оплат</b> — Подтверждение платежей\n"
+                f"• 📈 <b>Общая статистика</b> — Мониторинг учеников, эссе и тестов\n"
+                f"• 👨‍🏫 <b>Подтверждение учителей</b> — Активация новых преподавателей\n"
+                f"• 🌐 <b>Web-панель</b> — {html.escape(_site_url())}/panel\n\n"
+                f"Используйте меню ниже 👇"
+            ),
+            "en": (
+                f"👑 <b>Welcome, Administrator ({name})!</b>\n\n"
+                f"🏢 <b>GRANDEC</b> — Management console:\n\n"
+                f"• 📥 <b>Payment receipts</b> — Approve user payments\n"
+                f"• 📈 <b>Analytics</b> — Students, essays, and tests monitoring\n"
+                f"• 👨‍🏫 <b>Teacher approvals</b> — Activate new instructors\n"
+                f"• 🌐 <b>Web panel</b> — {html.escape(_site_url())}/panel\n\n"
+                f"Use the menu below 👇"
+            ),
+        }
         await update.message.reply_text(
-            f"👑 <b>Assalomu alaykum, Administrator ({name})!</b>\n\n"
-            f"🏢 <b>GRANDEC</b> — Boshqaruv tizimi:\n\n"
-            f"• 📥 <b>To'lov cheklari</b> — Foydalanuvchilar to'lovlarini tasdiqlash\n"
-            f"• 📈 <b>Umumiy statistika</b> — O'quvchilar, esselar va testlar monitoringi\n"
-            f"• 👨‍🏫 <b>O'qituvchilarni tasdiqlash</b> — Yangi ustozlarni faollashtirish\n"
-            f"• 🌐 <b>Web panel</b> — {html.escape(_site_url())}/panel\n\n"
-            f"Boshqaruv uchun quyidagi menyudan foydalaning 👇",
+            admin_greetings[active_lang],
             parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("admin"),
         )
         await update.message.reply_text(
             "👑 <b>Administrator boshqaruv paneli:</b>",
             parse_mode="HTML",
-            reply_markup=_admin_main_menu_keyboard(),
+            reply_markup=_prepend_launcher_rows(_admin_main_menu_keyboard(), active_lang),
         )
     elif role == "teacher":
+        teacher_greetings = {
+            "uz": (
+                f"👨‍🏫 <b>Assalomu alaykum, Ustoz {name}!</b> 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — O'qituvchilar kabinetiga xush kelibsiz.\n\n"
+                f"Bu yerda siz:\n"
+                f"• 👥 <b>Guruhlar</b> — a'zolar, takliflar va davomat\n"
+                f"• 📝 <b>Biriktirilgan testlar</b> — Smart Paste yoki /newmock\n"
+                f"• 📊 <b>Natijalar</b> — monitoring hisoboti (.xlsx)\n"
+                f"• 📷 <b>Titul varaq (OMR)</b> — rasm yuborib tekshirish\n\n"
+                f"Kerakli bo'limni tanlang 👇"
+            ),
+            "ru": (
+                f"👨‍🏫 <b>Здравствуйте, Преподаватель {name}!</b> 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — Кабинет преподавателя.\n\n"
+                f"Здесь вы можете:\n"
+                f"• 👥 <b>Группы</b> — участники, приглашения и посещаемость\n"
+                f"• 📝 <b>Тесты</b> — Smart Paste или /newmock\n"
+                f"• 📊 <b>Результаты</b> — отчёт мониторинга (.xlsx)\n"
+                f"• 📷 <b>Титульный лист (OMR)</b> — проверка по фото\n\n"
+                f"Выберите раздел ниже 👇"
+            ),
+            "en": (
+                f"👨‍🏫 <b>Hello, Teacher {name}!</b> 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — Teacher Workspace.\n\n"
+                f"Here you can manage:\n"
+                f"• 👥 <b>Groups</b> — members, invites, and attendance\n"
+                f"• 📝 <b>Tests</b> — Smart Paste or /newmock\n"
+                f"• 📊 <b>Results</b> — monitoring report (.xlsx)\n"
+                f"• 📷 <b>Answer sheets (OMR)</b> — scan & grade by photo\n\n"
+                f"Choose an option below 👇"
+            ),
+        }
         await update.message.reply_text(
-            f"👨‍🏫 <b>Assalomu alaykum, Ustoz {name}!</b> 👋\n\n"
-            f"🎓 <b>GRANDEC</b> — O'qituvchilar kabinetiga xush kelibsiz.\n\n"
-            f"Bu yerda siz:\n"
-            f"• 👥 <b>Guruhlar</b> — a'zolar, takliflar va davomat\n"
-            f"• 📝 <b>Biriktirilgan testlar</b> — Smart Paste yoki /newmock\n"
-            f"• 📊 <b>Natijalar</b> — monitoring hisoboti (.xlsx)\n"
-            f"• 📷 <b>Titul varaq (OMR)</b> — rasm yuborib tekshirish\n\n"
-            f"Kerakli bo'limni tanlang 👇",
+            teacher_greetings[active_lang],
             parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("teacher"),
         )
         await update.message.reply_text(
             "👨‍🏫 <b>O'qituvchi boshqaruv paneli:</b>",
             parse_mode="HTML",
-            reply_markup=_teacher_main_menu_keyboard(),
+            reply_markup=_prepend_launcher_rows(_teacher_main_menu_keyboard(), active_lang),
         )
     else:
+        student_greetings = {
+            "uz": (
+                f"Salom, <b>{name}</b>! 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — rasmiy o'quv boti.\n\n"
+                f"Bu yerda:\n"
+                f"• 📝 <b>Testlar</b> — ingliz tili, kimyo, biologiya, huquq va ona tili\n"
+                f"• 🎯 <b>PIN Live</b> — jonli sinfxona imtihonlari\n"
+                f"• 📊 <b>Natijalar</b> va Rasch tahlili\n"
+                f"• 💳 <b>Tariflar</b> — PRO obuna holati\n\n"
+                f"Quyidagi tugmalar orqali Mini App yoki bo'limni oching 👇"
+            ),
+            "ru": (
+                f"Привет, <b>{name}</b>! 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — официальный учебный бот.\n\n"
+                f"Здесь доступно:\n"
+                f"• 📝 <b>Тесты</b> — английский, химия, биология, право и родной язык\n"
+                f"• 🎯 <b>PIN Live</b> — живые экзамены в классе\n"
+                f"• 📊 <b>Результаты</b> и Rasch-анализ\n"
+                f"• 💳 <b>Тарифы</b> — статус подписки PRO\n\n"
+                f"Откройте Mini App или выберите раздел ниже 👇"
+            ),
+            "en": (
+                f"Hi, <b>{name}</b>! 👋\n\n"
+                f"🎓 <b>GRANDEC</b> — official learning bot.\n\n"
+                f"Here you can access:\n"
+                f"• 📝 <b>Tests</b> — English, Chemistry, Biology, Law & Uzbek\n"
+                f"• 🎯 <b>PIN Live</b> — live classroom exams\n"
+                f"• 📊 <b>Results</b> & Rasch analytics\n"
+                f"• 💳 <b>Plans</b> — PRO subscription status\n\n"
+                f"Open the Mini App or pick a section below 👇"
+            ),
+        }
+        student_menu_titles = {
+            "uz": "🎓 <b>GRANDEC</b> — asosiy menyu:",
+            "ru": "🎓 <b>GRANDEC</b> — главное меню:",
+            "en": "🎓 <b>GRANDEC</b> — main menu:",
+        }
         await update.message.reply_text(
-            f"Salom, <b>{name}</b>! 👋\n\n"
-            f"🎓 <b>GRANDEC</b> — rasmiy o'quv boti.\n\n"
-            f"Bu yerda:\n"
-            f"• 📝 <b>Testlar</b> — ingliz tili, kimyo, biologiya, huquq va ona tili\n"
-            f"• 🏫 <b>Kursxonam</b> — guruh vazifalari va testlari\n"
-            f"• 📊 <b>Natijalar</b> va sertifikatlar\n"
-            f"• 💳 <b>Tariflar</b> — PRO obuna holati\n\n"
-            f"Quyidagi menyudan kerakli bo'limni tanlang 👇",
+            student_greetings[active_lang],
             parse_mode="HTML",
             reply_markup=_persistent_menu_keyboard("student"),
         )
         await update.message.reply_text(
-            "🎓 <b>GRANDEC</b> — asosiy menyu:",
+            student_menu_titles[active_lang],
             parse_mode="HTML",
-            reply_markup=_student_main_menu_keyboard(),
+            reply_markup=_prepend_launcher_rows(_student_main_menu_keyboard(), active_lang),
         )
 
 
@@ -1239,18 +1392,49 @@ async def _handle_auth_token(
         login_url = f"{site_url}/login"
 
         if unified_outcome == "approved":
+            display_name = html.escape(
+                " ".join(
+                    p
+                    for p in (
+                        getattr(tg_user, "first_name", "") or "",
+                        getattr(tg_user, "last_name", "") or "",
+                    )
+                    if p
+                ).strip()
+                or (getattr(tg_user, "username", "") or "GRANDEC")
+            )
             ok_texts = {
-                "uz": "✅ <b>Kirish tasdiqlandi!</b>\n\nBrauzeringizga (grandec.uz) qayting — tizim avtomatik ravishda ochiladi.",
-                "ru": "✅ <b>Вход подтверждён!</b>\n\nВернитесь в браузер (grandec.uz) — вход выполнится автоматически.",
-                "en": "✅ <b>Login confirmed!</b>\n\nReturn to your browser (grandec.uz) — you will be signed in automatically.",
+                "uz": (
+                    f"✅ <b>Kirish tasdiqlandi!</b>\n\n"
+                    f"👤 <b>{display_name}</b>\n"
+                    f"Holat: <b>Tasdiqlandi</b>\n\n"
+                    f"Brauzeringizga (grandec.uz) qayting — tizim avtomatik ravishda ochiladi, "
+                    f"yoki shu yerda Mini App’da davom eting."
+                ),
+                "ru": (
+                    f"✅ <b>Вход подтверждён!</b>\n\n"
+                    f"👤 <b>{display_name}</b>\n"
+                    f"Статус: <b>Подтверждено</b>\n\n"
+                    f"Вернитесь в браузер (grandec.uz) — вход выполнится автоматически, "
+                    f"или откройте Mini App прямо здесь."
+                ),
+                "en": (
+                    f"✅ <b>Login confirmed!</b>\n\n"
+                    f"👤 <b>{display_name}</b>\n"
+                    f"Status: <b>Confirmed</b>\n\n"
+                    f"Return to your browser (grandec.uz) — you will be signed in automatically, "
+                    f"or open the Mini App right here."
+                ),
             }
             btn_labels = {
-                "uz": "🌐 grandec.uz ga qaytish",
-                "ru": "🌐 Вернуться на grandec.uz",
-                "en": "🌐 Return to grandec.uz",
+                "uz": ("🌐 Saytga qaytish (grandec.uz)", "📱 Shu yerda Mini App’da ochish"),
+                "ru": ("🌐 Вернуться на сайт (grandec.uz)", "📱 Открыть здесь в Mini App"),
+                "en": ("🌐 Return to grandec.uz", "📱 Open in Mini App here"),
             }
+            return_label, mini_app_label = btn_labels[active_lang]
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton(btn_labels[active_lang], url=login_url)]
+                [InlineKeyboardButton(return_label, url=login_url)],
+                [InlineKeyboardButton(mini_app_label, web_app=WebAppInfo(url=site_url))],
             ])
             await update.message.reply_text(
                 ok_texts[active_lang], parse_mode="HTML", reply_markup=keyboard
@@ -10722,6 +10906,22 @@ async def post_init(app) -> None:
         ]
     )
     logger.info("Bot commands menu set.")
+
+    # Register persistent Telegram chat Menu Button opening the GRANDEC Mini App
+    if hasattr(app.bot, "set_chat_menu_button"):
+        try:
+            from telegram import MenuButtonWebApp
+
+            site_url = _site_url()
+            await app.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="GRANDEC",
+                    web_app=WebAppInfo(url=site_url),
+                )
+            )
+            logger.info("Bot chat menu button registered for %s", site_url)
+        except Exception as exc:
+            logger.warning("Could not set Telegram chat menu button: %s", exc)
 
 
 # ===========================================================================

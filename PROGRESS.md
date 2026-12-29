@@ -9,6 +9,23 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.28. Landing Motion Polish, Sticky Topbar Fix & Full Telegram Mini App Auth (2026-12-29)
+- **Maqsad:** Flagship landing sahifadagi sticky topbar bleed-through muammosini tuzatish, yengil 60fps `IntersectionObserver` scroll-reveal va workbench animatsiyalarini qo'shish, Telegram Bot Menu Button + `/start` Mini App tugmalari + `/start auth_<token>` ikki tugmali tasdig'i hamda v1 `webapp` auto-auth / theme sync oqimini yakunlash.
+- **Bajarildi:**
+  - **Landing Topbar & 60fps Motion (`frontend/src/styles/landing.css`, `frontend/src/pages/Landing.tsx`):**
+    - Sticky topbar shaffofligi kamaytirilib (`rgba(7,11,18,0.94)` Dark / `rgba(248,250,252,0.95)` Light), `backdrop-filter: blur(16px) saturate(150%)`, aniq bottom border va shadow qo'shildi.
+    - Yengil `IntersectionObserver` (`useScrollReveal`) hook, hero stagger, workbench progress bar (`scaleX`), score badge pop, tab-switch transition (`key={wbTab}`), `JONLI MODEL` glow pulse, karta hover lift va qat'iy `@media (prefers-reduced-motion: reduce)` qo'llanildi.
+  - **Telegram Bot Menu Button & GRANDEC Auth (`config/settings/base.py`, `apps/notifications/management/commands/run_bot.py`, `apps/notifications/bot/handlers.py`):**
+    - `TELEGRAM_BOT_USERNAME` va `TELEGRAM_BOT_NAME` qo'llab-quvvatlandi; `run_bot.py` loglardan tokenning oxirgi belgilarini ham olib tashladi.
+    - `post_init` da `set_chat_menu_button(MenuButtonWebApp(text="GRANDEC", web_app=WebAppInfo(url="https://grandec.uz")))` xavfsiz `try/except` bilan ro'yxatdan o'tkazildi.
+    - Oddiy `/start` (yangi va mavjud foydalanuvchilar uchun `uz`/`ru`/`en`) Mini App (`/tests`), PIN Live (`/live`) va Brauzer (`https://grandec.uz`) tugmalarini ko'rsatadi; `/start auth_<token>` ism/holat bilan birga `Saytga qaytish` (`https://grandec.uz/login`) va `Shu yerda Mini App’da ochish` (`WebAppInfo("https://grandec.uz")`) tugmalarini qaytaradi.
+  - **Frontend GRANDEC Auth & TMA Auto-Auth (`TelegramAuthButton.tsx`, `AuthContext.tsx`, `pages/tma/telegram.ts`, `lib/api.ts`, `translations.json`):**
+    - `TelegramAuthButton.tsx` da `1.5s` polling, `visibilitychange`/`focus` tezkor tekshiruv va `Tasdiqlandi! Kirilmoqda...` (`tg_auth_approved`) bosqichi qo'shildi.
+    - `TelegramAuth.loginWithInitData` `/api/v1/auth/telegram/webapp/` ga ulandi; `AuthContext.tsx` `themeChanged` sinxronizatsiyasi va login-wall siz `landingFor(resolved)` yo'naltirishni bajaradi.
+    - `translations.json` (`uz`/`ru`/`en`) 100% simmetrik saqlandi; `FooterCredit` Instagram havolasi tegilmadi.
+  - **Tekshiruv:** `makemigrations --check --dry-run` (`No changes detected`), `manage.py check` (`0 issues`), `ruff check .` (`All checks passed!`), `pytest` (`71 passed, 10 subtests passed`), `npx tsc --noEmit` (`0`), `npm run lint` (`0 errors`), `npm test` (`172/172`), `npm run build` (`4.60s`).
+- **Jarayonda:** PR ochish, 7/7 GitHub Actions CI tekshiruvi, `main` ga squash-merge, `/opt/lms` deploy va `bot` konteynerini xavfsiz ishga tushirish.
+
 ### 4.27. Flagship GRANDEC Landing Page & Edge-Safe Deploy Templates (PR #182) (2026-12-26)
 - **Maqsad:** Asl GRANDEC akademik flagship bosh sahifasini (`#070B12` Dark default / `#F8FAFC` Light, Gold + Emerald, interaktiv 3-tabli workbench, assimetrik Bento, 3-qadam, auditoriya kartalari, multi-platforma va 3-ustunli footer) qurish hamda `/opt/edge-proxy/` ortida port to'qnashuvisiz ishlovchi edge-safe deploy shablonlarini qo'shish.
 - **Bajarildi:**

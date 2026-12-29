@@ -158,6 +158,37 @@ export function loadTelegramScript(): Promise<void> {
 }
 
 /**
+ * Sync Telegram Mini App colorScheme into the document when the user has not
+ * saved an explicit local theme override, and update WebApp chrome colors.
+ */
+export function syncTelegramTheme(wa: TelegramWebApp | null = tg()): void {
+  if (!wa) return;
+  const scheme: 'dark' | 'light' = wa.colorScheme === 'dark' ? 'dark' : 'light';
+  try {
+    const saved = localStorage.getItem('theme_v2') || localStorage.getItem('theme');
+    if (saved !== 'dark' && saved !== 'light' && saved !== 'system') {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', scheme);
+      root.classList.remove('light', 'dark');
+      root.classList.add(scheme);
+      root.style.colorScheme = scheme;
+      const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.content = scheme === 'dark' ? '#070B12' : '#F8FAFC';
+      }
+    }
+  } catch {
+    /* ignore storage errors in private mode */
+  }
+  try {
+    wa.setHeaderColor(wa.themeParams?.header_bg_color || (scheme === 'dark' ? '#0D1421' : '#FFFFFF'));
+    wa.setBackgroundColor(wa.themeParams?.bg_color || (scheme === 'dark' ? '#070B12' : '#F8FAFC'));
+  } catch {
+    /* older clients */
+  }
+}
+
+/**
  * Full Telegram WebApp setup:
  * 1. Expand viewport to full available height
  * 2. Block swipe-down-to-close via enableClosingConfirmation
@@ -172,13 +203,7 @@ export function initTelegramWebApp(): TelegramWebApp | null {
     if (typeof wa.enableClosingConfirmation === 'function') {
       wa.enableClosingConfirmation();
     }
-    const isDark = wa.colorScheme === 'dark';
-    try {
-      wa.setHeaderColor(wa.themeParams?.header_bg_color || (isDark ? '#202320' : '#FFFFFF'));
-      wa.setBackgroundColor(wa.themeParams?.bg_color || (isDark ? '#171917' : '#F7F7F4'));
-    } catch {
-      /* older clients */
-    }
+    syncTelegramTheme(wa);
   } catch (err) {
     console.warn('Telegram WebApp setup non-critical notice:', err);
   }
