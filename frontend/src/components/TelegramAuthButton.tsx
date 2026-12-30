@@ -35,7 +35,7 @@ export default function TelegramAuthButton({
     typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp?.initData);
 
   const [config, setConfig] = useState<TelegramAuthConfig>({
-    bot_username: 'uz_essaygrader_bot',
+    bot_username: 'grandec_uz_bot',
     widget_enabled: false,
     deeplink_enabled: true,
   });
@@ -281,7 +281,7 @@ export default function TelegramAuthButton({
     const script = document.createElement('script');
     script.src = 'https://telegram.org/js/telegram-widget.js?22';
     script.async = true;
-    script.setAttribute('data-telegram-login', config.bot_username || 'uz_essaygrader_bot');
+    script.setAttribute('data-telegram-login', config.bot_username || 'grandec_uz_bot');
     script.setAttribute('data-size', compact ? 'medium' : 'large');
     script.setAttribute('data-radius', '12');
     script.setAttribute('data-onauth', '__grandecTgWidgetLogin(user)');
@@ -310,7 +310,7 @@ export default function TelegramAuthButton({
       const pending: PendingTelegramBotSession = {
         session_token: started.session_token,
         bot_url: started.bot_url,
-        bot_username: started.bot_username || config.bot_username || 'uz_essaygrader_bot',
+        bot_username: started.bot_username || config.bot_username || 'grandec_uz_bot',
         expires_at: Date.now() + ttlSeconds * 1000,
         next: nextPath,
       };

@@ -385,7 +385,7 @@ class UserSubscription(models.Model):
         """Obuna faolmi?"""
         if self.status != self.Status.ACTIVE:
             return False
-        if self.expires_at and self.expires_at < timezone.now():
+        if self.expires_at and self.expires_at <= timezone.now():
             return False
         return True
 

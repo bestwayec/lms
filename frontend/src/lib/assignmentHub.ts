@@ -5,7 +5,7 @@
  * Groups, TeacherDashboard, PanelRashAdmin, TMA Home/TestsTab, and unit tests.
  */
 
-export const BOT_USERNAME = 'uz_essaygrader_bot';
+export const BOT_USERNAME = 'grandec_uz_bot';
 
 export type DeepLinkKind = 'test' | 'exam' | 'hw' | 'essay';
 

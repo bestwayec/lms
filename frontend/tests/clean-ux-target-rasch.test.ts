@@ -39,12 +39,12 @@ describe('Clean UX, Autofill Guards, Target Dashboard & Preserved Credits', () =
     assert.ok(toggle.includes("Titul: O'chiq"));
   });
 
-  it('keeps FooterCredit Instagram link and @uz_essaygrader_bot intact', () => {
+  it('keeps FooterCredit Instagram link and @grandec_uz_bot intact', () => {
     const footer = readSrc('src/components/FooterCredit.tsx');
     assert.ok(footer.includes('https://www.instagram.com/rozievkomiljon/'));
 
     const drawer = readSrc('src/components/MobileNavDrawer.tsx');
-    assert.ok(drawer.includes('@uz_essaygrader_bot') || drawer.includes('uz_essaygrader_bot'));
+    assert.ok(drawer.includes('useTelegramBotUsername') || drawer.includes('grandec_uz_bot'));
   });
 
   it('renders Student Target Card, Start Exam CTA, Option Eliminator, and GroupRaschPanel', () => {

@@ -1075,7 +1075,7 @@ export default function TeacherGradebook() {
         title={data?.test_title || `Test #${id}`}
         code={data?.mock_code}
         webUrl={`${window.location.origin}/test/${id}${data?.mock_code ? `?code=${data.mock_code}` : ''}`}
-        tmaUrl={/^\d+$/.test(id) ? `https://t.me/uz_essaygrader_bot/app?startapp=test_${id}` : undefined}
+        tmaUrl={/^\d+$/.test(id) ? `https://t.me/grandec_uz_bot/app?startapp=test_${id}` : undefined}
         subtitle="Sinfxona proyektorida yoki telefonda o'quvchilarga ko'rsating — jonli imtihonni boshlash uchun"
       />
     </div>

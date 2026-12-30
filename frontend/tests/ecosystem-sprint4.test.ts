@@ -28,9 +28,9 @@ test('TopicsShell, PostExamInsightsCard, PanelCenterAnalyticsTab, and TakeTest l
   assert.equal(takeTest.includes('shouldUseSplitScreen'), true);
 });
 
-test('FooterCredit Instagram link and uz_essaygrader_bot are preserved', () => {
+test('FooterCredit Instagram link and grandec_uz_bot are preserved', () => {
   assert.equal(read('src/components/FooterCredit.tsx').includes('https://www.instagram.com/rozievkomiljon/'), true);
-  assert.equal(read('src/components/MobileNavDrawer.tsx').includes('uz_essaygrader_bot'), true);
+  assert.equal(read('src/components/MobileNavDrawer.tsx').includes('useTelegramBotUsername'), true);
 });
 
 test('translations.json preserves 100% uz/ru/en key symmetry, non-empty strings, and Sprint 4 keys', () => {

@@ -363,6 +363,17 @@ html.dark .cd-cell.answered { color: #04130d; }
   border: 1px solid var(--border-subtle);
   border-radius: var(--r-md);
   background: var(--bg-surface);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+/* Prevent long formulas / chemical equations from overflowing 390px TMA screens */
+.take-test-page-container .katex-display,
+.take-test-page-container .formula-block,
+.take-test-page-container table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.take-test-page-container {
+  overflow-x: clip;
 }
 .gx-exam-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; }
 .gx-exam-toolbar > div { min-width: 0; display: flex; align-items: center; gap: .35rem; }

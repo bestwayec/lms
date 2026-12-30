@@ -40,7 +40,7 @@ test('TelegramAuthButton, TelegramLinkCard, Login, Register, Profile wiring inta
   assert.match(profile, /TelegramLinkCard/);
   assert.doesNotMatch(profile, /ProfileApi\.linkTelegram/);
 
-  assert.match(btn, /uz_essaygrader_bot/);
+  assert.match(btn, /grandec_uz_bot/);
   assert.match(btn, /createBotSession/);
   assert.match(btn, /pollBotSession/);
   assert.match(btn, /loginWithInitData/);

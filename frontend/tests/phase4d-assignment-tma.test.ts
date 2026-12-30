@@ -89,23 +89,23 @@ describe('Phase 4D — Assignment Hub 2.0, Deep Links & Live Tracking', () => {
   it('formats canonical Telegram deep links for test_, exam_, hw_, and essay_', () => {
     const testLinks = formatTelegramDeepLinks('test', 42);
     assert.equal(testLinks.startCommand, '/start test_42');
-    assert.equal(testLinks.botUrl, 'https://t.me/uz_essaygrader_bot?start=test_42');
-    assert.equal(testLinks.tmaUrl, 'https://t.me/uz_essaygrader_bot?startapp=test_42');
+    assert.equal(testLinks.botUrl, 'https://t.me/grandec_uz_bot?start=test_42');
+    assert.equal(testLinks.tmaUrl, 'https://t.me/grandec_uz_bot?startapp=test_42');
 
     const examLinks = formatTelegramDeepLinks('exam', 99);
     assert.equal(examLinks.startCommand, '/start exam_99');
-    assert.equal(examLinks.botUrl, 'https://t.me/uz_essaygrader_bot?start=exam_99');
-    assert.equal(examLinks.tmaUrl, 'https://t.me/uz_essaygrader_bot?startapp=test_99');
+    assert.equal(examLinks.botUrl, 'https://t.me/grandec_uz_bot?start=exam_99');
+    assert.equal(examLinks.tmaUrl, 'https://t.me/grandec_uz_bot?startapp=test_99');
 
     const hwLinks = formatTelegramDeepLinks('hw', 7);
     assert.equal(hwLinks.startCommand, '/start hw_7');
-    assert.equal(hwLinks.botUrl, 'https://t.me/uz_essaygrader_bot?start=hw_7');
-    assert.equal(hwLinks.tmaUrl, 'https://t.me/uz_essaygrader_bot?startapp=hw_7');
+    assert.equal(hwLinks.botUrl, 'https://t.me/grandec_uz_bot?start=hw_7');
+    assert.equal(hwLinks.tmaUrl, 'https://t.me/grandec_uz_bot?startapp=hw_7');
 
     const essayLinks = formatTelegramDeepLinks('essay', 15);
     assert.equal(essayLinks.startCommand, '/start essay_15');
-    assert.equal(essayLinks.botUrl, 'https://t.me/uz_essaygrader_bot?start=essay_15');
-    assert.equal(essayLinks.tmaUrl, 'https://t.me/uz_essaygrader_bot?startapp=essay_15');
+    assert.equal(essayLinks.botUrl, 'https://t.me/grandec_uz_bot?start=essay_15');
+    assert.equal(essayLinks.tmaUrl, 'https://t.me/grandec_uz_bot?startapp=essay_15');
   });
 
   it('classifies live tracking board statuses, summarizes progress, and filters cleanly', () => {

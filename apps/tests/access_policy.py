@@ -119,6 +119,7 @@ def test_access_payload(user, test) -> dict[str, Any]:
     """Purchase and continuation metadata for the detail and access APIs."""
     from apps.payments.entitlements import get_active_subscription
     from apps.payments.models import SubscriptionPlan
+    from apps.tests.access_codes import TEACHER_TESTS_MONTHLY_PRICE_UZS
     from apps.tests.models import TestAttempt
 
     active = (
@@ -151,6 +152,9 @@ def test_access_payload(user, test) -> dict[str, Any]:
     expires_at = subscription.expires_at if subscription else None
     return {
         **decision.to_dict(),
+        "has_access": decision.allowed,
+        "subscription_price_uzs": TEACHER_TESTS_MONTHLY_PRICE_UZS,
+        "can_redeem_teacher_code": True,
         "resume_allowed": resumable,
         "required_plan": "paid" if upgrade else None,
         "subscription_expiry": expires_at.isoformat() if expires_at else None,
@@ -430,6 +434,20 @@ def resolve_test_access(
             consumes_quota=False,
             available_attempts=max(0, max_attempts - completed_count) if max_attempts else None,
             deadline=due_date,
+            is_paid_catalog=bool(mode in ("GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY")),
+        )
+
+    # 7b. Teacher-issued Free Access Code check (specific test OR all tests by author)
+    from apps.tests.access_codes import user_has_teacher_code_access
+
+    if user_has_teacher_code_access(user, test):
+        return TestAccessDecision(
+            allowed=True,
+            reason_code="ALLOWED_TEACHER_ACCESS_CODE",
+            reason="Ustoz bergan bepul kirish kodi orqali ochildi.",
+            access_source="teacher_code",
+            is_classroom_entitlement=True,
+            consumes_quota=False,
             is_paid_catalog=bool(mode in ("GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY")),
         )
 

@@ -25,6 +25,7 @@ import Brand from './Brand';
 import FooterCredit from './FooterCredit';
 import LanguageSwitcher from './LanguageSwitcher';
 import { openTelegramUrl } from '../pages/tma/telegram';
+import { useTelegramBotUsername } from '../lib/telegramBot';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -43,6 +44,7 @@ export default function MobileNavDrawer({
   availableWorkspaces = ['student'],
   onSelectWorkspace,
 }: MobileNavDrawerProps) {
+  const botUsername = useTelegramBotUsername();
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { t, lang } = useLang();
@@ -318,11 +320,11 @@ export default function MobileNavDrawer({
 
               {/* Telegram Bot Link */}
               <a
-                href="https://t.me/uz_essaygrader_bot"
+                href={`https://t.me/${botUsername}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
-                  if (openTelegramUrl('https://t.me/uz_essaygrader_bot')) e.preventDefault();
+                  if (openTelegramUrl(`https://t.me/${botUsername}`)) e.preventDefault();
                 }}
                 style={{
                   display: 'flex',

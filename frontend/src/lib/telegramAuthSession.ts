@@ -75,7 +75,7 @@ export function loadPendingTelegramSession(
     return {
       session_token: parsed.session_token,
       bot_url: parsed.bot_url,
-      bot_username: typeof parsed.bot_username === 'string' && parsed.bot_username ? parsed.bot_username : 'uz_essaygrader_bot',
+      bot_username: typeof parsed.bot_username === 'string' && parsed.bot_username ? parsed.bot_username : 'grandec_uz_bot',
       expires_at: parsed.expires_at,
       next: safeNext(typeof parsed.next === 'string' ? parsed.next : null),
     };

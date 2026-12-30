@@ -140,10 +140,10 @@ test('translations.json has 100% symmetric uz/ru/en keys, zero empty values, and
   }
 });
 
-test('FooterCredit Instagram link and @uz_essaygrader_bot remain intact', () => {
+test('FooterCredit Instagram link and @grandec_uz_bot remain intact', () => {
   assert.equal(
     read('src/components/FooterCredit.tsx').includes('https://www.instagram.com/rozievkomiljon/'),
     true,
   );
-  assert.equal(read('src/lib/assignmentHub.ts').includes('uz_essaygrader_bot'), true);
+  assert.equal(read('src/lib/assignmentHub.ts').includes('grandec_uz_bot'), true);
 });

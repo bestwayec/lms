@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, BarChart3, Copy, Download, FileJson, FileText, PenLine, Plus, RotateCcw, Search, Share2, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, Copy, Download, FileJson, FileText, KeyRound, PenLine, Plus, RotateCcw, Search, Share2, Trash2 } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { Panel, TeacherEssays, canReviewEssays, isPlatformAdmin, type ApiError, type TeacherEssayCard } from '../lib/api';
@@ -15,6 +15,7 @@ import AssignDialog from '../components/studio/AssignDialog';
 import EssayReviewDrawer from '../components/studio/EssayReviewDrawer';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
+import TeacherAccessCodesPanel from '../components/studio/TeacherAccessCodesPanel';
 import {
   computeStudioStatusCounts,
   filterStudioTestsByStatus,
@@ -41,7 +42,7 @@ export default function TeacherStudio() {
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [workspaceTab, setWorkspaceTab] = useState<'bank' | 'smart_paste'>('bank');
+  const [workspaceTab, setWorkspaceTab] = useState<'bank' | 'smart_paste' | 'access_codes'>('bank');
   const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
   const reviewer = canReviewEssays(user);
   const adminUser = isPlatformAdmin(user);
@@ -173,7 +174,7 @@ export default function TeacherStudio() {
         </div>
         <div className="st-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Link to="/tests/create" className="st-btn-3d st-btn-3d--amber st-btn-3d--sm">
-            + Tezkor Test &amp; Guruhga Berish
+            {t('studio_quick_create_btn')}
           </Link>
           <Link to="/teacher/studio/new" className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm">
             <Plus size={16} aria-hidden="true" /> {t('studio_new_test')}
@@ -214,6 +215,20 @@ export default function TeacherStudio() {
           <FileJson size={14} aria-hidden />
           <span>{t('sp_tab_label')}</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceTab === 'access_codes'}
+          onClick={() => setWorkspaceTab('access_codes')}
+          className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer border-b-2 transition-colors ${
+            workspaceTab === 'access_codes'
+              ? 'bg-emerald-600 text-white border-emerald-700'
+              : 'border-transparent text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <KeyRound size={14} aria-hidden />
+          <span>{t('tac_tab_label')}</span>
+        </button>
       </div>
 
       {err && (
@@ -227,7 +242,9 @@ export default function TeacherStudio() {
         </div>
       )}
 
-      {workspaceTab === 'smart_paste' ? (
+      {workspaceTab === 'access_codes' ? (
+        <TeacherAccessCodesPanel tests={tests ?? []} />
+      ) : workspaceTab === 'smart_paste' ? (
         <SmartPasteStudio
           adminMode={adminUser}
           initialEditTestId={smartPasteEditId}

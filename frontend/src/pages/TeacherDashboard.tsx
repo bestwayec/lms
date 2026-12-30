@@ -1314,7 +1314,7 @@ export default function TeacherDashboard() {
                     type="button"
                     onClick={() => {
                       const webUrl = `${window.location.origin}/groups/${g.id}`;
-                      const tmaUrl = `https://t.me/uz_essaygrader_bot/app?startapp=group_${g.id}`;
+                      const tmaUrl = `https://t.me/grandec_uz_bot/app?startapp=group_${g.id}`;
                       setQrModalData({
                         isOpen: true,
                         title: g.name,

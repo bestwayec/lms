@@ -1549,6 +1549,64 @@ export function arenaSocketUrl(roomCode?: string): string {
   return token ? `${url}?token=${encodeURIComponent(token)}` : url;
 }
 
+export interface TeacherAccessCodeItem {
+  id: number;
+  code: string;
+  teacher_id: number;
+  teacher_name: string;
+  test_id: number | null;
+  test_title: string;
+  scope: 'single_test' | 'all_teacher_tests';
+  max_uses: number | null;
+  uses_count: number;
+  expires_at: string | null;
+  is_active: boolean;
+  is_expired: boolean;
+  is_exhausted: boolean;
+  is_redeemable: boolean;
+  note: string;
+  created_at: string | null;
+}
+
+export interface RedeemAccessCodeResponse {
+  status: string;
+  already_redeemed: boolean;
+  message: string;
+  code: string;
+  scope: 'single_test' | 'all_teacher_tests';
+  test_id: number | null;
+  test_title: string;
+  teacher_id: number;
+  expires_at: string | null;
+  subscription_price_uzs: number;
+}
+
+export const TeacherAccessCodesApi = {
+  redeem: (code: string) =>
+    api<RedeemAccessCodeResponse>('/api/v1/tests/access-codes/redeem/', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  list: (testId?: number) =>
+    api<{ results: TeacherAccessCodeItem[]; subscription_price_uzs: number }>(
+      `/api/v1/teacher/access-codes/${testId ? `?test_id=${testId}` : ''}`,
+    ),
+  create: (payload: {
+    test_id?: number | null;
+    max_uses?: number | null;
+    expires_in_days?: number | null;
+    note?: string;
+  }) =>
+    api<TeacherAccessCodeItem>('/api/v1/teacher/access-codes/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deactivate: (codeId: number) =>
+    api<TeacherAccessCodeItem>(`/api/v1/teacher/access-codes/${codeId}/deactivate/`, {
+      method: 'POST',
+    }),
+};
+
 export interface TelegramAuthStart {
   token: string;
   deep_link: string;

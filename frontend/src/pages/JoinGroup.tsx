@@ -8,6 +8,7 @@ import FooterCredit from '../components/FooterCredit';
 import { openTelegramUrl } from './tma/telegram';
 import { useLang } from '../i18n/LangContext';
 import { ClassroomApi, GroupInviteApi } from '../lib/api';
+import { useTelegramBotUsername } from '../lib/telegramBot';
 import './JoinGroup.css';
 
 function invitationReference(value: string) {
@@ -31,6 +32,7 @@ function JoinGroupContent({ token }: { token?: string }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = useLang();
+  const botUsername = useTelegramBotUsername();
   const [input, setInput] = useState(token || '');
   const [reference, setReference] = useState(token || '');
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof GroupInviteApi.preview>> | null>(null);
@@ -138,34 +140,34 @@ function JoinGroupContent({ token }: { token?: string }) {
       <section className="card join-page__card" style={{ marginTop: 12, borderColor: 'var(--info-border)', background: 'var(--brand-telegram-bg)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <strong>✈️ Telegram Kursxona &amp; Mini App</strong>
+            <strong>{t('jg_tg_title')}</strong>
             <p className="muted small" style={{ margin: '4px 0 0' }}>
-              Taklif kodi bilan guruhga qo&apos;shiling — barcha yangi testlar va natijalar Telegram botda darhol keladi.
+              {t('jg_tg_desc')}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <a
               className="btn sm primary"
-              href={`https://t.me/uz_essaygrader_bot/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`}
+              href={`https://t.me/${botUsername}/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => {
-                const url = `https://t.me/uz_essaygrader_bot/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`;
+                const url = `https://t.me/${botUsername}/app${reference ? `?startapp=join_${encodeURIComponent(reference)}` : ''}`;
                 if (openTelegramUrl(url)) e.preventDefault();
               }}
             >
-              📱 Mini App&apos;da ochish
+              {t('jg_open_tma')}
             </a>
             <a
               className="btn sm secondary"
-              href="https://t.me/uz_essaygrader_bot"
+              href={`https://t.me/${botUsername}`}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => {
-                if (openTelegramUrl('https://t.me/uz_essaygrader_bot')) e.preventDefault();
+                if (openTelegramUrl(`https://t.me/${botUsername}`)) e.preventDefault();
               }}
             >
-              ✈️ Botni ochish
+              {t('jg_open_bot')}
             </a>
           </div>
         </div>

@@ -462,6 +462,10 @@ class TestListSerializer(serializers.ModelSerializer):
     strict_anti_cheat = serializers.SerializerMethodField()
     section_names = serializers.SerializerMethodField()
     my_status = serializers.SerializerMethodField()
+    has_access = serializers.SerializerMethodField()
+    access_reason = serializers.SerializerMethodField()
+    subscription_price_uzs = serializers.SerializerMethodField()
+    can_redeem_teacher_code = serializers.SerializerMethodField()
 
     class Meta:
         model = Test
@@ -498,6 +502,10 @@ class TestListSerializer(serializers.ModelSerializer):
             "is_active",
             "status",
             "preview_banner",
+            "has_access",
+            "access_reason",
+            "subscription_price_uzs",
+            "can_redeem_teacher_code",
             "created_at",
         ]
 
@@ -536,6 +544,30 @@ class TestListSerializer(serializers.ModelSerializer):
     def get_my_status(self, obj: Test) -> dict[str, Any]:
         """The caller's own state for this test (filled per page by TestListView)."""
         return (self.context.get("my_status") or {}).get(obj.pk, {"state": "none"})
+
+    def _access_decision(self, obj: Test):
+        cache_map = self.context.setdefault("_access_decision_map", {})
+        if obj.pk not in cache_map:
+            from apps.tests.access_policy import resolve_test_access
+
+            request = self.context.get("request")
+            user = getattr(request, "user", None) if request else None
+            cache_map[obj.pk] = resolve_test_access(user, obj, action="view")
+        return cache_map[obj.pk]
+
+    def get_has_access(self, obj: Test) -> bool:
+        return bool(self._access_decision(obj).allowed)
+
+    def get_access_reason(self, obj: Test) -> str:
+        return str(self._access_decision(obj).reason_code)
+
+    def get_subscription_price_uzs(self, obj: Test) -> int:
+        from apps.tests.access_codes import TEACHER_TESTS_MONTHLY_PRICE_UZS
+
+        return TEACHER_TESTS_MONTHLY_PRICE_UZS
+
+    def get_can_redeem_teacher_code(self, obj: Test) -> bool:
+        return True
 
 
 class TestDetailSerializer(serializers.ModelSerializer):

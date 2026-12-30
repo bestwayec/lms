@@ -11,11 +11,23 @@ Usage:
 from __future__ import annotations
 
 import logging
+import re
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 logger = logging.getLogger(__name__)
+
+_TOKEN_VALUE_RE = re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{20,}\b")
+_BOT_URL_RE = re.compile(r"/bot[^/\s]+/")
+
+
+def sanitize_bot_error(err: Exception | str) -> str:
+    """Strip any Telegram bot token substring before logging or raising."""
+    text = str(err)
+    text = _BOT_URL_RE.sub("/bot[REDACTED]/", text)
+    text = _TOKEN_VALUE_RE.sub("[REDACTED_TOKEN]", text)
+    return text
 
 
 class Command(BaseCommand):
@@ -87,13 +99,17 @@ class Command(BaseCommand):
         except KeyboardInterrupt:
             self.stdout.write(self.style.WARNING("\nBot to'xtatildi."))
         except Exception as e:
-            raise CommandError(f"Bot ishga tushmadi: {e}")
+            if type(e).__name__ == "InvalidToken":
+                raise CommandError(
+                    "Bot ishga tushmadi: TELEGRAM_BOT_TOKEN Telegram API tomonidan rad etildi (InvalidToken)."
+                ) from None
+            raise CommandError(f"Bot ishga tushmadi: {sanitize_bot_error(e)}") from None
 
     def _run_polling(self, app):
         """Run bot with long polling (development)."""
         bot_username = (
             getattr(settings, "TELEGRAM_BOT_NAME", "")
-            or "uz_essaygrader_bot"
+            or "grandec_uz_bot"
         ).strip().lstrip("@")
         self.stdout.write(self.style.SUCCESS("Bot polling rejimda ishga tushdi..."))
         self.stdout.write(self.style.SUCCESS("To'xtatish uchun: Ctrl+C"))

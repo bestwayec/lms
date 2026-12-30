@@ -182,6 +182,12 @@ fi
 
 echo ">>> writing tag [$IMS_IMAGE_TAG] (pwd=$(pwd))"
 echo "$IMS_IMAGE_TAG" > .last_good_tag.tmp && mv .last_good_tag.tmp .last_good_tag
+# Keep IMS_IMAGE_TAG in .env.prod in sync with .last_good_tag (preserving 0600)
+# so future manual `docker compose` commands never downgrade running containers.
+if [ -f .env.prod ] && grep -q '^IMS_IMAGE_TAG=' .env.prod; then
+  sed -i "s|^IMS_IMAGE_TAG=.*|IMS_IMAGE_TAG=${IMS_IMAGE_TAG}|" .env.prod
+  chmod 600 .env.prod
+fi
 
 for i in $(seq 1 30); do
   if docker compose "${COMPOSE_ARGS[@]}" exec -T web curl -fsS http://127.0.0.1:8000/healthz/ < /dev/null >/dev/null 2>&1; then break; fi

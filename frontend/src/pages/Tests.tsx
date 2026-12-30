@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import LimitExceededModal from '../components/LimitExceededModal';
+import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import MockCodeCard from '../components/MockCodeCard';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 import { formatContextPillLabel } from '../ecosystem/subjectState';
@@ -48,7 +49,14 @@ interface MyStatus {
   total?: number;
 }
 
-type Item = TestListItem & { section_names?: string[]; my_status?: MyStatus };
+type Item = TestListItem & {
+  section_names?: string[];
+  my_status?: MyStatus;
+  has_access?: boolean;
+  access_reason?: string;
+  subscription_price_uzs?: number;
+  can_redeem_teacher_code?: boolean;
+};
 const EMPTY_ITEMS: Item[] = [];
 
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
@@ -167,6 +175,7 @@ export default function Tests() {
   const [mockErr, setMockErr] = useState<string | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitSubject, setLimitSubject] = useState<PaywallSubject | undefined>();
+  const [unlockTarget, setUnlockTarget] = useState<Item | null>(null);
   useVisualViewport(filterOpen);
 
   const isStudent = user?.role === 'student';
@@ -318,19 +327,34 @@ export default function Tests() {
 
   const action = (i: Item) => {
     const isClassroom = Boolean((i as Record<string, unknown>).is_classroom_assigned || (i as Record<string, unknown>).is_assigned);
-    const locked = isFreeUser && !isDiagnostic(i) && !isClassroom && (isAttest(i) || isMock4(i) || lower(i.title).includes('#mock'));
+    const unlockedByCodeOrSub =
+      i.access_reason === 'ALLOWED_TEACHER_ACCESS_CODE' ||
+      i.access_reason === 'ALLOWED_SUBSCRIBER' ||
+      i.access_reason === 'ALLOWED_CLASSROOM_ASSIGNMENT';
+    const backendLocked = i.has_access === false && i.access_reason === 'DENIED_SUBSCRIPTION_REQUIRED';
+    const locked =
+      backendLocked ||
+      (!unlockedByCodeOrSub &&
+        isFreeUser &&
+        !isDiagnostic(i) &&
+        !isClassroom &&
+        (isAttest(i) || isMock4(i) || lower(i.title).includes('#mock')));
     if (locked) {
       return (
         <button
           type="button"
-          className="st-btn-3d st-btn-3d--neutral"
+          className="st-btn-3d st-btn-3d--amber"
           style={{ width: '100%' }}
           onClick={() => {
-            setLimitSubject(paywallSubject(i));
-            setLimitOpen(true);
+            if (i.can_redeem_teacher_code !== false) {
+              setUnlockTarget(i);
+            } else {
+              setLimitSubject(paywallSubject(i));
+              setLimitOpen(true);
+            }
           }}
         >
-          <Lock size={16} aria-hidden="true" /> {t('tl_locked')}
+          <Lock size={16} aria-hidden="true" /> {t('tac_unlock_cta')}
         </button>
       );
     }
@@ -587,6 +611,21 @@ export default function Tests() {
                       {t('classroom_assigned_badge')}
                     </span>
                   )}
+                  {i.access_reason === 'ALLOWED_TEACHER_ACCESS_CODE' && (
+                    <span className="st-pill st-pill--emerald">
+                      {t('tac_badge_unlocked_code')}
+                    </span>
+                  )}
+                  {i.access_reason === 'ALLOWED_SUBSCRIBER' && (
+                    <span className="st-pill st-pill--emerald">
+                      {t('tac_badge_unlocked_sub')}
+                    </span>
+                  )}
+                  {i.has_access === false && i.access_reason === 'DENIED_SUBSCRIPTION_REQUIRED' && (
+                    <span className="st-pill st-pill--amber">
+                      {t('tac_badge_locked_price').replace('{price}', '27 000')}
+                    </span>
+                  )}
                 </div>
                 <p className="tl-card__meta">
                   {meta(i) ? <span className="clamp-1">{meta(i)}</span> : <span className="clamp-1">{t('cat_test_fallback_desc')}</span>}
@@ -657,6 +696,17 @@ export default function Tests() {
           </div>
         </div>
       )}
+
+      <TeacherCodeUnlockModal
+        isOpen={Boolean(unlockTarget)}
+        testTitle={unlockTarget ? cleanTitle(unlockTarget.title) : undefined}
+        subscriptionPriceUzs={unlockTarget?.subscription_price_uzs || 27000}
+        onClose={() => setUnlockTarget(null)}
+        onUnlocked={() => {
+          setUnlockTarget(null);
+          setReload((n) => n + 1);
+        }}
+      />
 
       <LimitExceededModal
         isOpen={limitOpen}
