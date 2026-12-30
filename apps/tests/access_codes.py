@@ -182,7 +182,7 @@ def redeem_teacher_access_code(
 
     with transaction.atomic():
         access_code = (
-            TeacherTestAccessCode.objects.select_for_update()
+            TeacherTestAccessCode.objects.select_for_update(of=("self",))
             .select_related("test", "teacher")
             .filter(code=code)
             .first()
