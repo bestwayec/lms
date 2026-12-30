@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import re
 from typing import Any
 
+from django.db import IntegrityError
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import status
@@ -157,8 +159,11 @@ class TeacherAccessCodeListCreateView(APIView):
                     },
                     status=status.HTTP_403_FORBIDDEN,
                 )
-            if admin and target_test.created_by_id:
-                target_teacher = target_test.created_by
+            if admin:
+                if target_test.created_by_id:
+                    target_teacher = target_test.created_by
+                elif target_test.course_id and getattr(target_test.course, "teacher_id", None):
+                    target_teacher = target_test.course.teacher
 
         raw_max_uses = request.data.get("max_uses")
         max_uses: int | None = None
@@ -212,9 +217,12 @@ class TeacherAccessCodeListCreateView(APIView):
 
         custom_code = normalize_access_code(request.data.get("code"))
         if custom_code:
-            if len(custom_code) < 6 or len(custom_code) > 32:
+            if not re.fullmatch(r"[A-Z0-9_-]{6,32}", custom_code):
                 return Response(
-                    {"error": "INVALID_CODE", "message": "Kod uzunligi 6..32 belgi oralig'ida bo'lishi kerak."},
+                    {
+                        "error": "INVALID_CODE",
+                        "message": "Kod 6..32 ta harf/raqam/chiziqcha (A-Z, 0-9, -, _) dan iborat bo'lishi kerak.",
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             if TeacherTestAccessCode.objects.filter(code=custom_code).exists():
@@ -228,15 +236,21 @@ class TeacherAccessCodeListCreateView(APIView):
 
         note = str(request.data.get("note") or "")[:160].strip()
 
-        created = TeacherTestAccessCode.objects.create(
-            teacher=target_teacher,
-            test=target_test,
-            code=code_value,
-            max_uses=max_uses,
-            expires_at=expires_at,
-            is_active=True,
-            note=note,
-        )
+        try:
+            created = TeacherTestAccessCode.objects.create(
+                teacher=target_teacher,
+                test=target_test,
+                code=code_value,
+                max_uses=max_uses,
+                expires_at=expires_at,
+                is_active=True,
+                note=note,
+            )
+        except IntegrityError:
+            return Response(
+                {"error": "CODE_EXISTS", "message": "Bu kod allaqachon mavjud."},
+                status=status.HTTP_409_CONFLICT,
+            )
         created = TeacherTestAccessCode.objects.select_related("teacher", "test").get(pk=created.pk)
         return Response(serialize_access_code(created), status=status.HTTP_201_CREATED)
 

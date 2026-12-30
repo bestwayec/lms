@@ -84,4 +84,17 @@ test('27,000 UZS unlock modal, teacher code manager, FooterCredit, and sidebar b
   const teacherBaseOnly = teacherSectionMatch[0].replace(/\{caps\?\.can_use_titul_omr === true && \([\s\S]*?\)\}/, '');
   const teacherNavLinks = teacherBaseOnly.match(/<NavLink\b/g) || [];
   assert.ok(teacherNavLinks.length <= 5, `Teacher sidebar exceeded budget: ${teacherNavLinks.length} > 5`);
+
+  // Neon audit hardening assertions
+  const app = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const httpClient = fs.readFileSync(path.join(ROOT, 'src/lib/httpClient.ts'), 'utf8');
+  const indexCss = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
+
+  assert.match(app, /path="\/subscribe" element=\{<SubscribeEntry \/>\}/);
+  assert.match(app, /function SubscribeEntry\(\)/);
+  assert.match(httpClient, /reasonCode\?: string/);
+  assert.match(detailPage, /isSubscriptionDenied/);
+  assert.match(unlock, /ev\.key === 'Escape'/);
+  assert.match(unlock, /TeacherCodeUnlockDialog/);
+  assert.match(indexCss, /@media \(max-width: 767px\)[\s\S]*?\.q-palette-badge[\s\S]*?min-width: 44px;[\s\S]*?height: 44px;/);
 });

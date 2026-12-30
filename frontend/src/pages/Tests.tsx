@@ -623,7 +623,10 @@ export default function Tests() {
                   )}
                   {i.has_access === false && i.access_reason === 'DENIED_SUBSCRIPTION_REQUIRED' && (
                     <span className="st-pill st-pill--amber">
-                      {t('tac_badge_locked_price').replace('{price}', '27 000')}
+                      {t('tac_badge_locked_price').replace(
+                        '{price}',
+                        (i.subscription_price_uzs || 27000).toLocaleString('ru-RU').replace(/,/g, ' '),
+                      )}
                     </span>
                   )}
                 </div>

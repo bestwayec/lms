@@ -282,7 +282,7 @@ export default function TeacherAccessCodesPanel({ tests }: TeacherAccessCodesPan
                   type="button"
                   className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
                   onClick={() => void handleCopy(item)}
-                  style={{ minHeight: 38 }}
+                  style={{ minHeight: 44 }}
                 >
                   {copiedId === item.id ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
                   <span>{copiedId === item.id ? t('tg_auth_copied') : t('tac_copy_btn')}</span>
@@ -292,7 +292,7 @@ export default function TeacherAccessCodesPanel({ tests }: TeacherAccessCodesPan
                   target="_blank"
                   rel="noopener noreferrer"
                   className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm"
-                  style={{ minHeight: 38, textDecoration: 'none' }}
+                  style={{ minHeight: 44, textDecoration: 'none' }}
                 >
                   <Send size={14} aria-hidden />
                   <span>{t('tac_share_tg_btn')}</span>
@@ -303,7 +303,7 @@ export default function TeacherAccessCodesPanel({ tests }: TeacherAccessCodesPan
                     className="st-btn-3d st-btn-3d--danger st-btn-3d--sm"
                     disabled={busyId === item.id}
                     onClick={() => void handleDeactivate(item)}
-                    style={{ minHeight: 38 }}
+                    style={{ minHeight: 44 }}
                   >
                     <Ban size={14} aria-hidden />
                     <span>{t('tac_deactivate_btn')}</span>

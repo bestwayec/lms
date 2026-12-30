@@ -18,16 +18,44 @@ from django.core.management.base import BaseCommand, CommandError
 
 logger = logging.getLogger(__name__)
 
-_TOKEN_VALUE_RE = re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{20,}\b")
+_TOKEN_VALUE_RE = re.compile(r"\d{5,15}:[A-Za-z0-9_-]{16,}")
 _BOT_URL_RE = re.compile(r"/bot[^/\s]+/")
 
 
-def sanitize_bot_error(err: Exception | str) -> str:
-    """Strip any Telegram bot token substring before logging or raising."""
-    text = str(err)
+def _iter_exception_chain(err: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    cur: BaseException | None = err
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        chain.append(cur)
+        cur = cur.__cause__ or cur.__context__
+    return chain
+
+
+def _has_exception_named(err: BaseException, name: str) -> bool:
+    return any(type(exc).__name__ == name for exc in _iter_exception_chain(err))
+
+
+def _redact_text(text: str) -> str:
+    configured = str(getattr(settings, "TELEGRAM_BOT_TOKEN", "") or "").strip()
+    if configured:
+        text = text.replace(configured, "[REDACTED_TOKEN]")
     text = _BOT_URL_RE.sub("/bot[REDACTED]/", text)
     text = _TOKEN_VALUE_RE.sub("[REDACTED_TOKEN]", text)
     return text
+
+
+def sanitize_bot_error(err: BaseException | str) -> str:
+    """Strip any Telegram bot token substring (including chained causes) before logging or raising."""
+    if isinstance(err, BaseException):
+        parts: list[str] = []
+        for exc in _iter_exception_chain(err):
+            cleaned = _redact_text(str(exc)).strip()
+            if cleaned and cleaned not in parts:
+                parts.append(cleaned)
+        return " | ".join(parts) if parts else type(err).__name__
+    return _redact_text(str(err))
 
 
 class Command(BaseCommand):
@@ -99,7 +127,7 @@ class Command(BaseCommand):
         except KeyboardInterrupt:
             self.stdout.write(self.style.WARNING("\nBot to'xtatildi."))
         except Exception as e:
-            if type(e).__name__ == "InvalidToken":
+            if _has_exception_named(e, "InvalidToken"):
                 raise CommandError(
                     "Bot ishga tushmadi: TELEGRAM_BOT_TOKEN Telegram API tomonidan rad etildi (InvalidToken)."
                 ) from None

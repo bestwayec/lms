@@ -185,7 +185,15 @@ echo "$IMS_IMAGE_TAG" > .last_good_tag.tmp && mv .last_good_tag.tmp .last_good_t
 # Keep IMS_IMAGE_TAG in .env.prod in sync with .last_good_tag (preserving 0600)
 # so future manual `docker compose` commands never downgrade running containers.
 if [ -f .env.prod ] && grep -q '^IMS_IMAGE_TAG=' .env.prod; then
-  sed -i "s|^IMS_IMAGE_TAG=.*|IMS_IMAGE_TAG=${IMS_IMAGE_TAG}|" .env.prod
+  (
+    umask 077
+    IMS_IMAGE_TAG="$IMS_IMAGE_TAG" awk '
+      /^IMS_IMAGE_TAG=/ { print "IMS_IMAGE_TAG=" ENVIRON["IMS_IMAGE_TAG"]; next }
+      { print }
+    ' .env.prod > .env.prod.tmp
+    chmod 600 .env.prod.tmp
+    mv .env.prod.tmp .env.prod
+  )
   chmod 600 .env.prod
 fi
 

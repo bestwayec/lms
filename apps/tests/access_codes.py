@@ -58,6 +58,11 @@ _ERROR_MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Лимит использований этого кода доступа исчерпан.",
         "en": "This access code has reached its maximum usage limit.",
     },
+    "TEST_UNAVAILABLE": {
+        "uz": "Ushbu kod biriktirilgan test hozirda nashr qilinmagan yoki faol emas.",
+        "ru": "Тест, к которому привязан этот код, сейчас не опубликован или неактивен.",
+        "en": "The test linked to this access code is currently unpublished or inactive.",
+    },
 }
 
 
@@ -92,6 +97,22 @@ def get_test_author_ids(test: Test) -> set[int]:
     return ids
 
 
+def _teacher_is_active(teacher: Any) -> bool:
+    return bool(
+        teacher is not None
+        and getattr(teacher, "is_active", False)
+        and not getattr(teacher, "is_banned", False)
+    )
+
+
+def _single_test_is_published(test: Any) -> bool:
+    return bool(
+        test is not None
+        and getattr(test, "is_active", False)
+        and getattr(test, "status", "") == Test.Status.PUBLISHED
+    )
+
+
 def active_teacher_code_q(user: Any) -> Q:
     """Query filter selecting ``Test`` rows unlocked for ``user`` by a redeemed teacher code."""
     if not user or not getattr(user, "is_authenticated", False):
@@ -100,6 +121,8 @@ def active_teacher_code_q(user: Any) -> Q:
     valid_redemptions = TeacherTestAccessRedemption.objects.filter(
         student=user,
         access_code__is_active=True,
+        access_code__teacher__is_active=True,
+        access_code__teacher__is_banned=False,
     ).filter(
         Q(access_code__expires_at__isnull=True) | Q(access_code__expires_at__gt=now)
     )
@@ -121,6 +144,8 @@ def user_has_teacher_code_access(user: Any, test: Test) -> bool:
         TeacherTestAccessRedemption.objects.filter(
             student=user,
             access_code__is_active=True,
+            access_code__teacher__is_active=True,
+            access_code__teacher__is_banned=False,
         )
         .filter(Q(access_code__expires_at__isnull=True) | Q(access_code__expires_at__gt=now))
         .filter(scope_q)
@@ -137,6 +162,8 @@ def user_redeemed_scope_sets(user: Any) -> tuple[set[int], set[int]]:
         TeacherTestAccessRedemption.objects.filter(
             student=user,
             access_code__is_active=True,
+            access_code__teacher__is_active=True,
+            access_code__teacher__is_banned=False,
         )
         .filter(Q(access_code__expires_at__isnull=True) | Q(access_code__expires_at__gt=now))
         .values_list("access_code__test_id", "access_code__teacher_id")
@@ -194,26 +221,7 @@ def redeem_teacher_access_code(
                 status_code=404,
             )
 
-        # Idempotent check FIRST: returning an existing redemption never double-increments.
-        existing = TeacherTestAccessRedemption.objects.filter(
-            access_code=access_code, student=student
-        ).first()
-        if existing is not None:
-            if not access_code.is_active:
-                raise AccessCodeError(
-                    "CODE_INACTIVE",
-                    localized_error("CODE_INACTIVE", student, request),
-                    status_code=400,
-                )
-            if access_code.is_expired:
-                raise AccessCodeError(
-                    "CODE_EXPIRED",
-                    localized_error("CODE_EXPIRED", student, request),
-                    status_code=400,
-                )
-            return existing, True
-
-        if not access_code.is_active:
+        if not access_code.is_active or not _teacher_is_active(access_code.teacher):
             raise AccessCodeError(
                 "CODE_INACTIVE",
                 localized_error("CODE_INACTIVE", student, request),
@@ -225,6 +233,20 @@ def redeem_teacher_access_code(
                 localized_error("CODE_EXPIRED", student, request),
                 status_code=400,
             )
+        if access_code.test_id is not None and not _single_test_is_published(access_code.test):
+            raise AccessCodeError(
+                "TEST_UNAVAILABLE",
+                localized_error("TEST_UNAVAILABLE", student, request),
+                status_code=400,
+            )
+
+        # Idempotent check BEFORE max_uses check: returning an existing redemption never double-increments.
+        existing = TeacherTestAccessRedemption.objects.filter(
+            access_code=access_code, student=student
+        ).first()
+        if existing is not None:
+            return existing, True
+
         if access_code.is_exhausted:
             raise AccessCodeError(
                 "CODE_EXHAUSTED",
@@ -253,6 +275,8 @@ def redeem_teacher_access_code(
 
 
 def serialize_access_code(obj: TeacherTestAccessCode) -> dict[str, Any]:
+    test_ok = obj.test_id is None or _single_test_is_published(obj.test)
+    redeemable = bool(obj.is_redeemable and _teacher_is_active(obj.teacher) and test_ok)
     return {
         "id": obj.pk,
         "code": obj.code,
@@ -267,7 +291,7 @@ def serialize_access_code(obj: TeacherTestAccessCode) -> dict[str, Any]:
         "is_active": obj.is_active,
         "is_expired": obj.is_expired,
         "is_exhausted": obj.is_exhausted,
-        "is_redeemable": obj.is_redeemable,
+        "is_redeemable": redeemable,
         "note": obj.note,
         "created_at": obj.created_at.isoformat() if obj.created_at else None,
     }

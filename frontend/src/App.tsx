@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { useAuth } from './auth/authState';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -349,7 +349,7 @@ function AnimatedRoutes() {
             <Route element={<NotForAdminRoute />}>
               <Route path="/plans" element={<Plans />} />
               <Route path="/premium" element={<Plans />} />
-              <Route path="/subscribe" element={<Plans />} />
+              <Route path="/subscribe" element={<SubscribeEntry />} />
               <Route path="/subscribe/my" element={<Navigate to="/my-subscription" replace />} />
               <Route path="/subscribe/success" element={<Navigate to="/my-subscription" replace />} />
               <Route path="/subscribe/cancel" element={<Navigate to="/subscribe" replace />} />
@@ -462,6 +462,16 @@ function AnimatedRoutes() {
 function TestDetailRedirect() {
   const { id } = useParams();
   return <Navigate to={`/tests/${id}`} replace />;
+}
+
+/** /subscribe?plan=premium → Subscribe checkout directly; plain /subscribe → Plans grid. */
+function SubscribeEntry() {
+  const [searchParams] = useSearchParams();
+  const plan = (searchParams.get('plan') || '').trim().toLowerCase();
+  if (plan === 'starter' || plan === 'start' || plan === 'pro' || plan === 'premium') {
+    return <Subscribe />;
+  }
+  return <Plans />;
 }
 
 /** Legacy /subscribe/<id>/subscribe/ → /subscribe/<id> (param passthrough). */

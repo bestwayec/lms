@@ -137,6 +137,19 @@ class TestMonthly27kSubscription:
         client.force_authenticate(user=student)
         resp = client.post(f"/api/tests/{test_a1.pk}/start/", {}, format="json")
         assert resp.status_code == 403
+        assert resp.data["reason_code"] == "DENIED_SUBSCRIPTION_REQUIRED"
+        assert resp.data["access_reason"] == "DENIED_SUBSCRIPTION_REQUIRED"
+
+        # QuickMockJoinView must also enforce 403 ACCESS_DENIED (never 400 / old attempt)
+        test_a1.mock_code = "#MOCK-987"
+        test_a1.save(update_fields=["mock_code"])
+        join_resp = client.post(
+            "/api/tests/mock/join/",
+            {"code": "#MOCK-987", "auto_start": True},
+            format="json",
+        )
+        assert join_resp.status_code == 403
+        assert join_resp.data["reason_code"] == "DENIED_SUBSCRIPTION_REQUIRED"
 
     def test_manual_receipt_order_ignores_client_price_and_uses_27000(self, actors):
         receipt = ManualReceiptProvider.create_order(actors["student_1"], "premium")
@@ -215,6 +228,38 @@ class TestTeacherFreeAccessCodes:
         assert r_off.status_code == 400
         assert r_off.data["code"] == "CODE_INACTIVE"
 
+    def test_inactive_teacher_and_unpublished_test_are_blocked(self, actors):
+        t_a = actors["teacher_a"]
+        s1, s2 = actors["student_1"], actors["student_2"]
+        test_a1 = actors["test_a1"]
+        code_obj = TeacherTestAccessCode.objects.create(
+            teacher=t_a, test=test_a1, code="GR-EDGE0001", max_uses=5
+        )
+        redeem_teacher_access_code(s1, code_obj.code)
+        assert resolve_test_access(s1, test_a1, action="start").allowed is True
+
+        # Deactivating teacher immediately revokes both redemption and active access
+        t_a.is_active = False
+        t_a.save(update_fields=["is_active"])
+        assert resolve_test_access(s1, test_a1, action="start").allowed is False
+
+        client = APIClient()
+        client.force_authenticate(user=s2)
+        r_inactive_teacher = client.post("/api/v1/tests/access-codes/redeem/", {"code": code_obj.code}, format="json")
+        assert r_inactive_teacher.status_code == 400
+        assert r_inactive_teacher.data["code"] == "CODE_INACTIVE"
+
+        # Re-activate teacher, unpublish single test -> redemption rejected without burning uses
+        t_a.is_active = True
+        t_a.save(update_fields=["is_active"])
+        test_a1.status = Test.Status.DRAFT
+        test_a1.save(update_fields=["status"])
+        before_uses = TeacherTestAccessCode.objects.get(pk=code_obj.pk).uses_count
+        r_draft = client.post("/api/v1/tests/access-codes/redeem/", {"code": code_obj.code}, format="json")
+        assert r_draft.status_code == 400
+        assert r_draft.data["code"] == "TEST_UNAVAILABLE"
+        assert TeacherTestAccessCode.objects.get(pk=code_obj.pk).uses_count == before_uses
+
     def test_strict_rbac_and_throttle_config(self, actors):
         s_client = APIClient()
         s_client.force_authenticate(user=actors["student_1"])
@@ -231,6 +276,15 @@ class TestTeacherFreeAccessCodes:
         )
         assert cross.status_code == 403
 
+        # Invalid custom code charset rejected
+        bad_code = ta_client.post(
+            "/api/v1/teacher/access-codes/",
+            {"test_id": actors["test_a1"].pk, "code": "BAD CODE!@#"},
+            format="json",
+        )
+        assert bad_code.status_code == 400
+        assert bad_code.data["error"] == "INVALID_CODE"
+
         # Own test allowed
         ok = ta_client.post(
             "/api/v1/teacher/access-codes/",
@@ -239,6 +293,15 @@ class TestTeacherFreeAccessCodes:
         )
         assert ok.status_code == 201
         code_id = ok.data["id"]
+
+        # Duplicate custom code returns 409 CODE_EXISTS
+        dup = ta_client.post(
+            "/api/v1/teacher/access-codes/",
+            {"test_id": actors["test_a1"].pk, "code": ok.data["code"]},
+            format="json",
+        )
+        assert dup.status_code == 409
+        assert dup.data["error"] == "CODE_EXISTS"
 
         # Teacher B cannot view or deactivate Teacher A's code
         tb_client = APIClient()
@@ -257,18 +320,69 @@ class TestTeacherFreeAccessCodes:
 
 
 class TestCarryoverHardeningFixes:
-    def test_sanitize_bot_error_redacts_token_shapes(self):
+    def test_sanitize_bot_error_redacts_token_shapes_and_chained_causes(self):
+        from apps.notifications.management.commands.run_bot import _has_exception_named
+
         fake_part_a = "123456789"
         fake_part_b = "AA" + "x" * 33
         fake_token = f"{fake_part_a}:{fake_part_b}"
-        msg = f"The token `{fake_token}` was rejected at /bot{fake_token}/getMe"
+        msg = f"The token token_{fake_token} was rejected at /bot{fake_token}/getMe"
         sanitized = sanitize_bot_error(CommandError(msg))
         assert fake_token not in sanitized
         assert fake_part_b not in sanitized
         assert "[REDACTED" in sanitized
 
-    def test_remote_deploy_syncs_ims_image_tag_in_env_prod(self):
+        # Chained exception containing a token and wrapped InvalidToken detection
+        InvalidToken = type("InvalidToken", (Exception,), {})
+        try:
+            try:
+                raise InvalidToken(f"Rejected {fake_token}")
+            except Exception as inner:
+                raise RuntimeError("Startup failed") from inner
+        except Exception as outer:
+            assert _has_exception_named(outer, "InvalidToken") is True
+            chained_clean = sanitize_bot_error(outer)
+            assert fake_token not in chained_clean
+            assert "[REDACTED_TOKEN]" in chained_clean
+
+    def test_remote_deploy_syncs_ims_image_tag_in_env_prod_safely(self, tmp_path):
+        import os
+        import stat
+        import subprocess
+
         script = (Path(settings.BASE_DIR) / "deploy" / "remote-deploy.sh").read_text(encoding="utf-8")
         assert "IMS_IMAGE_TAG=" in script
         assert "chmod 600 .env.prod" in script
         assert ".last_good_tag" in script
+        assert 'ENVIRON["IMS_IMAGE_TAG"]' in script
+        assert 'sed -i "s|^IMS_IMAGE_TAG=' not in script
+
+        # Execute the exact sync block against a temp .env.prod with special chars (&, |, \)
+        env_file = tmp_path / ".env.prod"
+        env_file.write_text("DB_PASSWORD=keep&me\nIMS_IMAGE_TAG=old-tag\nOTHER=1\n", encoding="utf-8")
+        os.chmod(env_file, 0o600)
+        special_tag = r"sha-abc&123|v2\test"
+        snippet = (
+            'if [ -f .env.prod ] && grep -q "^IMS_IMAGE_TAG=" .env.prod; then\n'
+            '  (\n'
+            '    umask 077\n'
+            '    IMS_IMAGE_TAG="$IMS_IMAGE_TAG" awk \'\n'
+            '      /^IMS_IMAGE_TAG=/ { print "IMS_IMAGE_TAG=" ENVIRON["IMS_IMAGE_TAG"]; next }\n'
+            '      { print }\n'
+            '    \' .env.prod > .env.prod.tmp\n'
+            '    chmod 600 .env.prod.tmp\n'
+            '    mv .env.prod.tmp .env.prod\n'
+            '  )\n'
+            '  chmod 600 .env.prod\n'
+            'fi\n'
+        )
+        subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", snippet],
+            cwd=tmp_path,
+            env={**os.environ, "IMS_IMAGE_TAG": special_tag},
+            check=True,
+        )
+        content = env_file.read_text(encoding="utf-8")
+        assert f"IMS_IMAGE_TAG={special_tag}\n" in content
+        assert "DB_PASSWORD=keep&me\n" in content
+        assert stat.S_IMODE(env_file.stat().st_mode) == 0o600

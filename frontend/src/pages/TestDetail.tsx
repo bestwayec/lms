@@ -135,18 +135,23 @@ export default function TestDetail() {
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : t('err_retry_js');
-      const code = (e as ApiError)?.code;
-      if (code === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
+      const apiErr = e as ApiError;
+      const code = apiErr?.code;
+      const reasonCode = apiErr?.reasonCode;
+      const isSubscriptionDenied =
+        code === 'DENIED_SUBSCRIPTION_REQUIRED' ||
+        reasonCode === 'DENIED_SUBSCRIPTION_REQUIRED' ||
+        (code === 'ACCESS_DENIED' && (msg.includes('PRO') || msg.includes('Premium') || msg.includes('obuna')));
+      if (code === 'DENIED_GROUP_ONLY' || reasonCode === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
         setModeModalOpen(false);
         setErr(msg || t('td_group_only_err'));
-      } else if (code === 'LIMIT_EXCEEDED' || (code === 'ACCESS_DENIED' && msg.includes('PRO')) || code === 'DENIED_SUBSCRIPTION_REQUIRED') {
+      } else if (isSubscriptionDenied) {
         setModeModalOpen(false);
-        if (code === 'DENIED_SUBSCRIPTION_REQUIRED') {
-          setUnlockOpen(true);
-        } else {
-          setLimitModalMsg(t('paywall_reason_test_limit'));
-          setLimitModalOpen(true);
-        }
+        setUnlockOpen(true);
+      } else if (code === 'LIMIT_EXCEEDED') {
+        setModeModalOpen(false);
+        setLimitModalMsg(t('paywall_reason_test_limit'));
+        setLimitModalOpen(true);
       } else if (msg.includes('PIN_REQUIRED') || msg.includes('PIN') || msg.includes('PIN kodni kiritishingiz shart')) {
         setModeModalOpen(true);
         setPinError(msg.includes('noto') ? t('td_pin_invalid') : t('td_pin_required'));

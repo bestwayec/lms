@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, KeyRound, Lock, Sparkles, X } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
@@ -12,8 +12,12 @@ interface TeacherCodeUnlockModalProps {
   onUnlocked: (res: RedeemAccessCodeResponse) => void;
 }
 
-export default function TeacherCodeUnlockModal({
-  isOpen,
+export default function TeacherCodeUnlockModal(props: TeacherCodeUnlockModalProps) {
+  if (!props.isOpen) return null;
+  return <TeacherCodeUnlockDialog {...props} />;
+}
+
+function TeacherCodeUnlockDialog({
   testTitle,
   subscriptionPriceUzs = 27000,
   onClose,
@@ -26,7 +30,13 @@ export default function TeacherCodeUnlockModal({
   const [success, setSuccess] = useState<string | null>(null);
   const submitLock = useRef(false);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const formattedPrice = subscriptionPriceUzs.toLocaleString('ru-RU').replace(/,/g, ' ');
 
@@ -120,7 +130,7 @@ export default function TeacherCodeUnlockModal({
             className="btn ghost sm"
             onClick={onClose}
             aria-label={t('close')}
-            style={{ minWidth: 40, minHeight: 40, padding: 0, display: 'inline-grid', placeItems: 'center' }}
+            style={{ minWidth: 44, minHeight: 44, padding: 0, display: 'inline-grid', placeItems: 'center' }}
           >
             <X size={18} aria-hidden />
           </button>
