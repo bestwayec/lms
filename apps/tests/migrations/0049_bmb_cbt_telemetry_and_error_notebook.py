@@ -25,7 +25,10 @@ class Migration(migrations.Migration):
             model_name="studentanswer",
             name="first_answer_snapshot",
             field=models.JSONField(
-                blank=True, default=dict, verbose_name="birinchi javob nusxasi"
+                blank=True,
+                db_default={},
+                default=dict,
+                verbose_name="birinchi javob nusxasi",
             ),
         ),
         migrations.AddField(

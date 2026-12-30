@@ -1389,6 +1389,7 @@ class StudentAnswer(models.Model):
     first_answer_snapshot = models.JSONField(
         _("birinchi javob nusxasi"),
         default=dict,
+        db_default={},
         blank=True,
     )
     answered_at = models.DateTimeField(_("javob berilgan"), auto_now=True)
