@@ -843,6 +843,8 @@ class SaveAnswerService:
         session_token: str | None = None,
         annotations: dict | None = None,
         expected_revision: int | None = None,
+        time_spent_ms: int | None = None,
+        answer_changes: int | None = None,
     ) -> StudentAnswer | None:
         """Save an answer and report timeout only after finalization commits."""
         answer = SaveAnswerService._execute_atomic(
@@ -859,6 +861,8 @@ class SaveAnswerService:
             session_token=session_token,
             annotations=annotations,
             expected_revision=expected_revision,
+            time_spent_ms=time_spent_ms,
+            answer_changes=answer_changes,
         )
         if answer is SaveAnswerService._CLEARED:
             return None
@@ -894,6 +898,8 @@ class SaveAnswerService:
         session_token: str | None = None,
         annotations: dict | None = None,
         expected_revision: int | None = None,
+        time_spent_ms: int | None = None,
+        answer_changes: int | None = None,
     ) -> StudentAnswer | object | None:
         """Javobni saqlash yoki yangilash."""
         # -- Attempt ni olish va tekshirish --------------------------------
@@ -964,7 +970,16 @@ class SaveAnswerService:
         existing_ans = StudentAnswer.objects.filter(
             attempt=attempt,
             question=question,
-        ).only("id", "revision").first()
+        ).only("id", "revision", "time_spent_ms", "change_count", "first_answer_snapshot", "text_answer").first()
+        prev_snapshot = None
+        if existing_ans is not None:
+            prev_choice_ids = sorted(
+                existing_ans.selected_choices.values_list("id", flat=True)
+            )
+            prev_snapshot = {
+                "choice_ids": prev_choice_ids,
+                "text_answer": (existing_ans.text_answer or "").strip(),
+            }
         current_revision = int(existing_ans.revision or 0) if existing_ans else 0
         if expected_revision is not None and expected_revision != current_revision:
             raise StaleRevisionError(
@@ -991,7 +1006,13 @@ class SaveAnswerService:
         if answer in (SaveAnswerService._CLEARED, SaveAnswerService._SECTION_EXPIRED, None):
             return answer
 
-        # Record monotonic revision & optional annotations under the attempt lock
+        # Record monotonic revision, optional annotations & behavioral telemetry under the attempt lock
+        from apps.tests.bmb_diagnostics import (
+            build_answer_snapshot,
+            sanitize_change_count,
+            sanitize_time_spent_ms,
+        )
+
         next_rev = int(revision) if revision is not None else max(int(existing_ans.revision or 0) if existing_ans else 0, int(attempt.last_revision or 0) + 1)
         ans_updates: list[str] = []
         if getattr(answer, "revision", 0) != next_rev:
@@ -1000,6 +1021,37 @@ class SaveAnswerService:
         if annotations is not None and isinstance(annotations, dict):
             answer.annotations = annotations
             ans_updates.append("annotations")
+
+        incoming_snapshot = build_answer_snapshot(
+            choice_ids=choice_ids,
+            text_answer=text_answer,
+            gap_answers=gap_answers,
+            matching=matching,
+        )
+        if not answer.first_answer_snapshot and incoming_snapshot:
+            answer.first_answer_snapshot = incoming_snapshot
+            ans_updates.append("first_answer_snapshot")
+
+        if time_spent_ms is not None:
+            safe_ms = sanitize_time_spent_ms(time_spent_ms)
+            if safe_ms > int(answer.time_spent_ms or 0):
+                answer.time_spent_ms = safe_ms
+                ans_updates.append("time_spent_ms")
+
+        next_changes = int(answer.change_count or 0)
+        if answer_changes is not None:
+            next_changes = max(next_changes, sanitize_change_count(answer_changes))
+        elif prev_snapshot is not None and incoming_snapshot:
+            prev_same = (
+                prev_snapshot.get("choice_ids") == incoming_snapshot.get("choice_ids")
+                and prev_snapshot.get("text_answer") == incoming_snapshot.get("text_answer")
+            )
+            if not prev_same and (prev_snapshot.get("choice_ids") or prev_snapshot.get("text_answer")):
+                next_changes = min(500, next_changes + 1)
+        if next_changes != int(answer.change_count or 0):
+            answer.change_count = next_changes
+            ans_updates.append("change_count")
+
         if ans_updates:
             answer.save(update_fields=ans_updates)
         if next_rev > int(attempt.last_revision or 0):
@@ -1563,6 +1615,9 @@ class SubmitAttemptService:
             if attempt is None or attempt.is_preview or attempt.voided_at is not None:
                 return
             learning_service.sync_review_cards(student, assessment_subject(attempt.test))
+            from apps.tests.bmb_diagnostics import enroll_attempt_errors_to_notebook
+
+            enroll_attempt_errors_to_notebook(attempt)
         except Exception:
             logger.exception("Mistake notebook sync after submit failed: attempt=%s", attempt_id)
 
@@ -2210,12 +2265,13 @@ class SubmitAttemptService:
 
             # -- Grading logic (semantika o'zgarmagan) ----------------------
             if qtype in (Question.QuestionType.TEXT_MATCH, Question.QuestionType.SHORT_ANSWER):
+                from apps.tests.bmb_diagnostics import (
+                    evaluate_bmb_short_answer,
+                    extract_accepted_text_variants,
+                )
+
                 q_cfg = question.config or {}
-                raw_keys = [
-                    k.strip()
-                    for k in (question.correct_text or "").split("|")
-                    if k.strip()
-                ]
+                raw_keys = extract_accepted_text_variants(question)
                 if subject_eval:
                     from apps.tests.rash_subjects import check_subject_short_answer
 
@@ -2232,9 +2288,10 @@ class SubmitAttemptService:
                     entered = normalize_short_answer(student_answer.text_answer or "")
                     is_correct = bool(entered and entered in {normalize_short_answer(key) for key in raw_keys})
                 else:
-                    is_correct = _evaluate_text_answer(
+                    is_correct = evaluate_bmb_short_answer(
                         student_answer.text_answer,
                         raw_keys,
+                        case_sensitive=case_sensitive,
                         word_limit_rule=q_cfg.get("word_limit_rule"),
                     )
                 question_scores.append(
@@ -2303,8 +2360,37 @@ class SubmitAttemptService:
                 student_answer.is_correct = is_correct
                 to_update.append(student_answer)
 
-        if to_update:
-            StudentAnswer.objects.bulk_update(to_update, ["is_correct"])
+        # Evaluate first_choice_correct for cognitive right->wrong / wrong->right diagnostics
+        from apps.tests.bmb_diagnostics import evaluate_snapshot_correct
+
+        questions_by_id = {q.id: q for q in all_questions}
+        to_update_map = {a.id: a for a in to_update}
+        for ans in answers:
+            q_obj = questions_by_id.get(ans.question_id)
+            if q_obj is None:
+                continue
+            if ans.first_answer_snapshot:
+                first_verdict = evaluate_snapshot_correct(
+                    q_obj,
+                    ans.first_answer_snapshot,
+                    correct_choice_ids=correct_map.get(q_obj.id, set()),
+                    gaps_by_pos=gaps_by_qid.get(q_obj.id),
+                    correct_pairs=pairs_by_qid.get(q_obj.id),
+                    subject_eval=subject_eval,
+                )
+            elif (ans.change_count or 0) == 0 and ans.is_correct is not None:
+                first_verdict = bool(ans.is_correct)
+            else:
+                first_verdict = ans.first_choice_correct
+            if first_verdict != ans.first_choice_correct:
+                ans.first_choice_correct = first_verdict
+                to_update_map[ans.id] = ans
+
+        if to_update_map:
+            StudentAnswer.objects.bulk_update(
+                list(to_update_map.values()),
+                ["is_correct", "first_choice_correct"],
+            )
 
         # -- Kanonik agregatsiya (bitta manba: apps.tests.scoring) -----------
         agg = _aggregate_scores(question_scores, weights=profile.weights)

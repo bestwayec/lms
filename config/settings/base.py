@@ -504,6 +504,11 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=19, minute=0),
         "kwargs": {"slot": "evening"},
     },
+    # Smart Error Notebook (Xatolar daftari): daily 18:30 spaced-repetition reminder via @grandec_uz_bot
+    "error-notebook-daily-reminders": {
+        "task": "notifications.send_error_notebook_reminders",
+        "schedule": crontab(hour=18, minute=30),
+    },
 }
 
 # ---------------------------------------------------------------------------

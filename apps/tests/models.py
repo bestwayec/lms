@@ -310,6 +310,15 @@ class Test(models.Model):
         default="",
         db_default="",
     )
+    linked_essay_topic = models.ForeignKey(
+        "essays.EssayTopic",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="linked_tests",
+        verbose_name=_("biriktirilgan esse mavzusi"),
+        help_text=_("Ixtiyoriy: Ona tili BMB test + esse yagona imtihon oqimi uchun."),
+    )
 
     # -- Meta -----------------------------------------------------------------
     created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
@@ -1362,6 +1371,26 @@ class StudentAnswer(models.Model):
         db_default={},
         blank=True,
     )
+    time_spent_ms = models.PositiveIntegerField(
+        _("sarflangan vaqt (ms)"),
+        default=0,
+        db_default=0,
+    )
+    change_count = models.PositiveSmallIntegerField(
+        _("javob o'zgartirish soni"),
+        default=0,
+        db_default=0,
+    )
+    first_choice_correct = models.BooleanField(
+        _("birinchi tanlov to'g'rimi"),
+        null=True,
+        blank=True,
+    )
+    first_answer_snapshot = models.JSONField(
+        _("birinchi javob nusxasi"),
+        default=dict,
+        blank=True,
+    )
     answered_at = models.DateTimeField(_("javob berilgan"), auto_now=True)
 
     class Meta:
@@ -2153,3 +2182,77 @@ class TeacherTestAccessRedemption(models.Model):
 
     def __str__(self) -> str:
         return f"{self.student_id} -> {self.access_code_id}"
+
+
+# ---------------------------------------------------------------------------
+# Smart Error Notebook (Xatolar daftari) — Spaced Repetition (1d -> 3d -> 7d -> Mastered)
+# ---------------------------------------------------------------------------
+class ErrorNotebookEntry(models.Model):
+    """Per-user spaced-repetition mistake entry auto-enrolled on wrong exam answers.
+
+    Mastery progression:
+    - Stage 0 -> correct -> Stage 1 (+1d)
+    - Stage 1 -> correct -> Stage 2 (+3d)
+    - Stage 2 -> correct -> Stage 3 (+7d, is_mastered=True)
+    - Wrong at any stage -> reset to Stage 0 (+1d, wrong_count += 1, is_mastered=False)
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="error_notebook_entries",
+        verbose_name=_("foydalanuvchi"),
+    )
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="error_notebook_entries",
+        verbose_name=_("savol"),
+    )
+    source_test = models.ForeignKey(
+        Test,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="error_notebook_entries",
+        verbose_name=_("manba test"),
+    )
+    last_attempt = models.ForeignKey(
+        TestAttempt,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="error_notebook_entries",
+        verbose_name=_("oxirgi urinish"),
+    )
+    wrong_count = models.PositiveIntegerField(_("xato soni"), default=1)
+    mastery_stage = models.PositiveSmallIntegerField(_("o'zlashtirish bosqichi"), default=0)
+    next_review_at = models.DateTimeField(_("keyingi takrorlash"), db_index=True)
+    is_mastered = models.BooleanField(_("o'zlashtirilgan"), default=False, db_index=True)
+    last_reminded_at = models.DateTimeField(_("oxirgi eslatma"), null=True, blank=True)
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Xatolar daftari yozuvi")
+        verbose_name_plural = _("Xatolar daftari yozuvlari")
+        ordering = ["next_review_at", "-updated_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "question"],
+                name="uniq_error_notebook_user_question",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "is_mastered", "next_review_at"],
+                name="idx_errnb_user_due",
+            ),
+            models.Index(
+                fields=["is_mastered", "next_review_at"],
+                name="idx_errnb_global_due",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"ErrorNotebook(u={self.user_id}, q={self.question_id}, stage={self.mastery_stage})"

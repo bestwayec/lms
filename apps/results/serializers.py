@@ -213,6 +213,9 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     official_national_equivalence = serializers.SerializerMethodField()
     is_english = serializers.SerializerMethodField()
     english_skills = serializers.SerializerMethodField()
+    cognitive_diagnostics = serializers.SerializerMethodField()
+    linked_essay_topic = serializers.SerializerMethodField()
+    bmb_combined_breakdown = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -267,10 +270,53 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "subject_analysis",
             "branch_info",
             "share_data",
+            "cognitive_diagnostics",
+            "linked_essay_topic",
+            "bmb_combined_breakdown",
         ]
 
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
+
+    def get_cognitive_diagnostics(self, obj: Result) -> dict[str, Any]:
+        from apps.tests.bmb_diagnostics import build_cognitive_diagnostics
+
+        return build_cognitive_diagnostics(getattr(obj, "attempt", None))
+
+    def get_linked_essay_topic(self, obj: Result) -> dict[str, Any] | None:
+        test = getattr(obj, "test", None)
+        if test is None:
+            return None
+        topic = getattr(test, "linked_essay_topic", None)
+        if topic is None and hasattr(test, "rash_package"):
+            try:
+                topic = getattr(test.rash_package, "essay_topic", None)
+            except Exception:
+                topic = None
+        if topic is None:
+            return None
+        return {
+            "id": topic.pk,
+            "title": getattr(topic, "title", "") or "",
+            "subject": getattr(topic, "subject", "") or getattr(test, "subject", "uzbek"),
+            "time_limit_minutes": getattr(topic, "time_limit_minutes", None) or 45,
+        }
+
+    def get_bmb_combined_breakdown(self, obj: Result) -> dict[str, Any] | None:
+        topic = self.get_linked_essay_topic(obj)
+        writing = float(obj.writing_score or 0)
+        objective = float(obj.objective_score or obj.score or 0)
+        if topic is None and writing <= 0:
+            return None
+        return {
+            "has_linked_essay": topic is not None,
+            "linked_essay_topic_id": topic["id"] if topic else None,
+            "linked_essay_title": topic["title"] if topic else "",
+            "objective_score": round(objective, 2),
+            "writing_score": round(writing, 2),
+            "combined_score": round(objective + writing, 2),
+            "grading_status": obj.grading_status,
+        }
 
     def get_is_english(self, obj: Result) -> bool:
         return _result_english_skills(obj)[0]
@@ -647,6 +693,13 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                     "gap_review": gap_review,
                     "matching_review": matching_review,
                     "written_review": written_review,
+                    "time_spent_ms": int(getattr(answer, "time_spent_ms", 0) or 0) if answer else 0,
+                    "change_count": int(getattr(answer, "change_count", 0) or 0) if answer else 0,
+                    "first_choice_correct": (
+                        getattr(answer, "first_choice_correct", None)
+                        if (answer and reveal_answers)
+                        else None
+                    ),
                     "is_correct": is_correct,
                     "status": status,
                     "hint": hint,

@@ -5,6 +5,7 @@ import { useLang } from '../i18n/LangContext';
 import { downloadPrivateFile } from '../lib/api';
 import ExamReport from '../components/studio/ExamReport';
 import AssignDialog from '../components/studio/AssignDialog';
+import TeacherItemAnalysisPanel from '../components/studio/TeacherItemAnalysisPanel';
 import { StudioApi, type ItemAnalysis, type StudioDetail } from '../lib/studio';
 
 /** Accuracy → heat level 0 (all failed) … 4 (all right); null = no data. */
@@ -275,6 +276,8 @@ export default function TeacherStudioResults() {
 
         </>
       )}
+
+      {id && <TeacherItemAnalysisPanel testId={id} />}
 
       {assignOpen && detail && (
         <AssignDialog

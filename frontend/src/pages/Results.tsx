@@ -6,6 +6,10 @@ import TestAddictiveResults, {
   type SubjectAnalysisData,
 } from '../components/TestAddictiveResults';
 import ScoringSummaryCard from '../components/ScoringSummaryCard';
+import CognitiveDiagnosticsCard, {
+  type BmbCombinedBreakdownData,
+  type CognitiveDiagnosticsData,
+} from '../components/CognitiveDiagnosticsCard';
 import AiResultAnalysisCard from '../components/AiResultAnalysisCard';
 import WeakTopicsPracticeCard from '../components/WeakTopicsPracticeCard';
 import PostExamNextActionCard from '../components/PostExamNextActionCard';
@@ -116,6 +120,8 @@ interface ResultDetailData extends ResultListItem {
     status: string;
     issued_at?: string;
   } | null;
+  cognitive_diagnostics?: CognitiveDiagnosticsData | null;
+  bmb_combined_breakdown?: BmbCombinedBreakdownData | null;
 }
 
 function resolveResultSubject(r: ResultListItem): Subject {
@@ -493,6 +499,11 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <ScoringSummaryCard data={detail} />
+
+      <CognitiveDiagnosticsCard
+        diagnostics={detail.cognitive_diagnostics}
+        bmbCombined={detail.bmb_combined_breakdown}
+      />
 
       <PostExamNextActionCard resultId={detail.id} />
 

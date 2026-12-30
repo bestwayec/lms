@@ -50,6 +50,7 @@ from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_access_codes,
     views_blitz,
+    views_bmb_diagnostics,
     views_converter,
     views_learning,
     views_mistakes,
@@ -200,6 +201,26 @@ urlpatterns = [
         "teacher/access-codes/<int:code_id>/deactivate/",
         views_access_codes.TeacherAccessCodeDeactivateView.as_view(),
         name="webapi-teacher-access-code-deactivate",
+    ),
+    path(
+        "attempts/<int:attempt_id>/sync-answers/",
+        views_bmb_diagnostics.SyncAttemptAnswersView.as_view(),
+        name="webapi-attempt-sync-answers",
+    ),
+    path(
+        "teacher/tests/<int:test_id>/item-analysis/",
+        views_bmb_diagnostics.TeacherTestItemAnalysisView.as_view(),
+        name="webapi-teacher-test-item-analysis",
+    ),
+    path(
+        "error-notebook/",
+        views_bmb_diagnostics.ErrorNotebookListView.as_view(),
+        name="webapi-error-notebook-list",
+    ),
+    path(
+        "error-notebook/<int:entry_id>/practice/",
+        views_bmb_diagnostics.ErrorNotebookPracticeView.as_view(),
+        name="webapi-error-notebook-practice",
     ),
     path(
         "tests/<int:pk>/",
