@@ -52,13 +52,21 @@ import { cleanChoiceText } from '../lib/testParser';
 import { hapticNotify, hapticSelect } from '../lib/haptics';
 import { ClockIcon } from '../components/icons';
 import confetti from 'canvas-confetti';
-import { getTokens } from '../lib/api';
+import { AttemptSyncApi, getTokens } from '../lib/api';
 import {
   cacheExamData,
   getCachedExamData,
   saveAnswerOffline,
   syncOfflineBatch,
 } from '../utils/offlineExam';
+import {
+  buildOfflineSyncAnswers,
+  clearOfflineCbtSnapshot,
+  loadOfflineCbtSnapshot,
+  mergeOfflineAndServerAnswers,
+  persistOfflineCbtSnapshot,
+  recordAnswerTelemetry,
+} from '../lib/offlineCbtStore';
 import {
   classifyReliabilityError,
   computeServerRemainingSeconds,
@@ -179,6 +187,12 @@ interface AttemptDetail {
   is_strict_mode?: boolean;
   violation_count?: number;
   cheating_detected?: boolean;
+  linked_essay_topic?: {
+    id: number;
+    title: string;
+    subject: string;
+    time_limit_minutes: number;
+  } | null;
 }
 
 interface SubmitResult {
@@ -440,6 +454,16 @@ export default function TakeTest() {
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   const expiryRedirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Wave A: Offline-resilient CBT telemetry (per-question elapsed time, answer changes, dirty queue)
+  const timeSpentMsRef = useRef<Record<number, number>>({});
+  const answerChangesRef = useRef<Record<number, number>>({});
+  const dirtyQidsRef = useRef<Set<number>>(new Set());
+  const activeQuestionIdRef = useRef<number | null>(null);
+  const activeQuestionEnteredAtRef = useRef<number>(Date.now());
+  const [cbtSyncState, setCbtSyncState] = useState<'saved' | 'syncing' | 'offline'>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'saved',
+  );
+
   // Strict Exam Mode (Anti-Cheat)
   const [violationCount, setViolationCount] = useState<number>(0);
   const [warningModalOpen, setWarningModalOpen] = useState<boolean>(false);
@@ -593,6 +617,57 @@ export default function TakeTest() {
           }
           return f;
         });
+
+        // Wave A: Restore IndexedDB crash-recovery snapshot & telemetry merged with server state
+        void loadOfflineCbtSnapshot(attemptId).then((idbSnap) => {
+          if (!idbSnap) return;
+          if (idbSnap.timeSpentMs) {
+            timeSpentMsRef.current = { ...idbSnap.timeSpentMs, ...timeSpentMsRef.current };
+          }
+          if (idbSnap.answerChanges) {
+            answerChangesRef.current = { ...idbSnap.answerChanges, ...answerChangesRef.current };
+          }
+          if (idbSnap.eliminated && Object.keys(idbSnap.eliminated).length > 0) {
+            setEliminated((prev) => (Object.keys(prev).length > 0 ? prev : idbSnap.eliminated));
+          }
+          if (Array.isArray(idbSnap.flags) && idbSnap.flags.length > 0) {
+            setFlagged((prev) => {
+              const next = { ...prev };
+              for (const qid of idbSnap.flags) next[qid] = true;
+              return next;
+            });
+          }
+          const serverMap: Record<number, { choices: number[]; text: string; gaps?: Record<number, string>; matching?: Record<number, number | null>; written?: string }> = {};
+          for (const q of a.questions ?? []) {
+            serverMap[q.id] = {
+              choices: [...(q.selected_choice_ids ?? [])],
+              text: String(q.text_answer ?? ''),
+              gaps: { ...(q.gap_answers ?? {}) },
+              matching: { ...(q.matching ?? {}) },
+              written: String(q.written_text ?? ''),
+            };
+          }
+          const { merged, pendingQuestionIds } = mergeOfflineAndServerAnswers(serverMap, idbSnap);
+          if (pendingQuestionIds.length > 0) {
+            for (const qid of pendingQuestionIds) dirtyQidsRef.current.add(qid);
+            setAnswers((prev) => {
+              const next = { ...prev };
+              for (const qid of pendingQuestionIds) {
+                const m = merged[qid];
+                if (m) {
+                  next[qid] = {
+                    choices: [...(m.choices ?? [])],
+                    text: m.text ?? '',
+                    gaps: { ...(m.gaps ?? {}) },
+                    matching: { ...(m.matching ?? {}) },
+                    written: m.written ?? '',
+                  };
+                }
+              }
+              return next;
+            });
+          }
+        });
         setLoadError(null);
         return; // Success!
       } catch (e) {
@@ -711,6 +786,8 @@ export default function TakeTest() {
               gap_answers: a.gaps,
               matching: a.matching,
               written_text: a.written || undefined,
+              time_spent_ms: timeSpentMsRef.current[q.id] || 0,
+              answer_changes: answerChangesRef.current[q.id] || 0,
             }).then(() => {
               acknowledgedAnswers.current[q.id] = a;
               setSaved((previous) => ({ ...previous, [q.id]: true }));
@@ -733,6 +810,9 @@ export default function TakeTest() {
         hapticNotify('success');
         setResult(r);
         clearDraft(attemptId);
+        void clearOfflineCbtSnapshot(attemptId);
+        dirtyQidsRef.current.clear();
+        setCbtSyncState('saved');
         try {
           clearCbtFullDraft(localStorage, attemptId);
           localStorage.removeItem(`cbt_q_index_${attemptId}`);
@@ -812,69 +892,173 @@ export default function TakeTest() {
     };
   }, [attempt, attemptId, result, submitting, isPausedByProctor, applyRemaining]);
 
-  // Resilient full-answer snapshot (`cbt_attempt_draft_<attemptId>`)
+  // Wave A: Track per-question elapsed time when navigating between questions
   useEffect(() => {
     if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    const q = attempt.questions?.[currentQIndex];
+    const now = Date.now();
+    const prevQid = activeQuestionIdRef.current;
+    if (prevQid !== null && prevQid !== q?.id) {
+      const delta = Math.max(0, now - activeQuestionEnteredAtRef.current);
+      const updated = recordAnswerTelemetry({
+        prevTimeMs: timeSpentMsRef.current[prevQid] || 0,
+        prevChanges: answerChangesRef.current[prevQid] || 0,
+        hadPriorAnswer: false,
+        deltaMs: delta,
+        answerChanged: false,
+      });
+      timeSpentMsRef.current[prevQid] = updated.timeSpentMs;
+    }
+    activeQuestionIdRef.current = q?.id ?? null;
+    activeQuestionEnteredAtRef.current = now;
+  }, [attempt, currentQIndex, result, submitting]);
+
+  // Resilient full-answer snapshot (`cbt_attempt_draft_<attemptId>` + IndexedDB `offlineCbtStore`)
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
+    const flagsList = Object.keys(flagged)
+      .filter((k) => flagged[Number(k)])
+      .map(Number);
+    const now = Date.now();
     saveCbtFullDraft(typeof localStorage !== 'undefined' ? localStorage : null, attemptId, {
       answers,
-      flags: Object.keys(flagged)
-        .filter((k) => flagged[Number(k)])
-        .map(Number),
+      flags: flagsList,
       eliminated,
       currentQIndex,
-      updatedAt: Date.now(),
+      updatedAt: now,
+    });
+    void persistOfflineCbtSnapshot({
+      attemptId,
+      answers,
+      flags: flagsList,
+      eliminated,
+      timeSpentMs: { ...timeSpentMsRef.current },
+      answerChanges: { ...answerChangesRef.current },
+      dirtyQuestionIds: Array.from(dirtyQidsRef.current),
+      updatedAt: now,
     });
   }, [attempt, attemptId, answers, flagged, eliminated, currentQIndex, result, submitting]);
 
-  // Telegram Mini App background resilience: flush drafts via sendBeacon / keepalive fetch
+  // Wave A: 5-second automatic batch flush + online reconnect + visibilitychange/pagehide keepalive
   useEffect(() => {
     if (!attempt || attempt.status !== 'in_progress' || result || submitting) return;
-    const flushBeacon = () => {
-      try {
-        const batch = (attempt.questions ?? [])
-          .filter((q) => {
-            const a = answers[q.id];
-            return a && ((a.choices?.length ?? 0) > 0 || Boolean(a.text?.trim()));
-          })
-          .slice(0, 60)
-          .map((q) => ({
-            question_id: q.id,
-            choice_ids: answers[q.id]?.choices ?? [],
-            text_answer: answers[q.id]?.text ?? '',
-          }));
-        if (batch.length === 0) return;
-        const payload = JSON.stringify({ attempt_id: Number(attemptId), answers: batch });
-        const { access } = getTokens();
-        if (access && typeof fetch === 'function') {
-          void fetch(`/api/tests/attempts/${attemptId}/save-batch/`, {
-            method: 'POST',
-            keepalive: true,
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${access}`,
-            },
-            body: payload,
-          }).catch(() => undefined);
-        } else if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-          navigator.sendBeacon(
-            `/api/tests/attempts/${attemptId}/save-batch/`,
-            new Blob([payload], { type: 'application/json' }),
+
+    const flushBatchNow = async (useKeepalive = false) => {
+      const activeQid = activeQuestionIdRef.current;
+      if (activeQid !== null) {
+        const now = Date.now();
+        const delta = Math.max(0, now - activeQuestionEnteredAtRef.current);
+        if (delta > 0) {
+          timeSpentMsRef.current[activeQid] = Math.min(
+            7_200_000,
+            (timeSpentMsRef.current[activeQid] || 0) + delta,
           );
+          activeQuestionEnteredAtRef.current = now;
         }
-      } catch {
-        /* best effort background save */
+      }
+
+      const targetIds = Array.from(dirtyQidsRef.current);
+      if (targetIds.length === 0) return;
+
+      const batchItems = buildOfflineSyncAnswers(
+        targetIds,
+        answers,
+        timeSpentMsRef.current,
+        answerChangesRef.current,
+      );
+      if (batchItems.length === 0) return;
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setCbtSyncState('offline');
+        return;
+      }
+
+      if (useKeepalive) {
+        try {
+          const payload = JSON.stringify({
+            ...(sessionTokenRef.current ? { session_token: sessionTokenRef.current } : {}),
+            answers: batchItems,
+          });
+          const { access } = getTokens();
+          if (access && typeof fetch === 'function') {
+            void fetch(`/api/v1/attempts/${attemptId}/sync-answers/`, {
+              method: 'POST',
+              keepalive: true,
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${access}`,
+              },
+              body: payload,
+            }).catch(() => undefined);
+          } else if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+            navigator.sendBeacon(
+              `/api/v1/attempts/${attemptId}/sync-answers/`,
+              new Blob([payload], { type: 'application/json' }),
+            );
+          }
+        } catch {
+          /* best-effort keepalive flush */
+        }
+        return;
+      }
+
+      setCbtSyncState('syncing');
+      try {
+        const res = await AttemptSyncApi.syncAnswers(attemptId, {
+          ...(sessionTokenRef.current ? { session_token: sessionTokenRef.current } : {}),
+          answers: batchItems,
+        });
+        for (const qid of res.synced_question_ids || []) {
+          dirtyQidsRef.current.delete(qid);
+          setSaved((s) => ({ ...s, [qid]: true }));
+        }
+        setSyncTracker((prev) =>
+          reconcileServerAck(prev, res as unknown as ServerAckPayload, res.synced_question_ids || []),
+        );
+        const serverRem = computeServerRemainingSeconds(res as unknown as ServerAckPayload);
+        if (serverRem !== null) applyRemaining(serverRem);
+        setCbtSyncState(dirtyQidsRef.current.size > 0 ? 'syncing' : 'saved');
+      } catch (e) {
+        const info = classifyReliabilityError(e);
+        if (info.kind === 'expired' || info.kind === 'closed' || info.kind === 'session_taken_over') {
+          handleReliabilityFailure(e);
+          return;
+        }
+        setCbtSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
       }
     };
+
+    const onOnline = () => {
+      void flushBatchNow(false);
+    };
+    const onOffline = () => {
+      setCbtSyncState('offline');
+    };
     const onHidden = () => {
-      if (document.hidden) flushBeacon();
+      if (document.hidden) void flushBatchNow(true);
     };
+    const onPageHide = () => {
+      void flushBatchNow(true);
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (dirtyQidsRef.current.size > 0) {
+        void flushBatchNow(false);
+      }
+    }, 5000);
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('pagehide', flushBeacon);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onHidden);
-      window.removeEventListener('pagehide', flushBeacon);
+      window.removeEventListener('pagehide', onPageHide);
     };
-  }, [attempt, attemptId, answers, result, submitting]);
+  }, [attempt, attemptId, answers, result, submitting, applyRemaining, handleReliabilityFailure]);
 
   // Record visibility changes in strict mode for review without changing the exam state.
   useEffect(() => {
@@ -920,6 +1104,34 @@ export default function TakeTest() {
         return;
       }
 
+      // Record per-question elapsed time & monotonic answer change count
+      const nowTs = Date.now();
+      const deltaMs =
+        activeQuestionIdRef.current === q.id
+          ? Math.max(0, nowTs - activeQuestionEnteredAtRef.current)
+          : 0;
+      if (activeQuestionIdRef.current === q.id) {
+        activeQuestionEnteredAtRef.current = nowTs;
+      }
+      const prevAck = acknowledgedAnswers.current[q.id];
+      const hadPrior = Boolean(prevAck && entryHasContent(q, prevAck));
+      const changed =
+        hadPrior &&
+        (JSON.stringify(prevAck?.choices ?? []) !== JSON.stringify(cur.choices ?? []) ||
+          (prevAck?.text ?? '') !== (cur.text ?? '') ||
+          JSON.stringify(prevAck?.matching ?? {}) !== JSON.stringify(cur.matching ?? {}));
+      const telemetry = recordAnswerTelemetry({
+        prevTimeMs: timeSpentMsRef.current[q.id] || 0,
+        prevChanges: answerChangesRef.current[q.id] || 0,
+        hadPriorAnswer: hadPrior,
+        deltaMs,
+        answerChanged: changed,
+      });
+      timeSpentMsRef.current[q.id] = telemetry.timeSpentMs;
+      answerChangesRef.current[q.id] = telemetry.answerChanges;
+      dirtyQidsRef.current.add(q.id);
+      setCbtSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
+
       // Mark locally pending before server ACK and persist offline to IndexedDB immediately
       setSyncTracker((prev) => markQuestionPending(prev, q.id));
       void saveAnswerOffline(attemptId, q.id, {
@@ -946,11 +1158,15 @@ export default function TakeTest() {
               gap_answers: cur.gaps,
               matching: cur.matching,
               written_text: q.question_type === 'written' ? cur.written : undefined,
+              time_spent_ms: timeSpentMsRef.current[q.id] || 0,
+              answer_changes: answerChangesRef.current[q.id] || 0,
               ...(sessionTokenRef.current ? { session_token: sessionTokenRef.current } : {}),
             };
             const res = (await TestsApi.saveAnswer(attemptId, payload)) as unknown as ServerAckPayload;
             acknowledgedAnswers.current[q.id] = cur;
+            dirtyQidsRef.current.delete(q.id);
             setSaved((s) => ({ ...s, [q.id]: true }));
+            setCbtSyncState(dirtyQidsRef.current.size > 0 ? 'syncing' : 'saved');
             setSyncTracker((prev) => reconcileServerAck(prev, res, [q.id]));
             setFailed((f) => {
               if (!(q.id in f)) return f;
@@ -977,6 +1193,7 @@ export default function TakeTest() {
         }
 
         setSaved((s) => ({ ...s, [q.id]: false }));
+        setCbtSyncState(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
         setFailed((f) => ({
           ...f,
           [q.id]: lastErr instanceof Error ? lastErr.message : t('take_save_failed'),
@@ -2134,6 +2351,11 @@ export default function TakeTest() {
                         disabled={finished || submitting}
                         className={`quiz-opt exam-opt${on ? ' picked' : ''}`}
                         aria-pressed={on}
+                        onContextMenu={(e) => {
+                          if (finished || submitting) return;
+                          e.preventDefault();
+                          toggleEliminate(q.id, c.id);
+                        }}
                         onClick={() => {
                           if (isEliminated) toggleEliminate(q.id, c.id);
                           pick(q, c.id);
@@ -2156,18 +2378,19 @@ export default function TakeTest() {
                         type="button"
                         disabled={finished || submitting}
                         onClick={() => toggleEliminate(q.id, c.id)}
-                        aria-label={`${letter} variantni chizib tashlash`}
+                        aria-label={t('cbt_strike_aria').replace('{letter}', letter)}
                         aria-pressed={isEliminated}
-                        title={isEliminated ? 'Variantni qaytarish' : 'Variantni chiqarib tashlash'}
+                        title={isEliminated ? t('cbt_strike_restore') : t('cbt_strike_eliminate')}
                         style={{
                           flexShrink: 0,
-                          width: 38,
+                          minWidth: 44,
+                          minHeight: 44,
                           borderRadius: 10,
                           border: `1px solid ${isEliminated ? 'var(--danger-border, #fca5a5)' : 'var(--border-subtle, var(--border))'}`,
                           background: isEliminated ? 'var(--danger-bg, rgba(239,68,68,0.1))' : 'var(--bg-surface, var(--card))',
                           color: isEliminated ? 'var(--danger-text, #dc2626)' : 'var(--text-muted, var(--muted))',
                           cursor: 'pointer',
-                          fontSize: 13,
+                          fontSize: 15,
                           fontWeight: 700,
                         }}
                       >
@@ -2375,27 +2598,75 @@ export default function TakeTest() {
               </span>
             )}
 
-            {/* Offline Badge */}
-            {offline && (
+            {/* Live Offline-Resilient CBT Sync Indicator */}
+            {inProgress && (
               <span
+                role="status"
+                aria-live="polite"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 3,
-                  padding: '3px 8px',
+                  gap: 4,
+                  padding: '3px 9px',
                   borderRadius: 999,
-                  background: 'rgba(245, 158, 11, 0.2)',
-                  border: '1px solid #f59e0b',
-                  color: 'var(--warning-text)',
                   fontSize: 11.5,
                   fontWeight: 800,
-                  boxShadow: '0 0 10px rgba(245, 158, 11, 0.35)',
+                  background:
+                    offline || cbtSyncState === 'offline'
+                      ? 'rgba(245, 158, 11, 0.2)'
+                      : cbtSyncState === 'syncing'
+                        ? 'rgba(56, 189, 248, 0.16)'
+                        : 'var(--success-bg)',
+                  border: `1px solid ${
+                    offline || cbtSyncState === 'offline'
+                      ? '#f59e0b'
+                      : cbtSyncState === 'syncing'
+                        ? 'var(--info-border)'
+                        : 'var(--success-border)'
+                  }`,
+                  color:
+                    offline || cbtSyncState === 'offline'
+                      ? 'var(--warning-text)'
+                      : cbtSyncState === 'syncing'
+                        ? 'var(--info-text)'
+                        : 'var(--success-text)',
+                  whiteSpace: 'nowrap',
                 }}
-                title={t('cbt_offline_title', 'Internet aloqasi yo‘q. Javoblar oflayn saqlanmoqda')}
               >
-                <span aria-hidden="true">⚡</span>
-                <span>{t('exam_offline', 'Oflayn')}</span>
+                <span aria-hidden="true">
+                  {offline || cbtSyncState === 'offline' ? '⚡' : cbtSyncState === 'syncing' ? '↻' : '✓'}
+                </span>
+                <span>
+                  {offline || cbtSyncState === 'offline'
+                    ? t('cbt_sync_offline')
+                    : cbtSyncState === 'syncing'
+                      ? t('cbt_sync_syncing')
+                      : t('cbt_sync_saved')}
+                </span>
               </span>
+            )}
+
+            {attempt.linked_essay_topic && (
+              <Link
+                to={`/essays/write/${attempt.linked_essay_topic.id}`}
+                className="hide-on-phone"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  background: 'var(--brand-tint)',
+                  border: '1px solid var(--info-border)',
+                  color: 'var(--brand-primary)',
+                  textDecoration: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span>{t('bmb_linked_essay_pill')}</span>
+              </Link>
             )}
 
             {justSynced && (

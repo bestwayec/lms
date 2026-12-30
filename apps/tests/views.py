@@ -667,6 +667,8 @@ class SaveBatchAnswerView(APIView):
                             session_token=item.get("session_token") or req_token,
                             annotations=item.get("annotations"),
                             allow_clear=bool(item.get("allow_clear", False)),
+                            time_spent_ms=item.get("time_spent_ms"),
+                            answer_changes=item.get("answer_changes"),
                             student=request.user,
                         )
                     except StaleRevisionError as stale:
@@ -884,6 +886,8 @@ class SaveAnswerView(APIView):
                 revision=serializer.validated_data.get("revision"),
                 session_token=session_token,
                 annotations=serializer.validated_data.get("annotations"),
+                time_spent_ms=request.data.get("time_spent_ms"),
+                answer_changes=request.data.get("answer_changes"),
                 student=request.user,
             )
             ack = SaveAnswerService.build_confirmation_payload(

@@ -857,11 +857,31 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
     is_trial = serializers.SerializerMethodField()
     server_time = serializers.SerializerMethodField()
     rash_result_id = serializers.SerializerMethodField()
+    linked_essay_topic = serializers.SerializerMethodField()
 
     def get_rash_result_id(self, obj):
         if obj.status == TestAttempt.Status.IN_PROGRESS or not hasattr(obj.test, "rash_package"):
             return None
         return getattr(getattr(obj, "result", None), "pk", None)
+
+    def get_linked_essay_topic(self, obj: TestAttempt) -> dict[str, Any] | None:
+        test = getattr(obj, "test", None)
+        if test is None:
+            return None
+        topic = getattr(test, "linked_essay_topic", None)
+        if topic is None and hasattr(test, "rash_package"):
+            try:
+                topic = getattr(test.rash_package, "essay_topic", None)
+            except Exception:
+                topic = None
+        if topic is None:
+            return None
+        return {
+            "id": topic.pk,
+            "title": getattr(topic, "title", "") or "",
+            "subject": getattr(topic, "subject", "") or getattr(test, "subject", "uzbek"),
+            "time_limit_minutes": getattr(topic, "time_limit_minutes", None) or 45,
+        }
 
     def get_is_trial(self, obj: TestAttempt) -> bool:
         return bool(obj.trial_part_id)
@@ -888,6 +908,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "media_state",
             "server_time",
             "rash_result_id",
+            "linked_essay_topic",
             "is_preview",
             "is_trial",
             "structure",

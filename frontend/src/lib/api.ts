@@ -794,6 +794,8 @@ export const Tests = {
       revision?: number;
       session_token?: string;
       annotations?: Record<string, unknown>;
+      time_spent_ms?: number;
+      answer_changes?: number;
     },
   ) =>
     api<unknown>(`/api/tests/attempts/${attemptId}/save-answer/`, {
@@ -4925,5 +4927,153 @@ export const DailyBlitzApi = {
     api<DailyBlitzResultResponse>('/api/v1/tests/daily-blitz/', {
       method: 'POST',
       body: JSON.stringify({ subject, answers }),
+    }),
+};
+
+// ---------------------------------------------------------------------------
+// Wave A: Offline CBT Sync, Teacher Psychometric Item Analysis & Error Notebook
+// ---------------------------------------------------------------------------
+export interface SyncAttemptAnswersResponse {
+  success: boolean;
+  confirmed: boolean;
+  saved_count: number;
+  confirmed_question_ids: number[];
+  synced_question_ids: number[];
+  skipped_question_ids: number[];
+  attempt_last_revision: number;
+  remaining_seconds: number | null;
+  deadline: string | null;
+  attempt_status: string;
+  acknowledged_at: string;
+  server_time: string;
+}
+
+export const AttemptSyncApi = {
+  syncAnswers: (
+    attemptId: number | string,
+    payload: {
+      session_token?: string;
+      answers: Array<{
+        question_id: number;
+        answer_payload: {
+          choice_ids: number[];
+          text_answer: string;
+          gap_answers: Record<string, string>;
+          matching: Record<string, number | null>;
+          written_text?: string;
+        };
+        time_spent_ms: number;
+        answer_changes: number;
+        client_updated_at: string;
+      }>;
+    },
+  ) =>
+    api<SyncAttemptAnswersResponse>(`/api/v1/attempts/${attemptId}/sync-answers/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export interface TeacherItemAnalysisDistractor {
+  choice_id: number;
+  label: string;
+  text: string;
+  is_correct: boolean;
+  count: number;
+  percentage: number;
+}
+
+export interface TeacherItemAnalysisQuestion {
+  question_id: number;
+  question_number: number;
+  text: string;
+  question_type: string;
+  attempt_count: number;
+  correct_count: number;
+  accuracy_rate: number;
+  p_value: number;
+  avg_time_ms: number;
+  avg_time_seconds: number;
+  avg_changes: number;
+  distractor_distribution: TeacherItemAnalysisDistractor[];
+  flagged_low_accuracy: boolean;
+  potentially_miskeyed: boolean;
+}
+
+export interface TeacherItemAnalysisResponse {
+  test_id: number;
+  test_title: string;
+  total_attempts: number;
+  total_questions: number;
+  flagged_count: number;
+  items: TeacherItemAnalysisQuestion[];
+}
+
+export const TeacherItemAnalysisApi = {
+  get: (testId: number | string) =>
+    api<TeacherItemAnalysisResponse>(`/api/v1/teacher/tests/${testId}/item-analysis/`),
+};
+
+export interface ErrorNotebookEntryItem {
+  id: number;
+  question_id: number;
+  question_text: string;
+  question_type: string;
+  choices: { id: number; text: string; position: number }[];
+  matching_prompts: { id: number; text: string; position: number }[];
+  matching_options: { id: number; text: string; position: number }[];
+  source_test_id: number | null;
+  source_test_title: string;
+  subject: string;
+  wrong_count: number;
+  mastery_stage: number;
+  is_mastered: boolean;
+  is_due: boolean;
+  next_review_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ErrorNotebookListResponse {
+  due_count: number;
+  total_active: number;
+  mastered_count: number;
+  counts_by_subject: Record<string, number>;
+  counts_by_stage: Record<string, number>;
+  items: ErrorNotebookEntryItem[];
+}
+
+export interface ErrorNotebookPracticeResponse {
+  id: number;
+  question_id: number;
+  is_correct: boolean;
+  mastery_stage: number;
+  is_mastered: boolean;
+  wrong_count: number;
+  next_review_at: string;
+  explanation: string;
+  correct_choice_ids: number[];
+  correct_text: string;
+}
+
+export const ErrorNotebookApi = {
+  list: (params?: { subject?: string; include_upcoming?: boolean }) => {
+    const sp = new URLSearchParams();
+    if (params?.subject && params.subject !== 'all') sp.set('subject', params.subject);
+    if (params?.include_upcoming) sp.set('include_upcoming', '1');
+    const qs = sp.toString();
+    return api<ErrorNotebookListResponse>(`/api/v1/error-notebook/${qs ? `?${qs}` : ''}`);
+  },
+  practice: (
+    entryId: number,
+    payload: {
+      choice_ids?: number[];
+      text_answer?: string;
+      matching?: Record<string, number | null>;
+      gap_answers?: Record<string, string>;
+    },
+  ) =>
+    api<ErrorNotebookPracticeResponse>(`/api/v1/error-notebook/${entryId}/practice/`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };

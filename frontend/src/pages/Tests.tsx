@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BarChart3,
+  BookOpenCheck,
   Clock,
   Lock,
   PlayCircle,
@@ -14,12 +15,13 @@ import {
 } from 'lucide-react';
 import LimitExceededModal from '../components/LimitExceededModal';
 import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
+import ErrorNotebookPanel from '../components/ErrorNotebookPanel';
 import MockCodeCard from '../components/MockCodeCard';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 import { formatContextPillLabel } from '../ecosystem/subjectState';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { Billing, DashboardApi, MockTests, type ApiError, type BillingEntitlement } from '../lib/api';
+import { Billing, DashboardApi, ErrorNotebookApi, MockTests, type ApiError, type BillingEntitlement } from '../lib/api';
 import { listTestsPage, type TestListItem } from '../lib/testing';
 import { paywallSubject, type PaywallSubject } from '../lib/paywall';
 import { listState } from '../lib/listState';
@@ -176,6 +178,8 @@ export default function Tests() {
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitSubject, setLimitSubject] = useState<PaywallSubject | undefined>();
   const [unlockTarget, setUnlockTarget] = useState<Item | null>(null);
+  const [dueErrorsCount, setDueErrorsCount] = useState<number>(0);
+  const activeTab: 'catalog' | 'errors' = searchParams.get('tab') === 'errors' ? 'errors' : 'catalog';
   useVisualViewport(filterOpen);
 
   const isStudent = user?.role === 'student';
@@ -188,6 +192,28 @@ export default function Tests() {
       .then(setEntitlement)
       .catch(() => setEntitlement(null));
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    ErrorNotebookApi.list({ subject: subjectFilter })
+      .then((res) => {
+        if (alive) setDueErrorsCount(Number(res.due_count || 0));
+      })
+      .catch(() => {
+        if (alive) setDueErrorsCount(0);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user, subjectFilter]);
+
+  const setActiveTab = (next: 'catalog' | 'errors') => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'errors') nextParams.set('tab', 'errors');
+    else nextParams.delete('tab');
+    setSearchParams(nextParams);
+  };
 
   const [previousFilter, setPreviousFilter] = useState<SubjectFilter>(subjectFilter);
   if (subjectFilter !== previousFilter) {
@@ -426,7 +452,56 @@ export default function Tests() {
         </Link>
       </div>
 
-      {isPracticeActive && (
+      {user && (
+        <div role="tablist" aria-label={t('catalog_title')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'catalog'}
+            onClick={() => setActiveTab('catalog')}
+            className={`st-btn-3d st-btn-3d--sm ${activeTab === 'catalog' ? 'st-btn-3d--emerald' : 'st-btn-3d--neutral'}`}
+            style={{ minHeight: 44 }}
+          >
+            {t('errnb_tab_tests')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'errors'}
+            onClick={() => setActiveTab('errors')}
+            className={`st-btn-3d st-btn-3d--sm ${activeTab === 'errors' ? 'st-btn-3d--amber' : 'st-btn-3d--neutral'}`}
+            style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <BookOpenCheck size={15} aria-hidden />
+            <span>{t('errnb_tab_label')}</span>
+            {dueErrorsCount > 0 && (
+              <span
+                style={{
+                  minWidth: 22,
+                  height: 22,
+                  padding: '0 6px',
+                  borderRadius: 999,
+                  background: 'var(--danger-bg)',
+                  color: 'var(--danger-text)',
+                  border: '1px solid var(--danger-border)',
+                  fontSize: 12,
+                  fontWeight: 800,
+                  display: 'inline-grid',
+                  placeItems: 'center',
+                }}
+              >
+                {dueErrorsCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'errors' && (
+        <ErrorNotebookPanel subject={subjectFilter} onDueCountChange={setDueErrorsCount} />
+      )}
+
+      {activeTab === 'catalog' && isPracticeActive && (
         <div
           role="status"
           className="st-card"

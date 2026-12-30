@@ -801,3 +801,205 @@ def enqueue_homework_reminders_task(self: Any) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("Homework reminder enqueue failed: %s", exc)
         raise self.retry(exc=exc)
+
+
+# ---------------------------------------------------------------------------
+# Smart Error Notebook (Xatolar daftari) — Daily Spaced-Repetition Telegram Reminder
+# ---------------------------------------------------------------------------
+_ERROR_NOTEBOOK_REMINDER_COPY: dict[str, dict[str, str]] = {
+    "uz": {
+        "title": "Xatolar daftari — 2 daqiqalik takrorlash",
+        "body": (
+            "🧠 <b>Xatolar daftarida {count} ta savol sizni kutmoqda!</b>\n\n"
+            "Avval xato qilgan savollaringizni bugun 2 daqiqada qayta ishlab, "
+            "ularni mustahkamlang."
+        ),
+        "cta": "📝 Xatolar daftarini ochish",
+    },
+    "ru": {
+        "title": "Тетрадь ошибок — 2-минутная тренировка",
+        "body": (
+            "🧠 <b>В тетради ошибок вас ждут {count} вопросов!</b>\n\n"
+            "Уделите 2 минуты, чтобы закрепить прошлые ошибки и перевести их в освоенные."
+        ),
+        "cta": "📝 Открыть тетрадь ошибок",
+    },
+    "en": {
+        "title": "Error Notebook — 2-minute drill",
+        "body": (
+            "🧠 <b>You have {count} due questions in your Error Notebook!</b>\n\n"
+            "Spend 2 minutes practicing your past mistakes to lock in mastery."
+        ),
+        "cta": "📝 Open Error Notebook",
+    },
+}
+
+
+def _send_error_notebook_telegram(
+    *,
+    chat_id: int,
+    text: str,
+    cta_label: str,
+    webapp_url: str,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Post a Telegram WebAppInfo reminder safely without ever leaking TELEGRAM_BOT_TOKEN."""
+    import httpx
+    from django.conf import settings as django_settings
+    from apps.notifications.management.commands.run_bot import sanitize_bot_error
+
+    token = str(getattr(django_settings, "TELEGRAM_BOT_TOKEN", "") or "").strip()
+    if not token:
+        return {"ok": False, "error": "missing_bot_token"}
+
+    api_base = str(getattr(django_settings, "TELEGRAM_API_URL", "https://api.telegram.org")).rstrip("/")
+    url = f"{api_base}/bot{token}/sendMessage"
+    payload = {
+        "chat_id": int(chat_id),
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+        "reply_markup": {
+            "inline_keyboard": [
+                [
+                    {
+                        "text": cta_label,
+                        "web_app": {"url": webapp_url},
+                    }
+                ]
+            ]
+        },
+    }
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.post(url, json=payload)
+        data = resp.json() if resp.content else {}
+    except Exception as exc:
+        return {"ok": False, "error": sanitize_bot_error(exc)[:240]}
+
+    if data.get("ok"):
+        return {"ok": True, "error": None}
+    desc = sanitize_bot_error(str(data.get("description") or f"http_{resp.status_code}"))
+    return {"ok": False, "error": desc[:240]}
+
+
+@shared_task(
+    bind=True,
+    name="notifications.send_error_notebook_reminders",
+    acks_late=True,
+    max_retries=2,
+    default_retry_delay=60,
+    time_limit=180,
+    soft_time_limit=150,
+)
+def send_error_notebook_reminders(self: Any) -> dict[str, Any]:
+    """Daily spaced-repetition reminder via @grandec_uz_bot (max 1 reminder per user per 24h)."""
+    from datetime import timedelta
+
+    from django.conf import settings as django_settings
+    from django.contrib.auth import get_user_model
+    from django.db.models import Count, Max
+    from django.utils import timezone
+
+    from apps.core.locale import resolve_lang
+    from apps.notifications.management.commands.run_bot import sanitize_bot_error
+    from apps.notifications.models import NotificationLog
+    from apps.tests.models import ErrorNotebookEntry
+
+    now = timezone.now()
+    cutoff_24h = now - timedelta(hours=24)
+    site_url = str(
+        getattr(django_settings, "FRONTEND_URL", None)
+        or getattr(django_settings, "SITE_URL", None)
+        or "https://grandec.uz"
+    ).rstrip("/")
+    webapp_url = f"{site_url}/tests?tab=errors"
+
+    due_by_user = (
+        ErrorNotebookEntry.objects.filter(
+            is_mastered=False,
+            next_review_at__lte=now,
+            user__is_active=True,
+            user__is_banned=False,
+            user__telegram_chat_id__isnull=False,
+        )
+        .values("user_id")
+        .annotate(due_count=Count("id"), last_reminded=Max("last_reminded_at"))
+    )
+
+    User = get_user_model()
+    sent = 0
+    skipped_dedup = 0
+    failed = 0
+    today_tag = now.date().isoformat()
+
+    for row in due_by_user:
+        uid = int(row["user_id"])
+        due_count = int(row["due_count"] or 0)
+        last_reminded = row.get("last_reminded")
+        if due_count <= 0:
+            continue
+        if last_reminded is not None and last_reminded > cutoff_24h:
+            skipped_dedup += 1
+            continue
+
+        dedup_key = f"error_notebook:{uid}:{today_tag}"
+        if NotificationLog.objects.filter(dedup_key=dedup_key).exists():
+            skipped_dedup += 1
+            continue
+
+        user = User.objects.filter(pk=uid).first()
+        chat_id = getattr(user, "telegram_chat_id", None) if user else None
+        if user is None or not chat_id:
+            continue
+
+        lang = resolve_lang(user)
+        copy = _ERROR_NOTEBOOK_REMINDER_COPY.get(lang, _ERROR_NOTEBOOK_REMINDER_COPY["uz"])
+        body = copy["body"].format(count=due_count)
+        title = copy["title"]
+
+        from django.db import IntegrityError, transaction
+
+        try:
+            with transaction.atomic():
+                log = NotificationLog.objects.create(
+                    recipient=user,
+                    channel=NotificationLog.Channel.TELEGRAM,
+                    notification_type=NotificationLog.NotificationType.REMINDER,
+                    title=title[:200],
+                    message=body[:1000],
+                    status=NotificationLog.Status.PENDING,
+                    dedup_key=dedup_key,
+                )
+        except IntegrityError:
+            skipped_dedup += 1
+            continue
+
+        res = _send_error_notebook_telegram(
+            chat_id=int(chat_id),
+            text=body,
+            cta_label=copy["cta"],
+            webapp_url=webapp_url,
+        )
+        if res.get("ok"):
+            sent += 1
+            ErrorNotebookEntry.objects.filter(
+                user_id=uid,
+                is_mastered=False,
+                next_review_at__lte=now,
+            ).update(last_reminded_at=now)
+            log.status = NotificationLog.Status.SENT
+            log.sent_at = now
+            log.save(update_fields=["status", "sent_at"])
+        else:
+            failed += 1
+            err_safe = sanitize_bot_error(str(res.get("error") or "send_failed"))
+            log.delete()
+            logger.warning("Error notebook reminder failed for user=%s: %s", uid, err_safe)
+
+    return {
+        "sent": sent,
+        "skipped_dedup": skipped_dedup,
+        "failed": failed,
+        "webapp_url": webapp_url,
+    }
