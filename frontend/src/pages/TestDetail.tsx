@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import LimitExceededModal from '../components/LimitExceededModal';
+import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
@@ -39,6 +40,13 @@ interface Detail {
   cefr_scale?: CefrScaleRule | null;
   free_trial?: { section_code: string; section_name: string; part: string; questions: number; used: boolean } | null;
   questions?: { id: number; text: string; points: number }[];
+  access?: {
+    allowed?: boolean;
+    has_access?: boolean;
+    access_reason?: string;
+    subscription_price_uzs?: number;
+    can_redeem_teacher_code?: boolean;
+  };
 }
 
 export default function TestDetail() {
@@ -53,6 +61,8 @@ export default function TestDetail() {
   const [err, setErr] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [modeModalOpen, setModeModalOpen] = useState(false);
+  const [unlockOpen, setUnlockOpen] = useState(false);
+  const [detailReload, setDetailReload] = useState(0);
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
 
@@ -91,7 +101,7 @@ export default function TestDetail() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, detailReload]);
 
   const startWithMode = async (mode: 'strict' | 'practice', trial = false) => {
     if ((detail?.has_pin || detail?.requires_pin) && !pin.trim()) {
@@ -125,13 +135,22 @@ export default function TestDetail() {
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : t('err_retry_js');
-      const code = (e as ApiError)?.code;
-      if (code === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
+      const apiErr = e as ApiError;
+      const code = apiErr?.code;
+      const reasonCode = apiErr?.reasonCode;
+      const isSubscriptionDenied =
+        code === 'DENIED_SUBSCRIPTION_REQUIRED' ||
+        reasonCode === 'DENIED_SUBSCRIPTION_REQUIRED' ||
+        (code === 'ACCESS_DENIED' && (msg.includes('PRO') || msg.includes('Premium') || msg.includes('obuna')));
+      if (code === 'DENIED_GROUP_ONLY' || reasonCode === 'DENIED_GROUP_ONLY' || msg.includes('guruhi o\'quvchilari') || msg.includes('biriktirilgan guruh')) {
         setModeModalOpen(false);
         setErr(msg || t('td_group_only_err'));
-      } else if (code === 'LIMIT_EXCEEDED' || (code === 'ACCESS_DENIED' && msg.includes('PRO')) || code === 'DENIED_SUBSCRIPTION_REQUIRED') {
+      } else if (isSubscriptionDenied) {
         setModeModalOpen(false);
-        setLimitModalMsg(t(code === 'LIMIT_EXCEEDED' ? 'paywall_reason_test_limit' : 'paywall_reason_pro_only'));
+        setUnlockOpen(true);
+      } else if (code === 'LIMIT_EXCEEDED') {
+        setModeModalOpen(false);
+        setLimitModalMsg(t('paywall_reason_test_limit'));
         setLimitModalOpen(true);
       } else if (msg.includes('PIN_REQUIRED') || msg.includes('PIN') || msg.includes('PIN kodni kiritishingiz shart')) {
         setModeModalOpen(true);
@@ -254,14 +273,33 @@ export default function TestDetail() {
               <p className="error" style={{ margin: 0 }}>{t('test_no_attempts_left')}</p>
             )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="st-btn-3d st-btn-3d--emerald"
-                onClick={() => setModeModalOpen(true)}
-                disabled={starting || attemptsLeft === 0}
-              >
-                {starting ? t('loading') : 'Imtihonni boshlash →'}
-              </button>
+              {detail.access && detail.access.has_access === false && detail.access.access_reason === 'DENIED_SUBSCRIPTION_REQUIRED' ? (
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--amber"
+                  onClick={() => setUnlockOpen(true)}
+                >
+                  {t('tac_unlock_cta')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--emerald"
+                  onClick={() => setModeModalOpen(true)}
+                  disabled={starting || attemptsLeft === 0}
+                >
+                  {starting ? t('loading') : t('td_start_exam_btn')}
+                </button>
+              )}
+              {detail.access?.can_redeem_teacher_code !== false && detail.access?.has_access === false && (
+                <button
+                  type="button"
+                  className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                  onClick={() => setUnlockOpen(true)}
+                >
+                  {t('tac_path_code_title')}
+                </button>
+              )}
               <Link className="btn ghost" to="/results">
                 {t('my_results')}
               </Link>
@@ -296,6 +334,18 @@ export default function TestDetail() {
               }
             : null
         }
+      />
+
+      <TeacherCodeUnlockModal
+        isOpen={unlockOpen}
+        testTitle={detail?.title}
+        subscriptionPriceUzs={detail?.access?.subscription_price_uzs || 27000}
+        onClose={() => setUnlockOpen(false)}
+        onUnlocked={() => {
+          setUnlockOpen(false);
+          setErr(null);
+          setDetailReload((n) => n + 1);
+        }}
       />
 
       {/* Mode Selection Modal */}

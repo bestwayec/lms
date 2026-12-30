@@ -26,6 +26,7 @@ import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
 import { useTheme } from '../theme/themeState';
 import { landingFor } from '../lib/api';
+import { useTelegramBotUsername } from '../lib/telegramBot';
 import { VALID_SUBJECTS, type Subject } from '../lib/useSubject';
 import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
@@ -35,7 +36,6 @@ import FeedbackModal from '../components/FeedbackModal';
 import PassingScoresModal from '../components/PassingScoresModal';
 import '../styles/landing.css';
 
-const BOT_URL = 'https://t.me/uz_essaygrader_bot';
 const YEAR = new Date().getFullYear();
 
 type WorkbenchTab = 'rasch' | 'live' | 'essay';
@@ -146,6 +146,8 @@ export default function Landing() {
   const { user } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const botUsername = useTelegramBotUsername();
+  const botUrl = `https://t.me/${botUsername}`;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useScrollReveal(rootRef);
@@ -707,8 +709,8 @@ export default function Landing() {
                   <Send size={15} aria-hidden="true" />
                   <span>{t('glp_plat_tg_cta_tma')}</span>
                 </Link>
-                <a href={BOT_URL} target="_blank" rel="noopener noreferrer" className="glp-btn glp-btn--outline">
-                  {t('glp_plat_tg_cta_bot')}
+                <a href={botUrl} target="_blank" rel="noopener noreferrer" className="glp-btn glp-btn--outline">
+                  @{botUsername}
                 </a>
               </div>
             </article>
@@ -777,7 +779,7 @@ export default function Landing() {
               <Link to="/login">{t('glp_foot_login')}</Link>
               <Link to="/register">{t('glp_foot_register')}</Link>
               <Link to="/tma">{t('glp_foot_tma')}</Link>
-              <a href={BOT_URL} target="_blank" rel="noopener noreferrer">@uz_essaygrader_bot</a>
+              <a href={botUrl} target="_blank" rel="noopener noreferrer">@{botUsername}</a>
             </div>
 
             <div className="glp-footer__col">

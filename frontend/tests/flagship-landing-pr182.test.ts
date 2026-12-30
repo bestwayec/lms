@@ -44,7 +44,7 @@ test('PR #182 flagship landing page wires interactive workbench, Bento grid, CTA
   assert.match(landing, /to="\/live"/);
   assert.match(landing, /to="\/register"/);
   assert.match(landing, /to="\/tma"/);
-  assert.match(landing, /uz_essaygrader_bot/);
+  assert.match(landing, /useTelegramBotUsername/);
   assert.match(landing, /<FooterCredit\b/);
   assert.match(footer, /https:\/\/www\.instagram\.com\/rozievkomiljon\//);
 

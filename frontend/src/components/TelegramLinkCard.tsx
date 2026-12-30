@@ -9,7 +9,7 @@ export default function TelegramLinkCard() {
   const { t } = useLang();
 
   const [config, setConfig] = useState<TelegramAuthConfig>({
-    bot_username: 'uz_essaygrader_bot',
+    bot_username: 'grandec_uz_bot',
     widget_enabled: false,
     deeplink_enabled: true,
   });

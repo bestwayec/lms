@@ -82,11 +82,11 @@ test('Tests.tsx removes duplicate subject filter bar and core pages mount Unifie
   }
 });
 
-test('FooterCredit preserves Instagram link and @uz_essaygrader_bot', () => {
+test('FooterCredit preserves Instagram link and @grandec_uz_bot', () => {
   const footer = read('src/components/FooterCredit.tsx');
   const drawer = read('src/components/MobileNavDrawer.tsx');
   assert.equal(footer.includes('https://www.instagram.com/rozievkomiljon/'), true);
-  assert.equal(drawer.includes('uz_essaygrader_bot') || footer.includes('uz_essaygrader_bot'), true);
+  assert.equal(drawer.includes('useTelegramBotUsername') || drawer.includes('grandec_uz_bot'), true);
 });
 
 test('context pill formats localized 3-language labels cleanly', () => {

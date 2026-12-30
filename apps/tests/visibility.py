@@ -70,6 +70,7 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     if _is_admin(user):
         return queryset
 
+    from .access_codes import active_teacher_code_q
     from .access_policy import effective_audience_q, premium_test_subjects
 
     # The effective audience (legacy access_type wins for STUDENTS_ONLY / PRO_ONLY),
@@ -88,8 +89,9 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
 
     members = member_q(user)
     classroom = published_active & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"] | managed) & members
+    code_unlocked = published_active & active_teacher_code_q(user)
     paid_catalog = published_active & (aud["GROUP_AND_SUBSCRIBERS"] | aud["SUBSCRIBERS_ONLY"] | managed)
-    allowed = public_free | classroom
+    allowed = public_free | classroom | code_unlocked
     subjects = premium_test_subjects(user)
     if subjects is None:
         allowed |= paid_catalog

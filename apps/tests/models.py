@@ -2044,3 +2044,112 @@ class ConversionSource(models.Model):
     class Meta:
         ordering = ("position",)
         constraints = [models.UniqueConstraint(fields=("job", "position"), name="uniq_converter_source_position")]
+
+
+# ---------------------------------------------------------------------------
+# Teacher-Issued Free Access Codes (Unlock Teacher's Tests for Free)
+# ---------------------------------------------------------------------------
+class TeacherTestAccessCode(models.Model):
+    """High-entropy code issued by a teacher to unlock their test(s) for free.
+
+    - If ``test`` is set: unlocks ONLY that specific test.
+    - If ``test`` is NULL: unlocks ALL published tests authored by ``teacher``.
+    """
+
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="issued_test_access_codes",
+        verbose_name=_("ustoz"),
+    )
+    test = models.ForeignKey(
+        Test,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="teacher_access_codes",
+        verbose_name=_("test"),
+        help_text=_("Bo'sh qoldirilsa, ustozning barcha testlarini ochadi."),
+    )
+    code = models.CharField(
+        _("kirish kodi"),
+        max_length=32,
+        unique=True,
+        db_index=True,
+    )
+    max_uses = models.PositiveIntegerField(
+        _("maksimal foydalanish"),
+        null=True,
+        blank=True,
+        help_text=_("Bo'sh = cheksiz foydalanish."),
+    )
+    uses_count = models.PositiveIntegerField(_("ishlatilgan soni"), default=0)
+    expires_at = models.DateTimeField(_("amal qilish muddati"), null=True, blank=True)
+    is_active = models.BooleanField(_("faolmi"), default=True, db_index=True)
+    note = models.CharField(_("izoh"), max_length=160, blank=True, default="")
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Ustoz bepul kirish kodi")
+        verbose_name_plural = _("Ustoz bepul kirish kodlari")
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["teacher", "is_active"], name="idx_ttac_teacher_active"),
+            models.Index(fields=["test", "is_active"], name="idx_ttac_test_active"),
+        ]
+
+    def save(self, *args, **kwargs) -> None:
+        if self.code:
+            self.code = self.code.strip().upper()
+        super().save(*args, **kwargs)
+
+    @property
+    def is_expired(self) -> bool:
+        return bool(self.expires_at and self.expires_at <= timezone.now())
+
+    @property
+    def is_exhausted(self) -> bool:
+        return self.max_uses is not None and self.uses_count >= self.max_uses
+
+    @property
+    def is_redeemable(self) -> bool:
+        return bool(self.is_active and not self.is_expired and not self.is_exhausted)
+
+    def __str__(self) -> str:
+        scope = f"test:{self.test_id}" if self.test_id else f"teacher:{self.teacher_id}:all"
+        return f"{self.code} ({scope})"
+
+
+class TeacherTestAccessRedemption(models.Model):
+    """Records one student's redemption of a teacher-issued free access code."""
+
+    access_code = models.ForeignKey(
+        TeacherTestAccessCode,
+        on_delete=models.CASCADE,
+        related_name="redemptions",
+        verbose_name=_("kirish kodi"),
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="teacher_test_redemptions",
+        verbose_name=_("o'quvchi"),
+    )
+    redeemed_at = models.DateTimeField(_("ishlatilgan vaqt"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Ustoz kodi ishlatilishi")
+        verbose_name_plural = _("Ustoz kodi ishlatilishlari")
+        ordering = ["-redeemed_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["access_code", "student"],
+                name="uniq_teacher_code_student_redemption",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["student", "access_code"], name="idx_ttar_student_code"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.student_id} -> {self.access_code_id}"

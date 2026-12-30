@@ -74,10 +74,10 @@ test('PR #180 UI polish wiring: Finance cleanup, deletion checklist, anti-autofi
   // Student sidebar excludes OMR/Titul
   assert.match(layout, /caps\?\.can_use_titul_omr === true/);
 
-  // Preserved FooterCredit Instagram link & @uz_essaygrader_bot handle
+  // Preserved FooterCredit Instagram link & @grandec_uz_bot handle
   const tgBtn = fs.readFileSync(path.join(ROOT, 'src/components/TelegramAuthButton.tsx'), 'utf8');
   assert.match(footer, /https:\/\/www\.instagram\.com\/rozievkomiljon\//);
-  assert.match(tgBtn, /uz_essaygrader_bot/);
+  assert.match(tgBtn, /grandec_uz_bot/);
 });
 
 test('translations.json keeps 100% uz/ru/en symmetry for PR #180 keys', () => {

@@ -768,7 +768,7 @@ export default function Groups() {
                             </div>
                           )}
                           <div className="tg-panel__actions">
-                            <a href={`https://t.me/uz_essaygrader_bot?startgroup=link_${encodeURIComponent(code)}`}
+                            <a href={`https://t.me/grandec_uz_bot?startgroup=link_${encodeURIComponent(code)}`}
                               target="_blank" rel="noopener noreferrer" className="st-btn-3d st-btn-3d--indigo st-btn-3d--sm">
                               {isTgConnected ? t('tgp_replace', 'Replace the Telegram group') : t('tgp_connect', 'Connect a Telegram group')}
                             </a>

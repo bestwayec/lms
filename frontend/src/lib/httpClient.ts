@@ -4,6 +4,7 @@ export interface ApiError extends Error {
   status: number;
   detail: string;
   code?: string;
+  reasonCode?: string;
   requestId?: string;
 }
 
@@ -137,6 +138,7 @@ export async function toApiError(
       : `Request failed (${res.status})`;
   let detail = fallbackDetail;
   let code: string | undefined;
+  let reasonCode: string | undefined;
 
   if (!ct || isJsonContentType(ct)) {
     try {
@@ -145,6 +147,8 @@ export async function toApiError(
         const body = JSON.parse(text) as Record<string, unknown> | null;
         if (typeof body === 'object' && body !== null) {
           if (typeof body.code === 'string') code = body.code;
+          if (typeof body.reason_code === 'string') reasonCode = body.reason_code;
+          else if (typeof body.access_reason === 'string') reasonCode = body.access_reason;
           detail = parseErrorBody(body, fallbackDetail);
         }
       }
@@ -169,6 +173,7 @@ export async function toApiError(
   err.status = res.status;
   err.detail = detail;
   err.code = code;
+  err.reasonCode = reasonCode;
   err.requestId = requestId;
   return err;
 }

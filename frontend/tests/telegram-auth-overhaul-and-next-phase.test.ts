@@ -55,8 +55,8 @@ test('sessionStorage pending Telegram bot session persists, resumes, prunes expi
   savePendingTelegramSession(
     {
       session_token: 'tok_abc123',
-      bot_url: 'https://t.me/uz_essaygrader_bot?start=auth_tok_abc123',
-      bot_username: 'uz_essaygrader_bot',
+      bot_url: 'https://t.me/grandec_uz_bot?start=auth_tok_abc123',
+      bot_username: 'grandec_uz_bot',
       expires_at: now + 180_000,
       next: '/live?pin=654321',
     },
@@ -67,7 +67,7 @@ test('sessionStorage pending Telegram bot session persists, resumes, prunes expi
   assert.ok(loaded);
   assert.equal(loaded.session_token, 'tok_abc123');
   assert.equal(loaded.next, '/live?pin=654321');
-  assert.equal(loaded.bot_username, 'uz_essaygrader_bot');
+  assert.equal(loaded.bot_username, 'grandec_uz_bot');
 
   // Expired session is pruned and returns null
   assert.equal(loadPendingTelegramSession(now + 181_000, storage), null);
@@ -77,8 +77,8 @@ test('sessionStorage pending Telegram bot session persists, resumes, prunes expi
   savePendingTelegramSession(
     {
       session_token: 'tok_xyz',
-      bot_url: 'https://t.me/uz_essaygrader_bot?start=auth_tok_xyz',
-      bot_username: 'uz_essaygrader_bot',
+      bot_url: 'https://t.me/grandec_uz_bot?start=auth_tok_xyz',
+      bot_username: 'grandec_uz_bot',
       expires_at: now + 180_000,
       next: null,
     },
@@ -173,7 +173,7 @@ test('Classroom share helpers, LiveHostConsole/Groups QR wiring, PostExamNextAct
   assert.match(groups, /formatDateTimeDMY/);
 });
 
-test('translations.json 100% uz/ru/en symmetry, FooterCredit Instagram, @uz_essaygrader_bot, and sidebar budgets', () => {
+test('translations.json 100% uz/ru/en symmetry, FooterCredit Instagram, @grandec_uz_bot, and sidebar budgets', () => {
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'src/i18n/translations.json'), 'utf8'),
   ) as Record<'uz' | 'ru' | 'en', Record<string, string>>;
@@ -233,7 +233,7 @@ test('translations.json 100% uz/ru/en symmetry, FooterCredit Instagram, @uz_essa
   const footer = fs.readFileSync(path.join(ROOT, 'src/components/FooterCredit.tsx'), 'utf8');
   const btn = fs.readFileSync(path.join(ROOT, 'src/components/TelegramAuthButton.tsx'), 'utf8');
   assert.match(footer, /https:\/\/www\.instagram\.com\/rozievkomiljon\//);
-  assert.match(btn, /uz_essaygrader_bot/);
+  assert.match(btn, /grandec_uz_bot/);
 
   // Sidebar budgets: Admin <= 8 items, Teacher <= 5 items
   const adminItems = getVisiblePanelNavGroups().flatMap((g) => g.items);

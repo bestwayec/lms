@@ -632,7 +632,7 @@ export default function SmartTestCreate() {
             title={createdResult.title}
             code={createdResult.mock_code}
             webUrl={createdResult.share_url}
-            tmaUrl={`https://t.me/uz_essaygrader_bot/app?startapp=test_${createdResult.test_id}`}
+            tmaUrl={`https://t.me/grandec_uz_bot/app?startapp=test_${createdResult.test_id}`}
             subtitle={t('x_class_qr_hint')}
           />
         )}

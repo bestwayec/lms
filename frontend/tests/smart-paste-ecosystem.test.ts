@@ -106,7 +106,7 @@ test('Sidebar budgets preserved (Admin <= 8, Teacher <= 5) and FooterCredit/bot 
     read('src/components/FooterCredit.tsx').includes('https://www.instagram.com/rozievkomiljon/'),
     true,
   );
-  assert.equal(read('src/components/MobileNavDrawer.tsx').includes('uz_essaygrader_bot'), true);
+  assert.equal(read('src/components/MobileNavDrawer.tsx').includes('useTelegramBotUsername'), true);
 });
 
 test('translations.json has 100% uz/ru/en key symmetry, non-empty values, and matching placeholders for all sp_* keys', () => {

@@ -1688,6 +1688,14 @@ img.auth-logo {
   transition: all 0.15s ease;
 }
 
+@media (max-width: 767px) {
+  .q-palette-badge {
+    min-width: 44px;
+    height: 44px;
+    font-size: 0.85rem;
+  }
+}
+
 .q-palette-badge:hover {
   border-color: var(--accent);
   transform: translateY(-1px);
@@ -1704,15 +1712,15 @@ img.auth-logo {
 }
 
 .q-palette-badge.done {
-  background: rgba(34, 197, 94, 0.14);
-  color: #86efac;
-  border-color: rgba(34, 197, 94, 0.4);
+  background: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
 }
 
 .q-palette-badge.rose {
-  background: rgba(248, 113, 113, 0.14);
-  color: #fca5a5;
-  border-color: rgba(248, 113, 113, 0.4);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
 }
 
 /* Split layout for single question with passage */
@@ -1753,14 +1761,14 @@ img.auth-logo {
 /* Sticky top timer toolbar */
 .take-test-sticky-top {
   position: sticky;
-  top: 56px;
-  z-index: 30;
-  background: var(--bg);
-  padding: 8px 0;
+  top: 0;
+  z-index: 40;
+  background: var(--bg-surface);
+  padding: max(8px, env(safe-area-inset-top, 0px)) 0 8px;
   margin-bottom: 12px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .single-q-actions {

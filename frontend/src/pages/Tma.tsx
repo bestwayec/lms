@@ -25,7 +25,7 @@ const ResultsTab = lazy(() => import('./tma/ResultsTab'));
 const ProfileTab = lazy(() => import('./tma/ProfileTab'));
 
 /** Bot username fallback for the "open in Telegram" link (mirrors settings.TELEGRAM_BOT_NAME default). */
-const BOT_USERNAME = 'uz_essaygrader_bot';
+const BOT_USERNAME = 'grandec_uz_bot';
 
 type Tab = 'home' | 'tests' | 'classroom' | 'results' | 'profile';
 

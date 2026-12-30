@@ -165,7 +165,10 @@ def _pin_clear(student_id: int, test_id: int) -> None:
 
 class TestAccessDeniedError(ValueError):
     """Foydalanuvchiga testga kirish huquqi berilmaganida tashlanadigan xatolik."""
-    pass
+
+    def __init__(self, message: str = "", *, reason_code: str = "ACCESS_DENIED") -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
 
 
 class UnsupportedQuestionTypeError(ValueError):
@@ -609,7 +612,7 @@ class StartAttemptService:
                     from apps.payments.entitlements import QuotaDenied
 
                     raise QuotaDenied("limit_exceeded", decision.reason, remaining=decision.quota)
-                raise TestAccessDeniedError(decision.reason)
+                raise TestAccessDeniedError(decision.reason, reason_code=decision.reason_code)
 
         StartAttemptService._check_question_types(test, supported_question_types)
 

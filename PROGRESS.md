@@ -9,6 +9,33 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.29. 27,000 UZS Subscription, Teacher Free Access Codes & Carryover Hardening (2026-12-30)
+- **Maqsad:** Stage 0 jonli bot/auth tekshiruvidan so'ng 3 ta texnik hardening tuzatishini kiritish, 27 000 so'm/oy ustoz testlari obunasini va ustoz bepul kirish kodlari tizimini (`TeacherTestAccessCode` + `TeacherTestAccessRedemption`) to'liq backend + frontend UI bilan qo'shish hamda `Tests`/`TestDetail`/`TakeTest`/`TeacherStudio` UI/UX auditini yakunlash.
+- **Bajarildi:**
+  - **Stage 0 Jonli Tekshiruv (`bestway-vps`):** `getMe` (`ok=True`, `grandec_uz_bot`), `getChatMenuButton` (`web_app`, `https://grandec.uz/`), `getMyCommands` (`38` buyruq), `/api/v1/auth/telegram/config/` (`200`), `bot-session` yaratish (`201`) va poll (`200 PENDING`), `/login` va `bestwayec.uz` (`200`).
+  - **3 ta Hardening Tuzatishi:**
+    - `frontend/src/lib/telegramBot.ts` (`useTelegramBotUsername`) qo'shildi va barcha `frontend/src` fayllaridan qattiq yozilgan `uz_essaygrader_bot` olib tashlandi (`0` ta qoldi).
+    - `apps/notifications/management/commands/run_bot.py`: `InvalidToken` alohida ushlandi va `sanitize_bot_error` barcha token shablonlarini xavfsiz qisqartiradi (`[REDACTED_TOKEN]`).
+    - `deploy/remote-deploy.sh`: muvaffaqiyatli deployda `.env.prod` ichidagi `IMS_IMAGE_TAG` ham `.last_good_tag` bilan sinxronlanadi (`chmod 600`).
+  - **Backend (`apps/tests/models.py`, `migrations/0048_teacher_test_access_codes.py`, `access_codes.py`, `views_access_codes.py`, `access_policy.py`, `visibility.py`, `serializers.py`, `apps/webapi/urls.py`, `apps/payments/models.py`):**
+    - `27 000` so'm / `30` kunlik oylik tarif (`premium`, server-side authoritative price) va `<= timezone.now()` aniq muddat tekshiruvi.
+    - `TeacherTestAccessCode` va `TeacherTestAccessRedemption` (`select_for_update()` + `IntegrityError` idempotent redeem, `ScopedRateThrottle` `access-code-redeem: 10/minute`, qat'iy RBAC: ustoz faqat o'z testlariga kod yaratadi/o'chiradi).
+    - `/api/v1/tests/access-codes/redeem/`, `/api/v1/teacher/access-codes/`, `/api/v1/teacher/access-codes/<id>/deactivate/`.
+    - `TestListSerializer` va `test_access_payload` da `has_access`, `access_reason`, `subscription_price_uzs: 27000`, `can_redeem_teacher_code: true`.
+  - **Frontend (`TeacherCodeUnlockModal.tsx`, `TeacherAccessCodesPanel.tsx`, `Tests.tsx`, `TestDetail.tsx`, `TeacherStudio.tsx`, `JoinGroup.tsx`, `index.css`, `exam.css`, `translations.json`):**
+    - O'quvchi uchun **Ustoz kodi bilan bepul ochish** + **Oylik obuna — 27 000 so'm / oy** ikki yo'lli modali.
+    - Ustoz uchun `TeacherStudio` ichida **Bepul kodlar** tabi (bitta test yoki barcha testlar, 1-klik Copy, Telegram Share, Deactivate; Teacher sidebar `<= 5`).
+    - `TakeTest` / `index.css` / `exam.css` Dark/Light kontrast (`.q-palette-badge.done`/`.rose`), sticky topbar va `390px` `FormulaText` gorizontal overflow tuzatildi.
+    - `translations.json` ga `46` ta simmetrik `uz`/`ru`/`en` kalit qo'shildi (`6,518` kalit).
+  - **PR #187 Adversarial Security, Billing & UX Audit Hardening:**
+    - `App.tsx`: `SubscribeEntry` orqali `/subscribe?plan=premium` to'g'ridan-to'g'ri 27 000 so'm `Subscribe` checkout sahifasini (`premium` oldindan tanlangan holda) ochadi, oddiy `/subscribe` esa `Plans` sahifasini saqlaydi.
+    - `apps/tests/services.py`, `apps/tests/views.py`, `frontend/src/lib/httpClient.ts`, `TestDetail.tsx`: `TestAccessDeniedError.reason_code` (`DENIED_SUBSCRIPTION_REQUIRED`) `StartAttemptView` va `QuickMockJoinView` (403) dan qaytariladi va `TestDetail.tsx` da to'g'ridan-to'g'ri `TeacherCodeUnlockModal` ni ochadi.
+    - `apps/tests/access_codes.py`, `views_access_codes.py`: nofaol/bloklangan ustoz kodlari darhol bloklanadi, nashr qilinmagan yakka test kodini ishlatish `TEST_UNAVAILABLE` (400) bilan rad etiladi (ishlatish soni oshmaydi), maxsus kod belgilar tekshiruvi (`[A-Z0-9_-]{6,32}`) va `IntegrityError -> 409 CODE_EXISTS` himoyasi qo'shildi.
+    - `deploy/remote-deploy.sh`: `sed -i` o'rniga `umask 077` + `awk ENVIRON["IMS_IMAGE_TAG"]` + atomik `mv` bilan `.env.prod` xavfsiz yangilanadi (`0600`).
+    - `apps/notifications/management/commands/run_bot.py`: zanjirli (`__cause__`/`__context__`) `InvalidToken` va sozlangan token matnini to'liq qisqartirish qo'shildi.
+    - `TeacherCodeUnlockModal.tsx`, `TeacherAccessCodesPanel.tsx`, `Tests.tsx`, `index.css`: modal yopilganda holatni tozalash, `Escape` tugmasi, dinamik narx formati va `390px` mobil `>= 44px` tegish nishonlari (`.q-palette-badge`, modal/panel tugmalari) mustahkamlandi.
+- **Jarayonda:** 7/7 CI GREEN tekshiruvi va `main` ga squash-merge (VPS deploy keyinroq alohida bajariladi).
+
 ### 4.28. Landing Motion Polish, Sticky Topbar Fix & Full Telegram Mini App Auth (2026-12-29)
 - **Maqsad:** Flagship landing sahifadagi sticky topbar bleed-through muammosini tuzatish, yengil 60fps `IntersectionObserver` scroll-reveal va workbench animatsiyalarini qo'shish, Telegram Bot Menu Button + `/start` Mini App tugmalari + `/start auth_<token>` ikki tugmali tasdig'i hamda v1 `webapp` auto-auth / theme sync oqimini yakunlash.
 - **Bajarildi:**

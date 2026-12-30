@@ -48,6 +48,7 @@ from apps.exam_ecosystem import views_sprint2 as views_eco_s2
 from apps.exam_ecosystem import views_topics as views_eco_topics
 from apps.organizations import views as views_enterprise
 from apps.tests import (
+    views_access_codes,
     views_blitz,
     views_converter,
     views_learning,
@@ -185,6 +186,21 @@ urlpatterns = [
     path("panel/feedback/questions/", views_question_issues.AdminQuestionIssueGroupsView.as_view(), name="panel-question-issues"),
     path("panel/feedback/", views_feedback.AdminFeedbackListView.as_view(), name="panel-feedback-list"),
     path("panel/feedback/<int:pk>/", views_feedback.AdminFeedbackDetailView.as_view(), name="panel-feedback-detail"),
+    path(
+        "tests/access-codes/redeem/",
+        views_access_codes.RedeemTeacherAccessCodeView.as_view(),
+        name="webapi-test-access-code-redeem",
+    ),
+    path(
+        "teacher/access-codes/",
+        views_access_codes.TeacherAccessCodeListCreateView.as_view(),
+        name="webapi-teacher-access-codes",
+    ),
+    path(
+        "teacher/access-codes/<int:code_id>/deactivate/",
+        views_access_codes.TeacherAccessCodeDeactivateView.as_view(),
+        name="webapi-teacher-access-code-deactivate",
+    ),
     path(
         "tests/<int:pk>/",
         views_tests.TestDetailView.as_view(),

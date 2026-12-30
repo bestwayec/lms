@@ -378,10 +378,13 @@ class StartAttemptView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         except TestAccessDeniedError as e:
+            reason_code = getattr(e, "reason_code", "ACCESS_DENIED") or "ACCESS_DENIED"
             return Response(
                 {
                     "error": "ACCESS_DENIED",
                     "code": "ACCESS_DENIED",
+                    "reason_code": reason_code,
+                    "access_reason": reason_code,
                     "message": str(e),
                     "detail": str(e),
                 },
@@ -1925,6 +1928,19 @@ class QuickMockJoinView(APIView):
                 except QuotaDenied as err:
                     return Response(
                         {"error": err.message, "detail": "LIMIT_EXCEEDED"},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                except TestAccessDeniedError as err:
+                    reason_code = getattr(err, "reason_code", "ACCESS_DENIED") or "ACCESS_DENIED"
+                    return Response(
+                        {
+                            "error": "ACCESS_DENIED",
+                            "code": "ACCESS_DENIED",
+                            "reason_code": reason_code,
+                            "access_reason": reason_code,
+                            "message": str(err),
+                            "detail": str(err),
+                        },
                         status=status.HTTP_403_FORBIDDEN,
                     )
                 except ValueError as err:
