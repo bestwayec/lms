@@ -216,6 +216,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     cognitive_diagnostics = serializers.SerializerMethodField()
     linked_essay_topic = serializers.SerializerMethodField()
     bmb_combined_breakdown = serializers.SerializerMethodField()
+    qr_certificate = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -258,6 +259,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "certificate_status",
             "rash_assessment",
             "certificate_info",
+            "qr_certificate",
             "calculated_at",
             "bmb_grade",
             "bmb_info",
@@ -277,6 +279,17 @@ class ResultDetailSerializer(serializers.ModelSerializer):
 
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
+
+    def get_qr_certificate(self, obj: Result) -> dict[str, Any] | None:
+        from apps.tests.models import ExamResultCertificate
+        from apps.tests.national_mock import serialize_certificate_public, verify_certificate_hmac
+
+        cert = ExamResultCertificate.objects.filter(result_id=obj.pk, is_revoked=False).first()
+        if cert is None and obj.attempt_id:
+            cert = ExamResultCertificate.objects.filter(attempt_id=obj.attempt_id, is_revoked=False).first()
+        if cert is None:
+            return None
+        return serialize_certificate_public(cert, verified=verify_certificate_hmac(cert))
 
     def get_cognitive_diagnostics(self, obj: Result) -> dict[str, Any]:
         from apps.tests.bmb_diagnostics import build_cognitive_diagnostics

@@ -12,10 +12,12 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trophy,
 } from 'lucide-react';
 import LimitExceededModal from '../components/LimitExceededModal';
 import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import ErrorNotebookPanel from '../components/ErrorNotebookPanel';
+import NationalMockPanel from '../components/NationalMockPanel';
 import MockCodeCard from '../components/MockCodeCard';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 import { formatContextPillLabel } from '../ecosystem/subjectState';
@@ -179,7 +181,12 @@ export default function Tests() {
   const [limitSubject, setLimitSubject] = useState<PaywallSubject | undefined>();
   const [unlockTarget, setUnlockTarget] = useState<Item | null>(null);
   const [dueErrorsCount, setDueErrorsCount] = useState<number>(0);
-  const activeTab: 'catalog' | 'errors' = searchParams.get('tab') === 'errors' ? 'errors' : 'catalog';
+  const activeTab: 'catalog' | 'mocks' | 'errors' =
+    searchParams.get('tab') === 'errors'
+      ? 'errors'
+      : searchParams.get('tab') === 'mocks'
+        ? 'mocks'
+        : 'catalog';
   useVisualViewport(filterOpen);
 
   const isStudent = user?.role === 'student';
@@ -208,9 +215,10 @@ export default function Tests() {
     };
   }, [user, subjectFilter]);
 
-  const setActiveTab = (next: 'catalog' | 'errors') => {
+  const setActiveTab = (next: 'catalog' | 'mocks' | 'errors') => {
     const nextParams = new URLSearchParams(searchParams);
     if (next === 'errors') nextParams.set('tab', 'errors');
+    else if (next === 'mocks') nextParams.set('tab', 'mocks');
     else nextParams.delete('tab');
     setSearchParams(nextParams);
   };
@@ -467,6 +475,17 @@ export default function Tests() {
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === 'mocks'}
+            onClick={() => setActiveTab('mocks')}
+            className={`st-btn-3d st-btn-3d--sm ${activeTab === 'mocks' ? 'st-btn-3d--emerald' : 'st-btn-3d--neutral'}`}
+            style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <Trophy size={15} aria-hidden="true" />
+            <span>{t('nm_tab_label')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === 'errors'}
             onClick={() => setActiveTab('errors')}
             className={`st-btn-3d st-btn-3d--sm ${activeTab === 'errors' ? 'st-btn-3d--amber' : 'st-btn-3d--neutral'}`}
@@ -495,6 +514,10 @@ export default function Tests() {
             )}
           </button>
         </div>
+      )}
+
+      {activeTab === 'mocks' && (
+        <NationalMockPanel subject={subjectFilter} />
       )}
 
       {activeTab === 'errors' && (

@@ -9,6 +9,23 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.31. Wave B: Umumrespublika Jonli Mock, QR-Verified Official Certificates & Zero-Waste Cached AI Explanations (2026-12-30)
+- **Maqsad:** Rejalashtirilgan Umumrespublika jonli mock imtihonlari + yakuniy 1PL+PCM Rasch kalibratsiyasi + `grandec.uz/verify/<code>` HMAC-SHA256 QR sertifikatlari (Feature #4) hamda nol-isrofli keshlangan AI savol tushuntirish tizimini (Feature #5) qo'shish.
+- **Bajarildi:**
+  - **Feature #4 — Umumrespublika Jonli Mock & QR-Tasdiqlangan Sertifikatlar (`apps/tests/models.py`, `migrations/0050_national_mock_qr_cert_and_ai_explain_cache.py`, `national_mock.py`, `views_national_mock.py`, `tasks.py`, `services.py`, `views.py`, `apps/results/serializers.py`, `config/settings/base.py`, `VerifyCertificate.tsx`, `QrCertificateModal.tsx`, `NationalMockPanel.tsx`, `Tests.tsx`, `Results.tsx`):**
+    - Additiv migratsiya (`0050`): `NationalMockEvent`, `NationalMockRegistration`, `ExamResultCertificate` (`GRC-XXXXXXXX`, HMAC-SHA256 via `CERTIFICATE_SECRET_KEY`).
+    - Server-avtoritativ vaqt oynasi nazorati (`403 MOCK_NOT_STARTED` + `starts_at`, `403 MOCK_ENDED`, bitta rasmiy urinish + to'g'ridan-to'g'ri `/tests/<id>/start/` aylanib o'tishga qarshi himoya).
+    - Idempotent yakunlash (`POST /api/v1/admin/national-mocks/<id>/finalize/`, faqat staff/admin, `transaction.atomic()` + `select_for_update(of=("self",))`, tugallanmagan urinishlarni avto-yakunlash, real `calibrate_pcm_jmle` 1PL+PCM Rasch, `A+`..`C` daraja, foizlik o'rin, Respublika va hudud reytingi, QR sertifikat berish) + Celery Beat `tests.finalize_ended_national_mocks`.
+    - Ommaviy reyting (`GET /api/v1/national-mocks/<id>/leaderboard/`) va ommaviy tekshiruv (`GET /api/v1/certificates/verify/<code>/`, throttled `60/minute`, `DD.MM.YYYY`, `.tma`/email/telefon/PII nol).
+    - Frontend: `/verify/:code`, `Tests.tsx?tab=mocks` (jonli taymer, hudud tanlash, reyting jadvali; `?tab=errors` bilan uyg'un, sidebar bloti nol), `QrCertificateModal` (1200x840 PNG + ichki QR + 1-bosishda Telegram ulashish) `Results.tsx` va mock natijalarida.
+  - **Feature #5 — Nol-Isrofli Keshlangan AI Savol Tushuntirish (`apps/tests/models.py`, `ai_explain_cache.py`, `views_national_mock.py`, `config/settings/{base,test,production}.py`, `QuestionReview.tsx`, `TestAddictiveResults.tsx`, `Results.tsx`):**
+    - `QuestionExplanationCache` (`question`, `lang`, SHA-256 `content_hash`, `prompt_version` unikal kaliti — savol tahrirlanganda kesh avtomatik yangilanadi).
+    - `POST /api/v1/attempts/<attempt_id>/questions/<question_id>/explain/` (`ai-explain: 15/minute` `base.py`/`test.py`/`production.py` da): imtihon paytida qat'iy blok (`403 ATTEMPT_NOT_SUBMITTED`), jonli Umumrespublika mock oynasi yopilguncha anti-kolluziya bloki (`403 MOCK_STILL_RUNNING`), kesh-birinchi (`hit_count` atomik +1, 0 OpenRouter token) + `cache.add` stampede qulfi + savepoint-xavfsiz saqlash + kalitsiz `503 AI_EXPLAIN_UNAVAILABLE`.
+    - `QuestionReview.tsx`: har bir savol ostida `>= 44px` **"✨ Yechimini tushuntir"** tugmasi, `<FormulaText>` orqali XSS-xavfsiz ko'rsatish (`dangerouslySetInnerHTML` nol), kesh nishoni va qayta urinish.
+  - **O'z-o'zini audit qilishda topilgan va merge oldidan tuzatilgan 4 ta nuqson:** (1) Jonli Respublika mock erta yakunlovchilarining oynasi yopilmay turib AI tushuntirish orqali javob olishini bloklash (`403 MOCK_STILL_RUNNING`), (2) stampede kutish oynasini `2s` dan `12s` ga kengaytirish (`24 x 0.5s`), (3) `/tests/<id>/start/` orqali jonli mockni to'g'ridan-to'g'ri boshlashni `start_national_mock_attempt` ga atomik bog'lash, (4) `390px` mobil reyting jadvalida raqamli ustunlarda `whiteSpace: nowrap`.
+  - **i18n & Testlar:** `translations.json` ga `63` ta simmetrik `uz`/`ru`/`en` kalit (`6,636` kalit); `tests/test_national_mock_qr_cert_and_ai_explain.py` va `frontend/tests/national-mock-cert-ai-explain.test.ts`.
+- **Holat:** Lokal tekshiruv, 7/7 CI GREEN va `main` ga squash-merge jarayonida (VPS deploy keyinroq alohida bajariladi).
+
 ### 4.30. Wave A: BMB-Grade Offline CBT Engine, Cognitive Diagnostics, Item Analysis & Smart Error Notebook (2026-12-30)
 - **Maqsad:** Milliy Sertifikat (BMB) darajasidagi oflayn-bardoshli CBT tizimi (Feature #1) hamda kognitiv tahlil, ustoz psixometrik item tahlili va `@grandec_uz_bot` intervalli takrorlashli "Xatolar daftari" (Feature #3) funksiyalarini yagona orqaga mos relizda qo'shish.
 - **Bajarildi:**

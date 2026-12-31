@@ -54,6 +54,7 @@ from apps.tests import (
     views_converter,
     views_learning,
     views_mistakes,
+    views_national_mock,
     views_omr,
     views_placement,
     views_rash_admin,
@@ -221,6 +222,52 @@ urlpatterns = [
         "error-notebook/<int:entry_id>/practice/",
         views_bmb_diagnostics.ErrorNotebookPracticeView.as_view(),
         name="webapi-error-notebook-practice",
+    ),
+    # -- Wave B: Umumrespublika Jonli Mock, QR Certificates & Cached AI Explain --
+    path(
+        "national-mocks/",
+        views_national_mock.NationalMockListView.as_view(),
+        name="webapi-national-mock-list",
+    ),
+    path(
+        "national-mocks/<int:event_id>/register/",
+        views_national_mock.NationalMockRegisterView.as_view(),
+        name="webapi-national-mock-register",
+    ),
+    path(
+        "national-mocks/<int:event_id>/start/",
+        views_national_mock.NationalMockStartView.as_view(),
+        name="webapi-national-mock-start",
+    ),
+    path(
+        "national-mocks/<int:event_id>/leaderboard/",
+        views_national_mock.NationalMockLeaderboardView.as_view(),
+        name="webapi-national-mock-leaderboard",
+    ),
+    path(
+        "admin/national-mocks/",
+        views_national_mock.AdminNationalMockCreateView.as_view(),
+        name="webapi-admin-national-mock-create",
+    ),
+    path(
+        "admin/national-mocks/<int:event_id>/finalize/",
+        views_national_mock.AdminNationalMockFinalizeView.as_view(),
+        name="webapi-admin-national-mock-finalize",
+    ),
+    path(
+        "results/<int:result_id>/certificate/",
+        views_national_mock.IssueResultCertificateView.as_view(),
+        name="webapi-result-certificate-issue",
+    ),
+    path(
+        "certificates/verify/<str:code>/",
+        views_national_mock.PublicCertificateVerifyView.as_view(),
+        name="webapi-certificate-verify",
+    ),
+    path(
+        "attempts/<int:attempt_id>/questions/<int:question_id>/explain/",
+        views_national_mock.CachedAiQuestionExplainView.as_view(),
+        name="webapi-attempt-question-explain",
     ),
     path(
         "tests/<int:pk>/",

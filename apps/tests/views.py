@@ -391,6 +391,19 @@ class StartAttemptView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         except ValueError as e:
+            from apps.tests.national_mock import NationalMockError
+
+            if isinstance(e, NationalMockError):
+                return Response(
+                    {
+                        "error": e.code,
+                        "code": e.code,
+                        "message": str(e),
+                        "detail": str(e),
+                        **e.extra,
+                    },
+                    status=e.status_code,
+                )
             msg = str(e)
             logger.warning(
                 "Start attempt failed: test=%d, user=%d, error=%s",

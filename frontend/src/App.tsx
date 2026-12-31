@@ -183,9 +183,9 @@ function AnimatedRoutes() {
         <Route path="/tma" element={<ErrorBoundary backTo="/tma" backKey="error_boundary_home"><Tma /></ErrorBoundary>} />
         <Route path="/tma/" element={<ErrorBoundary backTo="/tma" backKey="error_boundary_home"><Tma /></ErrorBoundary>} />
           <Route path="/verify" element={<VerifyCertificate />} />
-          <Route path="/verify/:number" element={<VerifyCertificate />} />
+          <Route path="/verify/:code" element={<VerifyCertificate />} />
           {/* Legacy Django URL parity: /certificates/verify/<number>/ */}
-          <Route path="/certificates/verify/:number" element={<VerifyCertificate />} />
+          <Route path="/certificates/verify/:code" element={<VerifyCertificate />} />
 
         <Route element={<ProtectedRoute />}>
           <Route path="/tma/exam/:attemptId" element={<EnglishExamInterface />} />
