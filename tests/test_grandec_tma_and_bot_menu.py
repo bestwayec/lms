@@ -159,5 +159,11 @@ class TestAuthTokenDualButtons:
         assert "Kirish tasdiqlandi" in text
         markup = reply_mock.call_args.kwargs["reply_markup"]
         buttons = [b for row in markup.inline_keyboard for b in row]
-        assert any(b.url == "https://grandec.uz/login" and "grandec.uz" in b.text for b in buttons)
-        assert any(getattr(b, "web_app", None) and b.web_app.url == "https://grandec.uz" for b in buttons)
+        assert any(
+            b.url and b.url.startswith("https://grandec.uz/login?tg_exchange=") and "grandec.uz" in b.text
+            for b in buttons
+        )
+        assert any(
+            getattr(b, "web_app", None) and b.web_app.url.rstrip("/") == "https://grandec.uz"
+            for b in buttons
+        )
