@@ -224,6 +224,27 @@ class AdminNationalMockFinalizeView(APIView):
         return Response(summary, status=status.HTTP_200_OK)
 
 
+class AdminNationalMockDeleteView(APIView):
+    """DELETE /api/v1/admin/national-mocks/<event_id>/?force=true — Superadmin/Admin safe cascade delete."""
+
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request: Request, event_id: int) -> Response:
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin
+
+        if not is_force_delete_admin(request.user):
+            return Response(
+                {"error": "Faqat administratorlar uchun ruxsat etilgan.", "code": "FORBIDDEN"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+        try:
+            payload = force_delete_entity("national_mock", event_id, actor=request.user, reason=reason)
+        except AdminDeleteError as exc:
+            return Response({"error": exc.message, "detail": exc.message, "code": exc.code}, status=exc.status_code)
+        return Response(payload, status=status.HTTP_200_OK)
+
+
 class IssueResultCertificateView(APIView):
     """POST /api/v1/results/<result_id>/certificate/ — Idempotently issue/get QR-verified certificate for a Result."""
 

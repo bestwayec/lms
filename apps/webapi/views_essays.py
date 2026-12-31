@@ -606,8 +606,18 @@ def ielts_grade_view(request):
             )
         except QuotaDenied as exc:
             transaction.set_rollback(True)
+            text_bucket = (exc.remaining or {}).get("text_essay") or {}
             return Response(
-                {"detail": "LIMIT_EXCEEDED", "error": exc.message, "code": exc.code, "upgrade_url": "/pricing"},
+                {
+                    "detail": "LIMIT_EXCEEDED",
+                    "error": exc.message,
+                    "code": exc.code,
+                    "limit": text_bucket.get("limit"),
+                    "used": text_bucket.get("used"),
+                    "remaining_essays": text_bucket.get("remaining"),
+                    "remaining": exc.remaining,
+                    "upgrade_url": "/subscribe",
+                },
                 status=403,
             )
 

@@ -2443,8 +2443,15 @@ export const Panel = {
     api<Record<string, unknown>>('/api/v1/panel/tests/', { method: 'POST', body: JSON.stringify(payload) }),
   updateTest: (id: number | string, payload: Record<string, unknown>) =>
     api<Record<string, unknown>>(`/api/v1/panel/tests/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
-  deleteTest: (id: number | string) =>
-    api<unknown>(`/api/v1/panel/tests/${id}/`, { method: 'DELETE' }),
+  deleteTest: (id: number | string, force = false) =>
+    api<ForceDeleteResponse | unknown>(`/api/v1/panel/tests/${id}/${force ? '?force=true' : ''}`, { method: 'DELETE' }),
+  deleteUser: (id: number | string, force = true) =>
+    api<ForceDeleteResponse>(`/api/v1/panel/users/${id}/${force ? '?force=true' : ''}`, { method: 'DELETE' }),
+  forceDelete: (entityType: string, id: number | string, reason?: string) =>
+    api<ForceDeleteResponse>(`/api/v1/panel/force-delete/${encodeURIComponent(entityType)}/${id}/?force=true`, {
+      method: 'DELETE',
+      body: reason ? JSON.stringify({ force: true, reason }) : JSON.stringify({ force: true }),
+    }),
   permanentDeletionPreview: (id: number, force = false) => api<{
     eligible: boolean;
     detail: string;
@@ -2697,6 +2704,24 @@ export interface UsageBucket {
  * `source` is the precedence chain that produced the entitlement:
  * override → sponsored → subscription → default.
  */
+export interface ForceDeleteResponse {
+  deleted: boolean;
+  entity: string;
+  id: number;
+  cascade_deleted: Record<string, number>;
+}
+
+export interface EssayPeriodQuota {
+  plan_type: string;
+  unlimited: boolean;
+  locked: boolean;
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  window_start: string | null;
+  window_end: string | null;
+}
+
 export interface BillingEntitlement {
   source: 'override' | 'sponsored' | 'subscription' | 'default' | string;
   plan_type: string | null;
@@ -2716,6 +2741,8 @@ export interface BillingEntitlement {
   can_submit_image_essay: boolean;
   can_submit_text_essay: boolean;
   can_start_test: boolean;
+  essay_quota?: EssayPeriodQuota;
+  can_use_ai_explain?: boolean;
 }
 
 /** Plan shape returned by /api/v1/billing/plans/ (mirrors SubscriptionPlanSerializer). */

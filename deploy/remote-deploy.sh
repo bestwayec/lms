@@ -204,6 +204,30 @@ for i in $(seq 1 30); do
 done
 docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py migrate --check < /dev/null
 docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py check --deploy < /dev/null
+# Sync canonical 30-day subscription plans (Free/Starter/Pro/Premium) and print
+# safe non-secret release verification summary (plans, applied migrations,
+# .env.prod permissions, Celery Beat tasks, and bot health with 0 token leaks).
+docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py setup_plans < /dev/null
+docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py showmigrations tests < /dev/null | grep -E '004[89]|005[0-9]' || true
+docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py shell -c "
+from apps.payments.models import SubscriptionPlan
+from config.celery import app as celery_app
+print('>>> ACTIVE_PLANS_SUMMARY:')
+for p in SubscriptionPlan.objects.all().order_by('display_order', 'id'):
+    essay_lim = 'unlimited' if p.is_unlimited_text_essays else f'{p.text_essay_weekly_limit}/{p.quota_period_days}d'
+    print(f'  plan={p.plan_type} price_monthly={int(p.price_monthly)} duration_days={p.duration_days} essay_limit={essay_lim} is_active={p.is_active}')
+beat_tasks = sorted(str(v.get('task', k)) for k, v in (celery_app.conf.beat_schedule or {}).items())
+print('>>> CELERY_BEAT_TASKS:', ', '.join(t for t in beat_tasks if 'error_notebook' in t or 'national_mock' in t))
+" < /dev/null || true
+env_mode="$(stat -c %a .env.prod 2>/dev/null || echo missing)"
+env_tag="$(grep -E '^IMS_IMAGE_TAG=' .env.prod 2>/dev/null | tail -n 1 | cut -d= -f2- || echo unset)"
+last_tag="$(tr -d ' \r\n' < .last_good_tag 2>/dev/null || echo unset)"
+echo ">>> ENV_PERM=${env_mode} IMS_IMAGE_TAG=${env_tag} LAST_GOOD_TAG=${last_tag}"
+bot_logs="$(docker compose "${COMPOSE_ARGS[@]}" logs --tail=80 bot < /dev/null 2>&1 || true)"
+bot_handle_ok=$(printf '%s\n' "$bot_logs" | grep -c 'grandec_uz_bot' || true)
+bot_menu_ok=$(printf '%s\n' "$bot_logs" | grep -c 'MenuButtonWebApp' || true)
+bot_token_leaks=$(printf '%s\n' "$bot_logs" | grep -Ec '[0-9]{8,12}:[A-Za-z0-9_-]{30,}' || true)
+echo ">>> BOT_VERIFY grandec_uz_bot_hits=${bot_handle_ok} menu_webapp_hits=${bot_menu_ok} raw_token_leaks=${bot_token_leaks}"
 # Telegram webhook (NEXT 9.2): only after the app is healthy and migrations are
 # applied. Idempotent, keeps pending updates, skips polling mode / disabled bot.
 # A Telegram API failure never rolls the deployment back; it is reported as a

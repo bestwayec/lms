@@ -152,6 +152,7 @@ export default function QuestionReview({ questions, resultId, attemptId, renderI
     } catch (e) {
       const err = e as ApiError;
       const isSubErr =
+        err.code === 'PLAN_REQUIRED' ||
         err.code === 'DENIED_SUBSCRIPTION_REQUIRED' ||
         err.code === 'paid_only';
       const msg = isSubErr
@@ -402,14 +403,18 @@ export default function QuestionReview({ questions, resultId, attemptId, renderI
                   }}
                 >
                   <span style={{ color: 'var(--st-danger)', fontWeight: 600 }}>
-                    {ce.error}{' '}
-                    {ce.upgrade && (
-                      <Link to="/subscribe?plan=premium" style={{ fontWeight: 700 }}>
-                        {t('rv_explain_upgrade')}
-                      </Link>
-                    )}
+                    {ce.error}
                   </span>
-                  {!ce.upgrade && (
+                  {ce.upgrade ? (
+                    <Link
+                      to="/subscribe"
+                      className="st-btn-3d st-btn-3d--amber st-btn-3d--sm"
+                      style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span>{t('rv_explain_upgrade')}</span>
+                    </Link>
+                  ) : (
                     <button
                       type="button"
                       className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"

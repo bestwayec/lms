@@ -376,10 +376,44 @@ class TestCachedAiQuestionExplanation:
     """Feature #5: Anti-cheat, shared DB cache, stampede lock, hash invalidation & throttle checks."""
 
     def setup_method(self):
+        from apps.payments.models import SubscriptionPlan, UserSubscription
+
         cache.clear()
         self.teacher = User.objects.create_user(email="t_ai@example.com", password="pass", role="teacher")
         self.student1 = User.objects.create_user(email="s1_ai@example.com", password="pass", role="student")
         self.student2 = User.objects.create_user(email="s2_ai@example.com", password="pass", role="student")
+        self.free_student = User.objects.create_user(email="s_free_ai@example.com", password="pass", role="student")
+        pro_plan, _ = SubscriptionPlan.objects.update_or_create(
+            plan_type="pro",
+            defaults={
+                "name": "Pro",
+                "description": "Pro plan",
+                "price_monthly": Decimal("15000"),
+                "duration_days": 30,
+                "quota_period_days": 30,
+                "is_unlimited_tests": True,
+                "unlimited_tests": True,
+                "text_essay_weekly_limit": 10,
+                "image_essay_weekly_limit": 10,
+                "is_active": True,
+                "is_public": True,
+            },
+        )
+        now = timezone.now()
+        UserSubscription.objects.create(
+            user=self.student1,
+            plan=pro_plan,
+            status=UserSubscription.Status.ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=30),
+        )
+        UserSubscription.objects.create(
+            user=self.student2,
+            plan=pro_plan,
+            status=UserSubscription.Status.ACTIVE,
+            started_at=now,
+            expires_at=now + timedelta(days=30),
+        )
         self.test, self.questions = _create_mcq_test(self.teacher, title="Free AI Explain Test")
         self.other_test, self.other_questions = _create_mcq_test(self.teacher, title="Other Test")
 
@@ -537,44 +571,58 @@ class TestCachedAiQuestionExplanation:
         assert resp.data["code"] == "AI_EXPLAIN_UNAVAILABLE"
         assert "sk-or-" not in str(resp.data)
 
-    def test_paid_test_honors_teacher_access_code_entitlement(self):
+    def test_free_and_teacher_code_only_blocked_pro_premium_allowed(self):
         paid_test, paid_qs = _create_mcq_test(
             self.teacher,
             title="Paid Pro Mock",
             access_type="PRO_ONLY",
             audience_mode="SUBSCRIBERS_ONLY",
         )
-        # Create completed attempt directly to test entitlement gate on explain
-        att = TestAttempt.objects.create(
+        # Create completed attempt for free student to test strict Pro/Premium gate on AI explain
+        att_free = TestAttempt.objects.create(
             test=paid_test,
-            student=self.student1,
+            student=self.free_student,
             status=TestAttempt.Status.COMPLETED,
             access_source="public",
         )
         q = paid_qs[0][0]
 
-        c1 = APIClient()
-        c1.force_authenticate(user=self.student1)
-        denied = c1.post(f"/api/v1/attempts/{att.pk}/questions/{q.pk}/explain/", {"lang": "uz"}, format="json")
+        c_free = APIClient()
+        c_free.force_authenticate(user=self.free_student)
+        denied = c_free.post(f"/api/v1/attempts/{att_free.pk}/questions/{q.pk}/explain/", {"lang": "uz"}, format="json")
         assert denied.status_code == 403
-        assert denied.data["code"] == "DENIED_SUBSCRIPTION_REQUIRED"
+        assert denied.data["code"] == "PLAN_REQUIRED"
 
-        # Redeeming teacher free access code unlocks AI explain
+        # Teacher free access code unlocks the test itself, NOT AI explain (still 403 PLAN_REQUIRED!)
         code_obj = TeacherTestAccessCode.objects.create(
             teacher=self.teacher,
             test=paid_test,
             code="GR-UNLOCK123",
             is_active=True,
         )
-        TeacherTestAccessRedemption.objects.create(access_code=code_obj, student=self.student1)
+        TeacherTestAccessRedemption.objects.create(access_code=code_obj, student=self.free_student)
+        still_denied = c_free.post(
+            f"/api/v1/attempts/{att_free.pk}/questions/{q.pk}/explain/", {"lang": "uz"}, format="json"
+        )
+        assert still_denied.status_code == 403
+        assert still_denied.data["code"] == "PLAN_REQUIRED"
 
+        # Active Pro subscriber succeeds
+        att_pro = TestAttempt.objects.create(
+            test=paid_test,
+            student=self.student1,
+            status=TestAttempt.Status.COMPLETED,
+            access_source="subscription",
+        )
+        c_pro = APIClient()
+        c_pro.force_authenticate(user=self.student1)
         with patch(
             "apps.tests.ai_explain_cache._call_openrouter_explanation",
-            return_value=("Ustoz kodi orqali tushuntirish.", "deepseek/deepseek-r1-0528"),
+            return_value=("Pro obuna orqali tushuntirish.", "deepseek/deepseek-r1-0528"),
         ):
-            ok = c1.post(f"/api/v1/attempts/{att.pk}/questions/{q.pk}/explain/", {"lang": "uz"}, format="json")
+            ok = c_pro.post(f"/api/v1/attempts/{att_pro.pk}/questions/{q.pk}/explain/", {"lang": "uz"}, format="json")
         assert ok.status_code == 200
-        assert ok.data["explanation"] == "Ustoz kodi orqali tushuntirish."
+        assert ok.data["explanation"] == "Pro obuna orqali tushuntirish."
 
     def test_throttle_rates_configured_across_base_test_and_production_settings(self):
         root = Path(settings.BASE_DIR)

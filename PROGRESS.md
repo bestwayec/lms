@@ -9,6 +9,27 @@
    - Ustoz kabinetida har bir o'quvchining PRO holati (`⭐ PRO (Faol)`), ishlagan testlari va esselari aks etishi.
 3. Attestatsiya 2026 yangi diagnostika testini 50 ta savoli bilan bazaga seed qilish, kategoriyalashtirish va VPS ga deploy qilish.
 
+### 4.32. Paid Full Tests, Pro 10-Essay / Premium Plans, DeepSeek AI Explain Gate, Superadmin Force-Delete, Student Dashboard Overhaul & Bulk JSON Import (2026-12-30)
+- **Maqsad:** To'liq testlarni pullik rejimda himoyalash (`is_free=False` sukut bo'yicha), 30 kunlik kanonik tariflarni (`Bepul` / `Pro` 10 ta AI esse + keshlangan DeepSeek AI tushuntirish / `Premium` cheksiz AI esse + barcha testlar) server darajasida joriy qilish, Superadmin uchun nol `ProtectedError` bilan kaskad o'chirish, o'quvchi Dashboardini nol-chalkashlikli yagona harakatga yo'naltirish va BMB formatli tezkor bulk JSON importini qo'shish.
+- **Bajarildi:**
+  - **Stage 1 — Pullik to'liq testlar, Pro (10 esse / 30 kun) vs Premium va DeepSeek AI Explain cheklovi (`apps/tests/models.py`, `migrations/0051_test_is_free.py`, `apps/tests/access_policy.py`, `apps/tests/ai_explain_cache.py`, `apps/payments/management/commands/setup_plans.py`, `apps/payments/entitlements.py`, `apps/subscriptions/services/quota.py`, `apps/webapi/views_billing.py`, `apps/webapi/views_essay_studio.py`, `apps/webapi/views_essays.py`, `frontend/src/components/QuestionReview.tsx`):**
+    - Additiv migratsiya (`0051_test_is_free.py`): `Test.is_free` (`default=False`, `db_default=False`).
+    - Kanonik 30 kunlik tariflar: `Bepul` (`test_limit=0`, esselar yopiq), `Pro` (30 kun, cheksiz testlar, `select_for_update` atomik 10 ta AI esse kvotasi -> 11-urinishda `403 ESSAY_QUOTA_EXCEEDED` + `limit`/`used`/`remaining_essays`, keshlangan DeepSeek AI tushuntirish), `Premium` (30 kun, barcha testlar, cheksiz AI esse tahlili, keshlangan DeepSeek AI tushuntirish).
+    - `POST /api/v1/attempts/<attempt_id>/questions/<question_id>/explain/` faqat faol `Pro`/`Premium` (va staff) uchun ochildi; `Bepul` hamda faqat ustoz kodi bilan kirgan foydalanuvchilar `403 PLAN_REQUIRED` oladi (`QuestionReview.tsx` da `/subscribe` tugmasi bilan).
+  - **Stage 2 — Superadmin Xavfsiz Majburiy Kaskad O'chirish (`apps/webapi/admin_delete.py`, `views_panel.py`, `views_admin_stage2.py`, `apps/tests/views_national_mock.py`, `apps/accounts/services/admin_accounts.py`, `AdminForceDeleteModal.tsx`, `PanelTests.tsx`, `PanelUsers.tsx`):**
+    - `DELETE /api/v1/panel/force-delete/<entity>/<pk>/?force=true` va mavjud admin delete endpointlari `?force=true` orqali barcha bog'liq jadvallarni (shu jumladan PR #187/#188/#189: `TeacherTestAccessCode`, `ErrorNotebookEntry`, `QuestionExplanationCache`, `NationalMockEvent`/`Registration`, `ExamResultCertificate`) `transaction.atomic()` ichida `ProtectedError` siz o'chiradi va `{ deleted: true, cascade_deleted: { ... } }` qaytaradi.
+    - O'zini o'chirish qat'iy bloklangan (`400 CANNOT_DELETE_SELF`); o'quvchi va ustozlar `403` oladi; PII/sir siz qisqa audit yozuvi saqlanadi.
+  - **Stage 3 — O'quvchi Dashboardini Qayta Qurish (`apps/webapi/views_dashboard.py`, `frontend/src/pages/Dashboard.tsx`):**
+    - Yuqori **Tarif va Kirish paneli** (`Bepul`/`Pro`/`Premium`, `DD.MM.YYYY` muddat, AI esse kvotasi, 1-bosishda `TeacherCodeUnlockModal`, `Upgrade` tugmasi).
+    - Yagona asosiy **"Keyingi qadam"** qahramon kartasi (davom etayotgan urinish -> jonli Respublika Mock -> `ErrorNotebookEntry` takrorlash -> to'liq imtihon).
+    - Ixcham natijalar chizig'i (Rasch ball + daraja, zaif mavzu, `DD.MM.YYYY` oxirgi urinishlar, `>= 44px` mobil tugmalar, nol `.tma` email sizishi).
+  - **Stage 4 — Tezkor Bulk JSON Test Importi (`apps/tests/json_bulk_import.py`, `apps/exam_ecosystem/smart_paste.py`, `frontend/src/ecosystem/smartPaste/SmartPasteStudio.tsx`):**
+    - `POST /api/v1/tests/import-json/[?preview=true]` va `publish_smart_paste_exam`: `transaction.atomic()` ichida `bulk_create` (nol N+1), BMB MCQ + Ochiq + Moslashtirish + Matn (`ReadingPassage`) + `enable_rash`, sukut bo'yicha pullik (`is_free=False`), O'zbek apostroflari / BOM / registr normallashtirish, DoS/XSS himoyasi, `preview=true` (0 ta DB yozuvi), lokalizatsiyalangan (`uz`/`ru`/`en`) savol-kesimidagi aniq xatolar, frontendda Preview + Namuna JSON + AI shablon nusxalash.
+  - **Stage 5 — Testlar, O'z-o'zini Audit va Xavfsiz Deploy (`tests/test_paid_plans_admin_delete_dashboard_json.py`, `frontend/tests/paid-plans-admin-delete-dashboard-json.test.ts`, `deploy/remote-deploy.sh`):**
+    - `translations.json` ga `32` ta simmetrik `uz`/`ru`/`en` kalit (`6,668` kalit); `deploy/remote-deploy.sh` ga avtomatik `setup_plans` hamda sirsiz reliz tekshiruvi qo'shildi.
+    - O'z-o'zini auditda `admin_delete.py` va `admin_accounts.py` dagi `ErrorNotebookEntry.source_test_id` FK xatosi, `Dashboard.tsx` (`tier.code`), `PanelUsers.tsx` (qat'iy TS roli), va `ai_explain_cache.py` docstring mosligi tuzatildi.
+- **Holat:** Lokal tekshiruv yakunlanmoqda, PR -> 7/7 CI GREEN -> `main` squash-merge -> `grandec.uz` deploy.
+
 ### 4.31. Wave B: Umumrespublika Jonli Mock, QR-Verified Official Certificates & Zero-Waste Cached AI Explanations (2026-12-30)
 - **Maqsad:** Rejalashtirilgan Umumrespublika jonli mock imtihonlari + yakuniy 1PL+PCM Rasch kalibratsiyasi + `grandec.uz/verify/<code>` HMAC-SHA256 QR sertifikatlari (Feature #4) hamda nol-isrofli keshlangan AI savol tushuntirish tizimini (Feature #5) qo'shish.
 - **Bajarildi:**

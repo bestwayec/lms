@@ -457,6 +457,20 @@ def test_detail_view(request, test_id: int):
         return Response({"detail": "Sizda ushbu testni boshqarish huquqi yo'q."}, status=403)
 
     if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if is_force_requested(request):
+            if not is_force_delete_admin(request.user):
+                return Response(
+                    {"detail": "Faqat Superadmin yoki Platforma Administratori majburiy o'chira oladi.", "code": "FORBIDDEN"},
+                    status=403,
+                )
+            reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+            try:
+                return Response(force_delete_entity("test", test_id, actor=request.user, reason=reason), status=200)
+            except AdminDeleteError as exc:
+                return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
+
         with transaction.atomic():
             test = get_object_or_404(Test.objects.select_for_update(), id=test_id)
             if not scoped_qs.filter(id=test.id).exists():
@@ -999,6 +1013,17 @@ def questions_view(request, test_id: int):
 @permission_classes([IsPanelAdmin])
 def question_detail_view(request, test_id: int, question_id: int):
     question = get_object_or_404(Question.objects.select_related("test"), id=question_id, test_id=test_id)
+    if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if is_force_requested(request):
+            if not is_force_delete_admin(request.user):
+                return Response({"detail": "Faqat administrator majburiy o'chira oladi.", "code": "FORBIDDEN"}, status=403)
+            reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+            try:
+                return Response(force_delete_entity("question", question_id, actor=request.user, reason=reason), status=200)
+            except AdminDeleteError as exc:
+                return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
     try:
         assert_content_editable(question.test)
     except ContentLocked as exc:
@@ -1100,6 +1125,16 @@ def topics_view(request):
 def topic_detail_view(request, topic_id: int):
     topic = get_object_or_404(EssayTopic, id=topic_id)
     if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if is_force_requested(request):
+            if not is_force_delete_admin(request.user):
+                return Response({"detail": "Faqat administrator majburiy o'chira oladi.", "code": "FORBIDDEN"}, status=403)
+            reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+            try:
+                return Response(force_delete_entity("essay_topic", topic_id, actor=request.user, reason=reason), status=200)
+            except AdminDeleteError as exc:
+                return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
         topic.delete()
         return Response(status=204)
     if request.method == "PATCH":
@@ -1264,12 +1299,25 @@ def test_attempts_admin_view(request, test_id: int):
     })
 
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "DELETE"])
 @permission_classes([IsPanelAdmin])
 @throttle_classes([PermanentDeletionThrottle])
 def attempt_admin_view(request, attempt_id: int):
-    """GET review; POST {action: void|regrade, reason, confirmation, password}."""
+    """GET review; POST {action: void|regrade, reason, confirmation, password}; DELETE ?force=true."""
     from apps.tests.attempt_admin_service import AttemptAdminError, attempt_review, regrade_attempt, void_attempt
+
+    if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if not is_force_delete_admin(request.user):
+            return Response({"detail": "Faqat administrator urinishni o'chira oladi.", "code": "FORBIDDEN"}, status=403)
+        if not is_force_requested(request):
+            return Response({"detail": "Majburiy o'chirish uchun ?force=true talab qilinadi.", "code": "FORCE_REQUIRED"}, status=400)
+        reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+        try:
+            return Response(force_delete_entity("attempt", attempt_id, actor=request.user, reason=reason), status=200)
+        except AdminDeleteError as exc:
+            return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
 
     attempt = get_object_or_404(TestAttempt.objects.select_related("test", "student"), pk=attempt_id)
     if request.method == "GET":
@@ -1553,10 +1601,29 @@ def users_view(request):
     )
 
 
-@api_view(["GET", "PATCH"])
+@api_view(["GET", "PATCH", "DELETE"])
 @permission_classes([IsPanelAdmin])
 @transaction.atomic
 def user_details_view(request, user_id: int):
+    if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if not is_force_delete_admin(request.user):
+            return Response(
+                {"detail": "Faqat Superadmin yoki Platforma Administratori foydalanuvchini o'chira oladi.", "code": "FORBIDDEN"},
+                status=403,
+            )
+        if not is_force_requested(request):
+            return Response(
+                {"detail": "Majburiy o'chirish uchun ?force=true talab qilinadi.", "code": "FORCE_REQUIRED"},
+                status=400,
+            )
+        reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+        try:
+            return Response(force_delete_entity("user", user_id, actor=request.user, reason=reason), status=200)
+        except AdminDeleteError as exc:
+            return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
+
     if request.method == "GET":
         target = get_object_or_404(
             User.objects.select_related("subscription__plan", "branch", "learning_center", "teacher_profile"),

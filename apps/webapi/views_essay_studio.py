@@ -48,13 +48,17 @@ class AutosaveThrottle(UserRateThrottle):
 
 
 def _quota_denied(exc: QuotaDenied) -> Response:
+    text_bucket = (exc.remaining or {}).get("text_essay") or {}
     return Response(
         {
             "detail": "LIMIT_EXCEEDED",
             "error": exc.message,
             "message": exc.message,
             "code": exc.code,
-            "upgrade_url": "/pricing",
+            "limit": text_bucket.get("limit"),
+            "used": text_bucket.get("used"),
+            "remaining_essays": text_bucket.get("remaining"),
+            "upgrade_url": "/subscribe",
             "retry_after": exc.retry_after_seconds,
             "remaining": exc.remaining,
         },

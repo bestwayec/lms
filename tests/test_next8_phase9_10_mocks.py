@@ -95,6 +95,7 @@ def _build_full_ielts_mock(teacher, exam_type: str, title: str) -> tuple[Test, d
         exam_type=exam_type,
         assessment_category=Test.AssessmentCategory.FULL_MOCK,
         status=Test.Status.PUBLISHED,
+        is_free=True,
         time_limit_minutes=150,
     )
     l_sec = ExamSection.objects.create(test=test, code="LISTENING", name="Listening", order=1)
@@ -191,6 +192,7 @@ def test_cefr_multilevel_v2_mock_holds_overall_when_rated_section_pending():
         exam_type=Test.ExamType.CEFR_MULTILEVEL,
         assessment_category=Test.AssessmentCategory.FULL_MOCK,
         status=Test.Status.PUBLISHED,
+        is_free=True,
     )
     l_sec = ExamSection.objects.create(test=test, code="LISTENING", name="Listening", order=1)
     r_sec = ExamSection.objects.create(test=test, code="READING", name="Reading", order=2)
@@ -287,6 +289,7 @@ def test_complete_four_skill_mock_journey_with_speaking_upload_teacher_review_an
         exam_type=exam_type,
         assessment_category=Test.AssessmentCategory.FULL_MOCK,
         status=Test.Status.PUBLISHED,
+        is_free=True,
         time_limit_minutes=180,
     )
     l_sec = ExamSection.objects.create(test=test, code="LISTENING", name="Listening", order=1)

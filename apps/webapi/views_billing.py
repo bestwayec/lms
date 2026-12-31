@@ -155,6 +155,9 @@ def entitlement_view(request):
     shape. Every number here is calculated server-side by
     ``apps.payments.entitlements``; clients never infer or enforce a limit.
     """
+    from apps.payments.entitlement_service import EntitlementService
+    from apps.payments.entitlements import get_essay_period_quota
+
     remaining = get_remaining_limits(request.user)
     can_image = can_submit_essay(
         request.user,
@@ -165,12 +168,16 @@ def entitlement_view(request):
         SubscriptionUsage.Kind.TEXT_ESSAY,
     )[0]
     can_test = can_start_test(request.user)[0]
+    essay_quota = get_essay_period_quota(request.user)
+    tier = EntitlementService.resolve_tier(request.user)
     return Response(
         {
             **remaining,
             "can_submit_image_essay": can_image,
             "can_submit_text_essay": can_text,
             "can_start_test": can_test,
+            "essay_quota": essay_quota,
+            "can_use_ai_explain": tier in ("pro", "premium", "staff", "admin"),
         }
     )
 

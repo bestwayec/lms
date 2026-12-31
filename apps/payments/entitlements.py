@@ -465,6 +465,57 @@ def get_effective_entitlement(user) -> Entitlement:
 # ---------------------------------------------------------------------------
 
 
+def _uses_pooled_subscription_essay_window(entitlement: Entitlement) -> bool:
+    """True when an active 30-day Pro subscription shares a single pooled AI essay quota."""
+    return bool(
+        entitlement.source == SOURCE_SUBSCRIPTION
+        and (entitlement.plan_type or "").lower() == "pro"
+        and entitlement.subscription is not None
+        and not entitlement.is_unlimited_text_essays
+        and not entitlement.is_unlimited_image_essays
+        and int(entitlement.quota_period_days or 0) >= 30
+        and entitlement.text_essay_weekly_limit is not None
+    )
+
+
+def _subscription_essay_window(
+    entitlement: Entitlement,
+    now: datetime | None = None,
+) -> tuple[datetime, datetime]:
+    """Return (window_start, window_end) anchored to the active subscription period."""
+    current = now or timezone.now()
+    sub = entitlement.subscription
+    period_days = max(1, int(entitlement.quota_period_days or 30))
+    if sub is not None and getattr(sub, "started_at", None):
+        start = sub.started_at
+        if getattr(sub, "expires_at", None) and sub.expires_at > start:
+            end = sub.expires_at
+        else:
+            end = start + timedelta(days=period_days)
+        # If a subscription was extended beyond a single period, anchor to the latest 30-day slice.
+        if (current - start).days >= period_days:
+            slices = (current - start).days // period_days
+            start = start + timedelta(days=slices * period_days)
+            end = start + timedelta(days=period_days)
+        return start, end
+    start = current - timedelta(days=period_days)
+    return start, current
+
+
+def _used_essays_in_subscription_window(user, window_start: datetime) -> int:
+    """Count all active (reserved/committed) AI essay checks in the subscription window."""
+    return SubscriptionUsage.objects.filter(
+        user=user,
+        kind__in=tuple(ESSAY_KINDS),
+        counts_towards_quota=True,
+        status__in=(
+            SubscriptionUsage.Status.RESERVED,
+            SubscriptionUsage.Status.COMMITTED,
+        ),
+        created_at__gte=window_start,
+    ).count()
+
+
 def _used_in_window(user, kind: str, period_start: datetime) -> int:
     return SubscriptionUsage.objects.filter(
         user=user,
@@ -477,6 +528,95 @@ def _used_in_window(user, kind: str, period_start: datetime) -> int:
         period_start=period_start,
         created_at__gte=period_start,
     ).count()
+
+
+def get_essay_period_quota(user, entitlement: Entitlement | None = None) -> dict:
+    """Unified server-calculated AI essay quota metadata for Web API, Dashboard & Bot."""
+    if user and (
+        getattr(user, "is_superuser", False)
+        or getattr(user, "role", "") in ("admin", "center_admin", "teacher")
+    ):
+        return {
+            "plan_type": "admin" if getattr(user, "role", "") != "teacher" else "teacher",
+            "unlimited": True,
+            "locked": False,
+            "limit": None,
+            "used": 0,
+            "remaining": None,
+            "window_start": None,
+            "window_end": None,
+        }
+
+    entitlement = entitlement or get_effective_entitlement(user)
+    shown_plan_type, _shown_name, _custom = display_plan(user, entitlement)
+    now = timezone.now()
+
+    if entitlement.is_unlimited_text_essays and entitlement.is_unlimited_image_essays:
+        return {
+            "plan_type": shown_plan_type or "premium",
+            "unlimited": True,
+            "locked": False,
+            "limit": None,
+            "used": 0,
+            "remaining": None,
+            "window_start": entitlement.subscription.started_at.isoformat()
+            if entitlement.subscription and entitlement.subscription.started_at
+            else None,
+            "window_end": entitlement.expires_at.isoformat() if entitlement.expires_at else None,
+        }
+
+    if _uses_pooled_subscription_essay_window(entitlement):
+        win_start, win_end = _subscription_essay_window(entitlement, now)
+        limit = int(entitlement.text_essay_weekly_limit or 0)
+        used = _used_essays_in_subscription_window(user, win_start)
+        return {
+            "plan_type": shown_plan_type or "pro",
+            "unlimited": False,
+            "locked": limit <= 0,
+            "limit": limit,
+            "used": used,
+            "remaining": max(0, limit - used),
+            "window_start": win_start.isoformat(),
+            "window_end": win_end.isoformat(),
+        }
+
+    period_start = quota_period_start(now, period_days=entitlement.quota_period_days)
+    period_end = period_start + timedelta(days=int(entitlement.quota_period_days or 7))
+    text_limit = entitlement.text_essay_weekly_limit
+    if entitlement.is_unlimited_text_essays:
+        return {
+            "plan_type": shown_plan_type or "free",
+            "unlimited": True,
+            "locked": False,
+            "limit": None,
+            "used": 0,
+            "remaining": None,
+            "window_start": period_start.isoformat(),
+            "window_end": period_end.isoformat(),
+        }
+    used = _used_in_window(user, SubscriptionUsage.Kind.TEXT_ESSAY, period_start)
+    if text_limit is None:
+        return {
+            "plan_type": shown_plan_type or "free",
+            "unlimited": False,
+            "locked": False,
+            "limit": None,
+            "used": used,
+            "remaining": None,
+            "window_start": period_start.isoformat(),
+            "window_end": period_end.isoformat(),
+        }
+    limit_int = int(text_limit)
+    return {
+        "plan_type": shown_plan_type or "free",
+        "unlimited": False,
+        "locked": limit_int <= 0 and entitlement.source == SOURCE_DEFAULT,
+        "limit": limit_int,
+        "used": used,
+        "remaining": max(0, limit_int - used),
+        "window_start": period_start.isoformat(),
+        "window_end": period_end.isoformat(),
+    }
 
 
 def _used_tests(user, period_start: datetime | None) -> int:
@@ -588,12 +728,27 @@ def get_remaining_limits(user, entitlement: Entitlement | None = None) -> dict:
     entitlement = entitlement or get_effective_entitlement(user)
     shown_plan_type, shown_plan_name, custom_limit = display_plan(user, entitlement)
     now = timezone.now()
-    period_start = quota_period_start(
-        now,
-        period_days=entitlement.quota_period_days,
-    )
+    pooled_pro = _uses_pooled_subscription_essay_window(entitlement)
+    if pooled_pro:
+        period_start, period_end = _subscription_essay_window(entitlement, now)
+        pooled_used = _used_essays_in_subscription_window(user, period_start)
+    else:
+        period_start = quota_period_start(
+            now,
+            period_days=entitlement.quota_period_days,
+        )
+        period_end = period_start + timedelta(days=entitlement.quota_period_days)
+        pooled_used = 0
 
     def bucket(kind: str, limit: int | None, unlimited: bool) -> dict:
+        if pooled_pro and kind in ESSAY_KINDS:
+            eff_limit = int(entitlement.text_essay_weekly_limit or 0)
+            return {
+                "unlimited": False,
+                "limit": eff_limit,
+                "used": pooled_used,
+                "remaining": max(0, eff_limit - pooled_used),
+            }
         used = 0 if unlimited else _used_in_window(user, kind, period_start)
         if unlimited:
             return {
@@ -633,9 +788,7 @@ def get_remaining_limits(user, entitlement: Entitlement | None = None) -> dict:
         if entitlement.expires_at
         else None,
         "period_start": period_start.isoformat(),
-        "period_end": (
-            period_start + timedelta(days=entitlement.quota_period_days)
-        ).isoformat(),
+        "period_end": period_end.isoformat(),
         "image_essay": bucket(
             SubscriptionUsage.Kind.IMAGE_ESSAY,
             entitlement.image_essay_weekly_limit,
@@ -706,7 +859,16 @@ def can_submit_essay(user, kind: str) -> tuple[bool, str | None, dict]:
     if entitlement.is_unlimited_for(kind):
         return True, None, remaining
 
+    if _uses_pooled_subscription_essay_window(entitlement):
+        limit = int(entitlement.text_essay_weekly_limit or 0)
+        used = remaining["text_essay"]["used"]
+        if used >= limit:
+            return False, "ESSAY_QUOTA_EXCEEDED", remaining
+        return True, None, remaining
+
     limit = entitlement.limit_for(kind)
+    if limit is not None and int(limit) <= 0 and entitlement.source == SOURCE_DEFAULT:
+        return False, "PLAN_REQUIRED", remaining
     if limit is not None and remaining[_kind_key(kind)]["used"] >= int(limit):
         return False, "limit_exceeded", remaining
 
@@ -837,26 +999,60 @@ def reserve_usage(
 
         entitlement = get_effective_entitlement(user)
         now = timezone.now()
-        period_start = quota_period_start(
-            now,
-            period_days=entitlement.quota_period_days,
-        )
+        pooled_pro = kind in ESSAY_KINDS and _uses_pooled_subscription_essay_window(entitlement)
+        if pooled_pro:
+            period_start, _period_end = _subscription_essay_window(entitlement, now)
+        else:
+            period_start = quota_period_start(
+                now,
+                period_days=entitlement.quota_period_days,
+            )
         unlimited = entitlement.is_unlimited_for(kind)
-        limit = entitlement.limit_for(kind)
+        limit = int(entitlement.text_essay_weekly_limit or 0) if pooled_pro else entitlement.limit_for(kind)
         counts = True
 
         if enforce_quota and not unlimited:
-            used = _used_in_window(user, kind, period_start)
-            if limit is not None and used >= int(limit):
-                remaining = get_remaining_limits(user, entitlement)
-                message = _limit_message(kind)
-                return Reservation(
-                    ok=False,
-                    reason="limit_exceeded",
-                    message=f"{message}\n{UPGRADE_HINT}\n"
-                    f"{_remaining_message(kind, remaining)}",
-                    remaining=remaining,
-                )
+            if pooled_pro:
+                used = _used_essays_in_subscription_window(user, period_start)
+                if used >= int(limit or 0):
+                    remaining = get_remaining_limits(user, entitlement)
+                    return Reservation(
+                        ok=False,
+                        reason="ESSAY_QUOTA_EXCEEDED",
+                        message=(
+                            f"30 kunlik Pro esse kvotangiz tugadi ({used}/{int(limit or 0)}). "
+                            "To'liq cheksiz AI esse baholash uchun Premium tarifiga o'ting."
+                        ),
+                        remaining=remaining,
+                    )
+            else:
+                if (
+                    kind in ESSAY_KINDS
+                    and entitlement.source == SOURCE_DEFAULT
+                    and limit is not None
+                    and int(limit) <= 0
+                ):
+                    remaining = get_remaining_limits(user, entitlement)
+                    return Reservation(
+                        ok=False,
+                        reason="PLAN_REQUIRED",
+                        message=(
+                            "AI esse baholash Pro va Premium tariflarida mavjud. "
+                            f"{UPGRADE_HINT}"
+                        ),
+                        remaining=remaining,
+                    )
+                used = _used_in_window(user, kind, period_start)
+                if limit is not None and used >= int(limit):
+                    remaining = get_remaining_limits(user, entitlement)
+                    message = _limit_message(kind)
+                    return Reservation(
+                        ok=False,
+                        reason="limit_exceeded",
+                        message=f"{message}\n{UPGRADE_HINT}\n"
+                        f"{_remaining_message(kind, remaining)}",
+                        remaining=remaining,
+                    )
             if kind == SubscriptionUsage.Kind.TEXT_ESSAY:
                 cooldown = cooldown_seconds_remaining(user, entitlement)
                 if cooldown > 0:
