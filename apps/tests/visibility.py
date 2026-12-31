@@ -37,11 +37,12 @@ def _authenticated(user) -> bool:
 
 
 def staff_q(user) -> Q:
-    """Tests the user authored or teaches through an assigned group."""
+    """Tests the user authored, is assigned to, or teaches through an assigned group."""
     if not _authenticated(user):
         return Q(pk__in=[])
     return (
         Q(created_by_id=user.pk)
+        | Q(assigned_teacher_id=user.pk)
         | Q(course__teacher_id=user.pk)
         | Q(assigned_group__teacher_id=user.pk)
         | Q(pk__in=Homework.objects.filter(group__teacher_id=user.pk, test__isnull=False).values("test_id"))
@@ -65,6 +66,20 @@ def member_q(user) -> Q:
     )
 
 
+def live_pin_q(user) -> Q:
+    """Tests the user joined via a teacher's Live PIN session (excluding kicked)."""
+    if not _authenticated(user):
+        return Q(pk__in=[])
+    from apps.exam_ecosystem.models import LivePinParticipant
+
+    session_test_ids = (
+        LivePinParticipant.objects.filter(user=user)
+        .exclude(status=LivePinParticipant.Status.KICKED)
+        .values("session__test_id")
+    )
+    return Q(pk__in=session_test_ids)
+
+
 def visible_tests(queryset: QuerySet, user) -> QuerySet:
     """Restrict *queryset* of ``Test`` to what *user* may see in a catalogue or open directly."""
     if _is_admin(user):
@@ -83,15 +98,32 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
         rash_package__editorial_issues=[], rash_package__published_at__isnull=False, rash_package__superseded_at__isnull=True,
     )
     published_active = Q(is_active=True, status="published") & (~managed | reviewed)
-    public_free = published_active & aud["PUBLIC_FREE"] & ~managed
+    paid_full_test = Q(
+        is_free=False,
+        assessment_category__in=[
+            Test.AssessmentCategory.FULL_MOCK,
+            Test.AssessmentCategory.NATIONAL_CERT,
+        ],
+    )
+    public_free = published_active & aud["PUBLIC_FREE"] & ~managed & ~paid_full_test
     if not _authenticated(user):
         return queryset.filter(public_free)
 
     members = member_q(user)
-    classroom = published_active & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"] | managed) & members
+    classroom = (
+        published_active
+        & (aud["GROUP_ONLY"] | aud["GROUP_AND_SUBSCRIBERS"] | managed | paid_full_test)
+        & members
+    )
     code_unlocked = published_active & active_teacher_code_q(user)
-    paid_catalog = published_active & (aud["GROUP_AND_SUBSCRIBERS"] | aud["SUBSCRIBERS_ONLY"] | managed)
-    allowed = public_free | classroom | code_unlocked
+    live_pin_unlocked = published_active & live_pin_q(user)
+    paid_catalog = published_active & (
+        aud["GROUP_AND_SUBSCRIBERS"]
+        | aud["SUBSCRIBERS_ONLY"]
+        | managed
+        | (aud["PUBLIC_FREE"] & paid_full_test)
+    )
+    allowed = public_free | classroom | code_unlocked | live_pin_unlocked
     subjects = premium_test_subjects(user)
     if subjects is None:
         allowed |= paid_catalog

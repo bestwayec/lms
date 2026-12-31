@@ -18,9 +18,11 @@ from rest_framework.views import APIView
 
 from apps.accounts.access import is_platform_admin
 from apps.core.locale import resolve_lang
+from apps.courses.models import StudentGroup
 from apps.tests.access_codes import (
     TEACHER_TESTS_MONTHLY_PRICE_UZS,
     AccessCodeError,
+    count_unlocked_tests_for_code,
     generate_unique_access_code,
     normalize_access_code,
     redeem_teacher_access_code,
@@ -28,6 +30,7 @@ from apps.tests.access_codes import (
     teacher_can_manage_test,
 )
 from apps.tests.models import TeacherTestAccessCode, Test
+from apps.tests.national_mock import safe_public_display_name
 
 
 def _is_admin(user: Any) -> bool:
@@ -68,7 +71,29 @@ class RedeemTeacherAccessCodeView(APIView):
 
         ac = redemption.access_code
         lang = resolve_lang(request)
-        if already_redeemed:
+        teacher_name = safe_public_display_name(ac.teacher) if ac.teacher_id else ""
+        tg = getattr(ac, "target_group", None)
+        joined_group = (
+            {"id": tg.pk, "name": tg.name}
+            if (tg is not None and getattr(tg, "status", "") == StudentGroup.Status.ACTIVE)
+            else None
+        )
+        unlocked_test_count = count_unlocked_tests_for_code(ac)
+
+        if joined_group is not None:
+            if already_redeemed:
+                msgs = {
+                    "uz": f"Siz {joined_group['name']} guruhida a'zosiz — bonus testlar ochiq.",
+                    "ru": f"Вы уже состоите в группе «{joined_group['name']}» — бонусные тесты открыты.",
+                    "en": f"You are already in group '{joined_group['name']}' — bonus tests are unlocked.",
+                }
+            else:
+                msgs = {
+                    "uz": f"{teacher_name} guruhiga ({joined_group['name']}) qo'shildingiz va bonus testlar ochildi!",
+                    "ru": f"Вы присоединились к группе {teacher_name} («{joined_group['name']}») и открыли бонусные тесты!",
+                    "en": f"You joined {teacher_name}'s group ({joined_group['name']}) and unlocked bonus tests!",
+                }
+        elif already_redeemed:
             msgs = {
                 "uz": "Bu kod sizda allaqachon faollashtirilgan — testlar ochiq.",
                 "ru": "Этот код уже активирован для вас — тесты открыты.",
@@ -90,6 +115,9 @@ class RedeemTeacherAccessCodeView(APIView):
                 "test_id": ac.test_id,
                 "test_title": ac.test.title if ac.test_id and ac.test else "",
                 "teacher_id": ac.teacher_id,
+                "teacher_name": teacher_name,
+                "unlocked_test_count": unlocked_test_count,
+                "joined_group": joined_group,
                 "expires_at": ac.expires_at.isoformat() if ac.expires_at else None,
                 "subscription_price_uzs": TEACHER_TESTS_MONTHLY_PRICE_UZS,
             },
@@ -109,13 +137,21 @@ class TeacherAccessCodeListCreateView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        qs = TeacherTestAccessCode.objects.select_related("teacher", "test")
+        qs = TeacherTestAccessCode.objects.select_related("teacher", "test", "target_group")
         if not _is_admin(request.user):
             qs = qs.filter(teacher=request.user)
 
         test_id = (request.query_params.get("test_id") or "").strip()
         if test_id.isdigit():
             qs = qs.filter(test_id=int(test_id))
+
+        group_id = (
+            request.query_params.get("group_id")
+            or request.query_params.get("target_group_id")
+            or ""
+        ).strip()
+        if group_id.isdigit():
+            qs = qs.filter(target_group_id=int(group_id))
 
         return Response(
             {
@@ -134,8 +170,35 @@ class TeacherAccessCodeListCreateView(APIView):
 
         admin = _is_admin(request.user)
         raw_test_id = request.data.get("test_id")
+        raw_group_id = request.data.get("target_group_id") or request.data.get("group_id")
         target_test: Test | None = None
+        target_group: StudentGroup | None = None
         target_teacher = request.user
+
+        if raw_group_id not in (None, "", "none"):
+            try:
+                group_pk = int(raw_group_id)
+            except (TypeError, ValueError):
+                return Response(
+                    {"error": "INVALID_GROUP_ID", "message": "group_id noto'g'ri formatda."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            target_group = StudentGroup.objects.select_related("teacher").filter(pk=group_pk).first()
+            if target_group is None:
+                return Response(
+                    {"error": "GROUP_NOT_FOUND", "message": "Guruh topilmadi."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not admin and target_group.teacher_id != request.user.pk:
+                return Response(
+                    {
+                        "error": "FORBIDDEN_GROUP_SCOPE",
+                        "message": "Faqat o'zingizga tegishli guruh uchun kod yaratishingiz mumkin.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if admin and target_group.teacher_id:
+                target_teacher = target_group.teacher
 
         if raw_test_id not in (None, "", "all"):
             try:
@@ -145,7 +208,11 @@ class TeacherAccessCodeListCreateView(APIView):
                     {"error": "INVALID_TEST_ID", "message": "test_id noto'g'ri formatda."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            target_test = Test.objects.select_related("course", "created_by").filter(pk=test_pk).first()
+            target_test = (
+                Test.objects.select_related("course", "created_by", "assigned_teacher")
+                .filter(pk=test_pk)
+                .first()
+            )
             if target_test is None:
                 return Response(
                     {"error": "TEST_NOT_FOUND", "message": "Test topilmadi."},
@@ -159,8 +226,10 @@ class TeacherAccessCodeListCreateView(APIView):
                     },
                     status=status.HTTP_403_FORBIDDEN,
                 )
-            if admin:
-                if target_test.created_by_id:
+            if admin and target_group is None:
+                if target_test.assigned_teacher_id:
+                    target_teacher = target_test.assigned_teacher
+                elif target_test.created_by_id:
                     target_teacher = target_test.created_by
                 elif target_test.course_id and getattr(target_test.course, "teacher_id", None):
                     target_teacher = target_test.course.teacher
@@ -240,6 +309,7 @@ class TeacherAccessCodeListCreateView(APIView):
             created = TeacherTestAccessCode.objects.create(
                 teacher=target_teacher,
                 test=target_test,
+                target_group=target_group,
                 code=code_value,
                 max_uses=max_uses,
                 expires_at=expires_at,
@@ -251,7 +321,7 @@ class TeacherAccessCodeListCreateView(APIView):
                 {"error": "CODE_EXISTS", "message": "Bu kod allaqachon mavjud."},
                 status=status.HTTP_409_CONFLICT,
             )
-        created = TeacherTestAccessCode.objects.select_related("teacher", "test").get(pk=created.pk)
+        created = TeacherTestAccessCode.objects.select_related("teacher", "test", "target_group").get(pk=created.pk)
         return Response(serialize_access_code(created), status=status.HTTP_201_CREATED)
 
 
@@ -267,7 +337,7 @@ class TeacherAccessCodeDeactivateView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        qs = TeacherTestAccessCode.objects.select_related("teacher", "test")
+        qs = TeacherTestAccessCode.objects.select_related("teacher", "test", "target_group")
         if not _is_admin(request.user):
             qs = qs.filter(teacher=request.user)
 

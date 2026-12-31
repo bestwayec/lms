@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import LimitExceededModal from '../components/LimitExceededModal';
+import TeacherBonusBanner from '../components/TeacherBonusBanner';
 import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { Tests as TestsApi, canTeach, type ApiError } from '../lib/api';
+import { Tests as TestsApi, canTeach, type AccessBonusInfo, type ApiError } from '../lib/api';
 import { paywallSubject, type CefrScaleRule } from '../lib/paywall';
 import { Results as ResultsApi } from '../lib/api';
 import { num } from '../lib/testing';
@@ -40,10 +41,12 @@ interface Detail {
   cefr_scale?: CefrScaleRule | null;
   free_trial?: { section_code: string; section_name: string; part: string; questions: number; used: boolean } | null;
   questions?: { id: number; text: string; points: number }[];
+  access_bonus?: AccessBonusInfo | null;
   access?: {
     allowed?: boolean;
     has_access?: boolean;
     access_reason?: string;
+    access_bonus?: AccessBonusInfo | null;
     subscription_price_uzs?: number;
     can_redeem_teacher_code?: boolean;
   };
@@ -246,6 +249,11 @@ export default function TestDetail() {
               </span>
             )}
           </div>
+          <TeacherBonusBanner
+            accessBonus={detail.access_bonus || detail.access?.access_bonus}
+            onContinue={() => setModeModalOpen(true)}
+            disabled={starting || attemptsLeft === 0}
+          />
           <div className="st-card" style={{ marginTop: 14, padding: 20, display: 'grid', gap: 14 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               {detail.subject && (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, KeyRound, Lock, Sparkles, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, KeyRound, Lock, Sparkles, Users, X } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { TeacherAccessCodesApi, type RedeemAccessCodeResponse } from '../lib/api';
 
@@ -27,7 +27,7 @@ function TeacherCodeUnlockDialog({
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [result, setResult] = useState<RedeemAccessCodeResponse | null>(null);
   const submitLock = useRef(false);
 
   useEffect(() => {
@@ -51,12 +51,14 @@ function TeacherCodeUnlockDialog({
     submitLock.current = true;
     setBusy(true);
     setError(null);
-    setSuccess(null);
+    setResult(null);
     try {
       const res = await TeacherAccessCodesApi.redeem(trimmed);
-      setSuccess(res.message || t('tac_redeem_ok'));
+      setResult(res);
       setCode('');
-      onUnlocked(res);
+      if (!res.joined_group) {
+        onUnlocked(res);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('tac_err_generic'));
     } finally {
@@ -136,7 +138,7 @@ function TeacherCodeUnlockDialog({
           </button>
         </div>
 
-        {/* Path A: Free Teacher Access Code */}
+        {/* Path A: Free Teacher Access Code + Auto-Group Join */}
         <form
           onSubmit={(e) => void handleRedeem(e)}
           style={{
@@ -163,6 +165,14 @@ function TeacherCodeUnlockDialog({
                 setCode(e.target.value.toUpperCase());
                 setError(null);
               }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text').trim().toUpperCase();
+                if (pasted) {
+                  e.preventDefault();
+                  setCode(pasted.slice(0, 32));
+                  setError(null);
+                }
+              }}
               placeholder={t('tac_code_placeholder')}
               autoComplete="off"
               spellCheck={false}
@@ -172,11 +182,13 @@ function TeacherCodeUnlockDialog({
                 minHeight: 44,
                 padding: '8px 12px',
                 borderRadius: 10,
-                border: '1px solid var(--border-strong)',
+                border: '1.5px solid var(--border-strong)',
                 background: 'var(--bg-surface)',
                 color: 'var(--text-primary)',
-                fontWeight: 700,
-                letterSpacing: '0.06em',
+                fontWeight: 800,
+                fontSize: 15,
+                letterSpacing: '0.09em',
+                textTransform: 'uppercase',
               }}
             />
             <button
@@ -193,22 +205,66 @@ function TeacherCodeUnlockDialog({
               {error}
             </p>
           )}
-          {success && (
-            <p
+          {result && (
+            <div
               role="status"
+              data-testid="tac-redeem-success-card"
               style={{
-                margin: 0,
-                fontSize: 13,
-                fontWeight: 700,
-                color: 'var(--success-text)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
+                padding: 12,
+                borderRadius: 12,
+                border: '1px solid var(--success-border)',
+                background: 'var(--success-bg)',
+                display: 'grid',
+                gap: 8,
               }}
             >
-              <CheckCircle2 size={16} aria-hidden />
-              <span>{success}</span>
-            </p>
+              <div
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  color: 'var(--success-text)',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                }}
+              >
+                <CheckCircle2 size={17} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden />
+                <span>
+                  {result.joined_group
+                    ? t('tac_joined_group_success')
+                        .replace('{teacher_name}', result.teacher_name || '')
+                        .replace('{group_name}', result.joined_group.name)
+                    : result.message || t('tac_redeem_ok')}
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                {result.joined_group && (
+                  <span className="st-pill st-pill--indigo" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Users size={12} aria-hidden />
+                    <span>{result.joined_group.name}</span>
+                  </span>
+                )}
+                {typeof result.unlocked_test_count === 'number' && result.unlocked_test_count > 0 && (
+                  <span className="st-pill st-pill--emerald">
+                    {t('tac_unlocked_count_badge').replace('{n}', String(result.unlocked_test_count))}
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <Link
+                  to={result.test_id ? `/tests/${result.test_id}` : '/tests'}
+                  className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+                  onClick={() => {
+                    onUnlocked(result);
+                    onClose();
+                  }}
+                  style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <span>{t('tac_go_to_tests_cta')}</span>
+                  <ArrowRight size={15} aria-hidden />
+                </Link>
+              </div>
+            </div>
           )}
         </form>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, getTokens } from '../../lib/api';
+import { api, getTokens, type AccessBonusInfo } from '../../lib/api';
 import {
   HTTP_POLL_INTERVAL_MS,
   advanceEventSeq,
@@ -23,6 +23,9 @@ export interface LiveStateDTO {
   participant_count: number;
   event_seq: number;
   events: LiveEventDTO[];
+  host_teacher_name?: string;
+  group_name?: string;
+  access_bonus?: AccessBonusInfo | null;
   participant: {
     id: number;
     status: string;

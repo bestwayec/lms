@@ -6,6 +6,7 @@ import { downloadPrivateFile } from '../lib/api';
 import ExamReport from '../components/studio/ExamReport';
 import AssignDialog from '../components/studio/AssignDialog';
 import TeacherItemAnalysisPanel from '../components/studio/TeacherItemAnalysisPanel';
+import TeacherReportExportBar from '../components/TeacherReportExportBar';
 import { StudioApi, type ItemAnalysis, type StudioDetail } from '../lib/studio';
 
 /** Accuracy → heat level 0 (all failed) … 4 (all right); null = no data. */
@@ -107,6 +108,11 @@ export default function TeacherStudioResults() {
             <Download size={14} aria-hidden="true" /> CSV
           </a>
         </div>
+        {id && (
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+            <TeacherReportExportBar testId={id} groupId={groupId ?? null} />
+          </div>
+        )}
       </header>
 
       {err && (

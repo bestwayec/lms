@@ -115,6 +115,98 @@ def premium_test_subjects(user: Any) -> tuple[str, ...] | None:
     return ()
 
 
+def is_originally_paid_or_private_test(test: Any) -> bool:
+    """Return True if a test is paid or private (not an explicit free public demo)."""
+    if getattr(test, "is_free", False):
+        return False
+    mode = normalize_audience_mode(test)
+    if mode in ("GROUP_ONLY", "GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY"):
+        return True
+    return getattr(test, "assessment_category", "") in ("full_mock", "national_cert")
+
+
+def resolve_access_bonus(
+    user: Any,
+    test: Any,
+    decision: TestAccessDecision | None = None,
+    *,
+    live_session: Any = None,
+) -> dict[str, Any] | None:
+    """Build structured ``access_bonus`` payload when a student accesses a paid/private test
+    for free via an assigned teacher's group, teacher access code, or Live PIN session.
+
+    Never leaks ``.tma`` synthetic emails or private PII.
+    """
+    if user is None or not getattr(user, "is_authenticated", False) or test is None:
+        return None
+    if is_platform_admin(user) or getattr(user, "is_superuser", False) or getattr(user, "role", "") in ("admin", "teacher"):
+        return None
+
+    dec = decision or resolve_test_access(user, test, action="view")
+    bonus_sources = {"classroom", "teacher_code", "live_pin", "pin_live"}
+    if not dec.allowed or dec.access_source not in bonus_sources:
+        if live_session is None:
+            return None
+
+    original_is_paid = is_originally_paid_or_private_test(test)
+    if not original_is_paid:
+        return None
+
+    from apps.tests.access_codes import get_user_teacher_code_redemption
+    from apps.tests.national_mock import safe_public_display_name
+
+    teacher = getattr(test, "assigned_teacher", None)
+    group = getattr(dec, "group", None)
+
+    if live_session is not None:
+        if teacher is None:
+            teacher = getattr(live_session, "host_teacher", None)
+        if group is None:
+            group = getattr(live_session, "group", None)
+
+    if dec.access_source == "teacher_code" or teacher is None:
+        redemption = get_user_teacher_code_redemption(user, test)
+        if redemption is not None:
+            if teacher is None:
+                teacher = getattr(redemption.access_code, "teacher", None)
+            if group is None:
+                group = getattr(redemption.access_code, "target_group", None)
+
+    if dec.access_source in ("live_pin", "pin_live") and (teacher is None or group is None):
+        from apps.exam_ecosystem.models import LivePinParticipant
+
+        part = (
+            LivePinParticipant.objects.select_related("session__host_teacher", "session__group")
+            .filter(user=user, session__test=test)
+            .exclude(status=LivePinParticipant.Status.KICKED)
+            .order_by("-joined_at")
+            .first()
+        )
+        if part is not None:
+            if teacher is None:
+                teacher = getattr(part.session, "host_teacher", None)
+            if group is None:
+                group = getattr(part.session, "group", None)
+
+    if teacher is None and group is not None:
+        teacher = getattr(group, "teacher", None)
+    if teacher is None:
+        teacher = getattr(test, "created_by", None)
+    if teacher is None:
+        teacher = getattr(getattr(test, "course", None), "teacher", None)
+
+    teacher_name = safe_public_display_name(teacher) if teacher is not None else ""
+    return {
+        "is_teacher_bonus": True,
+        "teacher_id": getattr(teacher, "pk", None) if teacher is not None else None,
+        "teacher_name": teacher_name,
+        "group_id": getattr(group, "pk", None) if group is not None else None,
+        "group_name": getattr(group, "name", "") if group is not None else "",
+        "original_is_paid": True,
+        "source": "live_pin" if live_session is not None else dec.access_source,
+    }
+
+
 def test_access_payload(user, test) -> dict[str, Any]:
     """Purchase and continuation metadata for the detail and access APIs."""
     from apps.payments.entitlements import get_active_subscription
@@ -150,9 +242,11 @@ def test_access_payload(user, test) -> dict[str, Any]:
                 })
     subscription = get_active_subscription(user)
     expires_at = subscription.expires_at if subscription else None
+    access_bonus = resolve_access_bonus(user, test, decision)
     return {
         **decision.to_dict(),
         "has_access": decision.allowed,
+        "access_bonus": access_bonus,
         "subscription_price_uzs": TEACHER_TESTS_MONTHLY_PRICE_UZS,
         "can_redeem_teacher_code": True,
         "resume_allowed": resumable,
@@ -218,9 +312,10 @@ def resolve_test_access(
             is_paid_catalog=False,
         )
 
-    # 3. Author / Course Teacher
+    # 3. Author / Assigned Teacher / Course Teacher
     is_author = (
         getattr(test, "created_by_id", None) == user.id
+        or getattr(test, "assigned_teacher_id", None) == user.id
         or getattr(getattr(test, "course", None), "teacher_id", None) == user.id
     )
     if is_author:
@@ -446,6 +541,28 @@ def resolve_test_access(
             reason_code="ALLOWED_TEACHER_ACCESS_CODE",
             reason="Ustoz bergan bepul kirish kodi orqali ochildi.",
             access_source="teacher_code",
+            is_classroom_entitlement=True,
+            consumes_quota=False,
+            is_paid_catalog=bool(mode in ("GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY")),
+        )
+
+    # 7c. Live PIN session participant check (teacher invited student via 6-digit PIN)
+    from apps.exam_ecosystem.models import LivePinParticipant
+
+    live_part = (
+        LivePinParticipant.objects.select_related("session", "session__group")
+        .filter(user=user, session__test=test)
+        .exclude(status=LivePinParticipant.Status.KICKED)
+        .order_by("-joined_at")
+        .first()
+    )
+    if live_part is not None:
+        return TestAccessDecision(
+            allowed=True,
+            reason_code="ALLOWED_LIVE_PIN_SESSION",
+            reason="Ustozning Jonli PIN sessiyasi orqali bepul ruxsat berildi.",
+            access_source="live_pin",
+            group=live_part.session.group,
             is_classroom_entitlement=True,
             consumes_quota=False,
             is_paid_catalog=bool(mode in ("GROUP_AND_SUBSCRIBERS", "SUBSCRIBERS_ONLY")),

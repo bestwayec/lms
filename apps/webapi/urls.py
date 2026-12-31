@@ -64,6 +64,7 @@ from apps.tests import (
     views_teacher_inspector,
     json_bulk_import,
 )
+from . import views_teacher_exports
 
 app_name = "webapi"
 
@@ -607,6 +608,27 @@ urlpatterns = [
         "ecosystem/live/<str:pin>/state/",
         views_eco_live.LivePinStateView.as_view(),
         name="ecosystem-live-state",
+    ),
+    # -- Post-Exam Rasch + AI Essay Finalization, Leaderboard, PDF/Excel & Telegram Reports --
+    path(
+        "teacher/sessions/<int:session_id>/finalize-rasch/",
+        views_teacher_exports.TeacherSessionFinalizeRaschView.as_view(),
+        name="teacher-session-finalize-rasch",
+    ),
+    path(
+        "teacher/sessions/<int:session_id>/leaderboard/",
+        views_teacher_exports.TeacherSessionLeaderboardView.as_view(),
+        name="teacher-session-leaderboard",
+    ),
+    path(
+        "teacher/tests/<int:test_id>/export/",
+        views_teacher_exports.TeacherTestExportReportView.as_view(),
+        name="teacher-test-export-report",
+    ),
+    path(
+        "teacher/tests/<int:test_id>/send-report-telegram/",
+        views_teacher_exports.TeacherTestSendReportTelegramView.as_view(),
+        name="teacher-test-send-report-telegram",
     ),
     # -- Sprint 4: Topic Mastery, Drills, Post-Exam & Center Analytics ------
     path(

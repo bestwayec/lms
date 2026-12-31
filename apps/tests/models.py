@@ -298,6 +298,15 @@ class Test(models.Model):
         related_name="created_tests",
         verbose_name=_("yaratuvchi"),
     )
+    assigned_teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_teacher_tests",
+        verbose_name=_("biriktirilgan ustoz"),
+        help_text=_("Test biriktirilgan ustoz (bonus banner va o'qituvchi hisobotlari uchun)."),
+    )
     auto_archive_on_completion = models.BooleanField(
         _("barcha topshirgach avto-arxivlash"),
         default=False,
@@ -2152,6 +2161,15 @@ class TeacherTestAccessCode(models.Model):
         related_name="teacher_access_codes",
         verbose_name=_("test"),
         help_text=_("Bo'sh qoldirilsa, ustozning barcha testlarini ochadi."),
+    )
+    target_group = models.ForeignKey(
+        "courses.StudentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="teacher_access_codes",
+        verbose_name=_("biriktirilgan guruh"),
+        help_text=_("Kod kiritilganda o'quvchi avtomatik ushbu guruhga qo'shiladi."),
     )
     code = models.CharField(
         _("kirish kodi"),

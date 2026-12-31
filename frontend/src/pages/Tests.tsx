@@ -15,6 +15,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import LimitExceededModal from '../components/LimitExceededModal';
+import QuickCodeRedeemCard from '../components/QuickCodeRedeemCard';
 import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import ErrorNotebookPanel from '../components/ErrorNotebookPanel';
 import NationalMockPanel from '../components/NationalMockPanel';
@@ -580,6 +581,13 @@ export default function Tests() {
           onEdit={() => mockErr && setMockErr(null)}
         />
       </details>
+
+      <QuickCodeRedeemCard
+        showGoToTestsCta={false}
+        onUnlocked={() => {
+          setReload((n) => n + 1);
+        }}
+      />
 
       {/* Assessment Category Chips */}
       <div className="ui-chip-row" role="group" aria-label={t('catalog_title')}>

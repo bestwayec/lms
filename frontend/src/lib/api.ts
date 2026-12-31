@@ -1604,7 +1604,19 @@ export interface TeacherAccessCodeItem {
   is_exhausted: boolean;
   is_redeemable: boolean;
   note: string;
+  target_group_id?: number | null;
+  target_group_name?: string;
   created_at: string | null;
+}
+
+export interface AccessBonusInfo {
+  is_teacher_bonus: boolean;
+  teacher_id?: number | null;
+  teacher_name: string;
+  group_id?: number | null;
+  group_name?: string;
+  original_is_paid?: boolean;
+  source?: string;
 }
 
 export interface RedeemAccessCodeResponse {
@@ -1616,6 +1628,9 @@ export interface RedeemAccessCodeResponse {
   test_id: number | null;
   test_title: string;
   teacher_id: number;
+  teacher_name?: string;
+  unlocked_test_count?: number;
+  joined_group?: { id: number; name: string } | null;
   expires_at: string | null;
   subscription_price_uzs: number;
 }
@@ -1626,14 +1641,22 @@ export const TeacherAccessCodesApi = {
       method: 'POST',
       body: JSON.stringify({ code }),
     }),
-  list: (testId?: number) =>
-    api<{ results: TeacherAccessCodeItem[]; subscription_price_uzs: number }>(
-      `/api/v1/teacher/access-codes/${testId ? `?test_id=${testId}` : ''}`,
-    ),
+  list: (testId?: number, groupId?: number) => {
+    const params = new URLSearchParams();
+    if (testId) params.set('test_id', String(testId));
+    if (groupId) params.set('group_id', String(groupId));
+    const qs = params.toString();
+    return api<{ results: TeacherAccessCodeItem[]; subscription_price_uzs: number }>(
+      `/api/v1/teacher/access-codes/${qs ? `?${qs}` : ''}`,
+    );
+  },
   create: (payload: {
     test_id?: number | null;
+    target_group_id?: number | null;
+    group_id?: number | null;
     max_uses?: number | null;
     expires_in_days?: number | null;
+    code?: string;
     note?: string;
   }) =>
     api<TeacherAccessCodeItem>('/api/v1/teacher/access-codes/', {
