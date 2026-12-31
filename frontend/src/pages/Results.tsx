@@ -22,6 +22,7 @@ import FeedbackPrompt from '../components/FeedbackPrompt';
 import { Link, useParams } from 'react-router-dom';
 import { Award } from 'lucide-react';
 import QrCertificateModal from '../components/QrCertificateModal';
+import IntegrityTrustBadge, { type IntegrityBadgeData } from '../components/IntegrityTrustBadge';
 import { useLang } from '../i18n/LangContext';
 import {
   AiTutor,
@@ -127,6 +128,7 @@ interface ResultDetailData extends ResultListItem {
   qr_certificate?: QrCertificatePayload | null;
   cognitive_diagnostics?: CognitiveDiagnosticsData | null;
   bmb_combined_breakdown?: BmbCombinedBreakdownData | null;
+  integrity?: IntegrityBadgeData | null;
 }
 
 function resolveResultSubject(r: ResultListItem): Subject {
@@ -528,6 +530,12 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <ScoringSummaryCard data={detail} />
+
+      {detail.integrity && (
+        <div>
+          <IntegrityTrustBadge data={detail.integrity} />
+        </div>
+      )}
 
       <CognitiveDiagnosticsCard
         diagnostics={detail.cognitive_diagnostics}

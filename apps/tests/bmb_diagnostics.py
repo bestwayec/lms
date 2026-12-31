@@ -493,11 +493,15 @@ def build_teacher_item_analysis(test: Test) -> dict[str, Any]:
 
 
 def enroll_attempt_errors_to_notebook(attempt: TestAttempt) -> int:
-    """Idempotently enroll wrong objective questions from ``attempt`` into ``ErrorNotebookEntry``."""
+    """Idempotently enroll wrong objective questions from ``attempt`` into ``ErrorNotebookEntry``.
+
+    Uses a single batched SELECT FOR UPDATE + bulk_update + bulk_create so submitting
+    a 45–90 question exam stays O(1) in SQL queries.
+    """
     if attempt is None or attempt.is_preview or attempt.voided_at is not None:
         return 0
     now = timezone.now()
-    wrong_answers = list(
+    wrong_qids = list(
         attempt.answers.filter(is_correct=False)
         .exclude(
             question__question_type__in=(
@@ -505,19 +509,26 @@ def enroll_attempt_errors_to_notebook(attempt: TestAttempt) -> int:
                 Question.QuestionType.SPEAKING_PROMPT,
             )
         )
-        .select_related("question")
+        .values_list("question_id", flat=True)
+        .distinct()
     )
-    enrolled = 0
-    for ans in wrong_answers:
-        with transaction.atomic():
-            existing = (
-                ErrorNotebookEntry.objects.select_for_update(of=("self",))
-                .filter(user=attempt.student, question_id=ans.question_id)
-                .first()
+    if not wrong_qids:
+        return 0
+
+    with transaction.atomic():
+        existing_map = {
+            e.question_id: e
+            for e in ErrorNotebookEntry.objects.select_for_update(of=("self",)).filter(
+                user=attempt.student,
+                question_id__in=wrong_qids,
             )
+        }
+        to_update: list[ErrorNotebookEntry] = []
+        to_create: list[ErrorNotebookEntry] = []
+        for qid in wrong_qids:
+            existing = existing_map.get(qid)
             if existing is not None:
                 if existing.last_attempt_id == attempt.pk:
-                    # Idempotent: already enrolled for this exact attempt
                     continue
                 existing.source_test = attempt.test
                 existing.last_attempt = attempt
@@ -525,35 +536,39 @@ def enroll_attempt_errors_to_notebook(attempt: TestAttempt) -> int:
                 existing.mastery_stage = 0
                 existing.is_mastered = False
                 existing.next_review_at = now
-                existing.save(
-                    update_fields=[
-                        "source_test",
-                        "last_attempt",
-                        "wrong_count",
-                        "mastery_stage",
-                        "is_mastered",
-                        "next_review_at",
-                        "updated_at",
-                    ]
-                )
-                enrolled += 1
+                existing.updated_at = now
+                to_update.append(existing)
             else:
-                try:
-                    with transaction.atomic():
-                        ErrorNotebookEntry.objects.create(
-                            user=attempt.student,
-                            question_id=ans.question_id,
-                            source_test=attempt.test,
-                            last_attempt=attempt,
-                            wrong_count=1,
-                            mastery_stage=0,
-                            next_review_at=now,
-                            is_mastered=False,
-                        )
-                    enrolled += 1
-                except IntegrityError:
-                    continue
-    return enrolled
+                to_create.append(
+                    ErrorNotebookEntry(
+                        user=attempt.student,
+                        question_id=qid,
+                        source_test=attempt.test,
+                        last_attempt=attempt,
+                        wrong_count=1,
+                        mastery_stage=0,
+                        next_review_at=now,
+                        is_mastered=False,
+                    )
+                )
+
+        if to_update:
+            ErrorNotebookEntry.objects.bulk_update(
+                to_update,
+                [
+                    "source_test",
+                    "last_attempt",
+                    "wrong_count",
+                    "mastery_stage",
+                    "is_mastered",
+                    "next_review_at",
+                    "updated_at",
+                ],
+            )
+        if to_create:
+            ErrorNotebookEntry.objects.bulk_create(to_create, ignore_conflicts=True)
+
+    return len(to_update) + len(to_create)
 
 
 def _serialize_notebook_entry(entry: ErrorNotebookEntry, *, now=None) -> dict[str, Any]:

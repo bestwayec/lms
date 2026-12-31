@@ -259,6 +259,26 @@ class TelegramAuthToken(models.Model):
         blank=True,
         help_text="Sanitized Telegram from_user metadata captured upon bot confirmation",
     )
+    lang = models.CharField(
+        max_length=8,
+        default="uz",
+        db_default="uz",
+        blank=True,
+        help_text="Initiating browser UI language (uz/ru/en) for localized bot confirmation",
+    )
+    exchange_code_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="SHA-256 hex digest of single-use magic exchange code issued on bot approval",
+    )
+    exchange_expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Explicit expiry timestamp for the single-use browser return magic code",
+    )
     expires_at = models.DateTimeField(
         null=True,
         blank=True,

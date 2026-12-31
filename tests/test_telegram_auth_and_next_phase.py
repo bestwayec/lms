@@ -247,7 +247,10 @@ class TestBotAuthTokenReplyUX:
         assert "Kirish tasdiqlandi" in text
         markup = kwargs["reply_markup"]
         buttons = [btn for row in markup.inline_keyboard for btn in row]
-        assert any(btn.url == "https://grandec.uz/login" for btn in buttons)
+        assert any(
+            btn.url and btn.url.startswith("https://grandec.uz/login?tg_exchange=")
+            for btn in buttons
+        )
         assert any("grandec.uz" in btn.text for btn in buttons)
 
     def test_start_auth_expired_and_consumed_return_friendly_localized_retry_message(self):

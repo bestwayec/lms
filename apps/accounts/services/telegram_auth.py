@@ -42,12 +42,26 @@ logger = logging.getLogger(__name__)
 
 BOT_USERNAME_DEFAULT = "uz_essaygrader_bot"
 DEFAULT_MAX_AGE_SECONDS = 300
+WEBAPP_MAX_AGE_SECONDS = 86400
 MAX_FUTURE_SKEW_SECONDS = 60
 BOT_SESSION_TTL_SECONDS = int(TELEGRAM_BOT_SESSION_TTL.total_seconds())
+EXCHANGE_CODE_TTL_SECONDS = 300
+SUPPORTED_AUTH_LANGS = ("uz", "ru", "en")
 
 _SYNTHETIC_TG_EMAIL_RE = re.compile(
     r"^tg_\d+(?:_\d+)?@(?:grandec\.uz|telegram\.tma)$", re.IGNORECASE
 )
+
+
+def normalize_auth_lang(value: Any, default: str = "uz") -> str:
+    raw = str(value or "").strip().lower()
+    if raw.startswith("ru"):
+        return "ru"
+    if raw.startswith("en"):
+        return "en"
+    if raw.startswith("uz"):
+        return "uz"
+    return default if default in SUPPORTED_AUTH_LANGS else "uz"
 
 
 class TelegramAuthError(Exception):
@@ -237,8 +251,8 @@ def verify_telegram_webapp_init_data(
     init_data_raw: str,
     bot_token: str,
     *,
-    max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS,
-    consume_replay: bool = True,
+    max_age_seconds: int = WEBAPP_MAX_AGE_SECONDS,
+    consume_replay: bool = False,
 ) -> dict[str, Any]:
     """Verify official Telegram Mini App initData using HMAC("WebAppData", bot_token)."""
     if not bot_token:
@@ -508,11 +522,13 @@ def create_bot_auth_session(
     purpose: str = TelegramAuthToken.Purpose.LOGIN,
     link_user: Any = None,
     ttl_seconds: int = BOT_SESSION_TTL_SECONDS,
+    lang: str = "",
 ) -> tuple[TelegramAuthToken, str]:
     """Create a hashed-at-rest 1-Click bot LOGIN or LINK session."""
     raw_token = secrets.token_urlsafe(32)
     digest = hash_session_token(raw_token)
     expires_at = timezone.now() + timedelta(seconds=ttl_seconds)
+    clean_lang = normalize_auth_lang(lang, default="") if str(lang or "").strip() else ""
 
     session = TelegramAuthToken.objects.create(
         token=_storage_token_placeholder(digest),
@@ -520,6 +536,7 @@ def create_bot_auth_session(
         status=TelegramAuthToken.Status.PENDING,
         purpose=purpose,
         link_user=link_user,
+        lang=clean_lang,
         expires_at=expires_at,
     )
     return session, raw_token
@@ -542,11 +559,13 @@ def approve_bot_auth_session(
     *,
     expected_purpose: str | None = None,
 ) -> tuple[str, TelegramAuthToken | None, Any | None]:
-    """Called by ``@uz_essaygrader_bot`` when handling ``/start auth_<token>`` or ``link_<token>``.
+    """Called by ``@grandec_uz_bot`` when handling ``/start auth_<token>`` or ``link_<token>``.
 
     Returns ``(outcome, session, user)`` where outcome is one of:
       ``"approved"`` | ``"linked"`` | ``"already_linked"`` | ``"expired"`` |
       ``"used"`` | ``"not_found"`` | ``"invalid"``
+    For approved LOGIN sessions, attaches a single-use short-TTL ``_raw_exchange_code``
+    attribute to ``session`` (stored only as SHA-256 ``exchange_code_hash`` in DB).
     """
     if not raw_token or not isinstance(raw_token, str):
         return "not_found", None, None
@@ -642,7 +661,12 @@ def approve_bot_auth_session(
             )
             return "linked", session, link_user
 
-        # LOGIN purpose: mark APPROVED; browser polling consumes & mints JWT once.
+        # LOGIN purpose: mark APPROVED & mint single-use hashed magic exchange code
+        # so BOTH the original polling tab AND a newly opened browser tab from Telegram work.
+        raw_exchange_code = secrets.token_urlsafe(32)
+        exchange_digest = hash_session_token(raw_exchange_code)
+        exchange_expires = now + timedelta(seconds=EXCHANGE_CODE_TTL_SECONDS)
+
         session.status = TelegramAuthToken.Status.APPROVED
         session.telegram_chat_id = tg_id
         session.approved_telegram_id = tg_id
@@ -653,6 +677,8 @@ def approve_bot_auth_session(
             "username": tg_username,
             "language_code": language_code,
         }
+        session.exchange_code_hash = exchange_digest
+        session.exchange_expires_at = exchange_expires
         session.is_verified = True
         session.verified_at = now
         session.save(
@@ -661,10 +687,14 @@ def approve_bot_auth_session(
                 "telegram_chat_id",
                 "approved_telegram_id",
                 "approved_payload_json",
+                "exchange_code_hash",
+                "exchange_expires_at",
                 "is_verified",
                 "verified_at",
             ]
         )
+        # Keep raw code strictly in-memory for the bot's immediate return URL button.
+        session._raw_exchange_code = raw_exchange_code  # type: ignore[attr-defined]
         return "approved", session, None
 
 
@@ -692,7 +722,8 @@ def poll_and_consume_bot_auth_session(
 
         if _session_is_expired(session):
             session.status = TelegramAuthToken.Status.EXPIRED
-            session.save(update_fields=["status"])
+            session.exchange_code_hash = None
+            session.save(update_fields=["status", "exchange_code_hash"])
             return "EXPIRED", None, False, {"purpose": session.purpose}
 
         if session.status == TelegramAuthToken.Status.PENDING:
@@ -706,10 +737,67 @@ def poll_and_consume_bot_auth_session(
             session.user = user
             session.status = TelegramAuthToken.Status.CONSUMED
             session.consumed_at = timezone.now()
-            session.save(update_fields=["user", "status", "consumed_at"])
+            session.exchange_code_hash = None
+            session.save(update_fields=["user", "status", "consumed_at", "exchange_code_hash"])
             return "APPROVED", user, is_new_user, {"purpose": "LOGIN"}
 
         return session.status, None, False, {"purpose": session.purpose}
+
+
+def exchange_bot_auth_code(
+    raw_code: str,
+) -> tuple[str, Any | None, bool, dict[str, Any]]:
+    """Atomically exchange a single-use magic code from the bot return button for a session.
+
+    Replay-proof: consumes the session and clears ``exchange_code_hash`` inside
+    ``select_for_update()`` so a second call with the same code ALWAYS fails.
+    """
+    if not raw_code or not isinstance(raw_code, str) or not raw_code.strip():
+        return "NOT_FOUND", None, False, {}
+
+    clean_code = raw_code.strip()
+    if len(clean_code) > 128:
+        return "NOT_FOUND", None, False, {}
+
+    digest = hash_session_token(clean_code)
+    now = timezone.now()
+    with transaction.atomic():
+        session = (
+            TelegramAuthToken.objects.select_for_update()
+            .filter(exchange_code_hash=digest)
+            .first()
+        )
+        if session is None:
+            return "NOT_FOUND", None, False, {}
+
+        if session.purpose != TelegramAuthToken.Purpose.LOGIN:
+            return "INVALID", None, False, {"purpose": session.purpose}
+
+        if session.status == TelegramAuthToken.Status.CONSUMED or session.consumed_at is not None:
+            return "CONSUMED", None, False, {"purpose": session.purpose}
+
+        exchange_expired = (
+            session.exchange_expires_at is not None and now > session.exchange_expires_at
+        )
+        if exchange_expired or _session_is_expired(session):
+            session.status = TelegramAuthToken.Status.EXPIRED
+            session.exchange_code_hash = None
+            session.save(update_fields=["status", "exchange_code_hash"])
+            return "EXPIRED", None, False, {"purpose": session.purpose}
+
+        if session.status != TelegramAuthToken.Status.APPROVED:
+            return "INVALID", None, False, {"purpose": session.purpose}
+
+        tg_payload = dict(session.approved_payload_json or {})
+        if session.approved_telegram_id and not tg_payload.get("id"):
+            tg_payload["id"] = session.approved_telegram_id
+        user, is_new_user = resolve_or_create_telegram_user(tg_payload)
+        session.user = user
+        session.status = TelegramAuthToken.Status.CONSUMED
+        session.consumed_at = now
+        session.exchange_code_hash = None
+        session.save(update_fields=["user", "status", "consumed_at", "exchange_code_hash"])
+        return "APPROVED", user, is_new_user, {"purpose": "LOGIN", "lang": session.lang or "uz"}
 
 
 def link_telegram_to_user(user: Any, tg_user_data: dict[str, Any], *, actor_id: int | None = None) -> Any:

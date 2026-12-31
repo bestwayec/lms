@@ -123,11 +123,89 @@ export function openTelegramUrl(url: string): boolean {
   return openExternalLink(url);
 }
 
+const TMA_CAPTURED_INIT_DATA_KEY = '__grandec_tma_init_data';
+
+function extractTgWebAppDataFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const sources = [window.location.hash, window.location.search];
+  for (const src of sources) {
+    if (!src) continue;
+    const trimmed = src.startsWith('#') || src.startsWith('?') ? src.slice(1) : src;
+    if (!trimmed.includes('tgWebAppData=')) continue;
+    try {
+      const params = new URLSearchParams(trimmed);
+      const val = (params.get('tgWebAppData') || '').trim();
+      if (val) return val;
+    } catch {
+      /* ignore malformed query/hash */
+    }
+  }
+  return '';
+}
+
+function captureTelegramLaunchData(): void {
+  if (typeof window === 'undefined') return;
+  const fromUrl = extractTgWebAppDataFromUrl();
+  if (!fromUrl) return;
+  try {
+    window.sessionStorage.setItem(TMA_CAPTURED_INIT_DATA_KEY, fromUrl);
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
+
+captureTelegramLaunchData();
+
+export function getTelegramInitData(): string {
+  if (typeof window === 'undefined') return '';
+  const fromSdk = (tg()?.initData || '').trim();
+  if (fromSdk) {
+    try {
+      window.sessionStorage.setItem(TMA_CAPTURED_INIT_DATA_KEY, fromSdk);
+    } catch {
+      /* ignore */
+    }
+    return fromSdk;
+  }
+  const fromUrl = extractTgWebAppDataFromUrl();
+  if (fromUrl) {
+    try {
+      window.sessionStorage.setItem(TMA_CAPTURED_INIT_DATA_KEY, fromUrl);
+    } catch {
+      /* ignore */
+    }
+    return fromUrl;
+  }
+  try {
+    const cached = (window.sessionStorage.getItem(TMA_CAPTURED_INIT_DATA_KEY) || '').trim();
+    if (cached) return cached;
+    const rawInit = window.sessionStorage.getItem('__telegram__initParams');
+    if (rawInit) {
+      const parsed = JSON.parse(rawInit) as { tgWebAppData?: string } | null;
+      if (parsed && typeof parsed.tgWebAppData === 'string' && parsed.tgWebAppData.trim()) {
+        return parsed.tgWebAppData.trim();
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
 export function hasTelegramLaunch(): boolean {
+  if (typeof window === 'undefined') return false;
   if (tg()) return true;
+  const w = window as unknown as {
+    TelegramWebviewProxy?: unknown;
+    TelegramGameProxy?: unknown;
+  };
+  if (w.TelegramWebviewProxy || w.TelegramGameProxy) return true;
   if (/(?:[?#&])tgWebApp(?:Data|Version|Platform|StartParam)=/.test(location.search + location.hash)) return true;
   try {
-    return Boolean(sessionStorage.getItem('__telegram__initParams'));
+    return Boolean(
+      sessionStorage.getItem('__telegram__initParams') ||
+        sessionStorage.getItem(TMA_CAPTURED_INIT_DATA_KEY),
+    );
   } catch {
     return false;
   }

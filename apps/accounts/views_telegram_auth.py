@@ -24,9 +24,11 @@ from apps.accounts.services.telegram_auth import (
     build_bot_deep_link,
     can_user_unlink_telegram,
     create_bot_auth_session,
+    exchange_bot_auth_code,
     get_bot_token,
     get_bot_username,
     link_telegram_to_user,
+    normalize_auth_lang,
     poll_and_consume_bot_auth_session,
     resolve_or_create_telegram_user,
     unlink_telegram_from_user,
@@ -167,9 +169,12 @@ class TelegramBotSessionCreateView(APIView):
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
+        data = request.data if isinstance(request.data, dict) else {}
+        lang = normalize_auth_lang(data.get("lang"), default="uz")
         _session, raw_token = create_bot_auth_session(
             purpose=TelegramAuthToken.Purpose.LOGIN,
             ttl_seconds=BOT_SESSION_TTL_SECONDS,
+            lang=lang,
         )
         bot_url = build_bot_deep_link(raw_token, purpose=TelegramAuthToken.Purpose.LOGIN)
         get_token(request)
@@ -179,9 +184,68 @@ class TelegramBotSessionCreateView(APIView):
                 "bot_url": bot_url,
                 "bot_username": get_bot_username(),
                 "expires_in": BOT_SESSION_TTL_SECONDS,
+                "lang": lang,
                 "status": TelegramAuthToken.Status.PENDING,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class TelegramBotExchangeView(APIView):
+    """POST /api/v1/auth/telegram/bot-exchange/ — consume single-use magic return code."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def post(self, request: Request) -> Response:
+        ip = _client_ip(request)
+        if not _check_rate_limit("bot-exchange", ip, limit=30, window_seconds=60):
+            return Response(
+                {"error": "Juda ko'p so'rov. Bir ozdan keyin urinib ko'ring.", "code": "RATE_LIMITED"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        data = request.data if isinstance(request.data, dict) else {}
+        raw_code = data.get("code") or data.get("exchange_code") or ""
+        if not isinstance(raw_code, str) or not raw_code.strip():
+            return Response(
+                {"error": "Kirish kodi topilmadi.", "code": "MISSING_EXCHANGE_CODE"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            state, user, is_new_user, _meta = exchange_bot_auth_code(raw_code)
+        except TelegramAuthError as exc:
+            return Response({"error": exc.message, "code": exc.code}, status=exc.status_code)
+        except TelegramIdentityUnverified as exc:
+            return Response({"error": str(exc), "code": "IDENTITY_UNVERIFIED"}, status=status.HTTP_409_CONFLICT)
+
+        if state == "APPROVED" and user is not None:
+            _establish_session(request, user)
+            return Response(
+                build_auth_response_payload(
+                    user,
+                    is_new_user=is_new_user,
+                    request=request,
+                    extra={"status": "APPROVED"},
+                ),
+                status=status.HTTP_200_OK,
+            )
+
+        if state == "EXPIRED":
+            return Response(
+                {"status": "EXPIRED", "error": "Kirish havolasining muddati tugagan.", "code": "EXCHANGE_EXPIRED"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        if state == "CONSUMED":
+            return Response(
+                {"status": "CONSUMED", "error": "Bu kirish havolasi allaqachon ishlatilgan.", "code": "EXCHANGE_CONSUMED"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        return Response(
+            {"status": "INVALID", "error": "Kirish havolasi noto'g'ri yoki muddati tugagan.", "code": "EXCHANGE_INVALID"},
+            status=status.HTTP_401_UNAUTHORIZED,
         )
 
 

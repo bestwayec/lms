@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { loadGoogleIdentity } from '../lib/googleIdentity';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
-import { GoogleAuth, TelegramAuth, landingFor } from '../lib/api';
+import { GoogleAuth, TelegramAuth, getTokens, landingFor } from '../lib/api';
 import { ArrowLeftIcon } from '../components/icons';
 import SEO from '../components/SEO';
 import OtpInput from '../components/OtpInput';
@@ -12,18 +13,26 @@ import Brand from '../components/Brand';
 import FooterCredit from '../components/FooterCredit';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { safeNext } from '../lib/safeNext';
-import { resolveInitialAuthTab } from '../lib/telegramAuthSession';
+import {
+  broadcastAuthCompleted,
+  clearPendingTelegramSession,
+  loadPendingTelegramSession,
+  resolveInitialAuthTab,
+  subscribeAuthCompleted,
+} from '../lib/telegramAuthSession';
 import TelegramAuthButton from '../components/TelegramAuthButton';
 
 type TgPhase = 'idle' | 'waiting' | 'code' | 'done';
 
 export default function Login() {
-  const { login, loginWithTelegram, loginWithGoogle, error } = useAuth();
+  const { user, login, loginWithTelegram, loginWithGoogle, error } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlError = searchParams.get('error');
   const nextParam = searchParams.get('next');
+  const tgExchangeParam = searchParams.get('tg_exchange');
+  const tgSessionParam = searchParams.get('tg_session');
 
   const [authTab, setAuthTab] = useState<'student' | 'staff'>(() => resolveInitialAuthTab(nextParam));
   const [email, setEmail] = useState('');
@@ -31,6 +40,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
+  const [exchangeBusy, setExchangeBusy] = useState(Boolean(tgExchangeParam || tgSessionParam));
+  const exchangeHandledRef = useRef(false);
   const hasGoogle = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID && import.meta.env.VITE_GOOGLE_CLIENT_ID.trim() !== "");
 
   // Silently clean up ?error=google_not_configured from address bar
@@ -136,26 +147,108 @@ export default function Login() {
   const adoptTelegramLogin = useCallback(
     (
       tokens: { access: string; refresh: string },
-      user: Record<string, unknown>,
+      rawUser: Record<string, unknown>,
       meta?: { isNewUser?: boolean; next?: string | null },
     ) => {
       stopPolling();
       setTgPhase('done');
-      const adopted = loginWithTelegram(tokens, user);
+      const adopted = loginWithTelegram(tokens, rawUser);
       const nextUrl = safeNext(searchParams.get('next')) || safeNext(meta?.next);
       if (nextUrl) {
-        navigate(nextUrl);
+        navigate(nextUrl, { replace: true });
         return;
       }
-      const needsOnboarding = Boolean(meta?.isNewUser || user.is_new_user || user.needs_subject_onboarding);
+      const needsOnboarding = Boolean(meta?.isNewUser || rawUser.is_new_user || rawUser.needs_subject_onboarding);
       if (needsOnboarding && adopted.role === 'student') {
-        navigate('/profile#subject-choose');
+        navigate('/profile#subject-choose', { replace: true });
         return;
       }
-      navigate(landingFor(adopted));
+      navigate(landingFor(adopted), { replace: true });
     },
     [stopPolling, loginWithTelegram, searchParams, navigate],
   );
+
+  // If AuthContext already authenticated the user (TMA auto-login or cross-tab sync), leave /login immediately
+  useEffect(() => {
+    if (!user || exchangeBusy) return;
+    const nextUrl = safeNext(nextParam);
+    navigate(nextUrl || landingFor(user), { replace: true });
+  }, [user, exchangeBusy, nextParam, navigate]);
+
+  // Listen for login completed in a sibling tab (e.g. user clicked return button from Telegram)
+  useEffect(() => {
+    return subscribeAuthCompleted((payload) => {
+      clearPendingTelegramSession();
+      adoptTelegramLogin(payload.tokens, payload.user, {
+        isNewUser: payload.isNewUser,
+        next: payload.next,
+      });
+    });
+  }, [adoptTelegramLogin]);
+
+  // 1-Click Magic Return Exchange: ?tg_exchange=<code> (or ?tg_session=<token>)
+  useEffect(() => {
+    const code = (tgExchangeParam || '').trim();
+    const sessionTok = (tgSessionParam || '').trim();
+    if ((!code && !sessionTok) || exchangeHandledRef.current) return;
+    exchangeHandledRef.current = true;
+
+    // Immediately strip single-use code from URL & browser history so it cannot leak via Referer
+    if (typeof window !== 'undefined') {
+      const cleaned = new URLSearchParams(window.location.search);
+      cleaned.delete('tg_exchange');
+      cleaned.delete('tg_session');
+      const qs = cleaned.toString();
+      window.history.replaceState({}, document.title, window.location.pathname + (qs ? `?${qs}` : ''));
+    }
+
+    const pendingNext = loadPendingTelegramSession()?.next ?? null;
+    const resolvedNext = safeNext(nextParam) || safeNext(pendingNext);
+    setAuthTab('student');
+    setExchangeBusy(true);
+    setTgError(null);
+
+    const run = async () => {
+      try {
+        if (code) {
+          const res = await TelegramAuth.exchangeBotCode(code);
+          clearPendingTelegramSession();
+          const isNewUser = Boolean(res.is_new_user ?? res.user?.is_new_user);
+          broadcastAuthCompleted({
+            tokens: res.tokens,
+            user: res.user,
+            isNewUser,
+            next: resolvedNext,
+          });
+          adoptTelegramLogin(res.tokens, res.user, { isNewUser, next: resolvedNext });
+          return;
+        }
+        if (sessionTok) {
+          const poll = await TelegramAuth.pollBotSession(sessionTok);
+          if (poll.status === 'APPROVED' && poll.tokens && poll.user) {
+            clearPendingTelegramSession();
+            const isNewUser = Boolean(poll.is_new_user ?? poll.user?.is_new_user);
+            broadcastAuthCompleted({
+              tokens: poll.tokens,
+              user: poll.user,
+              isNewUser,
+              next: resolvedNext,
+            });
+            adoptTelegramLogin(poll.tokens, poll.user, { isNewUser, next: resolvedNext });
+            return;
+          }
+          setTgError(poll.error || t('tg_auth_expired'));
+        }
+      } catch (err) {
+        if (!getTokens().access) {
+          setTgError(err instanceof Error ? err.message : t('tg_auth_expired'));
+        }
+      } finally {
+        setExchangeBusy(false);
+      }
+    };
+    void run();
+  }, [tgExchangeParam, tgSessionParam, nextParam, adoptTelegramLogin, t]);
 
   useEffect(() => {
     return stopPolling;
@@ -359,7 +452,27 @@ export default function Login() {
             </div>
 
             {/* Unified Telegram Auth: 1-Click Bot Deep-Link + Collapsible Widget + TMA Auto-Login */}
-            {tgPhase === 'idle' && (
+            {exchangeBusy ? (
+              <div
+                role="status"
+                style={{
+                  marginBottom: 12,
+                  padding: '16px 14px',
+                  borderRadius: 12,
+                  background: 'rgba(14, 165, 233, 0.08)',
+                  border: '1px solid rgba(14, 165, 233, 0.28)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  fontWeight: 700,
+                  fontSize: 14,
+                }}
+              >
+                <Loader2 size={18} className="animate-spin" aria-hidden />
+                <span>{t('tg_auth_tma_loading')}</span>
+              </div>
+            ) : tgPhase === 'idle' && (
               <div style={{ marginBottom: 12 }}>
                 <TelegramAuthButton
                   nextPath={safeNext(nextParam)}

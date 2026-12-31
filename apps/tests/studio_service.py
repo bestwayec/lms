@@ -798,6 +798,22 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
                 else bool(raw_rash)
             )
             test.scoring_type = Test.ScoringType.RASCH_DYNAMIC if test.enable_rash else Test.ScoringType.STANDARD
+        if "shuffle_questions" in payload:
+            test.shuffle_questions = bool(payload.get("shuffle_questions"))
+        if "shuffle_options" in payload:
+            shuf_opt = bool(payload.get("shuffle_options"))
+            test.shuffle_options = shuf_opt
+            test.shuffle_choices = shuf_opt
+        if "max_tab_switches" in payload:
+            raw_max_tabs = payload.get("max_tab_switches")
+            if raw_max_tabs in (None, "", 0, "0"):
+                test.max_tab_switches = None
+            else:
+                try:
+                    parsed_tabs = int(raw_max_tabs)
+                except (TypeError, ValueError):
+                    parsed_tabs = 0
+                test.max_tab_switches = max(1, min(20, parsed_tabs)) if parsed_tabs > 0 else None
         test.status = Test.Status.DRAFT
         test.content_version = (test.content_version or 1) + 1
         test.save()
@@ -810,6 +826,18 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             if isinstance(raw_rash, str)
             else bool(raw_rash)
         )
+        shuffle_questions = bool(payload.get("shuffle_questions", False))
+        shuffle_options = bool(payload.get("shuffle_options", False))
+        raw_max_tabs = payload.get("max_tab_switches")
+        max_tab_switches: int | None = None
+        if raw_max_tabs not in (None, "", 0, "0"):
+            try:
+                parsed_tabs = int(raw_max_tabs)
+            except (TypeError, ValueError):
+                parsed_tabs = 0
+            if parsed_tabs > 0:
+                max_tab_switches = max(1, min(20, parsed_tabs))
+
         test = Test.objects.create(
             course=_get_or_create_mock_course(user),
             created_by=user,
@@ -824,7 +852,10 @@ def save_test(user, payload: dict[str, Any], test: Test | None = None) -> Test:
             time_limit_minutes=meta.time_limit_minutes,
             description=meta.description,
             max_attempts=1,
-            shuffle_choices=False,
+            shuffle_questions=shuffle_questions,
+            shuffle_choices=shuffle_options,
+            shuffle_options=shuffle_options,
+            max_tab_switches=max_tab_switches,
             status=Test.Status.DRAFT,
             access_type=STUDIO_AUDIENCES[meta.audience or DEFAULT_STUDIO_AUDIENCE][0],
             audience_mode=STUDIO_AUDIENCES[meta.audience or DEFAULT_STUDIO_AUDIENCE][1],
@@ -1099,6 +1130,9 @@ def summarize_test(test: Test) -> dict[str, Any]:
         "available_until": test.available_until.isoformat() if getattr(test, "available_until", None) else None,
         "mock_code": test.mock_code or "",
         "enable_rash": bool(getattr(test, "enable_rash", False)),
+        "shuffle_questions": bool(getattr(test, "shuffle_questions", False)),
+        "shuffle_options": bool(getattr(test, "shuffle_options", False) or getattr(test, "shuffle_choices", False)),
+        "max_tab_switches": getattr(test, "max_tab_switches", None),
         "access_pin": test.access_pin or "",
         "description": test.description,
         "audience": studio_audience(test),

@@ -145,6 +145,11 @@ export interface ExamReportFull {
       scoring_state?: string | null;
       rash?: MatrixRowRash | null;
       english_skills?: MatrixRow['english_skills'];
+      integrity_score?: number | null;
+      trust_level?: 'high' | 'medium' | 'low' | null;
+      tab_switch_count?: number;
+      copy_attempt_count?: number;
+      auto_submitted_for_integrity?: boolean;
     }[];
   };
   english_summary?: EnglishGroupSummary;

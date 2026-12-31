@@ -1371,7 +1371,7 @@ async def _handle_auth_token(
     active_lang = saved_lang if saved_lang in ("uz", "ru", "en") else fallback_lang
 
     # First check unified hashed bot login session (purpose=LOGIN, TTL=180s)
-    unified_outcome, _unified_sess, _ = await _run_db(
+    unified_outcome, unified_sess, _ = await _run_db(
         approve_bot_auth_session,
         token,
         {
@@ -1385,11 +1385,28 @@ async def _handle_auth_token(
     )
     if unified_outcome != "not_found":
         _clear_auth_state(context)
+        sess_lang = (getattr(unified_sess, "lang", "") or "").strip().lower()
+        if sess_lang in ("uz", "ru", "en"):
+            active_lang = sess_lang
+        elif saved_lang in ("uz", "ru", "en"):
+            active_lang = saved_lang
+        elif fallback_lang in ("uz", "ru", "en"):
+            active_lang = fallback_lang
+        else:
+            active_lang = "uz"
+
         site_url = (
             getattr(settings, "FRONTEND_URL", None)
             or getattr(settings, "SITE_URL", "https://grandec.uz")
         ).rstrip("/")
         login_url = f"{site_url}/login"
+        raw_exchange_code = getattr(unified_sess, "_raw_exchange_code", "") or ""
+        return_url = (
+            f"{login_url}?tg_exchange={raw_exchange_code}"
+            if raw_exchange_code
+            else login_url
+        )
+        mini_app_url = f"{site_url}/"
 
         if unified_outcome == "approved":
             display_name = html.escape(
@@ -1433,8 +1450,8 @@ async def _handle_auth_token(
             }
             return_label, mini_app_label = btn_labels[active_lang]
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton(return_label, url=login_url)],
-                [InlineKeyboardButton(mini_app_label, web_app=WebAppInfo(url=site_url))],
+                [InlineKeyboardButton(return_label, url=return_url)],
+                [InlineKeyboardButton(mini_app_label, web_app=WebAppInfo(url=mini_app_url))],
             ])
             await update.message.reply_text(
                 ok_texts[active_lang], parse_mode="HTML", reply_markup=keyboard

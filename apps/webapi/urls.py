@@ -51,6 +51,7 @@ from apps.organizations import views as views_enterprise
 from apps.tests import (
     views_access_codes,
     views_blitz,
+    integrity as views_integrity,
     views_bmb_diagnostics,
     views_converter,
     views_learning,
@@ -214,6 +215,11 @@ urlpatterns = [
         "attempts/<int:attempt_id>/sync-answers/",
         views_bmb_diagnostics.SyncAttemptAnswersView.as_view(),
         name="webapi-attempt-sync-answers",
+    ),
+    path(
+        "attempts/<int:attempt_id>/integrity-event/",
+        views_integrity.AttemptIntegrityEventView.as_view(),
+        name="webapi-attempt-integrity-event",
     ),
     path(
         "teacher/tests/<int:test_id>/item-analysis/",
@@ -1032,6 +1038,7 @@ urlpatterns = [
     path("auth/telegram/widget/", tg_auth_v1.TelegramWidgetLoginV1View.as_view(), name="v1-auth-telegram-widget"),
     path("auth/telegram/webapp/", tg_auth_v1.TelegramWebAppLoginV1View.as_view(), name="v1-auth-telegram-webapp"),
     path("auth/telegram/bot-session/", tg_auth_v1.TelegramBotSessionCreateView.as_view(), name="v1-auth-telegram-bot-session"),
+    path("auth/telegram/bot-exchange/", tg_auth_v1.TelegramBotExchangeView.as_view(), name="v1-auth-telegram-bot-exchange"),
     path("auth/telegram/bot-session/<str:token>/", tg_auth_v1.TelegramBotSessionPollView.as_view(), name="v1-auth-telegram-bot-session-poll"),
     path("auth/telegram/link/start/", tg_auth_v1.TelegramLinkStartView.as_view(), name="v1-auth-telegram-link-start"),
     path("auth/telegram/link/widget/", tg_auth_v1.TelegramLinkWidgetView.as_view(), name="v1-auth-telegram-link-widget"),

@@ -217,6 +217,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
     linked_essay_topic = serializers.SerializerMethodField()
     bmb_combined_breakdown = serializers.SerializerMethodField()
     qr_certificate = serializers.SerializerMethodField()
+    integrity = serializers.SerializerMethodField()
 
     class Meta:
         model = Result
@@ -275,7 +276,13 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             "cognitive_diagnostics",
             "linked_essay_topic",
             "bmb_combined_breakdown",
+            "integrity",
         ]
+
+    def get_integrity(self, obj: Result) -> dict[str, Any]:
+        from apps.tests.integrity import serialize_attempt_integrity
+
+        return serialize_attempt_integrity(getattr(obj, "attempt", None))
 
     def get_student_name(self, obj: Result) -> str:
         return obj.student.get_full_name()
@@ -441,7 +448,10 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                 and obj.course.teacher_id == user.pk
             )
 
-        # Barcha savollarni olish
+        # Barcha savollarni olish (bitta ordered prefetch to'plami — N+1 nol!)
+        from django.db.models import Prefetch
+        from apps.tests.models import Choice as TestChoice, GapBlank, MatchingOption, MatchingPrompt
+
         questions = (
             obj.test.questions.select_related(
                 "section",
@@ -452,20 +462,22 @@ class ResultDetailSerializer(serializers.ModelSerializer):
                 "reading_passage",
             )
             .prefetch_related(
-                "choices",
-                "student_answers",
-                "student_answers__selected_choices",
-                "gap_blanks",
-                "matching_prompts__correct_pair",
-                "matching_prompts__correct_pair__correct_option",
-                "matching_options",
+                Prefetch("choices", queryset=TestChoice.objects.order_by("position", "id")),
+                Prefetch("gap_blanks", queryset=GapBlank.objects.order_by("position", "id")),
+                Prefetch(
+                    "matching_prompts",
+                    queryset=MatchingPrompt.objects.select_related(
+                        "correct_pair", "correct_pair__correct_option"
+                    ).order_by("position", "id"),
+                ),
+                Prefetch("matching_options", queryset=MatchingOption.objects.order_by("position", "id")),
             )
-            .order_by("position")
+            .order_by("position", "id")
         )
 
         # Student javoblari xaritasi
         answers_map: dict[int, Any] = {}
-        for answer in attempt.answers.select_related("question").prefetch_related(
+        for answer in attempt.answers.prefetch_related(
             "selected_choices",
             "gap_responses",
             "matching_responses",
@@ -487,7 +499,7 @@ class ResultDetailSerializer(serializers.ModelSerializer):
             # parents must not infer answer keys or per-question correctness
             # while feedback is withheld; authorized course staff can review.
             correct_choices = (
-                list(q.choices.filter(is_correct=True).values("id", "text"))
+                [{"id": c.id, "text": c.text} for c in q.choices.all() if c.is_correct]
                 if reveal_answers
                 else []
             )
@@ -516,22 +528,21 @@ class ResultDetailSerializer(serializers.ModelSerializer):
 
             if answer:
                 student_text_answer = (answer.text_answer or "").strip()
-                selected = list(answer.selected_choices.values("id", "text"))
+                selected = [{"id": c.id, "text": c.text} for c in answer.selected_choices.all()]
                 if not selected and student_text_answer:
                     selected = [{"id": 0, "text": student_text_answer}]
 
                 is_correct = answer.is_correct if reveal_answers else None
                 if q.question_type == "matching":
                     option_text = {o.id: o.text for o in q.matching_options.all()}
-                    for prompt in q.matching_prompts.all().order_by("position"):
+                    match_resp_by_prompt = {
+                        mr.prompt_id: mr.selected_option_id
+                        for mr in answer.matching_responses.all()
+                    }
+                    for prompt in q.matching_prompts.all():
                         pair = getattr(prompt, "correct_pair", None)
                         correct_id = pair.correct_option_id if pair else None
-                        chosen = None
-                        try:
-                            mr = answer.matching_responses.get(prompt=prompt)
-                            chosen = mr.selected_option_id
-                        except Exception:
-                            chosen = None
+                        chosen = match_resp_by_prompt.get(prompt.id)
                         matching_review.append(
                             {
                                 "prompt_id": prompt.id,

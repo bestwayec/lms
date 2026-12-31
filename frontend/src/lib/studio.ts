@@ -114,6 +114,9 @@ export interface StudioTestSummary {
   status: 'draft' | 'published' | 'archived';
   time_limit_minutes: number;
   enable_rash?: boolean;
+  shuffle_questions?: boolean;
+  shuffle_options?: boolean;
+  max_tab_switches?: number | null;
   is_timed?: boolean;
   available_from?: string | null;
   available_until?: string | null;
@@ -383,6 +386,9 @@ export interface TestPayload {
   assessment_category?: AssessmentCategory;
   time_limit_minutes: number;
   enable_rash?: boolean;
+  shuffle_questions?: boolean;
+  shuffle_options?: boolean;
+  max_tab_switches?: number | null;
   is_timed?: boolean;
   available_from?: string | null;
   available_until?: string | null;

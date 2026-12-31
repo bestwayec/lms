@@ -212,6 +212,19 @@ def completion(
             "scoring_state": _attempt_scoring_state(test, attempt, res, rev),
             "started_at": attempt.started_at if attempt else None,
             "completed_at": attempt.completed_at if attempt else None,
+            "integrity_score": (
+                int(getattr(attempt, "integrity_score", 100) if getattr(attempt, "integrity_score", None) is not None else 100)
+                if attempt
+                else None
+            ),
+            "trust_level": (
+                ("high" if int(getattr(attempt, "integrity_score", 100) or 0) >= 85 else ("medium" if int(getattr(attempt, "integrity_score", 100) or 0) >= 60 else "low"))
+                if attempt
+                else None
+            ),
+            "tab_switch_count": int(getattr(attempt, "tab_switch_count", 0) or 0) if attempt else 0,
+            "copy_attempt_count": int(getattr(attempt, "copy_attempt_count", 0) or 0) if attempt else 0,
+            "auto_submitted_for_integrity": bool(getattr(attempt, "auto_submitted_for_integrity", False)) if attempt else False,
         }
         if english and attempt is not None:
             row["english_skills"] = _english_skills_payload(attempt)

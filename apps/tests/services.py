@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import secrets
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
@@ -695,6 +696,7 @@ class StartAttemptService:
                 mode=selected_mode,
                 study_mode=selected_mode,
                 session_token=uuid.uuid4().hex,
+                shuffle_seed=secrets.randbelow(2_147_483_646) + 1,
                 media_state=media_state,
                 content_version=getattr(test, "content_version", 1) or 1,
                 deadline_at=att_deadline,
@@ -2071,7 +2073,7 @@ class SubmitAttemptService:
             # -- MATCHING (Relational prompts ↔ options) ---------------------
             if (
                 qtype in (Question.QuestionType.MATCHING, Question.QuestionType.LEGACY_MATCHING)
-                and question.matching_prompts.exists()
+                and bool(pairs_by_qid.get(question.id))
             ):
                 correct_pairs = {
                     pid: oid
@@ -2531,6 +2533,49 @@ class SubmitAttemptService:
             cefr_val, _ = raw_to_cefr_multilevel(correct_count, max_score=total_questions)
         else:
             band_val, cefr_val = None, ""
+
+        # -- Anti-Cheat Lite: post-submit speed-running anomaly & final trust score --
+        from apps.tests.integrity import (
+            MAX_INTEGRITY_EVENTS,
+            compute_integrity_score,
+            count_event_type,
+            evaluate_speed_run_anomaly,
+        )
+
+        answered_total = max(0, total_questions - unanswered_count)
+        existing_events = (
+            list(attempt.integrity_events)
+            if isinstance(attempt.integrity_events, list)
+            else []
+        )
+        speed_run = evaluate_speed_run_anomaly(
+            total_questions=total_questions,
+            answered_count=answered_total,
+            time_taken_seconds=time_taken,
+        )
+        if speed_run and not any(
+            isinstance(ev, dict) and ev.get("type") == "speed_run_anomaly"
+            for ev in existing_events
+        ):
+            if len(existing_events) < MAX_INTEGRITY_EVENTS:
+                existing_events.append(
+                    {
+                        "type": "speed_run_anomaly",
+                        "ts": now.isoformat(),
+                        "answered": answered_total,
+                        "time_sec": time_taken,
+                    }
+                )
+        final_integrity_score = compute_integrity_score(
+            tab_switch_count=int(getattr(attempt, "tab_switch_count", 0) or 0),
+            copy_attempt_count=int(getattr(attempt, "copy_attempt_count", 0) or 0),
+            fullscreen_exit_count=count_event_type(
+                existing_events, frozenset({"fullscreen_exit"})
+            ),
+            speed_run_anomaly=speed_run,
+        )
+        extra_fields["integrity_score"] = final_integrity_score
+        extra_fields["integrity_events"] = existing_events
 
         TestAttempt.objects.filter(id=attempt.id).update(
             **extra_fields,
