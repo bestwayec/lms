@@ -596,11 +596,51 @@ class StudentDashboardView(APIView):
 
         progress_pct = min(100, int(round((today_questions / max(1, goal_questions)) * 100)))
 
+        from apps.payments.entitlements import get_essay_period_quota, get_remaining_limits
+        from apps.tests.models import ErrorNotebookEntry, NationalMockEvent
+
+        now = timezone.now()
+        limits = get_remaining_limits(user)
+        essay_quota = get_essay_period_quota(user)
+        live_mock = (
+            NationalMockEvent.objects.filter(
+                starts_at__lte=now,
+                ends_at__gt=now,
+                status__in=(NationalMockEvent.Status.SCHEDULED, NationalMockEvent.Status.LIVE),
+            )
+            .order_by("ends_at")
+            .first()
+        )
+        error_notebook_due = ErrorNotebookEntry.objects.filter(
+            user=user,
+            is_mastered=False,
+            next_review_at__lte=now,
+        ).count()
+
         return Response(
             {
                 "subject": subject,
                 "tier": get_user_plan_tier(user),
-                "server_time": timezone.now().isoformat(),
+                "server_time": now.isoformat(),
+                "plan_access": {
+                    "plan_type": limits.get("plan_type") or "free",
+                    "plan_name": limits.get("plan_name") or "Bepul",
+                    "is_paid": bool(limits.get("is_paid")),
+                    "expires_at": limits.get("expires_at"),
+                    "essay_quota": essay_quota,
+                },
+                "live_national_mock": (
+                    {
+                        "id": live_mock.pk,
+                        "title": live_mock.title,
+                        "subject": live_mock.subject,
+                        "ends_at": live_mock.ends_at.isoformat(),
+                        "is_free": bool(live_mock.is_free),
+                    }
+                    if live_mock is not None
+                    else None
+                ),
+                "error_notebook_due": error_notebook_due,
                 "resume": _resume(user, subject),
                 "indicators": {
                     "tests_taken": len(real),

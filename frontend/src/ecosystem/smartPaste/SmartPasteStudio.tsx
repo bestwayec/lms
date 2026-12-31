@@ -202,19 +202,81 @@ export default function SmartPasteStudio({
     return () => clearTimeout(timer);
   }, [rawJson, subject, examType, enableRasch, durationMinutes, isUntimed, runValidate]);
 
+  const BMB_FALLBACK_SAMPLE = useMemo(
+    () => ({
+      title: 'BMB Milliy Sertifikat — Namuna (MCQ + Open + Matching)',
+      subject,
+      exam_type: examType,
+      duration_minutes: 60,
+      enable_rasch: true,
+      passages: [
+        {
+          id: 'P1',
+          title: 'Matn 1',
+          content: "O'zbek adabiyoti tarixida Alisher Navoiy ijodi alohida o'rin tutadi.",
+        },
+      ],
+      questions: [
+        {
+          number: 1,
+          type: 'single_choice',
+          passage_ref: 'P1',
+          text: 'Alisher Navoiy qaysi asarida besh dostonni jamlagan?',
+          options: { A: 'Xamsa', B: 'Boburnoma', C: 'Qutadg‘u bilig', D: 'Devoni lug‘otit turk' },
+          correct_answer: 'A',
+          points: 1,
+        },
+        {
+          number: 2,
+          type: 'open_short',
+          text: '“O‘tkan kunlar” romanining bosh qahramoni kim?',
+          accepted_answers: ['Otabek', "Otabek Yusupov"],
+          points: 2,
+        },
+        {
+          number: 3,
+          type: 'matching',
+          text: 'Asarlar va mualliflarni moslashtiring:',
+          prompts: [
+            { key: '1', text: 'O‘tkan kunlar' },
+            { key: '2', text: 'Kecha va kunduz' },
+          ],
+          matching_options: [
+            { key: 'A', text: 'Abdulla Qodiriy' },
+            { key: 'B', text: 'Cho‘lpon' },
+            { key: 'C', text: 'Oybek' },
+          ],
+          correct_pairs: { '1': 'A', '2': 'B' },
+          points: 2,
+        },
+      ],
+    }),
+    [subject, examType],
+  );
+
+  const BMB_FALLBACK_AI_PROMPT: Record<string, string> = {
+    uz: 'Quyidagi testlarni GRANDEC BMB JSON formatiga o‘tkaz: {"title":"...","subject":"uzbek","duration_minutes":60,"enable_rash":true,"questions":[{"type":"mcq","text":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correct":"A"},{"type":"open","text":"...","accepted_answers":["javob1","javob2"]},{"type":"matching","text":"...","pairs":[{"prompt":"1","answer":"A"},{"prompt":"2","answer":"B"}]}]}. Faqat toza JSON qaytar.',
+    ru: 'Преобразуй тест в формат GRANDEC BMB JSON: {"title":"...","subject":"uzbek","duration_minutes":60,"enable_rash":true,"questions":[{"type":"mcq","text":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correct":"A"},{"type":"open","text":"...","accepted_answers":["ответ1","ответ2"]},{"type":"matching","text":"...","pairs":[{"prompt":"1","answer":"A"},{"prompt":"2","answer":"B"}]}]}. Верни только валидный JSON.',
+    en: 'Convert the test into GRANDEC BMB JSON format: {"title":"...","subject":"uzbek","duration_minutes":60,"enable_rash":true,"questions":[{"type":"mcq","text":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"correct":"A"},{"type":"open","text":"...","accepted_answers":["ans1","ans2"]},{"type":"matching","text":"...","pairs":[{"prompt":"1","answer":"A"},{"prompt":"2","answer":"B"}]}]}. Return valid JSON only.',
+  };
+
   const handleLoadTemplate = () => {
-    if (!activeTemplate) return;
-    const formatted = JSON.stringify(activeTemplate.template, null, 2);
+    const tpl = activeTemplate?.template ?? BMB_FALLBACK_SAMPLE;
+    const formatted = JSON.stringify(tpl, null, 2);
     setRawJson(formatted);
     setIdempotencyKey(makeIdempotencyKey());
-    setNoticeMsg(t('sp_template_loaded').replace('{subject}', activeTemplate.title));
+    setNoticeMsg(
+      t('sp_template_loaded').replace('{subject}', activeTemplate?.title || 'BMB (MCQ + Open + Matching)'),
+    );
     setErrorMsg(null);
   };
 
   const handleCopyAiPrompt = async () => {
-    if (!activeTemplate) return;
     const promptText =
-      activeTemplate.ai_prompts[lang as 'uz' | 'ru' | 'en'] ?? activeTemplate.ai_prompts.uz;
+      activeTemplate?.ai_prompts?.[lang as 'uz' | 'ru' | 'en'] ??
+      activeTemplate?.ai_prompts?.uz ??
+      BMB_FALLBACK_AI_PROMPT[lang] ??
+      BMB_FALLBACK_AI_PROMPT.uz;
     try {
       await navigator.clipboard.writeText(promptText);
       setCopiedPrompt(true);
@@ -507,7 +569,7 @@ export default function SmartPasteStudio({
               <button
                 type="button"
                 onClick={handleLoadTemplate}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 px-2.5 py-1.5 text-xs font-bold hover:bg-indigo-100 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 px-3 min-h-[44px] text-xs font-bold hover:bg-indigo-100 cursor-pointer"
               >
                 <Sparkles size={13} aria-hidden />
                 <span>{t('sp_load_template_btn')}</span>
@@ -515,7 +577,7 @@ export default function SmartPasteStudio({
               <button
                 type="button"
                 onClick={() => void handleCopyAiPrompt()}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 px-2.5 py-1.5 text-xs font-bold hover:bg-emerald-100 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 px-3 min-h-[44px] text-xs font-bold hover:bg-emerald-100 cursor-pointer"
               >
                 {copiedPrompt ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
                 <span>{copiedPrompt ? t('sp_copied_short') : t('sp_copy_ai_prompt_btn')}</span>
@@ -523,7 +585,7 @@ export default function SmartPasteStudio({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 min-h-[44px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Upload size={13} aria-hidden />
                 <span>{t('sp_upload_json_btn')}</span>
@@ -542,7 +604,7 @@ export default function SmartPasteStudio({
               <button
                 type="button"
                 onClick={handleAutoFormat}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 min-h-[44px] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <Wand2 size={13} aria-hidden />
                 <span>{t('sp_format_repair_btn')}</span>
@@ -550,7 +612,7 @@ export default function SmartPasteStudio({
               <button
                 type="button"
                 onClick={handleClear}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 min-h-[44px] text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
               >
                 <Trash2 size={13} aria-hidden />
                 <span>{t('sp_clear_btn')}</span>
@@ -588,10 +650,10 @@ export default function SmartPasteStudio({
               type="button"
               disabled={validating || !rawJson.trim()}
               onClick={() => void runValidate(rawJson)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white px-3.5 py-2 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white px-4 min-h-[44px] text-xs font-extrabold cursor-pointer disabled:opacity-50"
             >
               <RefreshCw size={13} className={validating ? 'animate-spin' : ''} aria-hidden />
-              <span>{validating ? t('sp_validating_btn') : t('sp_validate_btn')}</span>
+              <span>{validating ? t('sp_validating_btn') : t('sp_preview_check_btn')}</span>
             </button>
           </div>
         </section>
@@ -614,6 +676,30 @@ export default function SmartPasteStudio({
               </span>
             )}
           </div>
+
+          {validation?.normalized_exam?.questions && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              {(() => {
+                const qs = validation.normalized_exam.questions;
+                const mcqN = qs.filter((q) => q.type === 'single_choice').length;
+                const openN = qs.filter((q) => q.type === 'open_short' || q.type === 'open_dual' || q.type === 'open_multistep').length;
+                const matchN = qs.filter((q) => q.type === 'matching').length;
+                return (
+                  <>
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 tabular-nums">
+                      {t('sp_count_mcq').replace('{n}', String(mcqN))}
+                    </span>
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 tabular-nums">
+                      {t('sp_count_open').replace('{n}', String(openN))}
+                    </span>
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-1 tabular-nums">
+                      {t('sp_count_matching').replace('{n}', String(matchN))}
+                    </span>
+                  </>
+                );
+              })()}
+            </div>
+          )}
 
           {summary && (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

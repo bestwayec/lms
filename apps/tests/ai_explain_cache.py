@@ -4,8 +4,8 @@ Design invariants:
 - Strict anti-cheat: blocked (`403 ATTEMPT_NOT_SUBMITTED`) while attempt is `in_progress`.
 - Strict ownership & membership: attempt must belong to `request.user` (or staff/author) and
   question must belong to `attempt.test`.
-- Entitlement gate: honors free tests, free National Mock events, active 27,000 UZS / PRO /
-  Premium subscription, redeemed teacher access code, classroom/group access, or staff.
+- Entitlement gate: strictly requires active Pro / Premium subscription (or staff/teacher/author
+  privileges). Free users and teacher-access-code-only users receive `403 PLAN_REQUIRED`.
 - Shared DB cache (`QuestionExplanationCache`) keyed by `(question, lang, content_hash, prompt_version)`:
   editing a question automatically changes `content_hash` and invalidates stale explanations.
 - Concurrent stampede guard via Django cache lock (`cache.add`) so 50 concurrent students clicking
@@ -29,11 +29,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F
 
 from apps.accounts.access import is_platform_admin
-from apps.tests.access_codes import (
-    TEACHER_TESTS_MONTHLY_PRICE_UZS,
-    user_has_teacher_code_access,
-)
-from apps.tests.access_policy import normalize_audience_mode
+from apps.tests.access_codes import TEACHER_TESTS_MONTHLY_PRICE_UZS
 from apps.tests.models import (
     NationalMockEvent,
     Question,
@@ -170,35 +166,37 @@ def _is_staff_or_author(user: Any, attempt: TestAttempt) -> bool:
     return False
 
 
-def check_explain_entitlement(user: Any, attempt: TestAttempt) -> bool:
-    """Honor free tests, free National Mocks, active subscriptions, redeemed teacher codes, group access, or staff."""
-    if _is_staff_or_author(user, attempt) or getattr(user, "role", "") == "teacher":
-        return True
+_PLAN_REQUIRED_MESSAGES = {
+    "uz": "DeepSeek AI savol tushuntirishlari faqat Pro va Premium obunachilari uchun ochiq.",
+    "ru": "ИИ-объяснения вопросов DeepSeek доступны только подписчикам Pro и Premium.",
+    "en": "DeepSeek AI question explanations are available exclusively for Pro and Premium subscribers.",
+}
 
-    if getattr(attempt, "is_classroom_entitlement", False) or getattr(attempt, "access_source", "") in (
-        "classroom",
-        "author",
+
+def check_explain_entitlement(user: Any, attempt: TestAttempt) -> bool:
+    """Strictly require active Pro or Premium subscription (or staff/teacher privileges).
+
+    Free users and teacher-access-code-only users without an active Pro/Premium
+    subscription MUST NOT access cached AI explanations (`403 PLAN_REQUIRED`).
+    """
+    if _is_staff_or_author(user, attempt) or getattr(user, "role", "") in (
+        "teacher",
         "admin",
+        "center_admin",
+        "superadmin",
     ):
         return True
 
-    test = attempt.test
-    mode = normalize_audience_mode(test)
-    if mode == "PUBLIC_FREE" or getattr(test, "access_type", "") == "PUBLIC":
-        return True
+    from apps.payments.entitlements import get_active_subscription, get_effective_entitlement
 
-    # Free National Mock event grants entitlement for its attempt
-    if getattr(attempt, "access_source", "") == "national_mock":
-        if NationalMockEvent.objects.filter(test_id=test.pk, is_free=True).exists():
+    sub = get_active_subscription(user)
+    if sub is not None and sub.plan is not None:
+        plan_type = str(getattr(sub.plan, "plan_type", "") or "").strip().lower()
+        if plan_type in ("pro", "premium", "family"):
             return True
 
-    from apps.payments.entitlements import get_effective_entitlement
-
     ent = get_effective_entitlement(user)
-    if ent.is_paid or ent.is_sponsored or ent.source == "override":
-        return True
-
-    if user_has_teacher_code_access(user, test):
+    if ent.source == "override" or ent.is_sponsored:
         return True
 
     return False
@@ -264,9 +262,16 @@ def _call_openrouter_explanation(*, question: Question, lang: str) -> tuple[str,
             status_code=503,
         )
 
-    candidates = _model_candidates()
+    explicit_model = (getattr(settings, "OPENROUTER_AI_MODEL", "") or "").strip()
+    candidates = [m for m in _model_candidates() if m]
+    if explicit_model and explicit_model not in candidates:
+        candidates = [explicit_model, *candidates]
     if not candidates:
-        candidates = [getattr(settings, "ESSAY_AI_MODEL", "deepseek/deepseek-r1-0528") or "deepseek/deepseek-r1-0528"]
+        candidates = [
+            explicit_model
+            or getattr(settings, "ESSAY_AI_MODEL", "deepseek/deepseek-r1-0528")
+            or "deepseek/deepseek-r1-0528"
+        ]
 
     system_msg, user_msg = _format_question_prompt(question, lang)
     try:
@@ -393,15 +398,16 @@ def get_or_generate_cached_explanation(
             status_code=404,
         )
 
-    # Entitlement gate
+    # Strict Pro / Premium Entitlement Gate
     if not check_explain_entitlement(user, attempt):
         raise AiExplainError(
-            "AI tushuntirish uchun obuna yoki ustoz bepul kirish kodi kerak.",
-            code="DENIED_SUBSCRIPTION_REQUIRED",
+            _PLAN_REQUIRED_MESSAGES[safe_lang],
+            code="PLAN_REQUIRED",
             status_code=403,
             extra={
+                "required_plans": ["pro", "premium"],
+                "upgrade_url": "/subscribe",
                 "subscription_price_uzs": TEACHER_TESTS_MONTHLY_PRICE_UZS,
-                "can_redeem_teacher_code": True,
             },
         )
 

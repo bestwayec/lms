@@ -4,6 +4,7 @@ import { Clock, FileJson, FileText, Radio } from 'lucide-react';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
+import AdminForceDeleteModal from '../components/panel/AdminForceDeleteModal';
 import PanelExamControlTab from '../ecosystem/PanelExamControlTab';
 import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
 import { useLang } from '../i18n/LangContext';
@@ -74,6 +75,7 @@ export default function PanelTests() {
   const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
   const [initialLivePin, setInitialLivePin] = useState<string | null>(null);
   const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
+  const [forceDeleteTarget, setForceDeleteTarget] = useState<TestItem | null>(null);
   const [permanentTarget, setPermanentTarget] = useState<TestItem | null>(null);
   const [manageTarget, setManageTarget] = useState<TestItem | null>(null);
   const [tests, setTests] = useState<TestItem[]>([]);
@@ -165,7 +167,7 @@ export default function PanelTests() {
     }
 
     if (isPlatformAdmin(user)) {
-      setImpactTarget(test);
+      setForceDeleteTarget(test);
       return;
     }
 
@@ -199,7 +201,7 @@ export default function PanelTests() {
         await Panel.archiveTest(singleConfirm.test.id);
         setSuccessMsg(t('rc_archived'));
       } else {
-        await Panel.deleteTest(singleConfirm.test.id);
+        await Panel.deleteTest(singleConfirm.test.id, isPlatformAdmin(user));
         setSuccessMsg(t('pt_deleted_permanently'));
       }
       setSingleConfirm(null);
@@ -917,6 +919,22 @@ export default function PanelTests() {
           onDeleted={() => {
             setSelectedIds((ids) => ids.filter((id) => id !== impactTarget.id));
             setImpactTarget(null);
+            setSuccessMsg(t('pt_deleted_permanently'));
+            load();
+          }}
+        />
+      )}
+
+      {forceDeleteTarget && (
+        <AdminForceDeleteModal
+          isOpen
+          entityType="test"
+          entityId={forceDeleteTarget.id}
+          entityTitle={forceDeleteTarget.title}
+          onClose={() => setForceDeleteTarget(null)}
+          onDeleted={() => {
+            setSelectedIds((ids) => ids.filter((id) => id !== forceDeleteTarget.id));
+            setForceDeleteTarget(null);
             setSuccessMsg(t('pt_deleted_permanently'));
             load();
           }}

@@ -469,6 +469,17 @@ def admin_result_detail_view(request, result_id: int):
         payload["certificates_count"] = Certificate.objects.filter(result=result).count()
         return Response(payload)
 
+    from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+    if is_force_requested(request):
+        if not is_force_delete_admin(request.user):
+            return Response({"detail": "Only a platform admin can force-delete results.", "code": "FORBIDDEN"}, status=403)
+        reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+        try:
+            return Response(force_delete_entity("result", result.pk, actor=request.user, reason=reason), status=200)
+        except AdminDeleteError as exc:
+            return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
+
     if not _require_superuser(request.user):
         return Response({"detail": "Only a platform superuser can permanently delete results."}, status=403)
     with transaction.atomic():
@@ -785,6 +796,17 @@ def admin_subscription_detail_view(request, sub_id: int):
         return Response({"detail": "Only a platform superuser can modify or delete subscriptions."}, status=403)
     sub = get_object_or_404(UserSubscription.objects.select_related("user", "plan"), pk=sub_id)
     if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if is_force_requested(request):
+            if not is_force_delete_admin(request.user):
+                return Response({"detail": "Only a platform admin can force-delete subscriptions.", "code": "FORBIDDEN"}, status=403)
+            reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+            try:
+                return Response(force_delete_entity("subscription", sub_id, actor=request.user, reason=reason), status=200)
+            except AdminDeleteError as exc:
+                return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
+
         data = request.data if isinstance(request.data, dict) else {}
         purge_audit = data.get("purge_finance_and_audit") is True
         with transaction.atomic():
@@ -1011,6 +1033,17 @@ def admin_group_detail_view(request, group_id: int):
     """PATCH/DELETE /api/v1/panel/groups/<group_id>/"""
     group = get_object_or_404(StudentGroup, pk=group_id)
     if request.method == "DELETE":
+        from apps.webapi.admin_delete import AdminDeleteError, force_delete_entity, is_force_delete_admin, is_force_requested
+
+        if is_force_requested(request):
+            if not is_force_delete_admin(request.user):
+                return Response({"detail": "Only a platform admin can force-delete groups.", "code": "FORBIDDEN"}, status=403)
+            reason = str(request.data.get("reason") or "") if isinstance(request.data, dict) else ""
+            try:
+                return Response(force_delete_entity("group", group_id, actor=request.user, reason=reason), status=200)
+            except AdminDeleteError as exc:
+                return Response({"detail": exc.message, "code": exc.code}, status=exc.status_code)
+
         if not _require_superuser(request.user):
             return Response({"detail": "Only a platform superuser can delete groups directly."}, status=403)
         from apps.panel import resource_center as rc

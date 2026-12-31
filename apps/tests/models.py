@@ -263,6 +263,13 @@ class Test(models.Model):
         db_index=True,
         help_text=_("Testning tarqatish auditoriyasi va obuna siyosati."),
     )
+    is_free = models.BooleanField(
+        _("bepul / demo testmi"),
+        default=False,
+        db_default=False,
+        db_index=True,
+        help_text=_("Faqat admin/ustoz tomonidan bepul yoki demo sifatida ochilgan testlar."),
+    )
     assigned_group = models.ForeignKey(
         "courses.StudentGroup",
         on_delete=models.SET_NULL,

@@ -1498,6 +1498,19 @@ def publish_smart_paste_exam(
             mode = "update"
         else:
             course = _resolve_or_create_course(actor, legacy_subject)
+            explicit_free = bool(
+                exam.get("is_free") is True
+                and (getattr(actor, "is_superuser", False) or is_platform_admin(actor))
+            )
+            default_audience = (
+                Test.AudienceMode.PUBLIC_FREE
+                if explicit_free
+                else (
+                    Test.AudienceMode.GROUP_AND_SUBSCRIBERS
+                    if group is not None
+                    else Test.AudienceMode.SUBSCRIBERS_ONLY
+                )
+            )
             test = Test.objects.create(
                 title=exam["title"][:255],
                 description=exam["description"],
@@ -1515,11 +1528,11 @@ def publish_smart_paste_exam(
                 ),
                 time_limit_minutes=final_duration,
                 status=final_status,
-                audience_mode=(
-                    Test.AudienceMode.GROUP_AND_SUBSCRIBERS
-                    if group is not None
-                    else Test.AudienceMode.PUBLIC_FREE
+                is_free=explicit_free,
+                access_type=(
+                    Test.AccessType.PUBLIC if explicit_free else Test.AccessType.PRO_ONLY
                 ),
+                audience_mode=default_audience,
                 assigned_group=group,
                 created_by=actor,
                 spec_version=spec_tag,
@@ -1528,24 +1541,29 @@ def publish_smart_paste_exam(
             )
             mode = "create"
 
-        # 1. Create ExamSections for any named sections in questions
-        sections_by_name: dict[str, ExamSection] = {}
-        sec_order = 0
+        # 1. Bulk-create ExamSections for any named sections in questions
+        seen_sec_names: list[str] = []
         for q in exam["questions"]:
             sec_name = (q.get("section") or "").strip()
-            if sec_name and sec_name not in sections_by_name:
-                sec_order += 1
-                sections_by_name[sec_name] = ExamSection.objects.create(
-                    test=test,
-                    name=sec_name[:120],
-                    code=slugify(sec_name).upper().replace("-", "_")[:20] or f"SEC_{sec_order}",
-                    order=sec_order,
-                )
+            if sec_name and sec_name not in seen_sec_names:
+                seen_sec_names.append(sec_name)
+        section_objs = [
+            ExamSection(
+                test=test,
+                name=sec_name[:120],
+                code=slugify(sec_name).upper().replace("-", "_")[:20] or f"SEC_{sec_order}",
+                order=sec_order,
+            )
+            for sec_order, sec_name in enumerate(seen_sec_names, start=1)
+        ]
+        if section_objs:
+            section_objs = ExamSection.objects.bulk_create(section_objs)
+        sections_by_name: dict[str, ExamSection] = dict(zip(seen_sec_names, section_objs, strict=False))
 
-        # 2. Create ReadingPassages
-        passages_by_ref: dict[str, ReadingPassage] = {}
-        for p_idx, p in enumerate(exam["passages"], start=1):
-            rp = ReadingPassage.objects.create(
+        # 2. Bulk-create ReadingPassages
+        passage_specs = list(exam["passages"])
+        passage_objs = [
+            ReadingPassage(
                 test=test,
                 title=p["title"][:255],
                 content=p["content"],
@@ -1554,9 +1572,17 @@ def publish_smart_paste_exam(
                 order=p_idx,
                 stimulus_ref=p["id"][:80],
             )
-            passages_by_ref[p["id"]] = rp
+            for p_idx, p in enumerate(passage_specs, start=1)
+        ]
+        if passage_objs:
+            passage_objs = ReadingPassage.objects.bulk_create(passage_objs)
+        passages_by_ref: dict[str, ReadingPassage] = {
+            p["id"]: rp for p, rp in zip(passage_specs, passage_objs, strict=False)
+        }
 
-        # 3. Create Questions + Choices / Matching / Dual Open / Essay
+        # 3. Bulk-create Questions + Choices / Matching Prompts & Options & Pairs (zero N+1)
+        question_objs: list[Question] = []
+        question_meta: list[tuple[str, dict[str, Any]]] = []
         for idx, q in enumerate(exam["questions"], start=1):
             q_type = q["type"]
             sec_obj = sections_by_name.get((q.get("section") or "").strip())
@@ -1572,134 +1598,50 @@ def publish_smart_paste_exam(
             if q.get("answer_format"):
                 base_cfg["answer_format"] = q["answer_format"]
 
+            correct_text = ""
             if q_type == "single_choice":
-                q_obj = Question.objects.create(
-                    test=test,
-                    section=sec_obj,
-                    reading_passage=rp_obj,
-                    passage="" if rp_obj else (q.get("passage") or ""),
-                    text=q["text"],
-                    question_type=Question.QuestionType.SINGLE_CHOICE,
-                    points=pts,
-                    max_score=pts,
-                    position=int(q.get("number") or idx),
-                    explanation=q.get("explanation") or "",
-                    skill_tags=skill_tags,
-                    config=base_cfg,
-                )
-                correct_key = str(q.get("correct_answer") or "").upper()
-                Choice.objects.bulk_create(
-                    [
-                        Choice(
-                            question=q_obj,
-                            text=opt["text"][:500],
-                            is_correct=(opt["key"].upper() == correct_key),
-                            position=c_idx,
-                        )
-                        for c_idx, opt in enumerate(q.get("options") or [])
-                    ]
-                )
+                model_qtype = Question.QuestionType.SINGLE_CHOICE
             elif q_type == "matching":
                 pairs: dict[str, str] = q.get("correct_pairs") or {}
-                correct_text = ", ".join(f"{k}-{v}" for k, v in pairs.items())
+                correct_text = ", ".join(f"{k}-{v}" for k, v in pairs.items())[:500]
                 base_cfg["partial_credit"] = True
                 base_cfg["matching_pairs"] = pairs
-                q_obj = Question.objects.create(
-                    test=test,
-                    section=sec_obj,
-                    reading_passage=rp_obj,
-                    passage="" if rp_obj else (q.get("passage") or ""),
-                    text=q["text"],
-                    question_type=Question.QuestionType.MATCHING_MATRIX,
-                    correct_text=correct_text[:500],
-                    points=pts,
-                    max_score=pts,
-                    position=int(q.get("number") or idx),
-                    explanation=q.get("explanation") or "",
-                    skill_tags=skill_tags,
-                    config=base_cfg,
-                )
-                prompt_objs: dict[str, MatchingPrompt] = {}
-                for p_i, pr in enumerate(q.get("prompts") or [], start=1):
-                    mp = MatchingPrompt.objects.create(
-                        question=q_obj,
-                        text=pr["text"][:500],
-                        position=p_i,
-                    )
-                    prompt_objs[str(pr["key"])] = mp
-                opt_objs: dict[str, MatchingOption] = {}
-                for o_i, mo in enumerate(q.get("matching_options") or [], start=1):
-                    mopt = MatchingOption.objects.create(
-                        question=q_obj,
-                        text=mo["text"][:500],
-                        position=o_i,
-                    )
-                    opt_objs[str(mo["key"]).upper()] = mopt
-                for pk, pv in pairs.items():
-                    if pk in prompt_objs and pv.upper() in opt_objs:
-                        MatchingPair.objects.create(
-                            prompt=prompt_objs[pk],
-                            correct_option=opt_objs[pv.upper()],
-                        )
+                model_qtype = Question.QuestionType.MATCHING_MATRIX
             elif q_type == "open_dual":
                 parts = q.get("parts") or {}
                 pa = parts.get("a") or {}
                 pb = parts.get("b") or {}
                 a_acc = pa.get("accepted") or []
                 b_acc = pb.get("accepted") or []
-                correct_text = f"{'; '.join(a_acc)}| {'; '.join(b_acc)}".replace("| ", "|")
+                correct_text = f"{'; '.join(a_acc)}| {'; '.join(b_acc)}".replace("| ", "|")[:500]
                 base_cfg["partial_credit"] = True
                 base_cfg["subparts"] = [pa.get("prompt") or "a)", pb.get("prompt") or "b)"]
                 base_cfg["dual_parts"] = {
                     "a": {"prompt": pa.get("prompt") or "a)", "accepted": a_acc},
                     "b": {"prompt": pb.get("prompt") or "b)", "accepted": b_acc},
                 }
-                Question.objects.create(
-                    test=test,
-                    section=sec_obj,
-                    reading_passage=rp_obj,
-                    passage="" if rp_obj else (q.get("passage") or ""),
-                    text=q["text"],
-                    question_type=Question.QuestionType.DUAL_OPEN_CALC,
-                    correct_text=correct_text[:500],
-                    points=pts,
-                    max_score=pts,
-                    position=int(q.get("number") or idx),
-                    explanation=q.get("explanation") or "",
-                    skill_tags=skill_tags,
-                    config=base_cfg,
-                )
+                model_qtype = Question.QuestionType.DUAL_OPEN_CALC
             elif q_type in ("open_short", "open_multistep"):
                 accepted = q.get("accepted_answers") or []
                 base_cfg["accepted_answers"] = accepted
                 if q_type == "open_multistep":
                     base_cfg["partial_credit"] = True
-                Question.objects.create(
-                    test=test,
-                    section=sec_obj,
-                    reading_passage=rp_obj,
-                    passage="" if rp_obj else (q.get("passage") or ""),
-                    text=q["text"],
-                    question_type=Question.QuestionType.SHORT_ANSWER,
-                    correct_text="; ".join(accepted)[:500],
-                    points=pts,
-                    max_score=pts,
-                    position=int(q.get("number") or idx),
-                    explanation=q.get("explanation") or "",
-                    skill_tags=skill_tags,
-                    config=base_cfg,
-                )
+                correct_text = "; ".join(accepted)[:500]
+                model_qtype = Question.QuestionType.SHORT_ANSWER
             else:
-                # essay (already guarded by ESSAY_NOT_SUPPORTED_FOR_SUBJECT)
                 base_cfg["min_words"] = int(q.get("min_words") or 150)
                 base_cfg["max_words"] = int(q.get("max_words") or 600)
-                Question.objects.create(
+                model_qtype = Question.QuestionType.WRITTEN
+
+            question_objs.append(
+                Question(
                     test=test,
                     section=sec_obj,
                     reading_passage=rp_obj,
                     passage="" if rp_obj else (q.get("passage") or ""),
                     text=q["text"],
-                    question_type=Question.QuestionType.WRITTEN,
+                    question_type=model_qtype,
+                    correct_text=correct_text,
                     points=pts,
                     max_score=pts,
                     position=int(q.get("number") or idx),
@@ -1707,6 +1649,63 @@ def publish_smart_paste_exam(
                     skill_tags=skill_tags,
                     config=base_cfg,
                 )
+            )
+            question_meta.append((q_type, q))
+
+        created_questions = Question.objects.bulk_create(question_objs) if question_objs else []
+
+        choices_to_create: list[Choice] = []
+        prompts_to_create: list[MatchingPrompt] = []
+        prompt_keys_meta: list[tuple[int, str]] = []
+        options_to_create: list[MatchingOption] = []
+        option_keys_meta: list[tuple[int, str]] = []
+        matching_pairs_spec: list[tuple[int, dict[str, str]]] = []
+
+        for q_idx, (q_obj, (q_type, q)) in enumerate(zip(created_questions, question_meta, strict=False)):
+            if q_type == "single_choice":
+                correct_key = str(q.get("correct_answer") or "").upper()
+                for c_idx, opt in enumerate(q.get("options") or []):
+                    choices_to_create.append(
+                        Choice(
+                            question=q_obj,
+                            text=opt["text"][:500],
+                            is_correct=(opt["key"].upper() == correct_key),
+                            position=c_idx,
+                        )
+                    )
+            elif q_type == "matching":
+                for p_i, pr in enumerate(q.get("prompts") or [], start=1):
+                    prompts_to_create.append(
+                        MatchingPrompt(question=q_obj, text=pr["text"][:500], position=p_i)
+                    )
+                    prompt_keys_meta.append((q_idx, str(pr["key"])))
+                for o_i, mo in enumerate(q.get("matching_options") or [], start=1):
+                    options_to_create.append(
+                        MatchingOption(question=q_obj, text=mo["text"][:500], position=o_i)
+                    )
+                    option_keys_meta.append((q_idx, str(mo["key"]).upper()))
+                matching_pairs_spec.append((q_idx, q.get("correct_pairs") or {}))
+
+        if choices_to_create:
+            Choice.objects.bulk_create(choices_to_create)
+        if prompts_to_create or options_to_create:
+            created_prompts = MatchingPrompt.objects.bulk_create(prompts_to_create) if prompts_to_create else []
+            created_options = MatchingOption.objects.bulk_create(options_to_create) if options_to_create else []
+            prompt_map: dict[tuple[int, str], MatchingPrompt] = dict(
+                zip(prompt_keys_meta, created_prompts, strict=False)
+            )
+            option_map: dict[tuple[int, str], MatchingOption] = dict(
+                zip(option_keys_meta, created_options, strict=False)
+            )
+            pairs_to_create: list[MatchingPair] = []
+            for q_idx, pairs in matching_pairs_spec:
+                for pk_key, pv_key in pairs.items():
+                    mp = prompt_map.get((q_idx, str(pk_key)))
+                    mopt = option_map.get((q_idx, str(pv_key).upper()))
+                    if mp is not None and mopt is not None:
+                        pairs_to_create.append(MatchingPair(prompt=mp, correct_option=mopt))
+            if pairs_to_create:
+                MatchingPair.objects.bulk_create(pairs_to_create)
 
         # 4. Optional 1-click Launch PIN Live
         live_session_payload: dict[str, Any] | None = None

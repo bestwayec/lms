@@ -77,8 +77,8 @@ class QuotaService:
 
         tier = cls.get_user_tier(user)
 
-        # Teachers, Admins, Superusers, PRO and Premium have full access
-        if tier in ("premium", "pro"):
+        # Teachers, Admins, Superusers and Premium have full unlimited essay analysis
+        if tier == "premium":
             return (
                 True,
                 "",
@@ -91,10 +91,72 @@ class QuotaService:
                 },
             )
 
+        if tier == "pro":
+            from apps.payments.entitlements import get_essay_period_quota
+
+            eq = get_essay_period_quota(user)
+            if eq.get("unlimited"):
+                return (
+                    True,
+                    "",
+                    {"tier": tier, "limit": None, "used": 0, "remaining": 999, "allowed": True},
+                )
+            limit = int(eq.get("limit") or 10)
+            used = int(eq.get("used") or 0)
+            left = max(0, limit - used)
+            if used >= limit:
+                msg = (
+                    f"⚠️ Pro tarifidagi 30 kunlik esse kvotangiz tugadi ({used}/{limit}). "
+                    "Cheksiz AI esse baholash uchun Premium tarifiga o'ting!"
+                )
+                return (
+                    False,
+                    msg,
+                    {
+                        "tier": "pro",
+                        "code": "ESSAY_QUOTA_EXCEEDED",
+                        "limit": limit,
+                        "used": used,
+                        "remaining": 0,
+                        "allowed": False,
+                    },
+                )
+            return (
+                True,
+                "",
+                {
+                    "tier": "pro",
+                    "limit": limit,
+                    "used": used,
+                    "remaining": left,
+                    "allowed": True,
+                },
+            )
+
         today = timezone.localdate()
 
-        # 1. Bepul foydalanuvchi: jami 1 ta matnli esse sinovi (rasmli esse esa mutlaqo taqiqlangan)
+        # 1. Bepul foydalanuvchi: free plan locked when configured to 0, otherwise trial limit
         if tier == "free":
+            from apps.payments.entitlements import get_essay_period_quota
+
+            eq = get_essay_period_quota(user)
+            if eq.get("locked"):
+                msg = (
+                    "🔒 AI esse tekshirish Pro va Premium tariflarida mavjud. "
+                    f"Davom ettirish uchun {_plans_text()} tarifiga o'ting!"
+                )
+                return (
+                    False,
+                    msg,
+                    {
+                        "tier": "free",
+                        "code": "PLAN_REQUIRED",
+                        "limit": 0,
+                        "used": 0,
+                        "remaining": 0,
+                        "allowed": False,
+                    },
+                )
             from apps.essays.models import EssaySubmission
 
             db_sub_count = EssaySubmission.objects.filter(

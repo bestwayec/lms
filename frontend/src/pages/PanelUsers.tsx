@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import PanelConfirmationSection from '../components/panel/PanelConfirmationSection';
+import AdminForceDeleteModal from '../components/panel/AdminForceDeleteModal';
 import { useLang } from '../i18n/LangContext';
 import { Panel, api, type AccountLifecycleAction, type AccountResolution, type PanelUser } from '../lib/api';
 import { formatDate } from '../lib/billingPanelGames';
@@ -16,7 +17,7 @@ const subjects = ['uzbek', 'english', 'chemistry', 'biology', 'law'];
 type UsersPage = Awaited<ReturnType<typeof Panel.users>>;
 type AccountOperation = 'transfer' | 'telegram' | 'quota';
 type Action = {
-  kind: 'details' | 'subscription' | 'status' | 'deletion' | 'anonymize' | 'reassign' | 'sheet' | 'retire_service' | 'create' | 'reset_password' | 'bulk_delete' | AccountOperation;
+  kind: 'details' | 'subscription' | 'status' | 'deletion' | 'force_delete' | 'anonymize' | 'reassign' | 'sheet' | 'retire_service' | 'create' | 'reset_password' | 'bulk_delete' | AccountOperation;
   user?: PanelUser;
 };
 type Lifecycle = { action: AccountLifecycleAction; ids: number[]; targetLabel: string };
@@ -111,6 +112,9 @@ export default function PanelUsers() {
     ...(editable(user) ? [{ id: 'status', danger: user.is_active, label: t(user.is_active ? 'panel_block' : 'panel_unblock'), onClick: () => setAction({ kind: 'status', user }) }] : []),
     ...(canDeleteReview(user) ? [{
       id: 'deletion', danger: !user.is_system_account, label: t('pu_delete_review'), onClick: () => setAction({ kind: 'deletion', user }),
+    }] : []),
+    ...((actor?.is_superuser || actor?.role === 'admin') && actor?.id !== user.id ? [{
+      id: 'force_delete', danger: true, label: t('afd_action_btn'), onClick: () => setAction({ kind: 'force_delete', user }),
     }] : []),
     ...(editable(user) && user.role === 'teacher' && !user.anonymized_at ? [{
       id: 'reassign', label: t('ar_reassign_title'), onClick: () => setAction({ kind: 'reassign', user }),
@@ -461,6 +465,17 @@ export default function PanelUsers() {
           target={{ id: action.user.id, title: displayName(action.user) }}
           onClose={() => setAction(undefined)}
           onResolve={(kind) => resolve(action.user!, kind)}
+          onDeleted={() => changed(t('pu_deleted'))}
+        />
+      )}
+
+      {action?.kind === 'force_delete' && action.user && (
+        <AdminForceDeleteModal
+          isOpen
+          entityType="user"
+          entityId={action.user.id}
+          entityTitle={displayName(action.user)}
+          onClose={() => setAction(undefined)}
           onDeleted={() => changed(t('pu_deleted'))}
         />
       )}

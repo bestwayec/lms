@@ -38,6 +38,7 @@ from . import (
     views_titul,
     views_target,
     views_group_rasch,
+    admin_delete,
 )
 from apps.exam_ecosystem import views as views_eco
 from apps.exam_ecosystem import views_live as views_eco_live
@@ -60,6 +61,7 @@ from apps.tests import (
     views_rash_admin,
     views_studio,
     views_teacher_inspector,
+    json_bulk_import,
 )
 
 app_name = "webapi"
@@ -189,6 +191,11 @@ urlpatterns = [
     path("panel/feedback/", views_feedback.AdminFeedbackListView.as_view(), name="panel-feedback-list"),
     path("panel/feedback/<int:pk>/", views_feedback.AdminFeedbackDetailView.as_view(), name="panel-feedback-detail"),
     path(
+        "tests/import-json/",
+        json_bulk_import.bulk_json_test_import_view,
+        name="webapi-test-import-json",
+    ),
+    path(
         "tests/access-codes/redeem/",
         views_access_codes.RedeemTeacherAccessCodeView.as_view(),
         name="webapi-test-access-code-redeem",
@@ -250,9 +257,19 @@ urlpatterns = [
         name="webapi-admin-national-mock-create",
     ),
     path(
+        "admin/national-mocks/<int:event_id>/",
+        views_national_mock.AdminNationalMockDeleteView.as_view(),
+        name="webapi-admin-national-mock-delete",
+    ),
+    path(
         "admin/national-mocks/<int:event_id>/finalize/",
         views_national_mock.AdminNationalMockFinalizeView.as_view(),
         name="webapi-admin-national-mock-finalize",
+    ),
+    path(
+        "panel/force-delete/<str:entity_type>/<int:pk>/",
+        admin_delete.admin_force_delete_view,
+        name="webapi-panel-force-delete",
     ),
     path(
         "results/<int:result_id>/certificate/",

@@ -516,6 +516,43 @@ def resolve_test_access(
                 is_paid_catalog=False,
             )
 
+        # Explicitly marked free / demo test by staff: always open for students
+        if getattr(test, "is_free", False):
+            return TestAccessDecision(
+                allowed=True,
+                reason_code="ALLOWED_PUBLIC",
+                reason="Bepul demo test barcha o'quvchilar uchun ochiq.",
+                access_source="public",
+                is_classroom_entitlement=False,
+                consumes_quota=False,
+                is_paid_catalog=False,
+            )
+
+        # Full tests (full_mock / national_cert) default to paid unless explicitly marked is_free=True
+        is_full_test = getattr(test, "assessment_category", "") in (
+            Test.AssessmentCategory.FULL_MOCK,
+            Test.AssessmentCategory.NATIONAL_CERT,
+        )
+        if is_full_test:
+            subjects = premium_test_subjects(user)
+            if subjects is None or test.subject in subjects:
+                return TestAccessDecision(
+                    allowed=True,
+                    reason_code="ALLOWED_SUBSCRIBER",
+                    reason="PRO / Premium obuna orqali ruxsat berildi.",
+                    access_source="subscription",
+                    is_classroom_entitlement=False,
+                    consumes_quota=False,
+                    is_paid_catalog=True,
+                )
+            return TestAccessDecision(
+                allowed=False,
+                reason_code="DENIED_SUBSCRIPTION_REQUIRED",
+                reason="To'liq testdan foydalanish uchun Pro/Premium obuna yoki ustoz bepul kirish kodi talab qilinadi.",
+                access_source="unknown",
+                is_paid_catalog=True,
+            )
+
         can_start, quota_message, quota = QuotaService.check_test_quota(user, test_id=test.pk)
         if can_start:
             return TestAccessDecision(
@@ -529,14 +566,15 @@ def resolve_test_access(
                 is_paid_catalog=False,
             )
         else:
+            free_locked = quota.get("tier") == "free" and quota.get("limit") == 0
             return TestAccessDecision(
                 allowed=False,
-                reason_code="DENIED_QUOTA_EXCEEDED",
+                reason_code="DENIED_SUBSCRIPTION_REQUIRED" if free_locked else "DENIED_QUOTA_EXCEEDED",
                 reason=quota_message,
                 access_source="public",
                 quota=quota,
                 consumes_quota=True,
-                is_paid_catalog=False,
+                is_paid_catalog=free_locked,
             )
 
     return TestAccessDecision(

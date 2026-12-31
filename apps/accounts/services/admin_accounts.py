@@ -419,6 +419,35 @@ def force_delete_account(
     ).update(supersedes=None)
     RashExamPackage.objects.filter(test_id__in=owned_test_ids).delete()
 
+    # Clean up PR #187 / #188 / #189 dependent tables
+    from apps.tests.models import (
+        ErrorNotebookEntry,
+        ExamResultCertificate,
+        NationalMockEvent,
+        NationalMockRegistration,
+        QuestionExplanationCache,
+        TeacherTestAccessCode,
+        TeacherTestAccessRedemption,
+    )
+
+    ExamResultCertificate.objects.filter(
+        Q(user=target)
+        | Q(result_id__in=related_result_ids)
+        | Q(national_mock_event__created_by=target)
+        | Q(national_mock_event__test_id__in=owned_test_ids)
+    ).delete()
+    NationalMockRegistration.objects.filter(
+        Q(user=target) | Q(event__created_by=target) | Q(event__test_id__in=owned_test_ids)
+    ).delete()
+    NationalMockEvent.objects.filter(Q(created_by=target) | Q(test_id__in=owned_test_ids)).delete()
+    if owned_test_ids:
+        QuestionExplanationCache.objects.filter(question__test_id__in=owned_test_ids).delete()
+    ErrorNotebookEntry.objects.filter(Q(user=target) | Q(source_test_id__in=owned_test_ids)).delete()
+    TeacherTestAccessRedemption.objects.filter(
+        Q(student=target) | Q(access_code__teacher=target) | Q(access_code__test_id__in=owned_test_ids)
+    ).delete()
+    TeacherTestAccessCode.objects.filter(Q(teacher=target) | Q(test_id__in=owned_test_ids)).delete()
+
     # Delete owned attempts, results, homeworks, groups, tests, courses cleanly
     TestAttempt.objects.filter(Q(student=target) | Q(test_id__in=owned_test_ids)).delete()
     ClassroomTelegramMember.objects.filter(Q(user=target) | Q(group_id__in=owned_group_ids)).delete()
