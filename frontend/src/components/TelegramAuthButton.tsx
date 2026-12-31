@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
-import { TelegramAuth, type TelegramAuthConfig, type TokenPair } from '../lib/api';
+import { Auth, TelegramAuth, getTokens, type TelegramAuthConfig, type TokenPair } from '../lib/api';
 import {
+  broadcastAuthCompleted,
   clearPendingTelegramSession,
   loadPendingTelegramSession,
   savePendingTelegramSession,
   type PendingTelegramBotSession,
 } from '../lib/telegramAuthSession';
+import {
+  getTelegramInitData,
+  hasTelegramLaunch,
+  initTelegramWebApp,
+  loadTelegramScript,
+} from '../pages/tma/telegram';
 
 interface TelegramAuthButtonProps {
   onSuccess: (
@@ -30,9 +37,8 @@ export default function TelegramAuthButton({
   compact = false,
   nextPath = null,
 }: TelegramAuthButtonProps) {
-  const { t, setLang } = useLang();
-  const hasTmaInitData =
-    typeof window !== 'undefined' && Boolean(window.Telegram?.WebApp?.initData);
+  const { t, lang, setLang } = useLang();
+  const inTelegramMiniApp = hasTelegramLaunch() || Boolean(getTelegramInitData());
 
   const [config, setConfig] = useState<TelegramAuthConfig>({
     bot_username: 'grandec_uz_bot',
@@ -40,9 +46,9 @@ export default function TelegramAuthButton({
     deeplink_enabled: true,
   });
   const [phase, setPhase] = useState<'idle' | 'tma_loading' | 'waiting' | 'approved' | 'error'>(() =>
-    hasTmaInitData ? 'tma_loading' : 'idle',
+    inTelegramMiniApp ? 'tma_loading' : 'idle',
   );
-  const [busy, setBusy] = useState(hasTmaInitData);
+  const [busy, setBusy] = useState(inTelegramMiniApp);
   const [tmaFailed, setTmaFailed] = useState(false);
   const [botUrl, setBotUrl] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(180);
@@ -101,17 +107,45 @@ export default function TelegramAuthButton({
         const savedNext = sess.next;
         const approvedTokens = poll.tokens;
         const approvedUser = poll.user;
+        const isNewUser = Boolean(poll.is_new_user ?? approvedUser.is_new_user);
         stopSession(true);
         setPhase('approved');
+        broadcastAuthCompleted({
+          tokens: approvedTokens,
+          user: approvedUser,
+          isNewUser,
+          next: savedNext,
+        });
         window.setTimeout(() => {
           onSuccessRef.current(approvedTokens, approvedUser, {
-            isNewUser: Boolean(poll.is_new_user ?? approvedUser.is_new_user),
+            isNewUser,
             next: savedNext,
           });
         }, 240);
+      } else if (poll.status === 'CONSUMED') {
+        // If a sibling tab consumed the session via ?tg_exchange=, adopt the saved tokens cleanly!
+        const existingTokens = getTokens();
+        if (existingTokens.access && existingTokens.refresh) {
+          const savedNext = sess.next;
+          stopSession(true);
+          setPhase('approved');
+          try {
+            const me = await Auth.me();
+            onSuccessRef.current(
+              { access: existingTokens.access, refresh: existingTokens.refresh },
+              me as unknown as Record<string, unknown>,
+              { next: savedNext },
+            );
+            return;
+          } catch {
+            /* fall through to expired state if tokens are invalid */
+          }
+        }
+        stopSession(true);
+        setPhase('error');
+        setErrorMsg(t('tg_auth_expired'));
       } else if (
         poll.status === 'EXPIRED' ||
-        poll.status === 'CONSUMED' ||
         poll.status === 'NOT_FOUND' ||
         poll.httpStatus === 410
       ) {
@@ -200,58 +234,71 @@ export default function TelegramAuthButton({
     };
   }, [phase, pollOnce]);
 
-  // Auto-resume pending deep-link session after mobile browser reload
+  // Auto-resume pending deep-link session after browser reload or tab switch
   useEffect(() => {
-    if (hasTmaInitData) return;
+    if (inTelegramMiniApp) return;
     const pending = loadPendingTelegramSession();
     if (!pending) return;
     attachWaitingLoop(pending);
     void pollOnce();
-  }, [attachWaitingLoop, hasTmaInitData, pollOnce]);
+  }, [attachWaitingLoop, inTelegramMiniApp, pollOnce]);
 
-  // Seamless Telegram Mini App auto-login (with explicit retry on failure)
-  const runTmaAuth = useCallback(() => {
-    const wa = typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined;
-    if (!wa?.initData) {
-      setPhase('idle');
-      setBusy(false);
-      return;
-    }
+  // Seamless Telegram Mini App auto-login (awaits SDK load, never loops to external bot link)
+  const runTmaAuth = useCallback(async () => {
     setPhase('tma_loading');
     setBusy(true);
     setTmaFailed(false);
     setErrorMsg(null);
 
-    const tgLang = wa.initDataUnsafe?.user?.language_code?.toLowerCase();
-    if (tgLang) {
+    if (hasTelegramLaunch()) {
+      await loadTelegramScript().catch(() => undefined);
+    }
+    const wa = initTelegramWebApp() ?? (typeof window !== 'undefined' ? window.Telegram?.WebApp : undefined);
+    const initData = getTelegramInitData() || wa?.initData || '';
+    if (!initData) {
+      if (hasTelegramLaunch()) {
+        setTmaFailed(true);
+        setPhase('error');
+        setErrorMsg(t('tg_auth_tma_err'));
+        setBusy(false);
+      } else {
+        setPhase('idle');
+        setBusy(false);
+      }
+      return;
+    }
+
+    const tgLang = wa?.initDataUnsafe?.user?.language_code?.toLowerCase();
+    if (tgLang && !localStorage.getItem('lms_lang')) {
       setLang(tgLang.startsWith('ru') ? 'ru' : tgLang.startsWith('en') ? 'en' : 'uz');
     }
     try {
-      wa.ready?.();
-      wa.expand?.();
+      wa?.ready?.();
+      wa?.expand?.();
     } catch {
       /* ignore */
     }
 
-    TelegramAuth.loginWithInitData(wa.initData)
-      .then((res) => {
-        onSuccessRef.current(res.tokens, res.user, {
-          isNewUser: Boolean(res.user?.is_new_user),
-        });
-      })
-      .catch((err) => {
-        setTmaFailed(true);
-        setPhase('error');
-        setErrorMsg(err instanceof Error ? err.message : t('tg_auth_tma_err'));
-        setBusy(false);
+    try {
+      const res = await TelegramAuth.loginWithInitData(initData);
+      setPhase('approved');
+      onSuccessRef.current(res.tokens, res.user, {
+        isNewUser: Boolean(res.user?.is_new_user),
+        next: nextPath,
       });
-  }, [setLang, t]);
+    } catch (err) {
+      setTmaFailed(true);
+      setPhase('error');
+      setErrorMsg(err instanceof Error ? err.message : t('tg_auth_tma_err'));
+      setBusy(false);
+    }
+  }, [nextPath, setLang, t]);
 
   useEffect(() => {
-    if (tmaTriedRef.current || !hasTmaInitData) return;
+    if (tmaTriedRef.current || !inTelegramMiniApp) return;
     tmaTriedRef.current = true;
-    runTmaAuth();
-  }, [hasTmaInitData, runTmaAuth]);
+    void runTmaAuth();
+  }, [inTelegramMiniApp, runTmaAuth]);
 
   // Mount official Telegram Login Widget ONLY when explicitly opened by the user
   useEffect(() => {
@@ -302,7 +349,7 @@ export default function TelegramAuthButton({
     setBusy(true);
     const popup = window.open('', '_blank');
     try {
-      const started = await TelegramAuth.createBotSession();
+      const started = await TelegramAuth.createBotSession(lang);
       if (!started.bot_url || !started.bot_url.startsWith('https://t.me/')) {
         throw new Error(t('tg_auth_err_generic'));
       }
@@ -409,6 +456,51 @@ export default function TelegramAuthButton({
     );
   }
 
+  // Inside Telegram Mini App: if auto-auth genuinely failed, show ONLY a 1-tap retry button
+  // (never trap TMA users in an external browser deep-link loop).
+  if (inTelegramMiniApp) {
+    return (
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {errorMsg && (
+          <div
+            role="alert"
+            style={{
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.08)',
+              border: '1px solid rgba(239, 68, 68, 0.28)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <span className="error" style={{ margin: 0, fontSize: 13 }}>
+              {errorMsg}
+            </span>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void runTmaAuth()}
+              style={{
+                width: '100%',
+                minHeight: 44,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                fontWeight: 700,
+              }}
+            >
+              <RefreshCw size={15} aria-hidden />
+              <span>{t('tg_auth_retry')}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
       {phase !== 'waiting' ? (
@@ -510,7 +602,7 @@ export default function TelegramAuthButton({
       )}
 
       {/* Optional secondary Telegram Browser Widget — hidden by default to avoid duplicate CTA */}
-      {!hasTmaInitData && config.widget_enabled && phase !== 'waiting' && (
+      {!inTelegramMiniApp && config.widget_enabled && phase !== 'waiting' && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
@@ -565,8 +657,8 @@ export default function TelegramAuthButton({
             type="button"
             className="btn sm"
             onClick={() => {
-              if (tmaFailed && hasTmaInitData) {
-                runTmaAuth();
+              if (tmaFailed && inTelegramMiniApp) {
+                void runTmaAuth();
               } else {
                 void startDeepLink();
               }

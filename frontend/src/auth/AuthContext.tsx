@@ -12,6 +12,7 @@ import {
   GoogleAuth,
   SessionAuth,
   TelegramAuth,
+  clearTokens,
   getTokens,
   landingFor,
   login as apiLogin,
@@ -22,7 +23,15 @@ import {
 } from '../lib/api';
 import type { AuthUser, TokenPair } from '../lib/api';
 import { storeLang } from '../i18n/LangContext';
-import { hasTelegramLaunch, initTelegramWebApp, loadTelegramScript, syncTelegramTheme } from '../pages/tma/telegram';
+import { safeNext } from '../lib/safeNext';
+import { subscribeAuthCompleted } from '../lib/telegramAuthSession';
+import {
+  getTelegramInitData,
+  hasTelegramLaunch,
+  initTelegramWebApp,
+  loadTelegramScript,
+  syncTelegramTheme,
+} from '../pages/tma/telegram';
 
 /** Public SPA paths where an expired session must NOT force a /login bounce. */
 const PUBLIC_PREFIXES = ['/tma', '/pricing', '/login', '/register', '/password-reset', '/verify', '/certificates/verify'];
@@ -71,6 +80,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsAuthModalOpen(false);
   }, []);
 
+  // Sync login completed in another browser tab (e.g. ?tg_exchange= opened from Telegram)
+  useEffect(() => {
+    return subscribeAuthCompleted(
+      (payload) => {
+        setTokens(payload.tokens.access, payload.tokens.refresh);
+        const adopted = normalizeUser(payload.user);
+        setUser(adopted);
+        adoptServerLang(adopted.language);
+        syncFromMe(setUser);
+      },
+      () => {
+        const { access } = getTokens();
+        if (access) {
+          Auth.me()
+            .then((u) => {
+              setUser(u);
+              adoptServerLang(u.language);
+            })
+            .catch(() => undefined);
+        }
+      },
+    );
+  }, []);
+
   // Restore session on mount if tokens exist (api() auto-refreshes if needed).
   // Also check URL parameters for OAuth redirect tokens (?access=...&refresh=...)
   // and fallback to active Django session.
@@ -92,10 +125,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         };
       }
-      const tmaInitData = tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '');
+      const tmaInitData = getTelegramInitData() || tma?.initData || (typeof window !== 'undefined' ? window.Telegram?.WebApp?.initData : '') || '';
       const isMiniApp = /^\/tma\/?$/.test(window.location.pathname);
       const params = new URLSearchParams(window.location.search);
       const startParam = tma?.initDataUnsafe?.start_param || params.get('tgWebAppStartParam') || '';
+      const safeReturnNext = safeNext(params.get('next'));
 
       const handleDeepLink = (sp: string) => {
         if (isMiniApp || !sp) return;
@@ -110,15 +144,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      // 2. Zero-friction Telegram Mini App authentication if within Telegram
-      if (tmaInitData && !getTokens().access) {
+      const authenticateWithTma = (rawInitData: string) => {
         const safetyTimer = setTimeout(() => {
           setLoading(false);
         }, 12_000);
 
         // Shared single-flight request: Login.tsx signs in with the same
-        // initData on mount, and the backend accepts each initData only once.
-        TelegramAuth.loginWithInitData(tmaInitData)
+        // initData on mount if needed.
+        TelegramAuth.loginWithInitData(rawInitData)
           .then((raw) => {
             const data = raw as typeof raw & { success?: boolean; start_param?: string };
             if (data.success && data.tokens) {
@@ -135,17 +168,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 window.location.pathname === '/login' ||
                 window.location.pathname === '/register'
               ) {
-                window.location.assign(landingFor(resolved));
+                window.location.assign(safeReturnNext || landingFor(resolved));
               }
             }
           })
           .catch((err: unknown) => {
-            if (mounted && isMiniApp && err instanceof Error) setError(err.message);
+            if (mounted && (isMiniApp || window.location.pathname === '/login') && err instanceof Error) {
+              setError(err.message);
+            }
           })
           .finally(() => {
             clearTimeout(safetyTimer);
             setLoading(false);
           });
+      };
+
+      // 2. Zero-friction Telegram Mini App authentication if within Telegram
+      if (tmaInitData && !getTokens().access) {
+        authenticateWithTma(tmaInitData);
         return;
       }
 
@@ -191,15 +231,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .then((u) => {
           setUser(u);
           adoptServerLang(u.language);
-          if (startParam) handleDeepLink(startParam);
+          if (startParam) {
+            handleDeepLink(startParam);
+          } else if (tmaInitData && (window.location.pathname === '/' || window.location.pathname === '/login')) {
+            window.location.assign(safeReturnNext || landingFor(u));
+          }
+          setLoading(false);
         })
         .catch((e) => {
+          if (tmaInitData) {
+            clearTokens();
+            authenticateWithTma(tmaInitData);
+            return;
+          }
           setUser(null);
+          setLoading(false);
           if (e instanceof AuthExpiredError && isProtectedPath(window.location.pathname)) {
             window.location.assign('/login');
           }
-        })
-        .finally(() => setLoading(false));
+        });
     };
     if (hasTelegramLaunch()) void loadTelegramScript().then(restore);
     else restore();

@@ -70,6 +70,9 @@ interface Meta {
   assessment_category: AssessmentCategory;
   time_limit_minutes: number;
   enable_rash: boolean;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  max_tab_switches: number | null;
   available_from?: string | null;
   available_until?: string | null;
   description?: string;
@@ -106,6 +109,9 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
     assessment_category: 'classroom_quiz',
     time_limit_minutes: 30,
     enable_rash: false,
+    shuffle_questions: false,
+    shuffle_options: false,
+    max_tab_switches: null,
     available_from: null,
     available_until: null,
     description: '',
@@ -252,6 +258,9 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
       assessment_category: d.test.assessment_category ?? 'classroom_quiz',
       time_limit_minutes: d.test.time_limit_minutes,
       enable_rash: Boolean(d.test.enable_rash),
+      shuffle_questions: Boolean(d.test.shuffle_questions),
+      shuffle_options: Boolean(d.test.shuffle_options),
+      max_tab_switches: d.test.max_tab_switches ?? null,
       available_from: d.test.available_from ? d.test.available_from.slice(0, 16) : null,
       available_until: d.test.available_until ? d.test.available_until.slice(0, 16) : null,
       description: d.test.description || '',
@@ -1104,6 +1113,56 @@ function TeacherStudioEditorBody({ id }: { id?: string }) {
               </span>
             </div>
           </label>
+
+          <div
+            className="st-card"
+            style={{
+              padding: '14px 16px',
+              background: 'var(--st-bg-elevated)',
+              border: '1px solid var(--st-border-subtle)',
+              display: 'grid',
+              gap: 10,
+            }}
+          >
+            <strong style={{ fontSize: 13.5 }}>{t('integrity_settings_title')}</strong>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 38, cursor: locked ? 'not-allowed' : 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={meta.shuffle_questions}
+                  disabled={locked}
+                  onChange={(e) => editMeta({ shuffle_questions: e.target.checked })}
+                />
+                <span style={{ fontSize: 13 }}>{t('integrity_shuffle_questions')}</span>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 38, cursor: locked ? 'not-allowed' : 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={meta.shuffle_options}
+                  disabled={locked}
+                  onChange={(e) => editMeta({ shuffle_options: e.target.checked })}
+                />
+                <span style={{ fontSize: 13 }}>{t('integrity_shuffle_options')}</span>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 38 }}>
+                <span className="muted small" style={{ fontWeight: 600 }}>{t('integrity_max_tabs_label')}:</span>
+                <select
+                  value={meta.max_tab_switches ?? ''}
+                  disabled={locked}
+                  onChange={(e) =>
+                    editMeta({
+                      max_tab_switches: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  style={{ minHeight: 36, borderRadius: 8, padding: '4px 10px' }}
+                >
+                  <option value="">{t('integrity_max_tabs_off')}</option>
+                  <option value="3">{t('integrity_max_tabs_n').replace('{n}', '3')}</option>
+                  <option value="5">{t('integrity_max_tabs_n').replace('{n}', '5')}</option>
+                </select>
+              </label>
+            </div>
+          </div>
 
           <label className="studio-field">
             <span style={{ fontWeight: 600 }}>{t('studio_test_title', 'Test nomi')} *</span>

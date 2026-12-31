@@ -213,7 +213,7 @@ docker compose "${COMPOSE_ARGS[@]}" exec -T web python manage.py shell -c "
 from apps.payments.models import SubscriptionPlan
 from config.celery import app as celery_app
 print('>>> ACTIVE_PLANS_SUMMARY:')
-for p in SubscriptionPlan.objects.all().order_by('display_order', 'id'):
+for p in SubscriptionPlan.objects.all().order_by('sort_order', 'id'):
     essay_lim = 'unlimited' if p.is_unlimited_text_essays else f'{p.text_essay_weekly_limit}/{p.quota_period_days}d'
     print(f'  plan={p.plan_type} price_monthly={int(p.price_monthly)} duration_days={p.duration_days} essay_limit={essay_lim} is_active={p.is_active}')
 beat_tasks = sorted(str(v.get('task', k)) for k, v in (celery_app.conf.beat_schedule or {}).items())

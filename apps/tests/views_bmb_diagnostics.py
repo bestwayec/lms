@@ -15,11 +15,14 @@ from rest_framework.views import APIView
 
 from apps.accounts.access import is_platform_admin
 from apps.tests.bmb_diagnostics import (
+    build_answer_snapshot,
     build_teacher_item_analysis,
     list_error_notebook,
     practice_error_notebook_entry,
+    sanitize_change_count,
+    sanitize_time_spent_ms,
 )
-from apps.tests.models import Test, TestAttempt
+from apps.tests.models import Question, StudentAnswer, Test, TestAttempt
 from apps.tests.services import (
     AttemptClosedError,
     AttemptExpiredError,
@@ -196,6 +199,20 @@ class SyncAttemptAnswersView(APIView):
                         attempt_status=TestAttempt.Status.TIMEOUT,
                     )
 
+                # Validate session token once for the whole batch
+                clean_batch_token = str(req_token or "").strip()
+                if (
+                    clean_batch_token
+                    and locked_attempt.session_token
+                    and clean_batch_token != locked_attempt.session_token
+                ):
+                    raise SessionLockConflictError(
+                        "Boshqa oyna yoki qurilma ushbu urinish sessiyasini boshqaruvga oldi.",
+                        server_revision=int(locked_attempt.last_revision or 0),
+                    )
+
+                parsed_items: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
+                batch_qids: list[int] = []
                 for raw_item in answers:
                     if not isinstance(raw_item, dict):
                         continue
@@ -204,6 +221,17 @@ class SyncAttemptAnswersView(APIView):
                         q_id = int(q_id_raw)
                     except (TypeError, ValueError):
                         continue
+
+                    item_tok = str(raw_item.get("session_token") or "").strip()
+                    if (
+                        item_tok
+                        and locked_attempt.session_token
+                        and item_tok != locked_attempt.session_token
+                    ):
+                        raise SessionLockConflictError(
+                            "Boshqa oyna yoki qurilma ushbu urinish sessiyasini boshqaruvga oldi.",
+                            server_revision=int(locked_attempt.last_revision or 0),
+                        )
 
                     fields = _extract_answer_fields(raw_item)
                     has_content = bool(
@@ -217,6 +245,205 @@ class SyncAttemptAnswersView(APIView):
                         skipped_ids.append(q_id)
                         continue
 
+                    parsed_items.append((q_id, raw_item, fields))
+                    batch_qids.append(q_id)
+
+                # Batch-preload Questions (+choices) and existing StudentAnswers (+selected_choices)
+                unique_qids = list(dict.fromkeys(batch_qids))
+                questions_by_id = {
+                    q.id: q
+                    for q in Question.objects.filter(
+                        test_id=locked_attempt.test_id,
+                        id__in=unique_qids,
+                    )
+                    .select_related("section")
+                    .prefetch_related("choices")
+                }
+                existing_by_qid = {
+                    a.question_id: a
+                    for a in StudentAnswer.objects.filter(
+                        attempt=locked_attempt,
+                        question_id__in=unique_qids,
+                    ).prefetch_related("selected_choices")
+                }
+                existing_choice_ids_by_qid: dict[int, list[int]] = {
+                    qid: sorted(c.id for c in ans.selected_choices.all())
+                    for qid, ans in existing_by_qid.items()
+                }
+
+                _COMPLEX_TYPES = {
+                    Question.QuestionType.GAP_FILL,
+                    Question.QuestionType.INLINE_GAP_FILL,
+                    Question.QuestionType.MATCHING,
+                    Question.QuestionType.LEGACY_MATCHING,
+                    Question.QuestionType.WRITTEN,
+                    Question.QuestionType.SPEAKING_PROMPT,
+                }
+                max_rev = int(locked_attempt.last_revision or 0)
+                to_create: dict[int, StudentAnswer] = {}
+                to_update: dict[int, StudentAnswer] = {}
+                m2m_target_choices: dict[int, list[int]] = {}
+                complex_items: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
+
+                for q_id, raw_item, fields in parsed_items:
+                    q_obj = questions_by_id.get(q_id)
+                    if q_obj is None:
+                        raise ValueError("Savol ushbu testga tegishli emas.")
+
+                    has_section_timer = bool(
+                        q_obj.section_id
+                        and q_obj.section is not None
+                        and getattr(q_obj.section, "duration_minutes", 0)
+                    )
+                    if (
+                        q_obj.question_type in _COMPLEX_TYPES
+                        or has_section_timer
+                        or locked_attempt.trial_part_id
+                        or fields["gap_answers"]
+                        or fields["matching"]
+                        or (fields["written_text"] is not None and str(fields["written_text"]).strip())
+                    ):
+                        complex_items.append((q_id, raw_item, fields))
+                        continue
+
+                    existing = existing_by_qid.get(q_id) or to_create.get(q_id)
+                    rev_raw = raw_item.get("revision")
+                    rev_int: int | None = None
+                    if rev_raw is not None:
+                        try:
+                            rev_int = int(rev_raw)
+                        except (TypeError, ValueError):
+                            rev_int = None
+
+                    current_rev = int(existing.revision or 0) if existing is not None else 0
+                    if rev_int is not None and rev_int < current_rev:
+                        skipped_ids.append(q_id)
+                        continue
+                    next_rev = max(rev_int if rev_int is not None else (current_rev + 1), current_rev)
+                    if next_rev > max_rev:
+                        max_rev = next_rev
+
+                    # Validate choice IDs against preloaded choices for this question
+                    valid_choice_set = {c.id for c in q_obj.choices.all()}
+                    clean_choices = [cid for cid in fields["choice_ids"] if cid in valid_choice_set]
+                    if fields["choice_ids"] and not clean_choices:
+                        raise ValueError("Tanlangan variant ushbu savolga tegishli emas.")
+                    if (
+                        q_obj.question_type
+                        in (
+                            Question.QuestionType.SINGLE_CHOICE,
+                            Question.QuestionType.TRUE_FALSE_NOT_GIVEN,
+                            Question.QuestionType.LEGAL_CASE_STUDY,
+                        )
+                        and len(clean_choices) > 1
+                    ):
+                        clean_choices = [clean_choices[-1]]
+
+                    clean_text = fields["text_answer"].strip()
+                    incoming_snapshot = build_answer_snapshot(
+                        choice_ids=clean_choices,
+                        text_answer=clean_text,
+                    )
+                    safe_ms = (
+                        sanitize_time_spent_ms(raw_item.get("time_spent_ms"))
+                        if raw_item.get("time_spent_ms") is not None
+                        else 0
+                    )
+                    req_changes = raw_item.get("answer_changes")
+
+                    if existing is None:
+                        new_ans = StudentAnswer(
+                            attempt=locked_attempt,
+                            question=q_obj,
+                            text_answer=clean_text,
+                            revision=next_rev,
+                            annotations=fields["annotations"] if fields["annotations"] is not None else {},
+                            first_answer_snapshot=incoming_snapshot,
+                            time_spent_ms=safe_ms,
+                            change_count=sanitize_change_count(req_changes) if req_changes is not None else 0,
+                        )
+                        to_create[q_id] = new_ans
+                        m2m_target_choices[q_id] = sorted(set(clean_choices))
+                    else:
+                        prev_choices = (
+                            m2m_target_choices[q_id]
+                            if q_id in m2m_target_choices
+                            else existing_choice_ids_by_qid.get(q_id, [])
+                        )
+                        prev_snapshot = build_answer_snapshot(
+                            choice_ids=prev_choices,
+                            text_answer=existing.text_answer or "",
+                        )
+                        existing.text_answer = clean_text
+                        existing.revision = next_rev
+                        if fields["annotations"] is not None:
+                            existing.annotations = fields["annotations"]
+                        if not existing.first_answer_snapshot and incoming_snapshot:
+                            existing.first_answer_snapshot = incoming_snapshot
+                        if safe_ms > int(existing.time_spent_ms or 0):
+                            existing.time_spent_ms = safe_ms
+                        next_changes = int(existing.change_count or 0)
+                        if req_changes is not None:
+                            next_changes = max(next_changes, sanitize_change_count(req_changes))
+                        elif incoming_snapshot and prev_snapshot:
+                            prev_same = (
+                                prev_snapshot.get("choice_ids") == incoming_snapshot.get("choice_ids")
+                                and prev_snapshot.get("text_answer") == incoming_snapshot.get("text_answer")
+                            )
+                            if not prev_same:
+                                next_changes = min(500, next_changes + 1)
+                        existing.change_count = next_changes
+                        if q_id not in to_create:
+                            to_update[q_id] = existing
+                        m2m_target_choices[q_id] = sorted(set(clean_choices))
+
+                    if q_id not in synced_ids:
+                        synced_ids.append(q_id)
+
+                if to_create:
+                    created_rows = StudentAnswer.objects.bulk_create(list(to_create.values()))
+                    for row in created_rows:
+                        existing_by_qid[row.question_id] = row
+
+                if to_update:
+                    StudentAnswer.objects.bulk_update(
+                        list(to_update.values()),
+                        [
+                            "text_answer",
+                            "revision",
+                            "annotations",
+                            "first_answer_snapshot",
+                            "time_spent_ms",
+                            "change_count",
+                        ],
+                    )
+
+                if m2m_target_choices:
+                    through = StudentAnswer.selected_choices.through
+                    affected_answer_ids: list[int] = []
+                    new_links: list[Any] = []
+                    for q_id, target_cids in m2m_target_choices.items():
+                        ans_row = existing_by_qid.get(q_id)
+                        if ans_row is None or not ans_row.pk:
+                            continue
+                        prev_cids = existing_choice_ids_by_qid.get(q_id, [])
+                        if prev_cids != target_cids or q_id in to_create:
+                            affected_answer_ids.append(ans_row.pk)
+                            for cid in target_cids:
+                                new_links.append(
+                                    through(studentanswer_id=ans_row.pk, choice_id=cid)
+                                )
+                    if affected_answer_ids:
+                        through.objects.filter(studentanswer_id__in=affected_answer_ids).delete()
+                        if new_links:
+                            through.objects.bulk_create(new_links, ignore_conflicts=True)
+
+                if max_rev > int(locked_attempt.last_revision or 0):
+                    locked_attempt.last_revision = max_rev
+                    locked_attempt.save(update_fields=["last_revision"])
+
+                # Delegate complex question types (gap/matching/written/timed sections) cleanly
+                for q_id, raw_item, fields in complex_items:
                     try:
                         SaveAnswerService.execute(
                             attempt_id=locked_attempt.pk,
@@ -236,7 +463,6 @@ class SyncAttemptAnswersView(APIView):
                     except StaleRevisionError:
                         skipped_ids.append(q_id)
                         continue
-
                     if q_id not in synced_ids:
                         synced_ids.append(q_id)
         except AttemptExpiredError as expired:

@@ -14,6 +14,7 @@ import {
   type MatrixColumn,
 } from '../../lib/analyticsPresentation';
 import EssayReviewDrawer from './EssayReviewDrawer';
+import IntegrityTrustBadge from '../IntegrityTrustBadge';
 
 type ReviewQuestion = {
   question_id: number;
@@ -344,6 +345,9 @@ export default function ExamReport({ testId, groupId }: { testId: number; groupI
                   <span className="st-pill st-pill--amber">
                     {s.rash.calibrated_score} ({s.rash.level || '—'})
                   </span>
+                )}
+                {s.attempt_id && s.integrity_score != null && (
+                  <IntegrityTrustBadge data={s} compact />
                 )}
                 <span className="muted small">{formatDurationSeconds(s.time_spent_seconds)}</span>
                 {s.attempt_id && s.state !== 'in_progress' && (

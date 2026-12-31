@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { insertAtSelection } from '../lib/insertAtSelection';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -52,7 +52,7 @@ import { cleanChoiceText } from '../lib/testParser';
 import { hapticNotify, hapticSelect } from '../lib/haptics';
 import { ClockIcon } from '../components/icons';
 import confetti from 'canvas-confetti';
-import { AttemptSyncApi, getTokens } from '../lib/api';
+import { AttemptIntegrityApi, AttemptSyncApi, getTokens } from '../lib/api';
 import {
   cacheExamData,
   getCachedExamData,
@@ -185,6 +185,12 @@ interface AttemptDetail {
   deadline?: string | null;
   server_time?: string | null;
   is_strict_mode?: boolean;
+  mode?: string;
+  max_tab_switches?: number | null;
+  integrity_score?: number;
+  tab_switch_count?: number;
+  copy_attempt_count?: number;
+  auto_submitted_for_integrity?: boolean;
   violation_count?: number;
   cheating_detected?: boolean;
   linked_essay_topic?: {
@@ -350,6 +356,58 @@ function formatTwoPartAnswer(valA: string, valB: string): string {
   return `b) ${cleanB}`;
 }
 
+interface PaletteBadgeProps {
+  index: number;
+  questionId: number;
+  isActive: boolean;
+  done: boolean;
+  hasFailed: boolean;
+  isFlagged: boolean;
+  isPending: boolean;
+  onSelect: (index: number, questionId: number) => void;
+}
+
+const PaletteBadge = memo(function PaletteBadge({
+  index,
+  questionId,
+  isActive,
+  done,
+  hasFailed,
+  isFlagged,
+  isPending,
+  onSelect,
+}: PaletteBadgeProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(index, questionId)}
+      className={`q-palette-badge${isActive ? ' active' : ''}${done ? ' done' : ''}${hasFailed ? ' rose' : ''}${isFlagged ? ' flagged' : ''}${isPending ? ' pending' : ''}`}
+      title={`#${index + 1}${isFlagged ? ' 🚩' : ''}${isPending ? ' ⏳' : ''}`}
+      aria-current={isActive ? 'true' : undefined}
+      style={{
+        position: 'relative',
+        border: isFlagged ? '2px solid #f59e0b' : isPending ? '2px dashed #f59e0b' : undefined,
+        boxShadow: isFlagged ? '0 0 8px rgba(245, 158, 11, 0.4)' : undefined,
+      }}
+    >
+      {index + 1}
+      {isFlagged && (
+        <span
+          style={{
+            position: 'absolute',
+            top: -6,
+            right: -5,
+            fontSize: '10px',
+            lineHeight: 1,
+          }}
+        >
+          🚩
+        </span>
+      )}
+    </button>
+  );
+});
+
 export default function TakeTest() {
   const { attemptId = '' } = useParams();
   const navigate = useNavigate();
@@ -464,11 +522,13 @@ export default function TakeTest() {
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'saved',
   );
 
-  // Strict Exam Mode (Anti-Cheat)
+  // Strict Exam Mode & Anti-Cheat Lite
   const [violationCount, setViolationCount] = useState<number>(0);
   const [warningModalOpen, setWarningModalOpen] = useState<boolean>(false);
   const [cheatedModalOpen, setCheatedModalOpen] = useState<boolean>(false);
+  const [integrityWarning, setIntegrityWarning] = useState<string | null>(null);
   const lastViolationTimeRef = useRef<number>(0);
+  const lastIntegrityEventRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -1081,6 +1141,71 @@ export default function TakeTest() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [attempt, submitting, result, attemptId]);
 
+  // Anti-Cheat Lite telemetry: record bounded tab switches & copy/paste events,
+  // show progressive warnings when max_tab_switches is configured, and handle auto-submit.
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || attempt.mode === 'practice' || submitting || result) {
+      return;
+    }
+
+    const sendIntegrity = async (
+      eventType: 'tab_hidden' | 'window_blur' | 'copy_attempt' | 'paste_attempt' | 'fullscreen_exit',
+    ) => {
+      const now = Date.now();
+      const prev = lastIntegrityEventRef.current[eventType] ?? 0;
+      if (now - prev < 2500) return;
+      lastIntegrityEventRef.current[eventType] = now;
+      try {
+        const res = await AttemptIntegrityApi.recordEvent(attemptId, eventType);
+        setViolationCount(res.tab_switch_count ?? 0);
+        if (res.auto_submitted) {
+          const maxTabs = res.max_tab_switches ?? attempt.max_tab_switches ?? 0;
+          setIntegrityWarning(
+            t('integrity_warning_auto_submitted').replace('{max}', String(maxTabs)),
+          );
+          if (res.result_id) {
+            navigate(`/results/${res.result_id}`, { replace: true });
+          } else {
+            navigate('/results', { replace: true });
+          }
+          return;
+        }
+        const maxTabs = res.max_tab_switches ?? attempt.max_tab_switches;
+        if (eventType === 'tab_hidden' && maxTabs && maxTabs > 0) {
+          setIntegrityWarning(
+            t('integrity_warning_progress')
+              .replace('{n}', String(res.tab_switch_count))
+              .replace('{max}', String(maxTabs)),
+          );
+        }
+      } catch {
+        /* Advisory telemetry failure must never interrupt exam-taking */
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) void sendIntegrity('tab_hidden');
+    };
+    const onCopy = () => {
+      void sendIntegrity('copy_attempt');
+    };
+    const onPaste = (ev: ClipboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      void sendIntegrity('paste_attempt');
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('copy', onCopy);
+    document.addEventListener('paste', onPaste);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('copy', onCopy);
+      document.removeEventListener('paste', onPaste);
+    };
+  }, [attempt, attemptId, submitting, result, navigate, t]);
+
   useEffect(() => {
     const isTimedExam =
       attempt &&
@@ -1317,6 +1442,22 @@ export default function TakeTest() {
     pick,
     toggleFlag,
   ]);
+
+  const pendingIdSet = useMemo(
+    () => new Set<number>(syncTracker.pendingIds),
+    [syncTracker.pendingIds],
+  );
+
+  const handlePaletteSelect = useCallback(
+    (index: number, questionId: number) => {
+      setCurrentQIndex(index);
+      if (!singleMode) {
+        const el = document.getElementById(`question-${questionId}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [singleMode],
+  );
 
   const editText = (q: Question, text: string) => {
     const cur = answers[q.id] ?? emptyEntry();
@@ -2998,12 +3139,11 @@ export default function TakeTest() {
         </div>
 
         {singleMode && (
-          <div className="hotkey-hint-pill hide-on-phone">
+          <div className="hotkey-hint-pill hide-on-phone" title={t('cbt_hotkey_hint_bar')}>
             <Keyboard size={13} style={{ color: 'var(--warning-text)' }} />
             <span>
               <kbd className="hotkey-kbd">←</kbd> <kbd className="hotkey-kbd">→</kbd> {t('hotkey_questions')} ·{' '}
-              <kbd className="hotkey-kbd">A</kbd> <kbd className="hotkey-kbd">B</kbd>{' '}
-              <kbd className="hotkey-kbd">C</kbd> <kbd className="hotkey-kbd">D</kbd> {t('hotkey_select')} ·{' '}
+              <kbd className="hotkey-kbd">1–4</kbd> / <kbd className="hotkey-kbd">A–D</kbd> {t('hotkey_select')} ·{' '}
               <kbd className="hotkey-kbd">F</kbd> {t('cbt_hotkey_flag')}
             </span>
           </div>
@@ -3023,6 +3163,40 @@ export default function TakeTest() {
           </div>
         )}
       </div>
+
+      {integrityWarning && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '10px 14px',
+            borderRadius: 12,
+            marginBottom: 12,
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.38)',
+            color: 'var(--danger-text)',
+            fontSize: '0.88rem',
+            fontWeight: 700,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{integrityWarning}</span>
+          </span>
+          <button
+            type="button"
+            className="btn sm ghost"
+            onClick={() => setIntegrityWarning(null)}
+            aria-label={t('close')}
+            style={{ minWidth: 36, minHeight: 36 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Interactive Question Palette (Desktop) */}
       <div className="q-palette-container hide-on-phone">
@@ -3064,44 +3238,18 @@ export default function TakeTest() {
           {attempt.questions.map((q, i) => {
             const a = answers[q.id];
             const done = Boolean(a && entryHasContent(q, a));
-            const isPending = syncTracker.pendingIds.includes(q.id);
-            const isActive = singleMode && safeQIndex === i;
-            const isFlagged = Boolean(flagged[q.id]);
             return (
-              <button
-                type="button"
+              <PaletteBadge
                 key={q.id}
-                onClick={() => {
-                  setCurrentQIndex(i);
-                  if (!singleMode) {
-                    const el = document.getElementById(`question-${q.id}`);
-                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                }}
-                className={`q-palette-badge${isActive ? ' active' : ''}${done ? ' done' : ''}${failed[q.id] ? ' rose' : ''}${isFlagged ? ' flagged' : ''}${isPending ? ' pending' : ''}`}
-                title={`Savol ${i + 1}${isFlagged ? ' (Shubhali savol)' : ''}${isPending ? ' (Navbatda)' : ''}`}
-                aria-current={isActive ? 'true' : undefined}
-                style={{
-                  position: 'relative',
-                  border: isFlagged ? '2px solid #f59e0b' : isPending ? '2px dashed #f59e0b' : undefined,
-                  boxShadow: isFlagged ? '0 0 8px rgba(245, 158, 11, 0.4)' : undefined,
-                }}
-              >
-                {i + 1}
-                {isFlagged && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: -6,
-                      right: -5,
-                      fontSize: '10px',
-                      lineHeight: 1,
-                    }}
-                  >
-                    🚩
-                  </span>
-                )}
-              </button>
+                index={i}
+                questionId={q.id}
+                isActive={singleMode && safeQIndex === i}
+                done={done}
+                hasFailed={Boolean(failed[q.id])}
+                isFlagged={Boolean(flagged[q.id])}
+                isPending={pendingIdSet.has(q.id)}
+                onSelect={handlePaletteSelect}
+              />
             );
           })}
         </div>

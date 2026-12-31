@@ -101,13 +101,58 @@ def _rng(seed: Any):
     return random.Random(str(seed)) if seed is not None else random.Random()
 
 
+def _question_shuffle_group_key(q: Any) -> tuple[Any, ...] | None:
+    """Group key for questions that must stay contiguous (e.g. shared reading passage)."""
+    rp_id = getattr(q, "reading_passage_id", None)
+    if rp_id:
+        return ("rp", rp_id)
+    grp_id = getattr(q, "group_id", None)
+    if grp_id:
+        return ("grp", grp_id)
+    passage_txt = (getattr(q, "passage", "") or "").strip()
+    if passage_txt:
+        return ("txt", passage_txt[:120])
+    return None
+
+
 def _order_questions(queryset, shuffle: bool, seed: Any = None) -> list:
-    """Deterministic order unless the test shuffles (display-only)."""
+    """Deterministic order unless the test shuffles (passage- and section-aware)."""
     try:
         items = list(queryset)
-        if shuffle:
-            _rng(f"q:{seed}" if seed is not None else None).shuffle(items)
-        return items
+        if not shuffle or len(items) <= 1:
+            return items
+
+        # Partition by section_id (preserving section order) so multi-section exams
+        # never mix Listening/Reading/Writing questions across sections.
+        section_order: list[Any] = []
+        by_section: dict[Any, list[Any]] = {}
+        for q in items:
+            sec_key = getattr(q, "section_id", None)
+            if sec_key not in by_section:
+                section_order.append(sec_key)
+                by_section[sec_key] = []
+            by_section[sec_key].append(q)
+
+        rng = _rng(f"q:{seed}" if seed is not None else None)
+        ordered: list[Any] = []
+        for sec_key in section_order:
+            sec_items = by_section[sec_key]
+            # Keep passage-grouped questions together in their authored order
+            units: list[list[Any]] = []
+            group_unit_idx: dict[tuple[Any, ...], int] = {}
+            for q in sec_items:
+                gkey = _question_shuffle_group_key(q)
+                if gkey is None:
+                    units.append([q])
+                elif gkey in group_unit_idx:
+                    units[group_unit_idx[gkey]].append(q)
+                else:
+                    group_unit_idx[gkey] = len(units)
+                    units.append([q])
+            rng.shuffle(units)
+            for unit in units:
+                ordered.extend(unit)
+        return ordered
     except Exception as exc:
         logger.warning("Error ordering questions: %s", exc)
         return []
@@ -860,6 +905,11 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
     server_time = serializers.SerializerMethodField()
     rash_result_id = serializers.SerializerMethodField()
     linked_essay_topic = serializers.SerializerMethodField()
+    max_tab_switches = serializers.SerializerMethodField()
+
+    def get_max_tab_switches(self, obj: TestAttempt) -> int | None:
+        test = getattr(obj, "test", None)
+        return getattr(test, "max_tab_switches", None) if test else None
 
     def get_rash_result_id(self, obj):
         if obj.status == TestAttempt.Status.IN_PROGRESS or not hasattr(obj.test, "rash_package"):
@@ -903,6 +953,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "mode",
             "study_mode",
             "session_token",
+            "shuffle_seed",
             "last_revision",
             "content_version",
             "spec_version",
@@ -917,6 +968,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "subject",
             "audio_url",
             "is_strict_mode",
+            "max_tab_switches",
             "status",
             "started_at",
             "completed_at",
@@ -925,6 +977,10 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "is_passed",
             "violation_count",
             "cheating_detected",
+            "integrity_score",
+            "tab_switch_count",
+            "copy_attempt_count",
+            "auto_submitted_for_integrity",
             "remaining_seconds",
             "questions",
             "answered_count",
@@ -969,7 +1025,13 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
         return getattr(obj, "remaining_seconds", None)
 
     def get_answered_count(self, obj: TestAttempt) -> int:
-        return obj.answers.count() if hasattr(obj, "answers") else 0
+        if not hasattr(obj, "answers"):
+            return 0
+        # Use prefetched cache when available to avoid an extra COUNT(*) query
+        prefetched = getattr(obj, "_prefetched_objects_cache", None)
+        if prefetched and "answers" in prefetched:
+            return len(prefetched["answers"])
+        return obj.answers.count()
 
     def get_sections(self, obj: TestAttempt) -> list[dict[str, Any]]:
         test = getattr(obj, "test", None)
@@ -987,7 +1049,13 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
         if not hasattr(obj, "section_progress"):
             return []
         try:
-            for progress in obj.section_progress.select_related("section"):
+            prefetched = getattr(obj, "_prefetched_objects_cache", None)
+            rows = (
+                prefetched["section_progress"]
+                if (prefetched and "section_progress" in prefetched)
+                else obj.section_progress.select_related("section")
+            )
+            for progress in rows:
                 out.append(
                     {
                         "section_id": getattr(progress, "section_id", None),
@@ -1016,41 +1084,46 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             test = getattr(obj, "test", None)
             if not test:
                 return []
+            from django.db.models import Prefetch
+            from .models import GapBlank, MatchingOption, MatchingPrompt
+
             questions = (
                 test.questions.select_related(
                     "section",
                     "reading_passage",
                 )
                 .prefetch_related(
-                    "choices",
-                    "gap_blanks",
-                    "matching_prompts",
-                    "matching_options",
-                    "student_answers",
-                    "student_answers__selected_choices",
+                    Prefetch("choices", queryset=Choice.objects.order_by("position", "id")),
+                    Prefetch("gap_blanks", queryset=GapBlank.objects.order_by("position", "id")),
+                    Prefetch("matching_prompts", queryset=MatchingPrompt.objects.order_by("position", "id")),
+                    Prefetch("matching_options", queryset=MatchingOption.objects.order_by("position", "id")),
                 )
-                .order_by("position")
+                .order_by("position", "id")
             )
             if obj.trial_part_id:
                 questions = questions.filter(group__part_id=obj.trial_part_id)
+
+            seed = obj.shuffle_seed or obj.pk
             questions_list = _order_questions(
-                questions, bool(getattr(test, "shuffle_questions", False)), seed=obj.pk
+                questions, bool(getattr(test, "shuffle_questions", False)), seed=seed
             )
 
-            # Oldingi javoblar xaritasi (bitta query to'plami, Python'da)
+            # Oldingi javoblar xaritasi (prefetched cache'dan — N+1 query nol!)
             saved_map: dict[int, dict[str, Any]] = {}
             if hasattr(obj, "answers"):
-                answers = list(
-                    obj.answers.select_related("question").prefetch_related(
-                        "selected_choices",
-                        "gap_responses",
-                        "matching_responses",
+                prefetched = getattr(obj, "_prefetched_objects_cache", None)
+                if prefetched and "answers" in prefetched:
+                    answers = list(prefetched["answers"])
+                else:
+                    answers = list(
+                        obj.answers.prefetch_related(
+                            "selected_choices",
+                            "gap_responses",
+                            "matching_responses",
+                        )
                     )
-                )
                 for answer in answers:
-                    choice_ids = list(
-                        answer.selected_choices.values_list("id", flat=True)
-                    )
+                    choice_ids = [c.id for c in answer.selected_choices.all()]
                     saved_map[answer.question_id] = {
                         "selected_choice_ids": choice_ids,
                         "text_answer": getattr(answer, "text_answer", "") or "",
@@ -1058,7 +1131,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                             str(getattr(gr, "blank_position", "")): getattr(
                                 gr, "response_text", ""
                             )
-                            for gr in getattr(answer, "gap_responses", []).all()
+                            for gr in answer.gap_responses.all()
                         }
                         if hasattr(answer, "gap_responses")
                         else {},
@@ -1066,7 +1139,7 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                             str(getattr(mr, "prompt_id", "")): getattr(
                                 mr, "selected_option_id", None
                             )
-                            for mr in getattr(answer, "matching_responses", []).all()
+                            for mr in answer.matching_responses.all()
                         }
                         if hasattr(answer, "matching_responses")
                         else {},
@@ -1082,12 +1155,16 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             allow_hints = bool(
                 is_practice or getattr(obj, "status", "") in ("completed", "timeout")
             )
+            should_shuffle_options = bool(
+                getattr(test, "shuffle_options", False)
+                or getattr(test, "shuffle_choices", False)
+            )
             return [
                 _student_question_payload(
                     q,
-                    shuffle_choices=bool(getattr(test, "shuffle_choices", True)),
+                    shuffle_choices=should_shuffle_options,
                     saved=saved_map.get(q.id),
-                    seed=obj.pk,
+                    seed=seed,
                     allow_listening_hints=allow_hints,
                     practice_explanation=is_practice,
                 )

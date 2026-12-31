@@ -473,10 +473,16 @@ class AttemptDetailView(generics.RetrieveAPIView):
     def get_queryset(self):
         return TestAttempt.objects.select_related(
             "test",
+            "test__course",
+            "test__rash_package",
+            "test__linked_essay_topic",
             "student",
+            "trial_part",
         ).prefetch_related(
             "answers",
             "answers__selected_choices",
+            "answers__gap_responses",
+            "answers__matching_responses",
             "section_progress",
             "section_progress__section",
         )

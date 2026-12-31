@@ -206,6 +206,18 @@ class Test(models.Model):
         _("variantlarni aralashtirish"),
         default=True,
     )
+    shuffle_options = models.BooleanField(
+        _("variantlarni deterministik aralashtirish"),
+        default=False,
+        db_default=False,
+        help_text=_("Har bir urinish uchun deterministik variantlar tartibi (Anti-Cheat Lite)."),
+    )
+    max_tab_switches = models.PositiveSmallIntegerField(
+        _("maksimal tab almashish chegarasi"),
+        null=True,
+        blank=True,
+        help_text=_("Ixtiyoriy proktor chegarasi (masalan 3 yoki 5); bo'sh bo'lsa avto-topshirish yo'q."),
+    )
     mock_code = models.CharField(
         _("mock kodi"),
         max_length=32,
@@ -1018,6 +1030,39 @@ class TestAttempt(models.Model):
         _("qoidabuzarliklar tarixi"),
         default=list,
         blank=True,
+    )
+    shuffle_seed = models.PositiveIntegerField(
+        _("aralashtirish seed"),
+        null=True,
+        blank=True,
+        help_text=_("Har bir urinish uchun deterministik savol/variant tartibi urug'i."),
+    )
+    integrity_score = models.PositiveSmallIntegerField(
+        _("halollik reytingi (0–100)"),
+        default=100,
+        db_default=100,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+    tab_switch_count = models.PositiveSmallIntegerField(
+        _("tab almashishlar soni"),
+        default=0,
+        db_default=0,
+    )
+    copy_attempt_count = models.PositiveSmallIntegerField(
+        _("nusxa olish urinishlari soni"),
+        default=0,
+        db_default=0,
+    )
+    integrity_events = models.JSONField(
+        _("halollik hodisalari"),
+        default=list,
+        db_default=[],
+        blank=True,
+    )
+    auto_submitted_for_integrity = models.BooleanField(
+        _("halollik chegarasi sabab avto-topshirildi"),
+        default=False,
+        db_default=False,
     )
 
     class Mode(models.TextChoices):

@@ -127,7 +127,7 @@ const MATH_STYLE: React.CSSProperties = {
 const isMathSegment = (part: string): boolean =>
   part.length >= 3 && part.startsWith('$') && part.endsWith('$');
 
-export default function FormulaText({
+const FormulaText = React.memo(function FormulaText({
   text = '',
   className = '',
   style,
@@ -158,4 +158,6 @@ export default function FormulaText({
       {content}
     </Component>
   );
-}
+});
+
+export default FormulaText;

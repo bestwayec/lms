@@ -1717,11 +1717,21 @@ export const TelegramAuth = {
     if (!res.ok) await throwForResponse(res, 'Telegram config error');
     return (await res.json()) as TelegramAuthConfig;
   },
-  createBotSession: async (): Promise<TelegramBotSessionStart> => {
+  createBotSession: async (lang?: string): Promise<TelegramBotSessionStart> => {
+    let resolvedLang = (lang || '').trim().toLowerCase();
+    if (resolvedLang !== 'uz' && resolvedLang !== 'ru' && resolvedLang !== 'en') {
+      try {
+        const stored = localStorage.getItem('lms_lang');
+        resolvedLang = stored === 'ru' || stored === 'en' ? stored : 'uz';
+      } catch {
+        resolvedLang = 'uz';
+      }
+    }
     const res = await fetch(`${API_BASE}/api/v1/auth/telegram/bot-session/`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: resolvedLang }),
     });
     if (res.status === 429) {
       const err = new Error(trUi('tg_auth_rate_limited')) as Error & { status?: number; code?: string };
@@ -1731,6 +1741,22 @@ export const TelegramAuth = {
     }
     if (!res.ok) await throwForResponse(res, trUi('tg_auth_err_generic'));
     return (await res.json()) as TelegramBotSessionStart;
+  },
+  exchangeBotCode: async (code: string): Promise<TelegramAuthLogin & { is_new_user?: boolean }> => {
+    const res = await fetch(`${API_BASE}/api/v1/auth/telegram/bot-exchange/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    if (res.status === 429) {
+      const err = new Error(trUi('tg_auth_rate_limited')) as Error & { status?: number; code?: string };
+      err.status = 429;
+      err.code = 'RATE_LIMITED';
+      throw err;
+    }
+    if (!res.ok) await throwForResponse(res, trUi('tg_auth_expired'));
+    return (await res.json()) as TelegramAuthLogin & { is_new_user?: boolean };
   },
   pollBotSession: async (token: string): Promise<TelegramBotSessionPoll> => {
     const res = await fetch(
@@ -5035,6 +5061,31 @@ export const AttemptSyncApi = {
     api<SyncAttemptAnswersResponse>(`/api/v1/attempts/${attemptId}/sync-answers/`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+};
+
+export interface AttemptIntegrityEventResponse {
+  recorded: boolean;
+  event_type: string;
+  integrity_score: number;
+  trust_level: 'high' | 'medium' | 'low';
+  tab_switch_count: number;
+  copy_attempt_count: number;
+  max_tab_switches: number | null;
+  events_count: number;
+  auto_submitted: boolean;
+  status: string;
+  result_id?: number | null;
+}
+
+export const AttemptIntegrityApi = {
+  recordEvent: (
+    attemptId: number | string,
+    eventType: 'tab_hidden' | 'window_blur' | 'copy_attempt' | 'paste_attempt' | 'fullscreen_exit',
+  ) =>
+    api<AttemptIntegrityEventResponse>(`/api/v1/attempts/${attemptId}/integrity-event/`, {
+      method: 'POST',
+      body: JSON.stringify({ event_type: eventType }),
     }),
 };
 
