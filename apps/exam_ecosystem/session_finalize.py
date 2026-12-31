@@ -561,7 +561,7 @@ def finalize_session_rasch_and_essays(
         AdministrativeAuditEvent.objects.create(
             actor_id=actor.pk,
             subject_id=locked.pk,
-            action="live_session_finalize_rasch",
+            action="live_session_calibrate",
             reason=f"Finalized PIN {locked.pin_code} ({len(scored_parts)} participants)",
             details={
                 "calibration_mode": cal["calibration_mode"],

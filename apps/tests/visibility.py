@@ -80,6 +80,16 @@ def live_pin_q(user) -> Q:
     return Q(pk__in=session_test_ids)
 
 
+def attempted_q(user) -> Q:
+    """Tests the user already has a non-preview attempt on (subquery, no joins)."""
+    if not _authenticated(user):
+        return Q(pk__in=[])
+    from .models import TestAttempt
+
+    attempt_test_ids = TestAttempt.objects.filter(student=user, is_preview=False).values("test_id")
+    return Q(pk__in=attempt_test_ids)
+
+
 def visible_tests(queryset: QuerySet, user) -> QuerySet:
     """Restrict *queryset* of ``Test`` to what *user* may see in a catalogue or open directly."""
     if _is_admin(user):
@@ -117,13 +127,14 @@ def visible_tests(queryset: QuerySet, user) -> QuerySet:
     )
     code_unlocked = published_active & active_teacher_code_q(user)
     live_pin_unlocked = published_active & live_pin_q(user)
+    prior_public_attempt = published_active & aud["PUBLIC_FREE"] & ~managed & attempted_q(user)
     paid_catalog = published_active & (
         aud["GROUP_AND_SUBSCRIBERS"]
         | aud["SUBSCRIBERS_ONLY"]
         | managed
         | (aud["PUBLIC_FREE"] & paid_full_test)
     )
-    allowed = public_free | classroom | code_unlocked | live_pin_unlocked
+    allowed = public_free | classroom | code_unlocked | live_pin_unlocked | prior_public_attempt
     subjects = premium_test_subjects(user)
     if subjects is None:
         allowed |= paid_catalog
