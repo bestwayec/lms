@@ -816,6 +816,7 @@ export default function TestAddictiveResults({
       <QuestionReview
         questions={questions}
         resultId={resultId}
+        attemptId={attemptId && /^\d+$/.test(String(attemptId)) ? Number(attemptId) : null}
         renderIssue={(q) => <QuestionIssueButton testId={testId} question={q} />}
       />
 

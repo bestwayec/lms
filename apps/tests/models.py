@@ -2257,3 +2257,331 @@ class ErrorNotebookEntry(models.Model):
 
     def __str__(self) -> str:
         return f"ErrorNotebook(u={self.user_id}, q={self.question_id}, stage={self.mastery_stage})"
+
+
+# ---------------------------------------------------------------------------
+# Feature #4: Umumrespublika Jonli Mock & QR-Verified Official Certificates
+# ---------------------------------------------------------------------------
+class NationalMockEvent(models.Model):
+    """Scheduled nationwide live mock exam with post-close cohort 1PL+PCM Rasch calibration."""
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", _("Rejalashtirilgan")
+        LIVE = "live", _("Jonli")
+        GRADING = "grading", _("Baholanmoqda")
+        PUBLISHED = "published", _("E'lon qilingan")
+
+    title = models.CharField(_("sarlavha"), max_length=255)
+    test = models.ForeignKey(
+        Test,
+        on_delete=models.CASCADE,
+        related_name="national_mock_events",
+        verbose_name=_("test"),
+    )
+    subject = models.CharField(
+        _("fan"),
+        max_length=32,
+        default="uzbek",
+        db_default="uzbek",
+        db_index=True,
+    )
+    starts_at = models.DateTimeField(_("boshlanish vaqti"), db_index=True)
+    ends_at = models.DateTimeField(_("tugash vaqti"), db_index=True)
+    status = models.CharField(
+        _("holat"),
+        max_length=20,
+        choices=Status.choices,
+        default=Status.SCHEDULED,
+        db_default=Status.SCHEDULED,
+        db_index=True,
+    )
+    is_free = models.BooleanField(
+        _("bepulmi"),
+        default=True,
+        db_default=True,
+    )
+    participant_count = models.PositiveIntegerField(
+        _("ishtirokchilar soni"),
+        default=0,
+        db_default=0,
+    )
+    finalized_at = models.DateTimeField(_("yakunlangan vaqt"), null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_national_mocks",
+        verbose_name=_("yaratuvchi"),
+    )
+    calibration_summary = models.JSONField(
+        _("Rasch kalibratsiya xulosasi"),
+        default=dict,
+        db_default={},
+        blank=True,
+    )
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("yangilangan"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("Umumrespublika jonli mock")
+        verbose_name_plural = _("Umumrespublika jonli mocklar")
+        ordering = ["-starts_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")),
+                name="chk_national_mock_window_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "starts_at"], name="idx_natmock_status_start"),
+            models.Index(fields=["subject", "-starts_at"], name="idx_natmock_subj_start"),
+        ]
+
+    def __str__(self) -> str:
+        return f"NationalMock({self.pk}: {self.title} [{self.status}])"
+
+
+class NationalMockRegistration(models.Model):
+    """One student's registration, single official attempt, and finalized Rasch ranking for a National Mock."""
+
+    class Region(models.TextChoices):
+        UNSPECIFIED = "", _("Ko'rsatilmagan")
+        TASHKENT_CITY = "tashkent_city", _("Toshkent shahri")
+        TASHKENT = "tashkent", _("Toshkent viloyati")
+        SAMARKAND = "samarkand", _("Samarqand viloyati")
+        BUKHARA = "bukhara", _("Buxoro viloyati")
+        ANDIJAN = "andijan", _("Andijon viloyati")
+        FERGANA = "fergana", _("Farg'ona viloyati")
+        NAMANGAN = "namangan", _("Namangan viloyati")
+        KASHKADARYA = "kashkadarya", _("Qashqadaryo viloyati")
+        SURKHANDARYA = "surkhandarya", _("Surxondaryo viloyati")
+        KHOREZM = "khorezm", _("Xorazm viloyati")
+        NAVOI = "navoi", _("Navoiy viloyati")
+        JIZZAKH = "jizzakh", _("Jizzax viloyati")
+        SYRDARYA = "syrdarya", _("Sirdaryo viloyati")
+        KARAKALPAKSTAN = "karakalpakstan", _("Qoraqalpog'iston Respublikasi")
+
+    event = models.ForeignKey(
+        NationalMockEvent,
+        on_delete=models.CASCADE,
+        related_name="registrations",
+        verbose_name=_("mock tadbiri"),
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="national_mock_registrations",
+        verbose_name=_("foydalanuvchi"),
+    )
+    region = models.CharField(
+        _("hudud"),
+        max_length=32,
+        choices=Region.choices,
+        blank=True,
+        default="",
+        db_default="",
+    )
+    attempt = models.OneToOneField(
+        TestAttempt,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="national_mock_registration",
+        verbose_name=_("rasmiy urinish"),
+    )
+    rasch_score = models.DecimalField(
+        _("Rasch balli"),
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    rasch_grade = models.CharField(
+        _("Milliy Sertifikat darajasi"),
+        max_length=12,
+        blank=True,
+        default="",
+        db_default="",
+    )
+    percentile = models.DecimalField(
+        _("foizlik o'rin (percentile)"),
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    republic_rank = models.PositiveIntegerField(
+        _("Respublika reytingi"),
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+    region_rank = models.PositiveIntegerField(
+        _("Hudud reytingi"),
+        null=True,
+        blank=True,
+    )
+    registered_at = models.DateTimeField(_("ro'yxatdan o'tgan vaqt"), auto_now_add=True)
+    finalized_at = models.DateTimeField(_("yakunlangan vaqt"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Umumrespublika mock ro'yxatdan o'tishi")
+        verbose_name_plural = _("Umumrespublika mock ro'yxatdan o'tishlari")
+        ordering = ["republic_rank", "-rasch_score", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "user"],
+                name="uniq_national_mock_event_user",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["event", "republic_rank"], name="idx_natmock_reg_rep_rank"),
+            models.Index(fields=["event", "region", "region_rank"], name="idx_natmock_reg_region_rank"),
+        ]
+
+    def __str__(self) -> str:
+        return f"NationalMockReg(event={self.event_id}, user={self.user_id}, rank={self.republic_rank})"
+
+
+class ExamResultCertificate(models.Model):
+    """HMAC-SHA256 signed QR-verifiable official result certificate (`grandec.uz/verify/<code>`)."""
+
+    verification_code = models.CharField(
+        _("tekshiruv kodi"),
+        max_length=24,
+        unique=True,
+        db_index=True,
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="exam_result_certificates",
+        verbose_name=_("foydalanuvchi"),
+    )
+    attempt = models.OneToOneField(
+        TestAttempt,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="qr_certificate",
+        verbose_name=_("urinish"),
+    )
+    result = models.OneToOneField(
+        "results.Result",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="qr_certificate",
+        verbose_name=_("natija"),
+    )
+    national_mock_event = models.ForeignKey(
+        NationalMockEvent,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificates",
+        verbose_name=_("umumrespublika mock"),
+    )
+    display_name = models.CharField(_("ko'rsatiladigan ism"), max_length=150)
+    exam_title = models.CharField(_("imtihon nomi"), max_length=255)
+    subject = models.CharField(_("fan"), max_length=32, default="uzbek", db_default="uzbek")
+    rasch_score = models.DecimalField(
+        _("Rasch balli"),
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    percentage = models.DecimalField(
+        _("foiz"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        db_default=Decimal("0.00"),
+    )
+    grade = models.CharField(_("daraja"), max_length=12, blank=True, default="", db_default="")
+    percentile = models.DecimalField(
+        _("foizlik o'rin"),
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    republic_rank = models.PositiveIntegerField(_("Respublika o'rni"), null=True, blank=True)
+    region = models.CharField(_("hudud"), max_length=32, blank=True, default="", db_default="")
+    region_rank = models.PositiveIntegerField(_("Hudud o'rni"), null=True, blank=True)
+    issued_at = models.DateTimeField(_("berilgan sana"), default=timezone.now)
+    hmac_signature = models.CharField(_("HMAC-SHA256 imzo"), max_length=64, db_index=True)
+    is_revoked = models.BooleanField(_("bekor qilinganmi"), default=False, db_default=False)
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("QR-tasdiqlangan natija sertifikati")
+        verbose_name_plural = _("QR-tasdiqlangan natija sertifikatlari")
+        ordering = ["-issued_at", "-id"]
+        indexes = [
+            models.Index(fields=["user", "-issued_at"], name="idx_qrcert_user_issued"),
+        ]
+
+    def __str__(self) -> str:
+        return f"ExamResultCertificate({self.verification_code} — {self.display_name})"
+
+
+# ---------------------------------------------------------------------------
+# Feature #5: Zero-Waste Shared Cached AI Question Explanations
+# ---------------------------------------------------------------------------
+class QuestionExplanationCache(models.Model):
+    """Shared DB cache for AI question explanations, invalidated automatically via content_hash."""
+
+    class Lang(models.TextChoices):
+        UZ = "uz", "O'zbek"
+        RU = "ru", "Русский"
+        EN = "en", "English"
+
+    question = models.ForeignKey(
+        Question,
+        on_delete=models.CASCADE,
+        related_name="explanation_caches",
+        verbose_name=_("savol"),
+    )
+    lang = models.CharField(
+        _("til"),
+        max_length=5,
+        choices=Lang.choices,
+        default=Lang.UZ,
+        db_default=Lang.UZ,
+        db_index=True,
+    )
+    content_hash = models.CharField(_("savol tarkibi xeshi"), max_length=64, db_index=True)
+    explanation_md = models.TextField(_("tushuntirish matni"))
+    model_used = models.CharField(_("AI model"), max_length=120, blank=True, default="", db_default="")
+    prompt_version = models.CharField(
+        _("prompt versiyasi"),
+        max_length=24,
+        default="v1",
+        db_default="v1",
+    )
+    hit_count = models.PositiveIntegerField(_("keshdan foydalanish soni"), default=0, db_default=0)
+    created_at = models.DateTimeField(_("yaratilgan"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("AI savol tushuntirish keshi")
+        verbose_name_plural = _("AI savol tushuntirish keshlari")
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["question", "lang", "content_hash", "prompt_version"],
+                name="uniq_question_explanation_cache",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["question", "lang", "prompt_version"],
+                name="idx_qexplain_lookup",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"QExplainCache(q={self.question_id}, lang={self.lang}, hits={self.hit_count})"
+

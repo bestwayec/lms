@@ -20,9 +20,13 @@ import type { ReviewQuestion } from '../lib/review';
 import ResultBreakdown from '../components/ResultBreakdown';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import { Link, useParams } from 'react-router-dom';
+import { Award } from 'lucide-react';
+import QrCertificateModal from '../components/QrCertificateModal';
 import { useLang } from '../i18n/LangContext';
 import {
   AiTutor,
+  Certificates,
+  type QrCertificatePayload,
   type ResultDiagnosticsResponse,
   Results as ResultsApi,
 } from '../lib/api';
@@ -120,6 +124,7 @@ interface ResultDetailData extends ResultListItem {
     status: string;
     issued_at?: string;
   } | null;
+  qr_certificate?: QrCertificatePayload | null;
   cognitive_diagnostics?: CognitiveDiagnosticsData | null;
   bmb_combined_breakdown?: BmbCombinedBreakdownData | null;
 }
@@ -421,6 +426,28 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagData, setDiagData] = useState<ResultDiagnosticsResponse | null>(null);
   const [diagErr, setDiagErr] = useState<string | null>(null);
+  const [qrCert, setQrCert] = useState<QrCertificatePayload | null>(detail.qr_certificate ?? null);
+  const [qrCertOpen, setQrCertOpen] = useState(false);
+  const [qrCertLoading, setQrCertLoading] = useState(false);
+  const [qrCertErr, setQrCertErr] = useState<string | null>(null);
+
+  const handleOpenQrCertificate = async () => {
+    setQrCertErr(null);
+    if (qrCert?.verification_code) {
+      setQrCertOpen(true);
+      return;
+    }
+    setQrCertLoading(true);
+    try {
+      const issued = await Certificates.issueForResult(detail.id);
+      setQrCert(issued);
+      setQrCertOpen(true);
+    } catch (e) {
+      setQrCertErr(e instanceof Error ? e.message : t('err_retry_js'));
+    } finally {
+      setQrCertLoading(false);
+    }
+  };
 
   const toggleDiagnostics = async () => {
     if (showDiag) {
@@ -462,6 +489,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <QuestionReview
           questions={detail.question_details ?? []}
           resultId={detail.id}
+          attemptId={detail.attempt_id ?? null}
           renderIssue={(q) => <QuestionIssueButton testId={detail.test} question={q} />}
         />
       </div>
@@ -490,6 +518,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         <QuestionReview
           questions={detail.question_details ?? []}
           resultId={detail.id}
+          attemptId={detail.attempt_id ?? null}
           renderIssue={(q) => <QuestionIssueButton testId={detail.test} question={q} />}
         />
       </div>
@@ -583,7 +612,7 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         courseTitle={detail.test_title}
         subject={resolvedSubject}
         isEnglish={pres.isEnglish}
-        attemptId={String(detail.attempt_id || detail.id)}
+        attemptId={detail.attempt_id ? String(detail.attempt_id) : undefined}
         questions={detail.question_details ?? []}
         resultId={detail.id}
         testId={detail.test}
@@ -595,6 +624,53 @@ function ResultDetailBody({ detail }: { detail: ResultDetailData }) {
         branchInfo={detail.branch_info}
         shareData={detail.share_data}
       >
+        <div
+          className="st-card"
+          style={{
+            borderColor: 'var(--st-emerald-border)',
+            background: 'var(--st-emerald-soft)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <div>
+            <strong style={{ color: 'var(--st-emerald)', fontSize: '0.96rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Award size={17} aria-hidden="true" />
+              <span>{t('nm_cert_card_title')}</span>
+            </strong>
+            <p style={{ margin: '3px 0 0', fontSize: '0.84rem', color: 'var(--st-text-secondary)' }}>
+              {qrCert?.verification_code
+                ? `${t('nm_cert_verify_code')}: ${qrCert.verification_code}`
+                : t('nm_cert_card_desc')}
+            </p>
+            {qrCertErr && (
+              <p role="alert" style={{ margin: '4px 0 0', fontSize: '0.82rem', color: 'var(--st-danger)', fontWeight: 600 }}>
+                {qrCertErr}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm"
+            disabled={qrCertLoading}
+            onClick={() => void handleOpenQrCertificate()}
+            style={{ minHeight: 44 }}
+          >
+            <Award size={16} aria-hidden="true" />
+            <span>{qrCertLoading ? t('loading') : t('nm_cert_download_share_btn')}</span>
+          </button>
+        </div>
+
+        <QrCertificateModal
+          isOpen={qrCertOpen}
+          onClose={() => setQrCertOpen(false)}
+          certificate={qrCert}
+        />
+
         {detail.certificate_info && (
           <div
             className="st-card"

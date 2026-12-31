@@ -290,6 +290,8 @@ REST_FRAMEWORK = {
         "test-join": "20/minute",  # anti-brute-force for mock code / PIN join
         "access-code-redeem": "10/minute",  # anti-brute-force for teacher free access codes
         "payment-verify": "15/minute",  # payment receipt upload & verification rate limit
+        "ai-explain": "15/minute",  # cached AI question explanations
+        "certificate-verify": "60/minute",  # public QR certificate verification
     },
 }
 
@@ -403,6 +405,10 @@ CELERY_TASK_ROUTES = {
 # Celery Beat schedule (periodic tasks)
 CELERY_BEAT_SCHEDULE = {
     "recover-conversion-jobs": {"task": "tests.recover_conversion_jobs", "schedule": 120.0},
+    "finalize-ended-national-mocks": {
+        "task": "tests.finalize_ended_national_mocks",
+        "schedule": 120.0,
+    },
     "auto-finish-expired-attempts": {
         "task": "exam_ecosystem.auto_finish_expired_attempts",
         "schedule": 30.0,

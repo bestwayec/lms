@@ -602,6 +602,17 @@ class StartAttemptService:
             )
             return active_attempt
 
+        # -- Umumrespublika Jonli Mock vaqt oynasi nazorati -----------------
+        from apps.tests.national_mock import (
+            assert_test_not_locked_by_national_mock,
+            start_national_mock_attempt,
+        )
+
+        live_mock_event = assert_test_not_locked_by_national_mock(student, test)
+        if live_mock_event is not None:
+            mock_payload = start_national_mock_attempt(user=student, event_id=live_mock_event.pk)
+            return TestAttempt.objects.get(pk=mock_payload["attempt_id"])
+
         # -- Ruxsat turi va kirish huquqini tekshirish (Unified Access Policy 6.0) --
         from apps.tests.access_policy import resolve_test_access
         decision = resolve_test_access(student, test, action="start")

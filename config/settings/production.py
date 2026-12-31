@@ -142,6 +142,15 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
 }
 
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {
+        **REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+        "ai-explain": "15/minute",
+        "certificate-verify": "60/minute",
+    },
+}
+
 # ---------------------------------------------------------------------------
 # CORS — restrict to known origins (empty entries stripped)
 # ---------------------------------------------------------------------------

@@ -1011,11 +1011,48 @@ export const Results = {
     `${API_BASE}/api/results/${id}/pdf/`,
 };
 
+export interface QrCertificatePayload {
+  verified: boolean;
+  valid: boolean;
+  status: string;
+  certificate_number: string;
+  verification_code: string;
+  verify_url?: string;
+  display_name?: string;
+  student_name?: string;
+  exam_title?: string;
+  test_title?: string;
+  course_title?: string;
+  subject?: string;
+  rasch_score?: number | null;
+  percentage?: number | string;
+  grade?: string;
+  level?: string | null;
+  percentile?: number | null;
+  republic_rank?: number | null;
+  region?: string;
+  region_label?: string;
+  region_rank?: number | null;
+  national_mock_event_id?: number | null;
+  issued_at?: string | null;
+  issued_date?: string;
+  hmac_verified?: boolean;
+  kind?: string;
+  error?: string;
+  code?: string;
+  anti_fraud?: { verified?: boolean; reason?: string };
+  [key: string]: unknown;
+}
+
 export const Certificates = {
   mine: () =>
     api<Paginated<Record<string, unknown>>>('/api/certificates/my-certificates/'),
-  verify: (number: string) =>
-    api<Record<string, unknown>>(`/api/certificates/verify/${number}/`),
+  verify: (code: string) =>
+    api<QrCertificatePayload>(`/api/v1/certificates/verify/${encodeURIComponent(code.trim())}/`),
+  issueForResult: (resultId: number) =>
+    api<QrCertificatePayload>(`/api/v1/results/${resultId}/certificate/`, {
+      method: 'POST',
+    }),
   downloadUrl: (id: string | number) =>
     `${API_BASE}/api/certificates/${id}/download/`,
 };
@@ -5075,5 +5112,148 @@ export const ErrorNotebookApi = {
     api<ErrorNotebookPracticeResponse>(`/api/v1/error-notebook/${entryId}/practice/`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+};
+
+export interface NationalMockRegionOption {
+  code: string;
+  label: string;
+}
+
+export interface NationalMockMyRegistration {
+  registered: boolean;
+  region: string;
+  attempt_id: number | null;
+  attempt_status: string | null;
+  result_id: number | null;
+  rasch_score: number | null;
+  rasch_grade: string;
+  percentile: number | null;
+  republic_rank: number | null;
+  region_rank: number | null;
+  verification_code: string | null;
+}
+
+export interface NationalMockEventItem {
+  id: number;
+  title: string;
+  test_id: number;
+  test_title: string;
+  subject: string;
+  starts_at: string;
+  ends_at: string;
+  starts_date_dmy: string;
+  ends_date_dmy: string;
+  status: 'scheduled' | 'live' | 'grading' | 'published';
+  persisted_status: string;
+  is_free: boolean;
+  participant_count: number;
+  finalized_at: string | null;
+  time_limit_minutes: number;
+  server_time: string;
+  my_registration: NationalMockMyRegistration | null;
+}
+
+export interface NationalMockListResponse {
+  count: number;
+  server_time: string;
+  regions: NationalMockRegionOption[];
+  results: NationalMockEventItem[];
+}
+
+export interface NationalMockLeaderboardRow {
+  republic_rank: number | null;
+  region_rank: number | null;
+  display_name: string;
+  region: string;
+  region_label: string;
+  rasch_score: number | null;
+  rasch_grade: string;
+  percentile: number | null;
+  is_me?: boolean;
+}
+
+export interface NationalMockLeaderboardResponse {
+  event_id: number;
+  title: string;
+  subject: string;
+  status: string;
+  participant_count: number;
+  finalized_at: string | null;
+  region: string;
+  count: number;
+  page: number;
+  page_size: number;
+  has_next: boolean;
+  has_previous: boolean;
+  my_entry: (NationalMockLeaderboardRow & { verification_code?: string | null }) | null;
+  results: NationalMockLeaderboardRow[];
+}
+
+export const NationalMocks = {
+  list: (subject?: string) => {
+    const qs = subject && subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : '';
+    return api<NationalMockListResponse>(`/api/v1/national-mocks/${qs}`);
+  },
+  register: (eventId: number, region = '') =>
+    api<{
+      registered: boolean;
+      created: boolean;
+      event_id: number;
+      region: string;
+      participant_count: number;
+      status: string;
+    }>(`/api/v1/national-mocks/${eventId}/register/`, {
+      method: 'POST',
+      body: JSON.stringify({ region }),
+    }),
+  start: (eventId: number, region = '') =>
+    api<{
+      attempt_id: number;
+      test_id: number;
+      event_id: number;
+      resumed: boolean;
+      deadline_at: string;
+    }>(`/api/v1/national-mocks/${eventId}/start/`, {
+      method: 'POST',
+      body: JSON.stringify({ region }),
+    }),
+  leaderboard: (eventId: number, params?: { region?: string; page?: number; page_size?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.region) sp.set('region', params.region);
+    if (params?.page) sp.set('page', String(params.page));
+    if (params?.page_size) sp.set('page_size', String(params.page_size));
+    const qs = sp.toString();
+    return api<NationalMockLeaderboardResponse>(
+      `/api/v1/national-mocks/${eventId}/leaderboard/${qs ? `?${qs}` : ''}`,
+    );
+  },
+  finalize: (eventId: number, force = false) =>
+    api<{
+      event_id: number;
+      status: string;
+      already_finalized: boolean;
+      scored_count: number;
+      certificates_issued?: number;
+    }>(`/api/v1/admin/national-mocks/${eventId}/finalize/`, {
+      method: 'POST',
+      body: JSON.stringify({ force }),
+    }),
+};
+
+export interface CachedAiExplainResponse {
+  explanation: string;
+  cached: boolean;
+  lang: 'uz' | 'ru' | 'en';
+  model_used?: string;
+  prompt_version?: string;
+  hit_count?: number;
+}
+
+export const CachedAiExplain = {
+  explain: (attemptId: number, questionId: number, lang: string) =>
+    api<CachedAiExplainResponse>(`/api/v1/attempts/${attemptId}/questions/${questionId}/explain/`, {
+      method: 'POST',
+      body: JSON.stringify({ lang }),
     }),
 };

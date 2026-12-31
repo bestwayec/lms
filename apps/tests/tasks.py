@@ -209,3 +209,46 @@ def recover_conversion_jobs():
     expired = ConversionJob.objects.exclude(status__in=ACTIVE_STATES).filter(updated_at__lt=now - timedelta(days=1))
     ConversionSource.objects.filter(job__in=expired).exclude(content=None).update(content=None, pdf_pages=[], extraction={})
     expired.filter(updated_at__lt=now - timedelta(days=30)).delete()
+
+
+@shared_task(name="tests.finalize_national_mock")
+def finalize_national_mock_task(event_id: int, force: bool = False) -> dict:
+    """Idempotently finalize one National Mock event (auto-submit + 1PL+PCM Rasch + QR certs)."""
+    from apps.tests.national_mock import finalize_national_mock_event
+
+    return finalize_national_mock_event(event_id, force=force)
+
+
+@shared_task(name="tests.finalize_ended_national_mocks")
+def finalize_ended_national_mocks_task() -> dict:
+    """Periodic Celery Beat task: finalize all National Mock events whose ends_at window has closed."""
+    from apps.tests.models import NationalMockEvent
+    from apps.tests.national_mock import finalize_national_mock_event
+
+    now = timezone.now()
+    due_ids = list(
+        NationalMockEvent.objects.filter(
+            ends_at__lte=now,
+            status__in=[
+                NationalMockEvent.Status.SCHEDULED,
+                NationalMockEvent.Status.LIVE,
+                NationalMockEvent.Status.GRADING,
+            ],
+        ).values_list("id", flat=True)[:20]
+    )
+    finalized: list[int] = []
+    errors: list[dict] = []
+    for event_id in due_ids:
+        try:
+            finalize_national_mock_event(event_id, force=False)
+            finalized.append(event_id)
+        except Exception as exc:
+            logger.warning(
+                "Auto-finalize national mock %s failed: %s",
+                event_id,
+                type(exc).__name__,
+                exc_info=True,
+            )
+            errors.append({"event_id": event_id, "error": type(exc).__name__})
+    return {"checked": len(due_ids), "finalized": finalized, "errors": errors}
+

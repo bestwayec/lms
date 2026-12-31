@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, Minus, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, Minus, RotateCcw, Sparkles, X, Zap } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
-import { Tests as TestsApi, type ApiError } from '../lib/api';
+import { CachedAiExplain, Tests as TestsApi, type ApiError } from '../lib/api';
+import FormulaText from './FormulaText';
 import {
   correctAnswer,
   givenAnswer,
@@ -22,10 +23,20 @@ interface ExplainState {
   upgrade?: boolean;
 }
 
+interface CachedExplainState {
+  loading?: boolean;
+  explanation?: string;
+  cached?: boolean;
+  error?: string;
+  upgrade?: boolean;
+}
+
 interface Props {
   questions: ReviewQuestion[];
   /** Result id: needed for the on-demand AI explanation. */
   resultId: number;
+  /** Attempt id: used for the shared DB-cached AI question explanation endpoint. */
+  attemptId?: number | null;
   /** Renders a per-question "Problem with this question?" control. */
   renderIssue?: (q: ReviewQuestion) => React.ReactNode;
 }
@@ -46,12 +57,13 @@ const anchorOf = (key: string) => `rv-g-${key.replace(/\W+/g, '_')}`;
  * and — for mistakes — why (deterministic hint, stored explanation and evidence,
  * and an on-demand AI explanation for paid plans).
  */
-export default function QuestionReview({ questions, resultId, renderIssue }: Props) {
+export default function QuestionReview({ questions, resultId, attemptId, renderIssue }: Props) {
   const { t, lang } = useLang();
   const items = useMemo(() => questions.filter(isReviewable), [questions]);
   const [filter, setFilter] = useState<Filter>('all');
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [explain, setExplain] = useState<Record<number, ExplainState>>({});
+  const [cachedExplain, setCachedExplain] = useState<Record<number, CachedExplainState>>({});
   const [socratic, setSocratic] = useState<Record<number, { loading?: boolean; text?: string; error?: string }>>({});
 
   const counts = useMemo(() => {
@@ -122,6 +134,37 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
             ? { message: t('rv_explain_limit') }
             : { message: t('rv_explain_failed') };
       setExplain((prev) => ({ ...prev, [q.question_id]: state }));
+    }
+  };
+
+  const askCachedExplain = async (q: ReviewQuestion) => {
+    if (!attemptId) return;
+    setCachedExplain((prev) => ({ ...prev, [q.question_id]: { loading: true } }));
+    try {
+      const res = await CachedAiExplain.explain(attemptId, q.question_id, lang);
+      setCachedExplain((prev) => ({
+        ...prev,
+        [q.question_id]: {
+          explanation: res.explanation,
+          cached: Boolean(res.cached),
+        },
+      }));
+    } catch (e) {
+      const err = e as ApiError;
+      const isSubErr =
+        err.code === 'DENIED_SUBSCRIPTION_REQUIRED' ||
+        err.code === 'paid_only';
+      const msg = isSubErr
+        ? t('rv_explain_paid')
+        : err.code === 'ATTEMPT_NOT_SUBMITTED'
+          ? t('ai_explain_not_submitted')
+          : err.code === 'AI_EXPLAIN_UNAVAILABLE'
+            ? t('ai_explain_unavailable')
+            : err.detail || err.message || t('ai_explain_unavailable');
+      setCachedExplain((prev) => ({
+        ...prev,
+        [q.question_id]: { error: msg, upgrade: isSubErr },
+      }));
     }
   };
 
@@ -306,6 +349,133 @@ export default function QuestionReview({ questions, resultId, renderIssue }: Pro
             )}
           </div>
         )}
+
+        {attemptId && status !== 'hidden' && (() => {
+          const ce = cachedExplain[q.question_id];
+          return (
+            <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+              {!ce?.explanation && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    disabled={Boolean(ce?.loading)}
+                    onClick={() => void askCachedExplain(q)}
+                    className={`st-btn-3d st-btn-3d--sm ${missed ? 'st-btn-3d--amber' : 'st-btn-3d--neutral'}`}
+                    style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span>{ce?.loading ? t('ai_explain_loading') : t('ai_explain_solve_btn')}</span>
+                  </button>
+                </div>
+              )}
+
+              {ce?.loading && (
+                <div
+                  role="status"
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    border: '1px solid var(--st-border-subtle)',
+                    background: 'var(--st-bg-elevated)',
+                    fontSize: 13.5,
+                    color: 'var(--st-text-secondary)',
+                  }}
+                >
+                  {t('ai_explain_loading')}
+                </div>
+              )}
+
+              {ce?.error && !ce?.loading && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    border: '1px solid var(--st-danger-border)',
+                    background: 'var(--st-bg-elevated)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    fontSize: 13,
+                  }}
+                >
+                  <span style={{ color: 'var(--st-danger)', fontWeight: 600 }}>
+                    {ce.error}{' '}
+                    {ce.upgrade && (
+                      <Link to="/subscribe?plan=premium" style={{ fontWeight: 700 }}>
+                        {t('rv_explain_upgrade')}
+                      </Link>
+                    )}
+                  </span>
+                  {!ce.upgrade && (
+                    <button
+                      type="button"
+                      className="st-btn-3d st-btn-3d--neutral st-btn-3d--sm"
+                      onClick={() => void askCachedExplain(q)}
+                      style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>{t('ai_explain_retry')}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {ce?.explanation && (
+                <div
+                  role="region"
+                  aria-label={t('ai_explain_title')}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    border: '1px solid var(--st-emerald-border)',
+                    background: 'var(--st-bg-elevated)',
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        color: 'var(--st-emerald)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.03em',
+                      }}
+                    >
+                      <Sparkles size={14} aria-hidden="true" />
+                      <span>{t('ai_explain_title')}</span>
+                    </span>
+                    {ce.cached && (
+                      <span
+                        className="st-pill st-pill--emerald"
+                        style={{ fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      >
+                        <Zap size={12} aria-hidden="true" />
+                        <span>{t('ai_explain_cached_badge')}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gap: 6, fontSize: 14, lineHeight: 1.65 }}>
+                    {ce.explanation
+                      .split(/\n+/)
+                      .map((line) => line.trim())
+                      .filter(Boolean)
+                      .map((line, idx) => (
+                        <FormulaText key={idx} as="p" text={line} style={{ margin: 0 }} />
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {renderIssue && <div className="rv-issue">{renderIssue(q)}</div>}
       </li>
