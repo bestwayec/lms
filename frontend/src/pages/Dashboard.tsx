@@ -10,6 +10,7 @@ import {
   Lock,
   Radio,
   RotateCcw,
+  Settings,
   Sparkles,
   Target,
   TrendingUp,
@@ -33,6 +34,7 @@ import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 
 const OnboardingModal = lazy(() => import('../components/OnboardingModal'));
+const GoalModal = lazy(() => import('../components/GoalModal'));
 
 interface LiveNationalMockSummary {
   id: number;
@@ -101,6 +103,7 @@ export default function Dashboard() {
   const [failedSubject, setFailedSubject] = useState<string | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<PaymentReceiptItem | null>(null);
   const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [codeModalOpen, setCodeModalOpen] = useState(false);
   const [codeBanner, setCodeBanner] = useState<string | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
@@ -470,6 +473,15 @@ export default function Dashboard() {
                     <Sparkles size={13} aria-hidden="true" />
                     <span>{t('dsh_change_target', 'Maqsadni o‘zgartirish')}</span>
                   </button>
+                  <button
+                    type="button"
+                    className="shome-chip shome-chip--action"
+                    style={{ minHeight: 44 }}
+                    onClick={() => setGoalModalOpen(true)}
+                  >
+                    <Settings size={13} aria-hidden="true" />
+                    <span>{t('dsh_daily_plan', 'Kunlik reja')}</span>
+                  </button>
                 </div>
               </div>
 
@@ -648,6 +660,25 @@ export default function Dashboard() {
             load(saved.api_subject);
           }}
         />
+      )}
+
+      {goalModalOpen && (
+        <Suspense fallback={null}>
+          <GoalModal
+            isOpen={goalModalOpen}
+            onClose={() => setGoalModalOpen(false)}
+            onSaved={() => {
+              load();
+            }}
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            {...({
+              currentExam: (data as any)?.daily_goal?.target_exam || (user as any)?.target_exam || (user as any)?.exam_target,
+              currentGrade: (data as any)?.daily_goal?.target_grade || (user as any)?.target_grade,
+              currentQuestions: Number((data as any)?.daily_goal?.goal_questions || (user as any)?.daily_goal_minutes || 30),
+              subject,
+            } as any)}
+          />
+        </Suspense>
       )}
 
       <TeacherCodeUnlockModal

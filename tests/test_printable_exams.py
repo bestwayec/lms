@@ -86,6 +86,8 @@ def test_omr_confirmation_grades_like_the_online_pipeline(test, teacher):
 
     ok, issues = svc.publish_test(test)
     assert ok, issues
+    test.is_free = True
+    test.save(update_fields=["is_free"])
     test.questions.filter(question_type="written").delete()  # OMR covers objective items only
     online = User.objects.create_user(email="print-online@example.test", role="student")
     paper = User.objects.create_user(email="print-paper@example.test", role="student")
