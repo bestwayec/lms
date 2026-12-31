@@ -635,6 +635,7 @@ class TestDetailSerializer(serializers.ModelSerializer):
     requires_pin = serializers.SerializerMethodField()
     strict_anti_cheat = serializers.SerializerMethodField()
     assigned_group_name = serializers.SerializerMethodField()
+    assigned_teacher_name = serializers.SerializerMethodField()
     cefr_scale = serializers.SerializerMethodField()
     free_trial = serializers.SerializerMethodField()
     has_cd_structure = serializers.SerializerMethodField()
@@ -677,12 +678,22 @@ class TestDetailSerializer(serializers.ModelSerializer):
             "auto_archive_on_completion",
             "assigned_group",
             "assigned_group_name",
+            "assigned_teacher",
+            "assigned_teacher_name",
             "questions",
             "sections",
             "passages",
             "status",
             "preview_banner",
         ]
+
+    def get_assigned_teacher_name(self, obj: Test) -> str:
+        from apps.tests.national_mock import safe_public_display_name
+
+        teacher = getattr(obj, "assigned_teacher", None) or getattr(obj, "created_by", None)
+        if teacher is None and getattr(obj, "course_id", None):
+            teacher = getattr(obj.course, "teacher", None)
+        return safe_public_display_name(teacher) if teacher is not None else ""
 
     def get_subject(self, obj: Test) -> str:
         return getattr(obj, "subject", "uzbek") or "uzbek"

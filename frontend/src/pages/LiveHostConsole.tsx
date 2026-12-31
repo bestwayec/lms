@@ -13,6 +13,7 @@ import {
   UserX,
 } from 'lucide-react';
 import ClassroomShareCard from '../components/ClassroomShareCard';
+import RaschLeaderboardCard, { type RaschLeaderboardRow } from '../components/RaschLeaderboardCard';
 import ExamDurationPicker from '../ecosystem/ExamDurationPicker';
 import PostExamInsightsCard from '../ecosystem/PostExamInsightsCard';
 import { formatCountdownLabel } from '../ecosystem/durationHelpers';
@@ -63,15 +64,10 @@ interface HostSnapshot {
   }>;
   calibration_summary: {
     calibration_mode?: string;
-    leaderboard?: Array<{
-      rank: number;
-      display_name: string;
-      raw_score: number;
-      max_score: number;
-      score_pct: number;
-      t_score_75: number;
-      grade_label: string;
-    }>;
+    has_essay?: boolean;
+    date_dmy?: string;
+    grade_distribution?: Record<string, number>;
+    leaderboard?: RaschLeaderboardRow[];
   };
   broken_key_items: Array<{ label: string; outfit_mnsq: number; r_pb: number }>;
 }
@@ -463,6 +459,27 @@ export default function LiveHostConsole({
               </>
             )}
           </div>
+
+          {(snapshot.status === 'ENDED' || snapshot.status === 'CALIBRATED') &&
+            (snapshot.calibration_summary?.leaderboard?.length ?? 0) > 0 && (
+              <RaschLeaderboardCard
+                title={snapshot.title}
+                teacherName={
+                  snapshot.host_teacher_name
+                    ? formatOwnerLabel(snapshot.host_teacher_name, t('tg_user_badge'))
+                    : undefined
+                }
+                groupName={snapshot.group_name}
+                dateDmy={snapshot.calibration_summary?.date_dmy}
+                hasEssay={Boolean(snapshot.calibration_summary?.has_essay)}
+                rows={snapshot.calibration_summary.leaderboard || []}
+                gradeDistribution={snapshot.calibration_summary?.grade_distribution}
+                testId={snapshot.test_id}
+                groupId={snapshot.group_id ?? null}
+                sessionId={snapshot.session_id}
+                canExport
+              />
+            )}
 
           {(snapshot.status === 'ENDED' || snapshot.status === 'CALIBRATED') && snapshot.group_id ? (
             <PostExamInsightsCard

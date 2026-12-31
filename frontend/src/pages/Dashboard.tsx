@@ -30,6 +30,7 @@ import { formatDisplayName } from '../lib/displayName';
 import { useSubject } from '../lib/useSubject';
 import { daysLeft, useEntitlement, useTier } from '../lib/useTier';
 import TargetPickerModal, { type StudentTargetData } from '../components/TargetPickerModal';
+import QuickCodeRedeemCard from '../components/QuickCodeRedeemCard';
 import TeacherCodeUnlockModal from '../components/TeacherCodeUnlockModal';
 import UnifiedResultStrip from '../ecosystem/UnifiedResultStrip';
 
@@ -394,6 +395,13 @@ export default function Dashboard() {
           <span>{codeBanner}</span>
         </div>
       )}
+
+      <QuickCodeRedeemCard
+        onUnlocked={(res) => {
+          setCodeBanner(res.message || t('tac_redeem_ok'));
+          load();
+        }}
+      />
 
       {failed && (
         <div className="shome-card" role="alert">

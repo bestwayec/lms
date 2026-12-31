@@ -55,6 +55,17 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+const CORE_RESOURCE_KEYS = new Set<string>([
+  'groups',
+  'tests',
+  'questions',
+  'attempts',
+  'results',
+  'certificates',
+  'plans',
+  'payment_receipts',
+]);
+
 export default function PanelResources() {
   const { t } = useLang();
   const { user } = useAuth();
@@ -73,7 +84,29 @@ export default function PanelResources() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const spec = useMemo(() => catalogue.find((c) => c.key === resource), [catalogue, resource]);
+  const dedupedCatalogue = useMemo(() => {
+    const seen = new Set<string>();
+    return catalogue.filter((item) => {
+      if (seen.has(item.key)) return false;
+      seen.add(item.key);
+      return true;
+    });
+  }, [catalogue]);
+
+  const coreCatalogue = useMemo(
+    () => dedupedCatalogue.filter((item) => CORE_RESOURCE_KEYS.has(item.key)),
+    [dedupedCatalogue],
+  );
+  const advancedCatalogue = useMemo(
+    () => dedupedCatalogue.filter((item) => !CORE_RESOURCE_KEYS.has(item.key)),
+    [dedupedCatalogue],
+  );
+  const isAdvancedSelected = useMemo(
+    () => advancedCatalogue.some((item) => item.key === resource),
+    [advancedCatalogue, resource],
+  );
+
+  const spec = useMemo(() => dedupedCatalogue.find((c) => c.key === resource), [dedupedCatalogue, resource]);
   const label = (key: string) => t(`rc_res_${key}`, key.replace(/_/g, ' '));
 
   useEffect(() => {
@@ -129,8 +162,8 @@ export default function PanelResources() {
         </div>
       </header>
 
-      <nav className="rc-types" aria-label={t('rc_types')}>
-        {catalogue.map((item) => (
+      <nav className="rc-types" aria-label={t('rc_types')} data-testid="rc-core-resources">
+        {coreCatalogue.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -143,6 +176,50 @@ export default function PanelResources() {
           </button>
         ))}
       </nav>
+
+      {advancedCatalogue.length > 0 && (
+        <details
+          className="st-card"
+          data-testid="rc-advanced-accordion"
+          open={isAdvancedSelected || undefined}
+          style={{ padding: '10px 14px', marginTop: 8, marginBottom: 8 }}
+        >
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontWeight: 700,
+              fontSize: 13,
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              minHeight: 36,
+            }}
+          >
+            <span>
+              {t('rc_advanced_tables_toggle')} ({advancedCatalogue.length})
+            </span>
+          </summary>
+          <nav
+            className="rc-types"
+            aria-label={t('rc_advanced_tables_toggle')}
+            style={{ marginTop: 10 }}
+          >
+            {advancedCatalogue.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={item.key === resource}
+                className={`st-chip${item.key === resource ? ' is-active' : ''}`}
+                onClick={() => switchResource(item.key)}
+              >
+                <span>{label(item.key)}</span>
+                <span className="st-chip__count">{item.count}</span>
+              </button>
+            ))}
+          </nav>
+        </details>
+      )}
 
       <div className="st-card" style={{ padding: 14 }}>
         <div className="rc-toolbar">

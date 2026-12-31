@@ -14,12 +14,12 @@ from rest_framework.views import APIView
 from apps.accounts.access import is_platform_admin
 from apps.courses.models import StudentGroup
 from apps.tests.models import Test
+from apps.tests.national_mock import safe_public_display_name
 
 from .i18n import eco_msg, resolve_lang
 from .live_pin import (
     LivePinError,
     build_live_session_excel,
-    calibrate_live_session,
     can_manage_live_session,
     control_live_session,
     create_live_session,
@@ -28,6 +28,7 @@ from .live_pin import (
     join_live_session,
 )
 from .models import LivePinSession
+from .session_finalize import finalize_session_rasch_and_essays
 
 
 def _client_key(request: Request) -> str:
@@ -111,7 +112,9 @@ class LiveSessionsListCreateView(APIView):
                 "group_id": s.group_id,
                 "group_name": s.group.name if s.group_id and s.group else "",
                 "host_teacher_id": s.host_teacher_id,
-                "host_teacher_name": (s.host_teacher.get_full_name() or s.host_teacher.email) if s.host_teacher_id and s.host_teacher else "",
+                "host_teacher_name": (
+                    safe_public_display_name(s.host_teacher) if s.host_teacher_id and s.host_teacher else ""
+                ),
                 "center_id": s.center_id,
                 "duration_minutes": s.duration_minutes,
                 "is_untimed": bool(s.is_untimed),
@@ -215,7 +218,7 @@ class LiveSessionCalibrateView(APIView):
                 {"code": "LIVE_ACCESS_DENIED", "detail": eco_msg("LIVE_ACCESS_DENIED", lang)},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        summary = calibrate_live_session(session, request.user, lang=lang)
+        summary = finalize_session_rasch_and_essays(session, request.user, lang=lang)
         return Response(summary, status=status.HTTP_200_OK)
 
 

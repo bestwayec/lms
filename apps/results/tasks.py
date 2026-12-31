@@ -111,3 +111,65 @@ def generate_certificate_task(
         _mark_failed(result_id)
 
         raise self.retry(exc=exc)
+
+
+@shared_task(
+    bind=True,
+    name="results.send_teacher_exam_report_telegram",
+    max_retries=2,
+    default_retry_delay=30,
+    acks_late=True,
+)
+def send_teacher_exam_report_telegram_task(
+    self: Any,
+    test_id: int,
+    recipient_user_id: int,
+    *,
+    fmt: str = "both",
+    group_id: int | None = None,
+    session_id: int | None = None,
+    lang: str = "uz",
+    dedup_key: str = "",
+) -> dict[str, Any]:
+    """Automatically deliver PDF + Excel exam reports to a teacher via @grandec_uz_bot."""
+    from django.contrib.auth import get_user_model
+    from django.core.cache import cache
+
+    from apps.courses.models import StudentGroup
+    from apps.exam_ecosystem.models import LivePinSession
+    from apps.notifications.management.commands.run_bot import sanitize_bot_error
+    from apps.results.report_export import send_teacher_exam_report_telegram
+    from apps.tests.models import Test
+
+    if dedup_key:
+        cache_key = f"grandec:tg_report_dedup:{dedup_key}"
+        if not cache.add(cache_key, "1", timeout=3600):
+            return {"sent": True, "deduplicated": True, "code": "DEDUPLICATED"}
+
+    User = get_user_model()
+    test = Test.objects.select_related("assigned_teacher", "created_by", "course").filter(pk=test_id).first()
+    recipient = User.objects.filter(pk=recipient_user_id, is_active=True).first()
+    if test is None or recipient is None:
+        return {"sent": False, "code": "NOT_FOUND"}
+
+    group = StudentGroup.objects.filter(pk=group_id).first() if group_id else None
+    session = (
+        LivePinSession.objects.select_related("host_teacher", "group").filter(pk=session_id).first()
+        if session_id
+        else None
+    )
+
+    try:
+        return send_teacher_exam_report_telegram(
+            test,
+            recipient_user=recipient,
+            fmt=fmt,
+            group=group,
+            session=session,
+            lang=lang,
+            dedup_key=dedup_key,
+        )
+    except Exception as exc:
+        safe_err = sanitize_bot_error(exc)
+        logger.error("Teacher Telegram report task failed: test_id=%s err=%s", test_id, safe_err)
+        return {"sent": False, "code": "DELIVERY_FAILED", "error": safe_err}

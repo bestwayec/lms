@@ -16,6 +16,7 @@ import { makeRequestId } from '../lib/httpClient';
 import { FolderOpenIcon, SettingsIcon, UsersIcon, XIcon } from '../components/icons';
 import { Bell, Check, Copy, Eye, Send, ShieldCheck } from 'lucide-react';
 import HomeworkLiveBoard from '../components/HomeworkLiveBoard';
+import GroupQuickActionsBar from '../components/GroupQuickActionsBar';
 import GroupRaschPanel from '../components/teacher/GroupRaschPanel';
 import AssignDialog from '../components/studio/AssignDialog';
 import { StudioApi, type RashLibraryEntry, type StudioListItem } from '../lib/studio';
@@ -857,6 +858,7 @@ export default function Groups() {
                 {/* Detail — Tabs for Members, History, Attendance and Analytics */}
                 {open && !isEditing && (
                   <div style={{ marginTop: 14, borderTop: '1px solid var(--st-border-subtle)', paddingTop: 12 }}>
+                    <GroupQuickActionsBar groupId={g.id} groupName={g.name} onFlash={flash} />
                     <div className="group-workspace__tabs st-chip-row">
                       <button
                         type="button"

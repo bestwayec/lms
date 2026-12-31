@@ -97,13 +97,22 @@ class TestAdminSerializer(serializers.ModelSerializer):
     results_count = serializers.IntegerField(read_only=True, default=0)
     creator_name = serializers.SerializerMethodField()
     creator_id = serializers.IntegerField(source="created_by_id", read_only=True, allow_null=True)
+    assigned_teacher_name = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
     can_archive = serializers.SerializerMethodField()
 
     def get_creator_name(self, obj: Test) -> str:
+        from apps.tests.national_mock import safe_public_display_name
+
         if not obj.created_by:
             return ""
-        return obj.created_by.get_full_name() or obj.created_by.email or str(obj.created_by)
+        return safe_public_display_name(obj.created_by)
+
+    def get_assigned_teacher_name(self, obj: Test) -> str:
+        from apps.tests.national_mock import safe_public_display_name
+
+        teacher = getattr(obj, "assigned_teacher", None) or getattr(obj, "created_by", None)
+        return safe_public_display_name(teacher) if teacher else ""
 
     def get_can_delete(self, obj: Test) -> bool:
         attempts = getattr(obj, "attempts_count", None)
@@ -135,6 +144,8 @@ class TestAdminSerializer(serializers.ModelSerializer):
             "difficulty",
             "status",
             "is_active",
+            "is_free",
+            "audience_mode",
             "show_results_immediately",
             "shuffle_questions",
             "shuffle_choices",
@@ -144,6 +155,8 @@ class TestAdminSerializer(serializers.ModelSerializer):
             "results_count",
             "creator_name",
             "creator_id",
+            "assigned_teacher",
+            "assigned_teacher_name",
             "can_delete",
             "can_archive",
             "scoring_profile",

@@ -264,7 +264,9 @@ class TestDetailView(generics.RetrieveAPIView):
                 # through their own attempt (after the PIN / access checks), never from here.
                 data["questions"] = []
                 data["passages"] = []
-            data["access"] = test_access_payload(request.user, instance)
+            access_info = test_access_payload(request.user, instance)
+            data["access"] = access_info
+            data["access_bonus"] = access_info.get("access_bonus")
             return Response(data)
         except Exception as exc:
             logger.exception("Failed to serialize test: %s", exc)
@@ -1982,6 +1984,7 @@ class QuickMockJoinView(APIView):
 
         # assessment_subject() reclassifies legacy English mocks stored with
         # subject="uzbek", so a joiner is never told the wrong subject.
+        from apps.tests.access_policy import resolve_access_bonus
         from apps.tests.rash_architecture import assessment_subject, is_english_assessment
 
         return Response(
@@ -1995,6 +1998,7 @@ class QuickMockJoinView(APIView):
                 "subject": assessment_subject(test),
                 "is_english": is_english_assessment(test),
                 "attempt_id": attempt_id,
+                "access_bonus": resolve_access_bonus(request.user, test),
             },
             status=status.HTTP_200_OK,
         )

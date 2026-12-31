@@ -71,7 +71,7 @@ export default function PanelTests() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'tests' | 'smart_paste' | 'control' | 'live_pin'>('tests');
-  const [controlExamId, setControlExamId] = useState<number | null>(null);
+  const [controlExamId] = useState<number | null>(null);
   const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
   const [initialLivePin, setInitialLivePin] = useState<string | null>(null);
   const [impactTarget, setImpactTarget] = useState<TestItem | null>(null);
@@ -213,16 +213,6 @@ export default function PanelTests() {
     }
   };
 
-  const archiveSingle = async (id: number) => {
-    try {
-      await Panel.archiveTest(id);
-      setSuccessMsg(t('rc_archived'));
-      load();
-    } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : t('error'));
-    }
-  };
-
   const publishSingle = async (id: number) => {
     try {
       await Panel.setTestStatus(id, 'published');
@@ -237,16 +227,6 @@ export default function PanelTests() {
     try {
       await Panel.restoreTest(id);
       setSuccessMsg(t('rc_restored'));
-      load();
-    } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : t('error'));
-    }
-  };
-
-  const duplicateSingle = async (id: number) => {
-    try {
-      await Panel.duplicateTest(id);
-      setSuccessMsg(t('panel_test_duplicated'));
       load();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : t('error'));
@@ -375,22 +355,57 @@ export default function PanelTests() {
           <h1>{t('panel_test_control_center')}</h1>
           <p>{t('panel_tests_sub')}</p>
         </div>
-        <div className="gx-page-actions">
-          <button type="button" className="btn secondary sm" onClick={() => void openVisibilityAudit()}>
-            {t('panel_visibility_audit')}
-          </button>
-          <Link className="btn secondary sm" to="/panel/resources?resource=student_answers">
-            {t('panel_grade_correction_nav')}
-          </Link>
-          <Link className="btn secondary sm" to="/panel/resources?resource=manual_results">
-            {t('panel_manual_results_nav')}
-          </Link>
-          <Link className="btn secondary sm" to="/panel/resources?resource=certificates">
-            {t('panel_certificates_nav')}
-          </Link>
-          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new">
+        <div className="gx-page-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <Link className="st-btn-3d st-btn-3d--emerald st-btn-3d--sm" to="/panel/tests/new" style={{ minHeight: 40 }}>
             + {t('panel_new_test')}
           </Link>
+          <button
+            type="button"
+            className="btn secondary sm"
+            style={{ minHeight: 40, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            onClick={() => setActiveTab('smart_paste')}
+          >
+            <FileJson size={14} aria-hidden />
+            <span>{t('sp_tab_label')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn secondary sm"
+            style={{ minHeight: 40, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            onClick={() => setActiveTab('live_pin')}
+          >
+            <Radio size={14} aria-hidden />
+            <span>{t('panel_live_pin_cta')}</span>
+          </button>
+          <Dropdown
+            trigger={
+              <span className="btn ghost sm" style={{ minHeight: 40, display: 'inline-flex', alignItems: 'center' }}>
+                {t('panel_more_tools_btn')} ▾
+              </span>
+            }
+            items={[
+              {
+                id: 'visibility-audit',
+                label: t('panel_visibility_audit'),
+                onClick: () => void openVisibilityAudit(),
+              },
+              {
+                id: 'grade-correction',
+                label: t('panel_grade_correction_nav'),
+                onClick: () => navigate('/panel/resources?resource=student_answers'),
+              },
+              {
+                id: 'manual-results',
+                label: t('panel_manual_results_nav'),
+                onClick: () => navigate('/panel/resources?resource=manual_results'),
+              },
+              {
+                id: 'certificates',
+                label: t('panel_certificates_nav'),
+                onClick: () => navigate('/panel/resources?resource=certificates'),
+              },
+            ]}
+          />
         </div>
       </header>
 
@@ -665,40 +680,36 @@ export default function PanelTests() {
                       setActiveTab('smart_paste');
                     },
                   },
-                  { id: 'preview', label: t('pt_preview_test'), onClick: () => navigate(`/tests/${x.id}`) },
-                  { id: 'results', label: t('pt_results_history'), onClick: () => navigate(`/tests/${x.id}/gradebook`) },
-                  { id: 'dup', label: t('panel_duplicate_test'), onClick: () => void duplicateSingle(x.id) },
-                  x.status === 'archived'
-                    ? { id: 'restore', label: t('s2_unarchive'), onClick: () => void restoreSingle(x.id) }
-                    : { id: 'archive', label: t('panel_archive_test'), onClick: () => void archiveSingle(x.id) },
+                  {
+                    id: 'live-pin',
+                    label: t('panel_assign_live_pin_action'),
+                    onClick: () => {
+                      setActiveTab('live_pin');
+                    },
+                  },
+                  {
+                    id: 'results',
+                    label: t('panel_results_export_action'),
+                    onClick: () => navigate(`/teacher/studio/${x.id}/results`),
+                  },
                   ...(x.status !== 'published'
                     ? [{ id: 'publish', label: t('s2_publish_now'), onClick: () => void publishSingle(x.id) }]
                     : [{ id: 'unpub', label: t('panel_unpublish_test'), onClick: () => void unpublishSingle(x.id) }]),
-                  ...(!isPlatformAdmin(user) && x.status !== 'archived'
-                    ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
-                    : []),
-                  ...(isPlatformAdmin(user) ? [{
-                    id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x),
-                  }, {
-                    id: 'live-control-regrade',
-                    label: t('eco_pt_open_control', 'Vaqt va Regrade'),
-                    onClick: () => {
-                      setControlExamId(x.id);
-                      setActiveTab('control');
-                    },
-                  }, {
-                    id: 'attempts', label: t('ta_title'), onClick: () => navigate(`/panel/tests/${x.id}/attempts`),
-                  }, {
-                    id: 'impact-delete',
-                    label: t('panel_impact_permanent_delete'),
-                    danger: true,
-                    onClick: () => setImpactTarget(x),
-                  }, {
-                    id: 'permanent-delete',
-                    label: t('pt_delete_review'),
-                    danger: true,
-                    onClick: () => setPermanentTarget(x),
-                  }] : []),
+                  ...(isPlatformAdmin(user)
+                    ? [
+                        { id: 'manage', label: t('tm_menu'), onClick: () => setManageTarget(x) },
+                        {
+                          id: 'force-delete',
+                          label: t('pt_safe_force_delete'),
+                          danger: true,
+                          onClick: () => removeSingle(x),
+                        },
+                      ]
+                    : [
+                        ...(x.status !== 'archived'
+                          ? [{ id: 'delete', label: t('pt_delete'), danger: true, onClick: () => removeSingle(x) }]
+                          : [{ id: 'restore', label: t('s2_unarchive'), onClick: () => void restoreSingle(x.id) }]),
+                      ]),
                 ];
 
                 return (

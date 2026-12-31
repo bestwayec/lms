@@ -814,20 +814,29 @@ class TelegramService:
         certificate: Any = None,
         parse_mode: str = "HTML",
         dedup_key: str = "",
+        filename: str = "",
     ) -> dict[str, Any]:
         """
-        Telegram API orqali fayl (document) yuborish.
-
-        PDF sertifikat faylini yuborish uchun ishlatiladi.
+        Telegram API orqali fayl (document) yuborish (.pdf, .xlsx va b.).
         """
+        from apps.notifications.management.commands.run_bot import sanitize_bot_error
         from apps.notifications.models import NotificationLog
+
+        display_name = (filename or os.path.basename(file_path)).strip() or "report.pdf"
+        lower_name = display_name.lower()
+        if lower_name.endswith(".xlsx"):
+            mime_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        elif lower_name.endswith(".pdf"):
+            mime_type = "application/pdf"
+        else:
+            mime_type = "application/octet-stream"
 
         log_entry, should_send = cls._claim_log_entry(
             recipient=recipient,
             channel=NotificationLog.Channel.TELEGRAM,
             notification_type="certificate",
-            title=f"Certificate PDF: {caption[:100]}",
-            message=f"PDF fayl yuborildi: {file_path}",
+            title=f"Document: {caption[:100]}",
+            message=f"Fayl yuborildi: {display_name}",
             certificate=certificate,
             dedup_key=dedup_key,
         )
@@ -844,8 +853,7 @@ class TelegramService:
 
             with httpx.Client(timeout=30.0) as client:
                 with open(file_path, "rb") as f:
-                    filename = os.path.basename(file_path)
-                    files = {"document": (filename, f, "application/pdf")}
+                    files = {"document": (display_name, f, mime_type)}
                     data = {"chat_id": chat_id, "caption": caption}
                     if parse_mode:
                         data["parse_mode"] = parse_mode
@@ -867,7 +875,7 @@ class TelegramService:
                     )
                 return {"success": True, "message_id": message_id, "error": None}
             else:
-                error_msg = result.get("description", "Unknown error")
+                error_msg = sanitize_bot_error(str(result.get("description", "Unknown error")))
                 if log_entry:
                     log_entry.status = NotificationLog.Status.FAILED
                     log_entry.error_message = error_msg
@@ -875,9 +883,10 @@ class TelegramService:
                 return {"success": False, "message_id": None, "error": error_msg}
 
         except Exception as e:
+            safe_err = sanitize_bot_error(e)
             if log_entry:
                 log_entry.status = NotificationLog.Status.FAILED
-                log_entry.error_message = str(e)
+                log_entry.error_message = safe_err
                 log_entry.save(update_fields=["status", "error_message"])
-            logger.exception("Telegram document send failed: chat_id=%s", chat_id)
-            return {"success": False, "message_id": None, "error": str(e)}
+            logger.error("Telegram document send failed: chat_id=%s err=%s", chat_id, safe_err)
+            return {"success": False, "message_id": None, "error": safe_err}

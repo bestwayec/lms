@@ -304,7 +304,9 @@ def join_live_session(pin_code: str, user: Any) -> tuple[LivePinSession, LivePin
             c_ids = _hmac_shuffle(c_ids, f"o:{seed}:{q['id']}")
         opt_orders[str(q["id"])] = c_ids
 
-    display = user.get_full_name() or user.email.split("@", 1)[0]
+    from apps.tests.national_mock import safe_public_display_name
+
+    display = safe_public_display_name(user)
     with transaction.atomic():
         participant, created = LivePinParticipant.objects.get_or_create(
             session=session,
@@ -724,6 +726,16 @@ def get_live_state_payload(session: LivePinSession, user: Any, *, after_event_id
     ]
     participant_count = session.participants.exclude(status=LivePinParticipant.Status.KICKED).count()
 
+    from apps.tests.access_policy import resolve_access_bonus
+    from apps.tests.national_mock import safe_public_display_name
+
+    access_bonus = resolve_access_bonus(user, session.test, live_session=session)
+    host_teacher_name = (
+        safe_public_display_name(session.host_teacher)
+        if session.host_teacher_id and getattr(session, "host_teacher", None) is not None
+        else ""
+    )
+
     payload: dict[str, Any] = {
         "session_id": session.pk,
         "pin_code": session.pin_code,
@@ -738,6 +750,9 @@ def get_live_state_payload(session: LivePinSession, user: Any, *, after_event_id
         "participant_count": participant_count,
         "event_seq": int(session.event_seq or 0),
         "events": events,
+        "host_teacher_name": host_teacher_name,
+        "group_name": session.group.name if session.group_id and getattr(session, "group", None) else "",
+        "access_bonus": access_bonus,
         "participant": None,
         "questions": [],
         "result": None,
@@ -789,9 +804,11 @@ def get_host_snapshot(session: LivePinSession) -> dict[str, Any]:
         for p in parts
     ]
     cal = session.calibration_summary_json if isinstance(session.calibration_summary_json, dict) else {}
+    from apps.tests.national_mock import safe_public_display_name
+
     host_name = ""
     if session.host_teacher_id and getattr(session, "host_teacher", None) is not None:
-        host_name = session.host_teacher.get_full_name() or session.host_teacher.email
+        host_name = safe_public_display_name(session.host_teacher)
     group_name = ""
     if session.group_id and getattr(session, "group", None) is not None:
         group_name = session.group.name
