@@ -1188,22 +1188,25 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                         or 0,
                     }
 
-            is_practice = bool(
-                is_instant_practice_eligible(obj)
+            ms = getattr(obj, "media_state", None)
+            is_live_pin = bool(
+                getattr(obj, "access_source", "") in ("pin_live", "live_pin")
                 or (
-                    (
-                        getattr(obj, "study_mode", "") == "practice"
-                        or getattr(obj, "mode", "") == "practice"
+                    isinstance(ms, dict)
+                    and (
+                        ms.get("live_pin_session_id")
+                        or ms.get("live_session_id")
+                        or ms.get("pin_code")
+                        or ms.get("source_mode") in ("pin_live", "live_pin")
                     )
-                    and getattr(obj, "access_source", "") != "pin_live"
-                    and not getattr(test, "is_strict_mode", False)
-                    and not getattr(test, "strict_anti_cheat", False)
-                    and getattr(test, "exam_type", "") not in (
-                        Test.ExamType.NATIONAL_CERT,
-                        Test.ExamType.CEFR_MULTILEVEL,
-                        Test.ExamType.IELTS_ACADEMIC,
-                        Test.ExamType.IELTS_GENERAL,
-                    )
+                )
+            )
+            is_practice = bool(
+                not is_live_pin
+                and (
+                    is_instant_practice_eligible(obj)
+                    or getattr(obj, "study_mode", "") == "practice"
+                    or getattr(obj, "mode", "") == "practice"
                 )
             )
             allow_hints = bool(
