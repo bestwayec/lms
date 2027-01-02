@@ -107,6 +107,11 @@ urlpatterns = [
         name="save-answer",
     ),
     path(
+        "attempts/<int:attempt_id>/check-answer/",
+        views.CheckPracticeAnswerView.as_view(),
+        name="check-practice-answer",
+    ),
+    path(
         "attempts/<int:attempt_id>/session-takeover/",
         views.SessionTakeoverView.as_view(),
         name="session-takeover",

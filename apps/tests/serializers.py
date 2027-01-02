@@ -917,6 +917,17 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
     rash_result_id = serializers.SerializerMethodField()
     linked_essay_topic = serializers.SerializerMethodField()
     max_tab_switches = serializers.SerializerMethodField()
+    instant_feedback_enabled = serializers.SerializerMethodField()
+    assessment_category = serializers.SerializerMethodField()
+
+    def get_instant_feedback_enabled(self, obj: TestAttempt) -> bool:
+        from .services import is_instant_practice_eligible
+
+        return is_instant_practice_eligible(obj)
+
+    def get_assessment_category(self, obj: TestAttempt) -> str:
+        test = getattr(obj, "test", None)
+        return getattr(test, "assessment_category", "") or "" if test else ""
 
     def get_max_tab_switches(self, obj: TestAttempt) -> int | None:
         test = getattr(obj, "test", None)
@@ -961,6 +972,8 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
             "test",
             "test_title",
             "exam_type",
+            "assessment_category",
+            "instant_feedback_enabled",
             "mode",
             "study_mode",
             "session_token",
@@ -1097,27 +1110,43 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                 return []
             from django.db.models import Prefetch
             from .models import GapBlank, MatchingOption, MatchingPrompt
+            from .services import get_drill_question_ids, is_instant_practice_eligible
 
-            questions = (
-                test.questions.select_related(
-                    "section",
-                    "reading_passage",
-                )
-                .prefetch_related(
-                    Prefetch("choices", queryset=Choice.objects.order_by("position", "id")),
-                    Prefetch("gap_blanks", queryset=GapBlank.objects.order_by("position", "id")),
-                    Prefetch("matching_prompts", queryset=MatchingPrompt.objects.order_by("position", "id")),
-                    Prefetch("matching_options", queryset=MatchingOption.objects.order_by("position", "id")),
-                )
-                .order_by("position", "id")
-            )
-            if obj.trial_part_id:
-                questions = questions.filter(group__part_id=obj.trial_part_id)
-
+            drill_qids = get_drill_question_ids(obj)
             seed = obj.shuffle_seed or obj.pk
-            questions_list = _order_questions(
-                questions, bool(getattr(test, "shuffle_questions", False)), seed=seed
-            )
+            if drill_qids is not None:
+                q_map = {
+                    q.pk: q
+                    for q in Question.objects.filter(id__in=drill_qids)
+                    .select_related("section", "reading_passage")
+                    .prefetch_related(
+                        Prefetch("choices", queryset=Choice.objects.order_by("position", "id")),
+                        Prefetch("gap_blanks", queryset=GapBlank.objects.order_by("position", "id")),
+                        Prefetch("matching_prompts", queryset=MatchingPrompt.objects.order_by("position", "id")),
+                        Prefetch("matching_options", queryset=MatchingOption.objects.order_by("position", "id")),
+                    )
+                }
+                questions_list = [q_map[qid] for qid in drill_qids if qid in q_map]
+            else:
+                questions = (
+                    test.questions.select_related(
+                        "section",
+                        "reading_passage",
+                    )
+                    .prefetch_related(
+                        Prefetch("choices", queryset=Choice.objects.order_by("position", "id")),
+                        Prefetch("gap_blanks", queryset=GapBlank.objects.order_by("position", "id")),
+                        Prefetch("matching_prompts", queryset=MatchingPrompt.objects.order_by("position", "id")),
+                        Prefetch("matching_options", queryset=MatchingOption.objects.order_by("position", "id")),
+                    )
+                    .order_by("position", "id")
+                )
+                if obj.trial_part_id:
+                    questions = questions.filter(group__part_id=obj.trial_part_id)
+
+                questions_list = _order_questions(
+                    questions, bool(getattr(test, "shuffle_questions", False)), seed=seed
+                )
 
             # Oldingi javoblar xaritasi (prefetched cache'dan — N+1 query nol!)
             saved_map: dict[int, dict[str, Any]] = {}
@@ -1160,8 +1189,22 @@ class AttemptDetailSerializer(serializers.ModelSerializer):
                     }
 
             is_practice = bool(
-                getattr(obj, "study_mode", "") == "practice"
-                or getattr(obj, "mode", "") == "practice"
+                is_instant_practice_eligible(obj)
+                or (
+                    (
+                        getattr(obj, "study_mode", "") == "practice"
+                        or getattr(obj, "mode", "") == "practice"
+                    )
+                    and getattr(obj, "access_source", "") != "pin_live"
+                    and not getattr(test, "is_strict_mode", False)
+                    and not getattr(test, "strict_anti_cheat", False)
+                    and getattr(test, "exam_type", "") not in (
+                        Test.ExamType.NATIONAL_CERT,
+                        Test.ExamType.CEFR_MULTILEVEL,
+                        Test.ExamType.IELTS_ACADEMIC,
+                        Test.ExamType.IELTS_GENERAL,
+                    )
+                )
             )
             allow_hints = bool(
                 is_practice or getattr(obj, "status", "") in ("completed", "timeout")

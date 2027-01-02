@@ -11,6 +11,7 @@ import { useLang } from '../i18n/LangContext';
 
 interface AiConfigPayload {
   id: number;
+  key_configured?: boolean;
   ai_text_primary: string;
   ai_essay_primary: string;
   ai_vision_ocr: string;
@@ -41,10 +42,40 @@ interface AiCallLogRow {
 
 interface ConnectionResult {
   ok: boolean;
-  detail: string;
+  key_configured?: boolean;
+  model?: string;
   model_used?: string;
+  fallback_models?: string[];
+  provider_status_code?: number | null;
   latency_ms?: number;
   error_code?: string;
+  message?: string;
+  detail?: string;
+}
+
+function localizedAiDiagMessage(
+  errorCode: string | undefined,
+  fallbackText: string | undefined,
+  t: (k: string, fb?: string) => string,
+): string {
+  switch ((errorCode || '').toUpperCase()) {
+    case 'MISSING_API_KEY':
+      return t('pset_diag_missing_key');
+    case 'INVALID_API_KEY':
+      return t('pset_diag_invalid_key');
+    case 'INSUFFICIENT_CREDITS':
+      return t('pset_diag_insufficient_credits');
+    case 'RATE_LIMITED':
+      return t('pset_diag_rate_limited');
+    case 'MODEL_TIMEOUT':
+      return t('pset_diag_timeout');
+    case 'NO_MODEL':
+      return t('pset_diag_no_model');
+    case 'UPSTREAM_ERROR':
+      return t('pset_diag_upstream');
+    default:
+      return fallbackText || t('pset_conn_err');
+  }
 }
 
 export default function PanelSettings() {
@@ -64,6 +95,15 @@ export default function PanelSettings() {
   const [notice, setNotice] = useState('');
   const [connResult, setConnResult] = useState<ConnectionResult | null>(null);
   const [activeTab, setActiveTab] = useState<'ai' | 'subjects' | 'center' | 'audit'>('ai');
+
+  const loadLogsOnly = useCallback(async () => {
+    try {
+      const logRes = await api<{ results: AiCallLogRow[] }>('/api/v1/panel/ai-call-logs/?limit=20');
+      setLogs(logRes.results || []);
+    } catch {
+      /* keep previous logs on transient refresh failure */
+    }
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -146,17 +186,28 @@ export default function PanelSettings() {
   const handleTest = async () => {
     setTesting(true);
     setConnResult(null);
+    setErr('');
     try {
-      const res = await api<{ detail: string; model_used?: string; latency_ms?: number }>(
+      const res = await api<ConnectionResult>(
         '/api/v1/panel/ai-config/test-connection/',
         { method: 'POST', body: JSON.stringify({ task_type: 'text_generation' }) },
       );
-      setConnResult({ ok: true, ...res });
+      const isOk = Boolean(res.ok);
+      setConnResult({
+        ...res,
+        ok: isOk,
+        detail: isOk
+          ? t('pset_diag_ok')
+          : localizedAiDiagMessage(res.error_code, res.message || res.detail, t),
+      });
+      await loadLogsOnly();
     } catch (e: unknown) {
       setConnResult({
         ok: false,
+        error_code: 'UPSTREAM_ERROR',
         detail: e instanceof Error ? e.message : t('pset_conn_err', 'Ulanish amalga oshmadi.'),
       });
+      await loadLogsOnly();
     } finally {
       setTesting(false);
     }
@@ -258,24 +309,40 @@ export default function PanelSettings() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {connResult.ok && <CheckCircle2 size={16} aria-hidden />}
             <strong>{connResult.detail}</strong>
-            {connResult.model_used && <span className="badge">{connResult.model_used}</span>}
-            {connResult.latency_ms != null && <span className="badge tabular-nums">{connResult.latency_ms} ms</span>}
+            {(connResult.model_used || connResult.model) && (
+              <span className="badge">{connResult.model_used || connResult.model}</span>
+            )}
+            {connResult.provider_status_code != null && (
+              <span className="badge tabular-nums">HTTP {connResult.provider_status_code}</span>
+            )}
+            {connResult.latency_ms != null && connResult.latency_ms > 0 && (
+              <span className="badge tabular-nums">{connResult.latency_ms} ms</span>
+            )}
           </div>
         </Alert>
       )}
 
       {/* AI Model Config */}
       <section className="st-card" style={{ padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <Cpu size={19} aria-hidden />
-          <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{t('pset_models_title', 'AI Model Sozlamalari')}</h2>
-            {config?.updated_at && (
-              <p className="muted small" style={{ margin: '2px 0 0' }}>
-                {t('pset_last_updated', 'Oxirgi yangilanish')}: {formatDateTimeDMY(config.updated_at)}
-              </p>
-            )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Cpu size={19} aria-hidden />
+            <div>
+              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>{t('pset_models_title', 'AI Model Sozlamalari')}</h2>
+              {config?.updated_at && (
+                <p className="muted small" style={{ margin: '2px 0 0' }}>
+                  {t('pset_last_updated', 'Oxirgi yangilanish')}: {formatDateTimeDMY(config.updated_at)}
+                </p>
+              )}
+            </div>
           </div>
+          {config && typeof config.key_configured === 'boolean' && (
+            <span className={`badge ${config.key_configured ? 'green' : 'rose'}`}>
+              {config.key_configured
+                ? t('pset_key_configured_yes', 'API kalit sozlangan')
+                : t('pset_key_configured_no', 'API kalit kiritilmagan')}
+            </span>
+          )}
         </div>
 
         <form onSubmit={(e) => void handleSave(e)} className="pu-form">
@@ -340,7 +407,12 @@ export default function PanelSettings() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn primary" style={{ gap: 6 }} disabled={saving}>
+            <button
+              type="submit"
+              className="btn primary inline-flex items-center gap-2"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+              disabled={saving}
+            >
               <Save size={15} aria-hidden />
               <span>{saving ? t('saving', 'Saqlanmoqda...') : t('pset_save_btn', 'Sozlamalarni saqlash')}</span>
             </button>
@@ -396,23 +468,28 @@ export default function PanelSettings() {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((row) => (
-                  <tr key={row.id}>
-                    <td className="tabular-nums small">{formatDateTimeDMY(row.created_at)}</td>
-                    <td><span className="badge">{row.task_type}</span></td>
-                    <td className="small">
-                      {row.model_used || '—'}
-                      {row.fallback_used && <span className="badge amber" style={{ marginLeft: 6 }}>{t('pset_fallback_badge', 'Zaxira')}</span>}
-                    </td>
-                    <td>
-                      <span className={`badge ${row.status === 'success' ? 'green' : 'rose'}`}>
-                        {row.status === 'success' ? t('pset_status_ok', 'Muvaffaqiyatli') : row.error_code || t('error', 'Xato')}
-                      </span>
-                    </td>
-                    <td className="tabular-nums">{row.latency_ms} ms</td>
-                    <td className="tabular-nums">{row.total_tokens}</td>
-                  </tr>
-                ))}
+                {logs.map((row) => {
+                  const isOkStatus = row.status === 'ok' || row.status === 'success' || row.status === 'fallback';
+                  return (
+                    <tr key={row.id}>
+                      <td className="tabular-nums small">{formatDateTimeDMY(row.created_at)}</td>
+                      <td><span className="badge">{row.task_type}</span></td>
+                      <td className="small">
+                        {row.model_used || '—'}
+                        {row.fallback_used && <span className="badge amber" style={{ marginLeft: 6 }}>{t('pset_fallback_badge', 'Zaxira')}</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${isOkStatus ? 'green' : 'rose'}`}>
+                          {isOkStatus
+                            ? t('pset_status_ok', 'Muvaffaqiyatli')
+                            : localizedAiDiagMessage(row.error_code || undefined, t('error', 'Xato'), t)}
+                        </span>
+                      </td>
+                      <td className="tabular-nums">{row.latency_ms} ms</td>
+                      <td className="tabular-nums">{row.total_tokens}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

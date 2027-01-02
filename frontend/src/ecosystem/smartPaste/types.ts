@@ -40,6 +40,7 @@ export interface SmartPasteQuestion {
   passage?: string;
   explanation?: string;
   answer_format?: string;
+  difficulty?: 'easy' | 'medium' | 'hard' | string;
   // single_choice
   options?: SmartPasteOption[];
   correct_answer?: string;
@@ -66,6 +67,9 @@ export interface SmartPasteExam {
   description: string;
   subject: string;
   exam_type: string;
+  topic_slug?: string;
+  is_free?: boolean;
+  difficulty?: 'easy' | 'medium' | 'hard' | string;
   enable_rasch: boolean;
   duration_minutes: number | null;
   is_untimed: boolean;
@@ -109,6 +113,10 @@ export interface SmartPastePublishResponse {
   test_id: number;
   title: string;
   subject: string;
+  exam_type?: string;
+  topic_slug?: string;
+  is_free?: boolean;
+  difficulty?: string;
   status: string;
   enable_rasch: boolean;
   duration_minutes: number | null;
@@ -141,6 +149,7 @@ export interface SmartPasteTemplateItem {
   default_duration_minutes: number;
   topics: SmartPasteTopicOption[];
   template: SmartPasteExam;
+  topic_practice_template?: SmartPasteExam;
   ai_prompts: {
     uz: string;
     ru: string;

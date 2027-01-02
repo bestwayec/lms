@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, History } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { formatDateLocalized } from '../lib/dateFormat';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import { EcosystemApi } from './api';
 import ResultDetailDrawer from './ResultDetailDrawer';
 import { localizedSubjectLabel } from './subjectState';
@@ -118,7 +119,7 @@ export default function AllSubjectsHistorySection() {
               <div className="flex items-center gap-2 shrink-0 tabular-nums">
                 <div className="text-right">
                   <div className="text-sm font-black text-emerald-600 dark:text-emerald-400">
-                    {row.grade_label || `${row.score_pct.toFixed(0)}%`}
+                    {row.grade_label ? formatGradeLabel(row.grade_label, t) : `${row.score_pct.toFixed(0)}%`}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     {row.score_pct.toFixed(1)}%

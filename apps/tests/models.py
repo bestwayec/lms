@@ -80,6 +80,7 @@ class Test(models.Model):
         IELTS_GENERAL = "ielts_general", _("IELTS General")
         CEFR_MULTILEVEL = "cefr_multilevel", _("CEFR Multi-level (BMB)")
         NATIONAL_CERT = "national_cert", _("Milliy sertifikat (Ona tili)")
+        TOPIC_PRACTICE = "topic_practice", _("Mavzuli mashq")
 
     exam_type = models.CharField(
         _("imtihon turi"),
@@ -87,6 +88,15 @@ class Test(models.Model):
         choices=ExamType.choices,
         default=ExamType.GENERAL,
         db_index=True,
+    )
+    topic_slug = models.SlugField(
+        _("mavzu kodi"),
+        max_length=100,
+        blank=True,
+        default="",
+        db_default="",
+        db_index=True,
+        help_text=_("Mavzuli test to'plami tegishli bo'lgan kanonik mavzu kodi (masalan: fonetika, sintaksis)."),
     )
     class AssessmentCategory(models.TextChoices):
         TOPIC_TEST = "topic_test", _("Mavzulashtirilgan test")

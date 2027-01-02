@@ -758,6 +758,90 @@ class StartAttemptService:
             )
 
 
+def get_drill_question_ids(attempt: TestAttempt | None) -> list[int] | None:
+    """Return ordered question IDs for a topic_drill attempt if stored in media_state."""
+    if attempt is None:
+        return None
+    if (
+        getattr(attempt, "study_mode", "") != "topic_drill"
+        and getattr(attempt, "access_source", "") != "topic_drill"
+    ):
+        return None
+    ms = getattr(attempt, "media_state", None)
+    if not isinstance(ms, dict):
+        return None
+    raw_ids = ms.get("question_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return None
+    clean: list[int] = []
+    for item in raw_ids:
+        try:
+            clean.append(int(item))
+        except (TypeError, ValueError):
+            continue
+    return clean or None
+
+
+def is_instant_practice_eligible(attempt: TestAttempt | None) -> bool:
+    """Strict server-side gate for Instant Practice Feedback (Check Answer + Explanation).
+
+    NEVER allowed on timed Milliy Sertifikat / BMB / IELTS / CEFR exams or Live PIN sessions.
+    """
+    if attempt is None:
+        return False
+    test = getattr(attempt, "test", None)
+    if test is None:
+        return False
+
+    # Block Live PIN sessions unconditionally (all key variants)
+    if getattr(attempt, "access_source", "") in ("pin_live", "live_pin"):
+        return False
+    ms = getattr(attempt, "media_state", None)
+    if isinstance(ms, dict) and (
+        ms.get("live_pin_session_id")
+        or ms.get("live_session_id")
+        or ms.get("pin_code")
+        or ms.get("source_mode") in ("pin_live", "live_pin")
+    ):
+        return False
+    from apps.exam_ecosystem.models import LivePinParticipant
+
+    if attempt.pk and LivePinParticipant.objects.filter(attempt_id=attempt.pk).exists():
+        return False
+
+    # Adaptive topic drills are always untimed practice
+    if (
+        getattr(attempt, "study_mode", "") == "topic_drill"
+        or getattr(attempt, "access_source", "") == "topic_drill"
+    ):
+        return True
+
+    # Block strict anti-cheat, STRICT exam mode, or timed formal exams unconditionally
+    if getattr(attempt, "mode", "") == TestAttempt.Mode.STRICT:
+        return False
+    if getattr(test, "is_strict_mode", False) or getattr(test, "strict_anti_cheat", False):
+        return False
+    if getattr(test, "exam_type", "") in (
+        Test.ExamType.NATIONAL_CERT,
+        Test.ExamType.CEFR_MULTILEVEL,
+        Test.ExamType.IELTS_ACADEMIC,
+        Test.ExamType.IELTS_GENERAL,
+    ):
+        return False
+
+    # Dedicated topic_practice / topic_test packs allow instant practice when untimed or practice mode
+    is_topic_pack = (
+        getattr(test, "exam_type", "") == Test.ExamType.TOPIC_PRACTICE
+        or getattr(test, "assessment_category", "") == Test.AssessmentCategory.TOPIC_TEST
+    )
+    if is_topic_pack:
+        if getattr(test, "time_limit_minutes", 0) and not getattr(attempt, "is_untimed", False):
+            return getattr(attempt, "mode", "") == TestAttempt.Mode.PRACTICE
+        return True
+
+    return False
+
+
 # ---------------------------------------------------------------------------
 # 2. SaveAnswerService
 # ---------------------------------------------------------------------------
@@ -966,11 +1050,15 @@ class SaveAnswerService:
             )
 
         # -- Savol tekshirish ----------------------------------------------
+        drill_qids = get_drill_question_ids(attempt)
         try:
-            question = Question.objects.select_related("section").get(
-                id=question_id,
-                test=attempt.test,
-            )
+            if drill_qids is not None and int(question_id) in drill_qids:
+                question = Question.objects.select_related("section").get(id=question_id)
+            else:
+                question = Question.objects.select_related("section").get(
+                    id=question_id,
+                    test=attempt.test,
+                )
         except Question.DoesNotExist:
             logger.warning(
                 "Save answer failed: question=%d not in test=%d",
@@ -1788,18 +1876,33 @@ class SubmitAttemptService:
             time_taken = int(delta.total_seconds())
 
         # -- Barcha savollarni olish (prefetch: choices, gaps, matching) ----
-        question_qs = test.questions.select_related("section", "reading_passage")
-        if attempt.trial_part_id:
-            # Free trial: only the opened part exists for this attempt.
-            question_qs = question_qs.filter(group__part_id=attempt.trial_part_id)
-        all_questions = list(
-            question_qs.prefetch_related(
-                "choices",
-                "gap_blanks",
-                "matching_prompts__correct_pair",
-                "matching_options",
-            ).order_by("position")
-        )
+        drill_qids = get_drill_question_ids(attempt)
+        if drill_qids is not None:
+            q_by_id = {
+                q.pk: q
+                for q in Question.objects.filter(id__in=drill_qids)
+                .select_related("section", "reading_passage", "test")
+                .prefetch_related(
+                    "choices",
+                    "gap_blanks",
+                    "matching_prompts__correct_pair",
+                    "matching_options",
+                )
+            }
+            all_questions = [q_by_id[qid] for qid in drill_qids if qid in q_by_id]
+        else:
+            question_qs = test.questions.select_related("section", "reading_passage")
+            if attempt.trial_part_id:
+                # Free trial: only the opened part exists for this attempt.
+                question_qs = question_qs.filter(group__part_id=attempt.trial_part_id)
+            all_questions = list(
+                question_qs.prefetch_related(
+                    "choices",
+                    "gap_blanks",
+                    "matching_prompts__correct_pair",
+                    "matching_options",
+                ).order_by("position")
+            )
 
         # -- Javoblarni bir marta olish (queries: answers, M2M, gap, match) --
         answers = list(

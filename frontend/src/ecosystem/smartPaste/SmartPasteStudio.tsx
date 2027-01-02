@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
@@ -42,6 +43,7 @@ export interface SmartPasteStudioProps {
 
 const EXAM_TYPE_OPTIONS = [
   'milliy_sertifikat',
+  'topic_practice',
   'dtm',
   'attestatsiya',
   'bmb',
@@ -71,6 +73,9 @@ export default function SmartPasteStudio({
   const [editExamId, setEditExamId] = useState<number | null>(initialEditTestId);
   const [subject, setSubject] = useState<string>('ona_tili');
   const [examType, setExamType] = useState<string>('milliy_sertifikat');
+  const [topicSlug, setTopicSlug] = useState<string>('');
+  const [isFree, setIsFree] = useState<boolean>(false);
+  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
   const [enableRasch, setEnableRasch] = useState<boolean>(true);
   const [durationMinutes, setDurationMinutes] = useState<number | null>(120);
   const [isUntimed, setIsUntimed] = useState<boolean>(false);
@@ -120,6 +125,9 @@ export default function SmartPasteStudio({
       opts?: {
         subject?: string;
         examType?: string;
+        topicSlug?: string;
+        isFree?: boolean;
+        difficulty?: string;
         enableRasch?: boolean;
         durationMinutes?: number | null;
         isUntimed?: boolean;
@@ -133,10 +141,16 @@ export default function SmartPasteStudio({
       setValidating(true);
       setErrorMsg(null);
       try {
+        const effTopic = opts?.topicSlug !== undefined ? opts.topicSlug : topicSlug;
+        const effIsFree = opts?.isFree !== undefined ? opts.isFree : isFree;
+        const effDifficulty = opts?.difficulty ?? difficulty;
         const res = await SmartPasteApi.validate({
           raw_text: sourceText,
           subject: opts?.subject ?? subject,
           exam_type: opts?.examType ?? examType,
+          topic_slug: effTopic || undefined,
+          is_free: adminMode ? effIsFree : undefined,
+          difficulty: effDifficulty,
           enable_rasch: opts?.enableRasch ?? enableRasch,
           duration_minutes: (opts?.isUntimed ?? isUntimed) ? null : (opts?.durationMinutes ?? durationMinutes),
           is_untimed: opts?.isUntimed ?? isUntimed,
@@ -149,7 +163,7 @@ export default function SmartPasteStudio({
         setValidating(false);
       }
     },
-    [subject, examType, enableRasch, durationMinutes, isUntimed, t],
+    [subject, examType, topicSlug, isFree, difficulty, adminMode, enableRasch, durationMinutes, isUntimed, t],
   );
 
   // Load existing exam for Round-Trip Edit when initialEditTestId changes
@@ -165,6 +179,11 @@ export default function SmartPasteStudio({
         const formatted = JSON.stringify(exported, null, 2);
         setSubject(exported.subject || 'ona_tili');
         setExamType(exported.exam_type || 'milliy_sertifikat');
+        setTopicSlug(exported.topic_slug || '');
+        setIsFree(Boolean(exported.is_free));
+        if (exported.difficulty === 'easy' || exported.difficulty === 'medium' || exported.difficulty === 'hard') {
+          setDifficulty(exported.difficulty);
+        }
         setEnableRasch(Boolean(exported.enable_rasch));
         setIsUntimed(Boolean(exported.is_untimed));
         setDurationMinutes(exported.is_untimed ? null : (exported.duration_minutes ?? 120));
@@ -176,6 +195,9 @@ export default function SmartPasteStudio({
         void runValidate(formatted, {
           subject: exported.subject,
           examType: exported.exam_type,
+          topicSlug: exported.topic_slug || '',
+          isFree: Boolean(exported.is_free),
+          difficulty: exported.difficulty || 'medium',
           enableRasch: exported.enable_rasch,
           durationMinutes: exported.duration_minutes,
           isUntimed: exported.is_untimed,
@@ -200,7 +222,7 @@ export default function SmartPasteStudio({
       void runValidate(rawJson);
     }, 550);
     return () => clearTimeout(timer);
-  }, [rawJson, subject, examType, enableRasch, durationMinutes, isUntimed, runValidate]);
+  }, [rawJson, subject, examType, topicSlug, isFree, difficulty, enableRasch, durationMinutes, isUntimed, runValidate]);
 
   const BMB_FALLBACK_SAMPLE = useMemo(
     () => ({
@@ -263,11 +285,72 @@ export default function SmartPasteStudio({
   const handleLoadTemplate = () => {
     const tpl = activeTemplate?.template ?? BMB_FALLBACK_SAMPLE;
     const formatted = JSON.stringify(tpl, null, 2);
+    setExamType('milliy_sertifikat');
+    setEnableRasch(true);
+    setIsUntimed(false);
+    setDurationMinutes(activeTemplate?.default_duration_minutes ?? 120);
     setRawJson(formatted);
     setIdempotencyKey(makeIdempotencyKey());
     setNoticeMsg(
       t('sp_template_loaded').replace('{subject}', activeTemplate?.title || 'BMB (MCQ + Open + Matching)'),
     );
+    setErrorMsg(null);
+  };
+
+  const handleLoadTopicTemplate = () => {
+    const chosenSlug = topicSlug || activeTemplate?.topics?.[0]?.slug || 'fonetika';
+    const chosenTopic = activeTemplate?.topics?.find((tp) => tp.slug === chosenSlug);
+    const chosenTitle = chosenTopic?.title || chosenSlug;
+    const baseTpl = activeTemplate?.topic_practice_template ?? {
+      schema: 'grandec.exam.v2',
+      title: `${chosenTitle} — Mavzuli mashq #1`,
+      description: `${chosenTitle} mavzusi bo'yicha darhol tekshirishli mashq to'plami.`,
+      subject,
+      exam_type: 'topic_practice',
+      topic_slug: chosenSlug,
+      is_free: true,
+      difficulty: 'medium',
+      enable_rasch: false,
+      is_untimed: true,
+      passages: [],
+      questions: [
+        {
+          number: 1,
+          type: 'single_choice' as const,
+          difficulty: 'easy',
+          text: `${chosenTitle} bo'yicha 1-savol matni`,
+          options: [
+            { key: 'A', text: "To'g'ri javob" },
+            { key: 'B', text: 'Variant B' },
+            { key: 'C', text: 'Variant C' },
+            { key: 'D', text: 'Variant D' },
+          ],
+          correct_option: 'A',
+          points: 1,
+          explanation: "Qisqa tushuntirish — darhol tekshirish rejimida ko'rinadi.",
+        },
+      ],
+    };
+    const nextTpl: SmartPasteExam = {
+      ...baseTpl,
+      subject,
+      exam_type: 'topic_practice',
+      topic_slug: chosenSlug,
+      is_free: adminMode ? true : Boolean(baseTpl.is_free),
+      difficulty,
+      enable_rasch: false,
+      is_untimed: true,
+      duration_minutes: null,
+    };
+    setExamType('topic_practice');
+    setTopicSlug(chosenSlug);
+    if (adminMode) setIsFree(true);
+    setEnableRasch(false);
+    setIsUntimed(true);
+    setDurationMinutes(null);
+    setRawJson(JSON.stringify(nextTpl, null, 2));
+    setIdempotencyKey(makeIdempotencyKey());
+    setNoticeMsg(t('sp_topic_template_loaded').replace('{topic}', chosenTitle));
     setErrorMsg(null);
   };
 
@@ -356,6 +439,9 @@ export default function SmartPasteStudio({
         normalized_exam: validation?.normalized_exam,
         subject,
         exam_type: examType,
+        topic_slug: topicSlug || undefined,
+        is_free: adminMode ? isFree : undefined,
+        difficulty,
         enable_rasch: enableRasch,
         duration_minutes: isUntimed ? null : durationMinutes,
         is_untimed: isUntimed,
@@ -445,6 +531,20 @@ export default function SmartPasteStudio({
               <span>{t('sp_rasch_toggle_label')}</span>
             </label>
 
+            {adminMode && (
+              <label className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 px-3 py-2 text-xs font-extrabold text-indigo-800 dark:text-indigo-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isFree}
+                  onChange={(e) => {
+                    setIsFree(e.target.checked);
+                    setIdempotencyKey(makeIdempotencyKey());
+                  }}
+                />
+                <span>{t('sp_is_free_toggle', 'Bepul (starter)')}</span>
+              </label>
+            )}
+
             {/* Publish status switch */}
             <div
               role="group"
@@ -486,6 +586,7 @@ export default function SmartPasteStudio({
               value={subject}
               onChange={(e) => {
                 setSubject(e.target.value);
+                setTopicSlug('');
                 setIdempotencyKey(makeIdempotencyKey());
               }}
               className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
@@ -509,7 +610,16 @@ export default function SmartPasteStudio({
             <select
               value={examType}
               onChange={(e) => {
-                setExamType(e.target.value);
+                const nextType = e.target.value;
+                setExamType(nextType);
+                if (nextType === 'topic_practice') {
+                  setEnableRasch(false);
+                  setIsUntimed(true);
+                  setDurationMinutes(null);
+                  if (!topicSlug && activeTemplate?.topics?.[0]?.slug) {
+                    setTopicSlug(activeTemplate.topics[0].slug);
+                  }
+                }
                 setIdempotencyKey(makeIdempotencyKey());
               }}
               className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
@@ -522,7 +632,46 @@ export default function SmartPasteStudio({
             </select>
           </div>
 
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-3 space-y-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              {t('sp_topic_selector_label', 'Mavzu (ixtiyoriy / mavzuli test)')}
+            </label>
+            <select
+              value={topicSlug}
+              onChange={(e) => {
+                setTopicSlug(e.target.value);
+                setIdempotencyKey(makeIdempotencyKey());
+              }}
+              className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
+            >
+              <option value="">{t('sp_topic_auto_option', 'Avtomatik (savol teglaridan)')}</option>
+              {(activeTemplate?.topics ?? []).map((tp) => (
+                <option key={tp.slug} value={tp.slug}>
+                  {tp.title} ({tp.slug})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 space-y-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              {t('eco_diff_label', 'Qiyinlik')}
+            </label>
+            <select
+              value={difficulty}
+              onChange={(e) => {
+                setDifficulty(e.target.value as 'easy' | 'medium' | 'hard');
+                setIdempotencyKey(makeIdempotencyKey());
+              }}
+              className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-bold"
+            >
+              <option value="easy">{t('eco_diff_easy', 'Oson')}</option>
+              <option value="medium">{t('eco_diff_medium', "O'rta")}</option>
+              <option value="hard">{t('eco_diff_hard', 'Qiyin')}</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-12">
             <ExamDurationPicker
               valueMinutes={durationMinutes}
               isUntimed={isUntimed}
@@ -573,6 +722,14 @@ export default function SmartPasteStudio({
               >
                 <Sparkles size={13} aria-hidden />
                 <span>{t('sp_load_template_btn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLoadTopicTemplate}
+                className="inline-flex items-center gap-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-200 px-3 min-h-[44px] text-xs font-bold hover:bg-teal-100 cursor-pointer"
+              >
+                <BookOpen size={13} aria-hidden />
+                <span>{t('sp_load_topic_template_btn', 'Mavzuli test shabloni (JSON)')}</span>
               </button>
               <button
                 type="button"

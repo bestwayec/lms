@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Crown,
   FileText,
-  KeyRound,
   Lock,
   Radio,
   RotateCcw,
@@ -27,6 +26,7 @@ import {
 } from '../lib/api';
 import { formatDateDMY } from '../lib/dateFormat';
 import { formatDisplayName } from '../lib/displayName';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import { useSubject } from '../lib/useSubject';
 import { daysLeft, useEntitlement, useTier } from '../lib/useTier';
 import TargetPickerModal, { type StudentTargetData } from '../components/TargetPickerModal';
@@ -53,14 +53,26 @@ interface DashboardPlanAccess {
   essay_quota?: EssayPeriodQuota;
 }
 
+interface NormalizedWeakTopic {
+  topic_slug: string;
+  topic_title: string;
+  section_title?: string;
+  mastery_pct: number;
+  attempts_count: number;
+}
+
 type EnrichedDashboardData = DashboardData & {
   student_target?: StudentTargetData;
   plan_access?: DashboardPlanAccess;
   live_national_mock?: LiveNationalMockSummary | null;
   error_notebook_due?: number;
+  weak_topics?: NormalizedWeakTopic[];
   indicators?: DashboardData['indicators'] & {
     accuracy_percentage?: number | null;
     latest_rasch_grade?: string | null;
+    latest_rasch_score?: number | null;
+    latest_percentage?: number | null;
+    latest_attempt_at?: string | null;
   };
 };
 
@@ -280,12 +292,16 @@ export default function Dashboard() {
     };
   })();
 
-  const latestGrade =
+  const latestGradeRaw =
     data?.indicators?.latest_rasch_grade ||
     data?.rash_best?.level ||
     data?.indicators?.best_grade ||
     null;
-  const latestRaschScore = data?.rash_best?.score ?? null;
+  const latestGrade = formatGradeLabel(latestGradeRaw, t) || null;
+  const latestRaschScore = data?.indicators?.latest_rasch_score ?? data?.rash_best?.score ?? null;
+  const latestPercentage = data?.indicators?.latest_percentage ?? data?.indicators?.average_percentage ?? null;
+  const latestAttemptAt = data?.indicators?.latest_attempt_at ?? data?.rash_best?.calculated_at ?? null;
+  const weakTopicTop = data?.weak_topics?.[0] ?? null;
   const weakTop = data?.weak_parts?.[0] ?? null;
   const recentAttempts = (data?.recent ?? []).slice(0, 5);
 
@@ -293,7 +309,7 @@ export default function Dashboard() {
     <div className="shome" style={{ overflowX: 'hidden', display: 'grid', gap: 16 }}>
       <UnifiedResultStrip />
 
-      {/* 1) Top Plan & Access Bar (Instant Clarity) */}
+      {/* 1) Top Plan & Access Bar (Instant Clarity — teacher code lives in QuickCodeRedeemCard directly below) */}
       <section
         aria-label={t('dsh_plan_bar_aria')}
         className="st-card"
@@ -346,16 +362,6 @@ export default function Dashboard() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn secondary sm"
-            onClick={() => setCodeModalOpen(true)}
-            style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}
-          >
-            <KeyRound size={15} aria-hidden="true" />
-            <span>{t('dsh_enter_teacher_code')}</span>
-          </button>
-
           {isFreePlan && (
             <Link
               to="/subscribe"
@@ -522,7 +528,7 @@ export default function Dashboard() {
               </span>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                 <strong className="shome-metric__value shome-level__value tabular-nums">
-                  {latestGrade || '—'}
+                  {latestGrade || (latestPercentage != null && (data.indicators?.tests_taken ?? 0) > 0 ? `${Math.round(latestPercentage)}%` : '—')}
                 </strong>
                 {latestRaschScore != null && (
                   <span className="st-pill st-pill--emerald tabular-nums" style={{ fontWeight: 700 }}>
@@ -532,28 +538,36 @@ export default function Dashboard() {
               </div>
               <span className="shome-metric__sub tabular-nums">
                 {(data.indicators?.tests_taken ?? 0) > 0
-                  ? t('dsh_exams_count', '{count} ta imtihon').replace(
+                  ? `${t('dsh_exams_count', '{count} ta imtihon').replace(
                       '{count}',
                       String(data.indicators?.tests_taken),
-                    )
+                    )}${latestAttemptAt ? ` · ${formatDateDMY(latestAttemptAt)}` : ''}`
                   : t('dsh_no_result_yet', 'Hali natija yo‘q')}
               </span>
             </div>
 
-            {/* Weak-topic practice shortcut */}
+            {/* Weak-topic practice shortcut (unified with /topics canonical mastery) */}
             <div className="shome-metric shome-metric--action">
               <span className="shome-metric__label">
                 <RotateCcw size={14} aria-hidden="true" /> {t('dsh_weak_topic_title')}
               </span>
-              <strong style={{ fontSize: 15, fontWeight: 700 }}>
-                {weakTop
-                  ? weakTop.section_name || weakTop.section_code || t('dsh_practice_mistakes')
-                  : dueErrorCount > 0
-                    ? t('dsh_error_notebook_cta').replace('{count}', String(dueErrorCount))
-                    : t('dsh_weak_topic_none')}
+              <strong style={{ fontSize: 15, fontWeight: 700 }} className="tabular-nums">
+                {weakTopicTop
+                  ? `${weakTopicTop.topic_title} · ${weakTopicTop.mastery_pct}%`
+                  : weakTop
+                    ? weakTop.section_name || weakTop.section_code || t('dsh_practice_mistakes')
+                    : dueErrorCount > 0
+                      ? t('dsh_error_notebook_cta').replace('{count}', String(dueErrorCount))
+                      : t('dsh_weak_topic_none')}
               </strong>
               <Link
-                to={dueErrorCount > 0 ? '/tests?tab=errors' : `/tests?subject=${target.api_subject}`}
+                to={
+                  weakTopicTop
+                    ? '/topics'
+                    : dueErrorCount > 0
+                      ? '/tests?tab=errors'
+                      : `/tests?subject=${target.api_subject}`
+                }
                 className="btn secondary sm"
                 style={{ alignSelf: 'flex-start', marginTop: 6, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}
               >
@@ -614,7 +628,7 @@ export default function Dashboard() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                         {item.grade && (
                           <span className="st-pill st-pill--emerald" style={{ fontWeight: 800 }}>
-                            {item.grade}
+                            {formatGradeLabel(item.grade, t)}
                           </span>
                         )}
                         <strong className="tabular-nums" style={{ fontSize: 14 }}>

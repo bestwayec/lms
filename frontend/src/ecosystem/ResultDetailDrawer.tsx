@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Award, CheckCircle2, HelpCircle, Target, X } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
 import { formatDateTimeLocalized } from '../lib/dateFormat';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import { EcosystemApi } from './api';
 import { localizedSubjectLabel } from './subjectState';
 import type { UnifiedExamResultDTO } from './types';
@@ -107,7 +108,7 @@ export default function ResultDetailDrawer({
                 </span>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                    {row.grade_label || '—'}
+                    {formatGradeLabel(row.grade_label, t) || '—'}
                   </span>
                   {row.t_score_75 !== null && row.t_score_75 !== undefined && (
                     <span className="text-xs font-bold text-slate-500 dark:text-slate-400">

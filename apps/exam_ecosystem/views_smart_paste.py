@@ -47,7 +47,17 @@ class SmartPasteValidateView(APIView):
 
         payload, data = _extract_payload(request)
         overrides: dict[str, object] = {}
-        for key in ("subject", "title", "exam_type", "enable_rasch", "duration_minutes", "is_untimed"):
+        for key in (
+            "subject",
+            "title",
+            "exam_type",
+            "topic_slug",
+            "is_free",
+            "difficulty",
+            "enable_rasch",
+            "duration_minutes",
+            "is_untimed",
+        ):
             if key in data and data.get(key) is not None:
                 overrides[key] = data[key]
 
@@ -95,6 +105,9 @@ class SmartPastePublishView(APIView):
                 subject_override=data.get("subject") or None,
                 title_override=data.get("title") or None,
                 exam_type_override=data.get("exam_type") or None,
+                topic_slug_override=data.get("topic_slug") or None,
+                is_free_override=data.get("is_free") if "is_free" in data and data.get("is_free") is not None else None,
+                difficulty_override=data.get("difficulty") or None,
                 lang=lang,
             )
         except SmartPasteError as exc:

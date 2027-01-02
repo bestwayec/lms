@@ -13,6 +13,9 @@ export interface SmartPasteValidateRequest {
   subject?: string;
   title?: string;
   exam_type?: string;
+  topic_slug?: string;
+  is_free?: boolean;
+  difficulty?: string;
   enable_rasch?: boolean;
   duration_minutes?: number | null;
   is_untimed?: boolean;
