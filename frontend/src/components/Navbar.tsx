@@ -53,7 +53,8 @@ export default function Navbar({
   const streakDays = streakData?.current_streak ?? 1;
 
   // Profile-only subject switching: topbar shows ONE read-only context pill linking to /profile#subject-choose.
-  const showPrimaryStudentNav = workspace === 'student';
+  // Avoid double navigation on desktop: only show the horizontal topbar nav pills when the left sidebar is collapsed.
+  const showPrimaryStudentNav = workspace === 'student' && sidebarCollapsed;
   const essayEnabled = hasEssayModuleForUser(user);
   const contextPillText = formatContextPillLabel(user, lang);
   const studentNav = [

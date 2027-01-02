@@ -642,6 +642,16 @@ urlpatterns = [
         name="ecosystem-topics-start-drill",
     ),
     path(
+        "panel/curriculum-topics/",
+        views_eco_topics.PanelCurriculumTopicsView.as_view(),
+        name="panel-curriculum-topics",
+    ),
+    path(
+        "panel/curriculum-topics/<int:pk>/",
+        views_eco_topics.PanelCurriculumTopicDetailView.as_view(),
+        name="panel-curriculum-topic-detail",
+    ),
+    path(
         "ecosystem/teacher/groups/<int:group_id>/post-exam-insights/",
         views_eco_post.GroupPostExamInsightsView.as_view(),
         name="ecosystem-group-post-exam-insights",

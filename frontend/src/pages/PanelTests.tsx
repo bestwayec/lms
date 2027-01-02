@@ -5,6 +5,7 @@ import { useAuth } from '../auth/authState';
 import { Alert, ConfirmDialog, Dropdown, Modal } from '../components/ui';
 import ImpactPreviewDeleteModal from '../components/panel/ImpactPreviewDeleteModal';
 import AdminForceDeleteModal from '../components/panel/AdminForceDeleteModal';
+import TopicManagerModal from '../components/panel/TopicManagerModal';
 import PanelExamControlTab from '../ecosystem/PanelExamControlTab';
 import SmartPasteStudio from '../ecosystem/smartPaste/SmartPasteStudio';
 import { useLang } from '../i18n/LangContext';
@@ -71,6 +72,7 @@ export default function PanelTests() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'tests' | 'smart_paste' | 'control' | 'live_pin'>('tests');
+  const [topicManagerOpen, setTopicManagerOpen] = useState(false);
   const [controlExamId] = useState<number | null>(null);
   const [smartPasteEditId, setSmartPasteEditId] = useState<number | null>(null);
   const [initialLivePin, setInitialLivePin] = useState<string | null>(null);
@@ -384,6 +386,11 @@ export default function PanelTests() {
               </span>
             }
             items={[
+              {
+                id: 'topic-manager',
+                label: t('pt_topic_manager_btn', 'Mavzular katalogi'),
+                onClick: () => setTopicManagerOpen(true),
+              },
               {
                 id: 'visibility-audit',
                 label: t('panel_visibility_audit'),
@@ -1123,6 +1130,7 @@ export default function PanelTests() {
       </Modal>
         </>
       )}
+      <TopicManagerModal open={topicManagerOpen} onClose={() => setTopicManagerOpen(false)} />
     </div>
   );
 }

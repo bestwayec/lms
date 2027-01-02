@@ -15,7 +15,7 @@ import {
 import { useLang } from '../i18n/LangContext';
 import FeedbackPrompt from '../components/FeedbackPrompt';
 import FormulaText from '../components/FormulaText';
-import { Tests as TestsApi } from '../lib/api';
+import { api, Tests as TestsApi } from '../lib/api';
 import { EcosystemApi } from '../ecosystem/api';
 import ChemistryReferenceModal from '../ecosystem/cbt/ChemistryReferenceModal';
 import {
@@ -186,6 +186,9 @@ interface AttemptDetail {
   server_time?: string | null;
   is_strict_mode?: boolean;
   mode?: string;
+  study_mode?: string;
+  assessment_category?: string;
+  instant_feedback_enabled?: boolean;
   max_tab_switches?: number | null;
   integrity_score?: number;
   tab_switch_count?: number;
@@ -452,6 +455,19 @@ export default function TakeTest() {
   });
   const [flagged, setFlagged] = useState<Record<number, boolean>>({});
   const [visited, setVisited] = useState<Record<number, boolean>>({});
+  const [instantCheckEnabled, setInstantCheckEnabled] = useState(true);
+  const [instantResults, setInstantResults] = useState<
+    Record<
+      number,
+      {
+        is_correct: boolean;
+        correct_choice_ids: number[];
+        correct_text: string;
+        explanation: string;
+      }
+    >
+  >({});
+  const [checkingQId, setCheckingQId] = useState<number | null>(null);
   const activePartRef = useRef<Record<number, 'a' | 'b'>>({});
   const dualInputRefs = useRef<Record<number, Partial<Record<'a' | 'b', HTMLInputElement | null>>>>({});
   const timers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
@@ -465,6 +481,45 @@ export default function TakeTest() {
     deadlineRef.current = seconds === null ? null : Date.now() + Math.max(0, seconds) * 1000;
     setRemaining(seconds);
   }, []);
+
+  const checkInstantAnswer = useCallback(
+    async (q: Question, a: AnswerEntry | undefined) => {
+      if (!attempt || !attempt.instant_feedback_enabled || !a) return;
+      setCheckingQId(q.id);
+      try {
+        const res = await api<{
+          question_id: number;
+          is_correct: boolean;
+          correct_choice_ids: number[];
+          correct_text: string;
+          explanation: string;
+        }>(`/api/tests/attempts/${attempt.id}/check-answer/`, {
+          method: 'POST',
+          body: JSON.stringify({
+            question_id: q.id,
+            choice_ids: a.choices,
+            text_answer: a.text,
+            gap_answers: a.gaps,
+            matching: a.matching,
+          }),
+        });
+        setInstantResults((prev) => ({
+          ...prev,
+          [q.id]: {
+            is_correct: Boolean(res.is_correct),
+            correct_choice_ids: res.correct_choice_ids || [],
+            correct_text: res.correct_text || '',
+            explanation: res.explanation || '',
+          },
+        }));
+      } catch {
+        /* ignore if server rejects (e.g. strict exam) */
+      } finally {
+        setCheckingQId((curr) => (curr === q.id ? null : curr));
+      }
+    },
+    [attempt],
+  );
 
   // Track which questions the candidate has actually opened (for 4-state palette)
   // and persist exact question index for reload / Telegram Mini App resume.
@@ -2569,9 +2624,99 @@ export default function TakeTest() {
             </div>
           )}
 
-          {/* Practice/study mode only. Revealed once the student has answered, so
-              the explanation cannot hand them the answer before they try. */}
-          {q.explanation && !finished && !result && entryHasContent(q, a) && (
+          {/* Instant Practice Mode (topic_practice & adaptive drills ONLY — never on timed exams) */}
+          {attempt.instant_feedback_enabled && !finished && !result && (
+            <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={instantCheckEnabled}
+                    onChange={(e) => setInstantCheckEnabled(e.target.checked)}
+                  />
+                  <span>{t('take_instant_check_toggle')}</span>
+                </label>
+
+                {instantCheckEnabled && entryHasContent(q, a) && (
+                  <button
+                    type="button"
+                    className="btn primary sm"
+                    style={{ minHeight: 40 }}
+                    disabled={checkingQId === q.id || submitting}
+                    onClick={() => void checkInstantAnswer(q, a)}
+                  >
+                    {checkingQId === q.id ? t('loading') : t('take_instant_check_btn')}
+                  </button>
+                )}
+              </div>
+
+              {instantCheckEnabled && instantResults[q.id] && (() => {
+                const chk = instantResults[q.id];
+                const correctTexts = q.choices
+                  .filter((c) => chk.correct_choice_ids.includes(c.id))
+                  .map((c) => c.text);
+                const correctDisplay = correctTexts.length > 0 ? correctTexts.join(', ') : chk.correct_text;
+                const explText = chk.explanation || q.explanation || '';
+                return (
+                  <div
+                    role="status"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: `1px solid ${chk.is_correct ? 'var(--success-border, rgba(16,185,129,0.45))' : 'var(--danger-border, rgba(239,68,68,0.45))'}`,
+                      background: chk.is_correct ? 'var(--success-bg, rgba(16,185,129,0.1))' : 'var(--danger-bg, rgba(239,68,68,0.08))',
+                      display: 'grid',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                      <strong
+                        style={{
+                          fontSize: 13,
+                          color: chk.is_correct ? 'var(--success-text, #059669)' : 'var(--danger-text, #dc2626)',
+                        }}
+                      >
+                        {chk.is_correct ? `✓ ${t('take_instant_correct')}` : `✕ ${t('take_instant_wrong')}`}
+                      </strong>
+                      {!chk.is_correct && (
+                        <Link
+                          to="/tests?tab=errors"
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--info-text)', textDecoration: 'none' }}
+                        >
+                          📓 {t('dsh_mistakes_cta', 'Xatolar daftari')} →
+                        </Link>
+                      )}
+                    </div>
+                    {!chk.is_correct && correctDisplay && (
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {t('take_instant_correct_answer')}: {correctDisplay}
+                      </div>
+                    )}
+                    {explText && (
+                      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
+                        💡 {explText}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Legacy practice/study explanation fallback when instant check hasn't been triggered */}
+          {q.explanation && !finished && !result && entryHasContent(q, a) && !instantResults[q.id] && !attempt.instant_feedback_enabled && (
             <div
               style={{
                 marginTop: 10,

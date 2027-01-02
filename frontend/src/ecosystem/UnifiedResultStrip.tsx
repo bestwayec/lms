@@ -6,6 +6,7 @@ import { EcosystemApi } from './api';
 import { ecosystemKeys, queryClient } from './queryClient';
 import ResultDetailDrawer from './ResultDetailDrawer';
 import { getActiveSubjectCode, localizedSubjectLabel } from './subjectState';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import type { ResultsSummaryDTO, UnifiedExamResultDTO } from './types';
 
 export default function UnifiedResultStrip() {
@@ -74,7 +75,7 @@ export default function UnifiedResultStrip() {
                 {localizedSubjectLabel(activeSubject, lang)}
               </span>
               <span className="block text-sm font-black text-slate-900 dark:text-slate-100 leading-tight truncate">
-                {latest?.grade_label || (total > 0 ? `${summary?.avg_score_pct.toFixed(0)}%` : t('eco_no_results_yet', 'Hali natija yo‘q'))}
+                {formatGradeLabel(latest?.grade_label, t) || (total > 0 ? `${summary?.avg_score_pct.toFixed(0)}%` : t('eco_no_results_yet', 'Hali natija yo‘q'))}
                 {latest?.t_score_75 !== null && latest?.t_score_75 !== undefined ? (
                   <span className="ml-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     {latest.t_score_75.toFixed(1)}/75

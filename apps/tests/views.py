@@ -990,6 +990,158 @@ class SaveAnswerView(APIView):
             )
 
 
+class CheckPracticeAnswerView(APIView):
+    """POST /api/tests/attempts/{attempt_id}/check-answer/
+
+    Instant Practice Feedback for untimed topic_practice / topic_drill attempts ONLY.
+    Strictly returns 403 Forbidden (zero answer/explanation leak) on timed Milliy Sertifikat,
+    CEFR/IELTS, strict-mode, or Live PIN exam attempts.
+    """
+
+    permission_classes = [IsAuthenticated, IsAttemptOwner]
+
+    def post(self, request: Request, attempt_id: int, *args: Any, **kwargs: Any) -> Response:
+        from datetime import timedelta
+        from django.utils import timezone
+
+        from apps.exam_ecosystem.grading_ast import canonicalize_uzbek_text
+        from apps.exam_ecosystem.mastery import update_single_question_mastery
+        from .models import ErrorNotebookEntry
+        from .services import is_instant_practice_eligible
+
+        attempt = _own_attempt_or_404(request, attempt_id)
+        if attempt is None:
+            return Response(
+                {"error": "Attempt topilmadi.", "code": "NOT_FOUND"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if not is_instant_practice_eligible(attempt):
+            return Response(
+                {
+                    "code": "INSTANT_CHECK_FORBIDDEN",
+                    "detail": "Darhol tekshirish faqat mavzuli mashq rejimida ruxsat etiladi.",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if attempt.status != TestAttempt.Status.IN_PROGRESS:
+            return Response(
+                {
+                    "code": "ATTEMPT_CLOSED",
+                    "detail": "Bu urinish allaqachon yakunlangan.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = SaveAnswerSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        qid = int(serializer.validated_data["question_id"])
+        choice_ids = list(serializer.validated_data.get("choice_ids") or [])
+        text_answer = str(serializer.validated_data.get("text_answer") or "")
+        matching_in = serializer.validated_data.get("matching") or {}
+        gap_answers = serializer.validated_data.get("gap_answers") or {}
+
+        try:
+            answer = SaveAnswerService.execute(
+                attempt_id=attempt_id,
+                question_id=qid,
+                choice_ids=choice_ids,
+                text_answer=text_answer,
+                gap_answers=gap_answers,
+                matching=matching_in,
+                student=request.user,
+            )
+        except ValueError as exc:
+            return Response({"code": "INVALID_QUESTION", "detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        question = (
+            Question.objects.select_related("test", "section")
+            .prefetch_related("choices", "matching_prompts__correct_pair")
+            .filter(pk=qid)
+            .first()
+        )
+        if question is None:
+            return Response({"code": "NOT_FOUND", "detail": "Savol topilmadi."}, status=status.HTTP_404_NOT_FOUND)
+
+        correct_choice_ids = [c.id for c in question.choices.all() if c.is_correct]
+        qtype = (question.question_type or "").lower()
+        is_correct = False
+
+        if qtype in ("single", "multiple_choice", "multiple", "true_false_not_given"):
+            is_correct = bool(correct_choice_ids) and set(choice_ids) == set(correct_choice_ids)
+        elif qtype in ("short_answer", "text", "gap_fill", "inline_gap_fill"):
+            cfg = question.config if isinstance(question.config, dict) else {}
+            accepted = cfg.get("accepted_answers")
+            if not isinstance(accepted, list) or not accepted:
+                accepted = [x.strip() for x in (question.correct_text or "").split(";") if x.strip()]
+            student_norm = canonicalize_uzbek_text(text_answer)
+            is_correct = bool(student_norm) and any(
+                canonicalize_uzbek_text(acc) == student_norm for acc in accepted if acc
+            )
+        elif qtype in ("matching", "matching_matrix"):
+            expected_pairs = {
+                str(p.id): (p.correct_pair.correct_option_id if hasattr(p, "correct_pair") else None)
+                for p in question.matching_prompts.all()
+            }
+            if expected_pairs:
+                is_correct = all(
+                    str(matching_in.get(pk_s) or "") == str(opt_id or "")
+                    for pk_s, opt_id in expected_pairs.items()
+                    if opt_id is not None
+                )
+
+        if answer is not None:
+            answer.is_correct = is_correct
+            answer.save(update_fields=["is_correct"])
+
+        # Log wrong answers directly into Error Notebook (Xatolar daftari)
+        if not is_correct:
+            now = timezone.now()
+            entry, created = ErrorNotebookEntry.objects.get_or_create(
+                user=request.user,
+                question=question,
+                defaults={
+                    "source_test": question.test,
+                    "last_attempt": attempt,
+                    "wrong_count": 1,
+                    "mastery_stage": 0,
+                    "next_review_at": now + timedelta(days=1),
+                    "is_mastered": False,
+                },
+            )
+            if not created:
+                entry.wrong_count = int(entry.wrong_count or 0) + 1
+                entry.mastery_stage = 0
+                entry.is_mastered = False
+                entry.last_attempt = attempt
+                entry.next_review_at = now + timedelta(days=1)
+                entry.save(
+                    update_fields=[
+                        "wrong_count",
+                        "mastery_stage",
+                        "is_mastered",
+                        "last_attempt",
+                        "next_review_at",
+                        "updated_at",
+                    ]
+                )
+
+        topic_mastery = update_single_question_mastery(request.user, question, is_correct)
+
+        return Response(
+            {
+                "question_id": question.pk,
+                "is_correct": is_correct,
+                "correct_choice_ids": correct_choice_ids,
+                "correct_text": question.correct_text or "",
+                "explanation": (question.explanation or "").strip(),
+                "topic_mastery": topic_mastery,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Submit Attempt (Finish)
 # ---------------------------------------------------------------------------

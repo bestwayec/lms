@@ -41,7 +41,7 @@ from .grading_ast import (
 )
 from .i18n import eco_msg, resolve_lang
 from .live_pin import create_live_session
-from .mastery import CURRICULUM_TOPICS
+from .mastery import CURRICULUM_TOPICS, get_subject_topic_catalog, normalize_topic_slug
 from .profiles import (
     DEFAULTS_BY_CODE,
     get_subject_profile_dict,
@@ -141,6 +141,9 @@ _EXAM_TYPE_TO_MODEL: dict[str, str] = {
     "dtm": Test.ExamType.GENERAL,
     "attestatsiya": Test.ExamType.GENERAL,
     "general": Test.ExamType.GENERAL,
+    "topic_practice": Test.ExamType.TOPIC_PRACTICE,
+    "topic_test": Test.ExamType.TOPIC_PRACTICE,
+    "mavzuli": Test.ExamType.TOPIC_PRACTICE,
     "ielts": Test.ExamType.IELTS_ACADEMIC,
     "ielts_academic": Test.ExamType.IELTS_ACADEMIC,
     "ielts_general": Test.ExamType.IELTS_GENERAL,
@@ -151,6 +154,7 @@ _EXAM_TYPE_TO_MODEL: dict[str, str] = {
 _MODEL_TO_EXAM_TYPE: dict[str, str] = {
     Test.ExamType.NATIONAL_CERT: "milliy_sertifikat",
     Test.ExamType.GENERAL: "dtm",
+    Test.ExamType.TOPIC_PRACTICE: "topic_practice",
     Test.ExamType.IELTS_ACADEMIC: "ielts",
     Test.ExamType.IELTS_GENERAL: "ielts",
     Test.ExamType.CEFR_MULTILEVEL: "multilevel",
@@ -451,12 +455,31 @@ def _normalize_topic_slug(raw_topic: Any, subject_code: str) -> str:
     raw = sanitize_safe_text(raw_topic, max_len=120)
     if not raw:
         return ""
-    slug = slugify(raw)[:100]
-    curriculum = CURRICULUM_TOPICS.get(subject_code) or []
-    for c_slug, c_title, _sec in curriculum:
-        if slug == c_slug or raw.casefold() == c_title.casefold():
-            return c_slug
-    return slug
+    canonical = normalize_topic_slug(raw, subject_code)
+    if canonical:
+        # Check catalog titles (both default and admin-created CurriculumTopic rows)
+        for item in get_subject_topic_catalog(subject_code):
+            if canonical == item["slug"] or raw.casefold() in (
+                str(item.get("title_uz") or "").casefold(),
+                str(item.get("title_ru") or "").casefold(),
+                str(item.get("title_en") or "").casefold(),
+            ):
+                return item["slug"]
+        return canonical
+    return ""
+
+
+def _normalize_difficulty(raw: Any, *, default: str = "") -> str:
+    val = str(raw or "").strip().lower()
+    if val in ("easy", "medium", "hard"):
+        return val
+    if val in ("oson", "легкий", "лёгкий"):
+        return "easy"
+    if val in ("orta", "o'rta", "o‘rta", "средний"):
+        return "medium"
+    if val in ("qiyin", "сложный"):
+        return "hard"
+    return default
 
 
 def _normalize_question(
@@ -465,6 +488,7 @@ def _normalize_question(
     *,
     passages_by_ref: dict[str, dict[str, Any]],
     subject_code: str,
+    default_topic_slug: str = "",
 ) -> dict[str, Any]:
     q_num = idx + 1
     raw_num = raw_q.get("number") or raw_q.get("position") or raw_q.get("num")
@@ -514,14 +538,15 @@ def _normalize_question(
     else:
         q_type = "open_short"
 
-    # Topic & section
+    # Topic & section (inherit test-level topic_slug if omitted, normalize via alias map)
     raw_topic = raw_q.get("topic_slug") or raw_q.get("topic")
     if not raw_topic and isinstance(raw_q.get("skill_tags"), list) and raw_q["skill_tags"]:
         raw_topic = raw_q["skill_tags"][0]
-    topic_slug = _normalize_topic_slug(raw_topic, subject_code)
+    topic_slug = _normalize_topic_slug(raw_topic, subject_code) or default_topic_slug
     section = sanitize_safe_text(raw_q.get("section") or raw_q.get("section_code") or "", max_len=80)
     explanation = sanitize_safe_text(raw_q.get("explanation") or raw_q.get("solution") or "", max_len=2000)
     answer_format = str(raw_q.get("answer_format") or "").strip().lower()
+    q_difficulty = _normalize_difficulty(raw_q.get("difficulty"))
 
     # Extract type-specific fields
     correct_answer: Any = raw_q.get("correct_answer")
@@ -566,6 +591,7 @@ def _normalize_question(
             "passage": inline_passage,
             "explanation": explanation,
             "answer_format": answer_format,
+            **({"difficulty": q_difficulty} if q_difficulty else {}),
         }
 
     if q_type == "matching":
@@ -800,21 +826,44 @@ def normalize_smart_paste_exam(
         max_len=2000,
     )
 
-    exam_type = str(
+    exam_type_raw = str(
         ov.get("exam_type") or raw_root.get("exam_type") or "milliy_sertifikat"
     ).strip().lower()
+    if exam_type_raw in ("topic_practice", "topic_test", "mavzuli"):
+        exam_type = "topic_practice"
+    else:
+        exam_type = exam_type_raw
+
+    is_topic_practice = exam_type == "topic_practice"
+
+    raw_exam_topic = (
+        ov.get("topic_slug")
+        if ov.get("topic_slug") is not None
+        else raw_root.get("topic_slug") or raw_root.get("topic")
+    )
+    exam_topic_slug = _normalize_topic_slug(raw_exam_topic, subject_code)
+
+    raw_is_free = ov.get("is_free") if "is_free" in ov and ov.get("is_free") is not None else raw_root.get("is_free")
+    is_free_flag: bool | None = bool(raw_is_free) if raw_is_free is not None else None
+
+    exam_difficulty = _normalize_difficulty(
+        ov.get("difficulty") if ov.get("difficulty") is not None else raw_root.get("difficulty"),
+        default="medium",
+    )
 
     enable_rasch_raw = ov.get("enable_rasch")
     if enable_rasch_raw is None:
         enable_rasch_raw = raw_root.get("enable_rasch")
     if enable_rasch_raw is None:
         enable_rasch_raw = raw_root.get("enable_rash")
-    enable_rasch = bool(True if enable_rasch_raw is None else enable_rasch_raw)
+    if enable_rasch_raw is None:
+        enable_rasch = not is_topic_practice
+    else:
+        enable_rasch = bool(enable_rasch_raw)
 
     is_untimed_raw = ov.get("is_untimed")
     if is_untimed_raw is None:
         is_untimed_raw = raw_root.get("is_untimed")
-    is_untimed = bool(is_untimed_raw)
 
     duration_raw = (
         ov.get("duration_minutes")
@@ -825,6 +874,11 @@ def normalize_smart_paste_exam(
         if raw_root.get("time_limit_minutes") is not None
         else raw_root.get("duration")
     )
+    if is_untimed_raw is None and is_topic_practice and not duration_raw:
+        is_untimed = True
+    else:
+        is_untimed = bool(is_untimed_raw)
+
     if duration_raw == 0:
         is_untimed = True
         duration_raw = None
@@ -861,7 +915,7 @@ def normalize_smart_paste_exam(
                     "options": [],
                     "correct_answer": "",
                     "points": 1,
-                    "topic_slug": "",
+                    "topic_slug": exam_topic_slug,
                     "section": "",
                     "passage_ref": "",
                     "passage": "",
@@ -870,27 +924,42 @@ def normalize_smart_paste_exam(
                 }
             )
             continue
-        questions.append(
-            _normalize_question(
-                rq,
-                idx,
-                passages_by_ref=passages_by_ref,
-                subject_code=subject_code,
-            )
+        q_norm = _normalize_question(
+            rq,
+            idx,
+            passages_by_ref=passages_by_ref,
+            subject_code=subject_code,
+            default_topic_slug=exam_topic_slug,
         )
+        if not q_norm.get("difficulty"):
+            qd = _normalize_difficulty(rq.get("difficulty"))
+            if qd:
+                q_norm["difficulty"] = qd
+        questions.append(q_norm)
 
-    return {
+    # Infer exam-level topic_slug if topic_practice omitted it at root but questions have one
+    if is_topic_practice and not exam_topic_slug:
+        first_q_topic = next((q.get("topic_slug") for q in questions if q.get("topic_slug")), "")
+        if first_q_topic:
+            exam_topic_slug = first_q_topic
+
+    result_exam: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "title": title or "Smart Paste Exam",
         "description": description,
         "subject": subject_code,
         "exam_type": exam_type,
+        "topic_slug": exam_topic_slug,
+        "difficulty": exam_difficulty,
         "enable_rasch": enable_rasch,
         "duration_minutes": None if is_untimed else duration_raw,
         "is_untimed": is_untimed,
         "passages": passages,
         "questions": questions,
     }
+    if is_free_flag is not None:
+        result_exam["is_free"] = is_free_flag
+    return result_exam
 
 
 def _looks_like_math_expression(key: str, *, subject: str, answer_format: str) -> bool:
@@ -1051,7 +1120,7 @@ def validate_smart_paste_exam(
             }
         )
 
-    valid_topic_slugs = {slug for slug, _, _ in CURRICULUM_TOPICS.get(subject_code, [])}
+    valid_topic_slugs = {item["slug"] for item in get_subject_topic_catalog(subject_code, lang=safe_lang)}
     passage_ids = {p["id"] for p in exam["passages"]}
 
     binary_count = 0
@@ -1394,6 +1463,9 @@ def publish_smart_paste_exam(
     subject_override: str | None = None,
     title_override: str | None = None,
     exam_type_override: str | None = None,
+    topic_slug_override: str | None = None,
+    is_free_override: bool | None = None,
+    difficulty_override: str | None = None,
     lang: str = "uz",
 ) -> dict[str, Any]:
     """Idempotent atomic publisher creating/updating Test + Sections + Passages + Questions + Choices.
@@ -1441,6 +1513,12 @@ def publish_smart_paste_exam(
         overrides["title"] = title_override
     if exam_type_override:
         overrides["exam_type"] = exam_type_override
+    if topic_slug_override:
+        overrides["topic_slug"] = topic_slug_override
+    if is_free_override is not None:
+        overrides["is_free"] = bool(is_free_override)
+    if difficulty_override:
+        overrides["difficulty"] = difficulty_override
 
     validation = validate_smart_paste_exam(raw_or_normalized, overrides=overrides, lang=safe_lang)
     if not validation["valid"]:
@@ -1456,6 +1534,9 @@ def publish_smart_paste_exam(
     subject_code = exam["subject"]
     legacy_subject = legacy_subject_for(subject_code)
     model_exam_type = _EXAM_TYPE_TO_MODEL.get(exam["exam_type"], Test.ExamType.GENERAL)
+    is_topic_practice = model_exam_type == Test.ExamType.TOPIC_PRACTICE
+    final_topic_slug = str(exam.get("topic_slug") or "")[:100]
+    final_difficulty = exam.get("difficulty") or Test.Difficulty.MEDIUM
     final_status = (
         Test.Status.PUBLISHED
         if str(publish_status or "published").strip().lower() == "published"
@@ -1465,6 +1546,8 @@ def publish_smart_paste_exam(
     final_untimed = bool(exam["is_untimed"])
     final_duration = 0 if final_untimed else int(exam["duration_minutes"] or DEFAULT_RASCH_DURATION)
     spec_tag = f"sp2:{subject_code}"[:32]
+    actor_is_admin = bool(getattr(actor, "is_superuser", False) or is_platform_admin(actor))
+    explicit_free = bool(exam.get("is_free") is True and actor_is_admin)
 
     with transaction.atomic():
         # Re-check DB idempotency inside transaction to neutralize concurrent double-clicks
@@ -1479,6 +1562,10 @@ def publish_smart_paste_exam(
             test.description = exam["description"]
             test.subject = legacy_subject
             test.exam_type = model_exam_type
+            test.topic_slug = final_topic_slug
+            test.difficulty = final_difficulty
+            if is_topic_practice:
+                test.assessment_category = Test.AssessmentCategory.TOPIC_TEST
             test.enable_rash = final_rasch
             test.scoring_type = (
                 Test.ScoringType.RASCH_DYNAMIC if final_rasch else Test.ScoringType.STANDARD
@@ -1487,6 +1574,18 @@ def publish_smart_paste_exam(
             test.status = final_status
             test.spec_version = spec_tag
             test.content_version = int(test.content_version or 1) + 1
+            if actor_is_admin and "is_free" in exam:
+                test.is_free = explicit_free
+                test.access_type = Test.AccessType.PUBLIC if explicit_free else Test.AccessType.PRO_ONLY
+                test.audience_mode = (
+                    Test.AudienceMode.PUBLIC_FREE
+                    if explicit_free
+                    else (
+                        Test.AudienceMode.GROUP_AND_SUBSCRIBERS
+                        if (group is not None or test.assigned_group_id is not None)
+                        else Test.AudienceMode.SUBSCRIBERS_ONLY
+                    )
+                )
             if group is not None:
                 test.assigned_group = group
             test.save()
@@ -1498,10 +1597,6 @@ def publish_smart_paste_exam(
             mode = "update"
         else:
             course = _resolve_or_create_course(actor, legacy_subject)
-            explicit_free = bool(
-                exam.get("is_free") is True
-                and (getattr(actor, "is_superuser", False) or is_platform_admin(actor))
-            )
             default_audience = (
                 Test.AudienceMode.PUBLIC_FREE
                 if explicit_free
@@ -1511,17 +1606,24 @@ def publish_smart_paste_exam(
                     else Test.AudienceMode.SUBSCRIBERS_ONLY
                 )
             )
+            assessment_category = (
+                Test.AssessmentCategory.TOPIC_TEST
+                if is_topic_practice
+                else (
+                    Test.AssessmentCategory.NATIONAL_CERT
+                    if final_rasch
+                    else Test.AssessmentCategory.CLASSROOM_QUIZ
+                )
+            )
             test = Test.objects.create(
                 title=exam["title"][:255],
                 description=exam["description"],
                 course=course,
                 subject=legacy_subject,
                 exam_type=model_exam_type,
-                assessment_category=(
-                    Test.AssessmentCategory.NATIONAL_CERT
-                    if final_rasch
-                    else Test.AssessmentCategory.CLASSROOM_QUIZ
-                ),
+                topic_slug=final_topic_slug,
+                difficulty=final_difficulty,
+                assessment_category=assessment_category,
                 enable_rash=final_rasch,
                 scoring_type=(
                     Test.ScoringType.RASCH_DYNAMIC if final_rasch else Test.ScoringType.STANDARD
@@ -1587,7 +1689,7 @@ def publish_smart_paste_exam(
             q_type = q["type"]
             sec_obj = sections_by_name.get((q.get("section") or "").strip())
             rp_obj = passages_by_ref.get(q.get("passage_ref") or "")
-            topic_slug = q.get("topic_slug") or ""
+            topic_slug = q.get("topic_slug") or final_topic_slug
             skill_tags = [topic_slug] if topic_slug else []
             pts = int(q.get("points") or 1)
             base_cfg: dict[str, Any] = {
@@ -1595,6 +1697,8 @@ def publish_smart_paste_exam(
                 "smart_paste_type": q_type,
                 "smart_paste_subject_code": subject_code,
             }
+            if q.get("difficulty"):
+                base_cfg["difficulty"] = q["difficulty"]
             if q.get("answer_format"):
                 base_cfg["answer_format"] = q["answer_format"]
 
@@ -1729,6 +1833,10 @@ def publish_smart_paste_exam(
             "test_id": test.pk,
             "title": test.title,
             "subject": subject_code,
+            "exam_type": exam["exam_type"],
+            "topic_slug": final_topic_slug,
+            "is_free": bool(test.is_free),
+            "difficulty": test.difficulty,
             "status": test.status,
             "enable_rasch": bool(test.enable_rash),
             "duration_minutes": None if final_untimed else final_duration,
@@ -1917,6 +2025,9 @@ def export_test_to_smart_paste_json(test: Test, *, actor: Any, lang: str = "uz")
         "description": test.description or "",
         "subject": subject_code,
         "exam_type": _MODEL_TO_EXAM_TYPE.get(test.exam_type, "milliy_sertifikat"),
+        "topic_slug": getattr(test, "topic_slug", "") or "",
+        "is_free": bool(getattr(test, "is_free", False)),
+        "difficulty": getattr(test, "difficulty", "medium") or "medium",
         "enable_rasch": bool(test.enable_rash),
         "duration_minutes": None if is_untimed else int(test.time_limit_minutes),
         "is_untimed": is_untimed,
@@ -2285,6 +2396,101 @@ def _subject_starter_template(subject_code: str) -> dict[str, Any]:
     }
 
 
+def _topic_practice_starter_template(subject_code: str, topic_slug: str, topic_title: str) -> dict[str, Any]:
+    prof = DEFAULTS_BY_CODE.get(subject_code, DEFAULTS_BY_CODE["ona_tili"])
+    if subject_code == "ona_tili":
+        return {
+            "schema": SCHEMA_VERSION,
+            "title": f"{topic_title} — Mavzuli mashq #1",
+            "description": f"{topic_title} mavzusi bo'yicha darhol tekshirish va tushuntirishli mashq to'plami.",
+            "subject": subject_code,
+            "exam_type": "topic_practice",
+            "topic_slug": topic_slug,
+            "is_free": True,
+            "difficulty": "medium",
+            "enable_rasch": False,
+            "is_untimed": True,
+            "passages": [],
+            "questions": [
+                {
+                    "number": 1,
+                    "type": "single_choice",
+                    "difficulty": "easy",
+                    "text": "Qaysi qatordagi barcha so'zlar imlo qoidalariga muvofiq to'g'ri yozilgan?",
+                    "options": {
+                        "A": "muvaffaqiyat, taassurot, mas'uliyat",
+                        "B": "muvofaqiyat, taasurot, masuliyat",
+                        "C": "muvaffaqiyat, taassurot, masuliyat",
+                        "D": "muvaffaqiat, taassurot, mas'uliyat",
+                    },
+                    "correct_answer": "A",
+                    "points": 1,
+                    "explanation": "Qo'sh undoshli 'muvaffaqiyat', 'taassurot' va tutuq belgili 'mas'uliyat' so'zlari aynan A variantda to'g'ri yozilgan.",
+                },
+                {
+                    "number": 2,
+                    "type": "single_choice",
+                    "difficulty": "medium",
+                    "text": "Qaysi so'zda tovush tushishi hodisasi yuz bergan?",
+                    "options": {
+                        "A": "shahrimiz",
+                        "B": "kitobimiz",
+                        "C": "maktablar",
+                        "D": "daftarim",
+                    },
+                    "correct_answer": "A",
+                    "points": 1,
+                    "explanation": "'Shahar' + '-imiz' qo'shilganda ikkinchi bo'g'indagi 'a' unlisi tushib qoladi: shahrimiz.",
+                },
+            ],
+        }
+    return {
+        "schema": SCHEMA_VERSION,
+        "title": f"{prof['title_uz']} · {topic_title} — Mavzuli mashq #1",
+        "description": f"{topic_title} mavzusi bo'yicha tezkor tushuntirishli mashq to'plami.",
+        "subject": subject_code,
+        "exam_type": "topic_practice",
+        "topic_slug": topic_slug,
+        "is_free": True,
+        "difficulty": "medium",
+        "enable_rasch": False,
+        "is_untimed": True,
+        "passages": [],
+        "questions": [
+            {
+                "number": 1,
+                "type": "single_choice",
+                "difficulty": "easy",
+                "text": f"{topic_title} bo'yicha 1-savol matnini shu yerga yozing.",
+                "options": {
+                    "A": "To'g'ri variant",
+                    "B": "Chalg'ituvchi 1",
+                    "C": "Chalg'ituvchi 2",
+                    "D": "Chalg'ituvchi 3",
+                },
+                "correct_answer": "A",
+                "points": 1,
+                "explanation": "Nima uchun A variant to'g'ri ekanligi haqida qisqa tushuntirish.",
+            },
+            {
+                "number": 2,
+                "type": "single_choice",
+                "difficulty": "medium",
+                "text": f"{topic_title} bo'yicha 2-savol matnini shu yerga yozing.",
+                "options": {
+                    "A": "Chalg'ituvchi 1",
+                    "B": "To'g'ri variant",
+                    "C": "Chalg'ituvchi 2",
+                    "D": "Chalg'ituvchi 3",
+                },
+                "correct_answer": "B",
+                "points": 1,
+                "explanation": "B variant to'g'ri javob bo'lishining qisqa izohi.",
+            },
+        ],
+    }
+
+
 def get_smart_paste_templates(*, subject_code: str | None = None, lang: str = "uz") -> dict[str, Any]:
     """Return starter JSON templates + 3-language AI generation prompts + subject topics."""
     safe_lang = resolve_lang(explicit=lang)
@@ -2298,10 +2504,13 @@ def get_smart_paste_templates(*, subject_code: str | None = None, lang: str = "u
     items: list[dict[str, Any]] = []
     for code in codes:
         prof = get_subject_profile_dict(code, lang=safe_lang) or DEFAULTS_BY_CODE[code]
+        catalog = get_subject_topic_catalog(code, lang=safe_lang)
         topics = [
-            {"slug": slug, "title": title, "section": sec}
-            for slug, title, sec in CURRICULUM_TOPICS.get(code, [])
+            {"slug": item["slug"], "title": item["title"], "section": item["section_title"]}
+            for item in catalog
         ]
+        first_slug = topics[0]["slug"] if topics else "umumiy"
+        first_title = topics[0]["title"] if topics else prof["title_uz"]
         items.append(
             {
                 "subject_code": code,
@@ -2313,6 +2522,7 @@ def get_smart_paste_templates(*, subject_code: str | None = None, lang: str = "u
                 "default_duration_minutes": int(prof.get("default_rasch_duration_minutes") or DEFAULT_RASCH_DURATION),
                 "topics": topics,
                 "template": _subject_starter_template(code),
+                "topic_practice_template": _topic_practice_starter_template(code, first_slug, first_title),
                 "ai_prompts": _build_ai_prompts(
                     code,
                     prof["title_uz"],

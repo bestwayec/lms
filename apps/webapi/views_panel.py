@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Avg, Count, Q
@@ -2674,11 +2675,13 @@ def panel_ai_config_view(request):
     DB values override .env. Read env fallback when DB field is empty.
     """
     config = AIConfig.get_solo()
+    key_configured = bool(str(getattr(settings, "OPENROUTER_API_KEY", "") or "").strip())
 
     if request.method == "GET":
         return Response(
             {
                 "id": config.id,
+                "key_configured": key_configured,
                 "ai_text_primary": config.ai_text_primary,
                 "ai_essay_primary": config.ai_essay_primary,
                 "ai_vision_ocr": config.ai_vision_ocr,
@@ -2746,6 +2749,7 @@ def panel_ai_config_view(request):
     return Response(
         {
             "detail": "AI konfiguratsiyasi yangilandi.",
+            "key_configured": key_configured,
             "changed": changed,
             "text_primary_effective": config.text_primary,
             "essay_primary_effective": config.essay_primary,
@@ -2756,59 +2760,128 @@ def panel_ai_config_view(request):
     )
 
 
+_AI_DIAG_MESSAGES: dict[str, str] = {
+    "MISSING_API_KEY": "OPENROUTER_API_KEY sozlanmagan (.env.prod faylida kalit yo'q).",
+    "INVALID_API_KEY": "OpenRouter API kaliti noto'g'ri yoki bekor qilingan (HTTP 401).",
+    "INSUFFICIENT_CREDITS": "OpenRouter hisobida balans/kredit yetarli emas (HTTP 402).",
+    "RATE_LIMITED": "OpenRouter so'rov limiti to'ldi (HTTP 429). Zaxira modelni tekshiring yoki biroz kuting.",
+    "MODEL_TIMEOUT": "AI modeli belgilangan vaqtda (12s) javob bermadi.",
+    "NO_MODEL": "Birorta ham AI modeli tanlanmagan.",
+    "UPSTREAM_ERROR": "OpenRouter provayderi xatolik qaytardi.",
+}
+
+
 @api_view(["POST"])
 @permission_classes([IsPanelAdmin])
 def panel_ai_test_connection_view(request):
     """
-    POST /api/v1/panel/ai-config/test-connection/ — Ping the configured AI
-    model to verify it responds. Returns latency and model used.
+    POST /api/v1/panel/ai-config/test-connection/ — Fast, bounded, zero-PII diagnostic
+    probe of the configured OpenRouter model (max_tokens=16, 12s timeout).
+
+    Always returns structured HTTP 200 JSON so admin UI renders exact diagnostic codes
+    instead of generic HTTP 502/504 gateway banners. Never leaks API keys.
     """
     config = AIConfig.get_solo()
-    task_type = str(request.data.get("task_type", "text_generation")).strip()
+    data = request.data if isinstance(request.data, dict) else {}
+    task_type = str(data.get("task_type", "text_generation")).strip()
     if task_type not in dict(AICallLog.TaskType.choices):
         task_type = "text_generation"
 
-    router = AIRouterService(task_type=task_type, config=config)
+    key_configured = bool(str(getattr(settings, "OPENROUTER_API_KEY", "") or "").strip())
+    if task_type == "essay_grading":
+        primary_model = config.essay_primary
+    elif task_type == "vision_ocr":
+        primary_model = config.vision_ocr
+    else:
+        primary_model = config.text_primary
+    fallback_models = list(config.fallback_models or [])
+
+    router = AIRouterService(task_type=task_type, config=config, timeout_override=12.0)
     try:
         result = router.chat(
             messages=[
-                {
-                    "role": "system",
-                    "content": "You are a helpful assistant. Reply with a short JSON object: {\"ok\": true}.",
-                },
-                {
-                    "role": "user",
-                    "content": "Connection test. Reply only with JSON.",
-                },
+                {"role": "user", "content": "Reply with OK"},
             ],
-            max_tokens=50,
+            max_tokens=16,
             temperature=0,
+            use_cache_control=False,
+        )
+    except Exception as exc:
+        safe_err = AIRouterService._sanitize_error_text(str(exc))
+        router._log_call(
+            task_type=task_type,
+            model_used=primary_model,
+            fallback_used=False,
+            fallback_model="",
+            latency_ms=0,
+            status_code=None,
+            error_code="UPSTREAM_ERROR",
+            prompt_tokens=0,
+            completion_tokens=0,
+        )
+        return Response(
+            {
+                "ok": False,
+                "key_configured": key_configured,
+                "model": primary_model,
+                "model_used": primary_model,
+                "fallback_models": fallback_models,
+                "fallback_used": False,
+                "provider_status_code": None,
+                "status_code": None,
+                "latency_ms": 0,
+                "error_code": "UPSTREAM_ERROR",
+                "message": _AI_DIAG_MESSAGES["UPSTREAM_ERROR"],
+                "detail": safe_err or _AI_DIAG_MESSAGES["UPSTREAM_ERROR"],
+            },
+            status=200,
         )
     finally:
         router.close()
 
     if result.success:
+        ok_msg = "Ulanish muvaffaqiyatli."
         return Response(
             {
-                "detail": "Ulanish muvaffaqiyatli.",
+                "ok": True,
+                "key_configured": key_configured,
+                "model": primary_model or result.model_used,
                 "model_used": result.model_used,
+                "fallback_models": fallback_models,
                 "fallback_used": result.fallback_used,
+                "provider_status_code": result.status_code or 200,
+                "status_code": result.status_code or 200,
                 "latency_ms": result.latency_ms,
                 "prompt_tokens": result.prompt_tokens,
                 "completion_tokens": result.completion_tokens,
-                "status_code": result.status_code,
-            }
+                "error_code": "",
+                "message": ok_msg,
+                "detail": ok_msg,
+            },
+            status=200,
         )
 
+    err_code = result.diagnostic_code or result.error_code or "UPSTREAM_ERROR"
+    if err_code == "NO_MODEL" and not key_configured:
+        err_code = "MISSING_API_KEY"
+    diag_msg = _AI_DIAG_MESSAGES.get(err_code, _AI_DIAG_MESSAGES["UPSTREAM_ERROR"])
     return Response(
         {
-            "detail": "Ulanish amalga oshirmadi.",
-            "error_code": result.error_code,
-            "error_message": result.error_message,
-            "model_used": result.model_used,
+            "ok": False,
+            "key_configured": key_configured,
+            "model": primary_model or result.model_used,
+            "model_used": result.model_used or primary_model,
+            "fallback_models": fallback_models,
+            "fallback_used": result.fallback_used,
+            "provider_status_code": result.status_code,
+            "status_code": result.status_code,
+            "latency_ms": result.latency_ms,
+            "error_code": err_code,
             "attempt_count": result.attempt_count,
+            "message": diag_msg,
+            "detail": diag_msg,
         },
-        status=502,
+        status=200,
     )
 
 
@@ -2828,11 +2901,12 @@ def panel_ai_call_logs_view(request):
     task_type = request.GET.get("task_type")
     if task_type:
         qs = qs.filter(task_type=task_type)
-    status = request.GET.get("status")
-    if status:
-        qs = qs.filter(status=status)
+    status_param = request.GET.get("status")
+    if status_param:
+        qs = qs.filter(status=status_param)
 
-    logs = qs.order_by("-created_at")[:limit]
+    total_count = qs.count()
+    logs = list(qs.order_by("-created_at")[:limit])
     return Response(
         {
             "results": [
@@ -2852,6 +2926,7 @@ def panel_ai_call_logs_view(request):
                 }
                 for log in logs
             ],
-            "count": logs.count(),
+            "count": len(logs),
+            "total_count": total_count,
         }
     )

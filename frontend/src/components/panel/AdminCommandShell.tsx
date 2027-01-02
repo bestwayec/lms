@@ -246,8 +246,8 @@ export default function AdminCommandShell() {
                 role="combobox"
                 aria-expanded={cmdOpen}
                 aria-controls="panel-cmd-list"
-                aria-label={t('panel_cmd_placeholder', "Bo'lim qidirish... (Ctrl+K)")}
-                placeholder={t('panel_cmd_placeholder', "Bo'lim qidirish... (Ctrl+K)")}
+                aria-label={t('panel_cmd_placeholder', "Bo‘lim qidirish...")}
+                placeholder={t('panel_cmd_placeholder', "Bo‘lim qidirish...")}
                 value={query}
                 onFocus={() => setCmdOpen(true)}
                 onChange={(e) => {

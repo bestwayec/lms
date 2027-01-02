@@ -55,6 +55,7 @@ class AIRouterResult:
     latency_ms: int = 0
     status_code: int | None = None
     error_code: str = ""
+    diagnostic_code: str = ""
     error_message: str = ""
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -138,10 +139,42 @@ class AIRouterService:
         *,
         task_type: str = "text_generation",
         config: AIConfig | None = None,
+        timeout_override: float | None = None,
     ):
         self.task_type = task_type
         self.config = config or AIConfig.get_solo()
+        self.timeout_override = timeout_override
         self._client: httpx.Client | None = None
+
+    @staticmethod
+    def _sanitize_error_text(raw: str) -> str:
+        """Strip any Bearer token or OpenRouter secret from error messages (zero secret leaks)."""
+        text = str(raw or "")
+        text = re.sub(r"Bearer\s+[A-Za-z0-9._\-]+", "Bearer [REDACTED]", text, flags=re.IGNORECASE)
+        text = re.sub(r"sk-or-v1-[A-Za-z0-9._\-]+", "[REDACTED]", text, flags=re.IGNORECASE)
+        text = re.sub(r"sk-[A-Za-z0-9._\-]{16,}", "[REDACTED]", text, flags=re.IGNORECASE)
+        return text[:400]
+
+    @staticmethod
+    def _classify_error(status_code: int | None, error_text: str, *, timed_out: bool = False) -> str:
+        if timed_out:
+            return "MODEL_TIMEOUT"
+        if status_code == 401:
+            return "INVALID_API_KEY"
+        if status_code == 402:
+            return "INSUFFICIENT_CREDITS"
+        if status_code == 429:
+            return "RATE_LIMITED"
+        lowered = (error_text or "").lower()
+        if "timed out" in lowered or "timeout" in lowered:
+            return "MODEL_TIMEOUT"
+        if "401" in lowered or "invalid api key" in lowered or "unauthorized" in lowered:
+            return "INVALID_API_KEY"
+        if "402" in lowered or "insufficient credits" in lowered or "credits" in lowered:
+            return "INSUFFICIENT_CREDITS"
+        if "429" in lowered or "rate limit" in lowered:
+            return "RATE_LIMITED"
+        return "UPSTREAM_ERROR"
 
     # -- HTTP client ---------------------------------------------------------
 
@@ -151,11 +184,17 @@ class AIRouterService:
             base_url = getattr(
                 settings, "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
             )
-            api_key = getattr(settings, "OPENROUTER_API_KEY", "")
+            api_key = str(getattr(settings, "OPENROUTER_API_KEY", "") or "").strip()
             site_url = getattr(settings, "OPENROUTER_SITE_URL", "https://grandec.uz")
             app_name = getattr(
                 settings, "OPENROUTER_APP_NAME", "Grand Education LMS"
             )
+            read_timeout = (
+                float(self.timeout_override)
+                if self.timeout_override is not None and self.timeout_override > 0
+                else float(self.config.timeout_seconds)
+            )
+            connect_timeout = min(10.0, read_timeout)
             self._client = httpx.Client(
                 base_url=base_url,
                 headers={
@@ -165,10 +204,10 @@ class AIRouterService:
                     "Content-Type": "application/json",
                 },
                 timeout=httpx.Timeout(
-                    connect=10.0,
-                    read=float(self.config.timeout_seconds),
-                    write=10.0,
-                    pool=10.0,
+                    connect=connect_timeout,
+                    read=read_timeout,
+                    write=connect_timeout,
+                    pool=connect_timeout,
                 ),
             )
         return self._client
@@ -239,7 +278,7 @@ class AIRouterService:
         """
         Single model call. Returns (response_json, latency_ms, status_code, error).
 
-        Raises httpx.HTTPStatusError on non-2xx (caller decides fallback).
+        Raises httpx.HTTPStatusError / httpx.TimeoutException on error (caller decides fallback).
         """
         payload: dict[str, Any] = {
             "model": model,
@@ -267,13 +306,17 @@ class AIRouterService:
                     "AI router %s: %s error=%s",
                     model,
                     resp.status_code,
-                    error,
+                    self._sanitize_error_text(error),
                 )
                 resp.raise_for_status()
 
             data = resp.json()
             return data, latency_ms, status_code, ""
 
+        except httpx.TimeoutException:
+            latency_ms = int((time.monotonic() - start) * 1000)
+            logger.warning("AI router %s: request timed out after %dms", model, latency_ms)
+            raise
         except httpx.HTTPStatusError as exc:
             latency_ms = int((time.monotonic() - start) * 1000)
             status_code = exc.response.status_code if exc.response else None
@@ -287,13 +330,16 @@ class AIRouterService:
                 except Exception:
                     pass
             logger.warning(
-                "AI router %s: HTTP %s error=%s", model, status_code, error
+                "AI router %s: HTTP %s error=%s",
+                model,
+                status_code,
+                self._sanitize_error_text(error),
             )
             raise
         except Exception as exc:
             latency_ms = int((time.monotonic() - start) * 1000)
-            error = str(exc)
-            logger.exception("AI router %s: unexpected error", model)
+            error = self._sanitize_error_text(str(exc))
+            logger.warning("AI router %s: unexpected error=%s", model, error)
             raise RuntimeError(error) from exc
 
     # -- Public entry point --------------------------------------------------
@@ -306,6 +352,7 @@ class AIRouterService:
         temperature: float = 0.3,
         max_tokens: int = 2000,
         use_cache_control: bool = True,
+        max_models: int | None = None,
     ) -> AIRouterResult:
         """
         Chat completion with fallback chain, JSON schema validation,
@@ -318,7 +365,21 @@ class AIRouterService:
         safe_messages = strip_pii_from_messages(messages)
 
         chain = self._model_chain()
+        if max_models is not None and max_models > 0:
+            chain = chain[:max_models]
+
         if not chain:
+            self._log_call(
+                task_type=self.task_type,
+                model_used="",
+                fallback_used=False,
+                fallback_model="",
+                latency_ms=0,
+                status_code=None,
+                error_code="NO_MODEL",
+                prompt_tokens=0,
+                completion_tokens=0,
+            )
             return AIRouterResult(
                 success=False,
                 error_code="NO_MODEL",
@@ -326,25 +387,42 @@ class AIRouterService:
             )
 
         # Guard: empty API key would produce an illegal "Bearer " header
-        api_key = getattr(settings, "OPENROUTER_API_KEY", "")
-        if not api_key or str(api_key).strip() == "":
+        api_key = str(getattr(settings, "OPENROUTER_API_KEY", "") or "").strip()
+        if not api_key:
+            self._log_call(
+                task_type=self.task_type,
+                model_used=chain[0],
+                fallback_used=False,
+                fallback_model="",
+                latency_ms=0,
+                status_code=None,
+                error_code="MISSING_API_KEY",
+                prompt_tokens=0,
+                completion_tokens=0,
+            )
             return AIRouterResult(
                 success=False,
-                error_code="NO_MODEL",
-                error_message="No OpenRouter API key configured (OPENROUTER_API_KEY empty).",
+                model_used=chain[0],
+                error_code="MISSING_API_KEY",
+                error_message="OpenRouter API key is not configured.",
             )
 
         response_format = None
         if schema is not None:
             response_format = {"type": "json_object"}
 
+        overall_start = time.monotonic()
         last_error = ""
-        last_status = None
+        last_status: int | None = None
+        last_error_code = "UPSTREAM_ERROR"
+        last_model = chain[0]
         attempt_count = 0
 
         for model_index, model in enumerate(chain):
+            last_model = model
             fallback_used = model_index > 0
             current_messages = safe_messages
+            stop_chain = False
 
             # Try with cache_control first (unless disabled or fallback already
             # used plain-string fallback)
@@ -362,6 +440,11 @@ class AIRouterService:
                         temperature=temperature,
                         max_tokens=max_tokens,
                     )
+                except httpx.TimeoutException as exc:
+                    last_status = 504
+                    last_error = self._sanitize_error_text(str(exc) or "Provider request timed out")
+                    last_error_code = "MODEL_TIMEOUT"
+                    break
                 except httpx.HTTPStatusError as exc:
                     last_status = (
                         exc.response.status_code if exc.response else None
@@ -377,8 +460,13 @@ class AIRouterService:
                                 error = body_error
                         except Exception:
                             pass
-                    last_error = error
-                    status_code = last_status
+                    last_error = self._sanitize_error_text(error)
+                    last_error_code = self._classify_error(last_status, last_error)
+
+                    # Auth/billing errors affect every model — abort chain immediately
+                    if last_status in (401, 402):
+                        stop_chain = True
+                        break
 
                     # Transient → move to next model in chain
                     is_transient = (
@@ -413,13 +501,11 @@ class AIRouterService:
                     )
                     if is_invalid_model:
                         break  # try next model
-                    # Other errors → break out, don't waste fallbacks
+                    # Other errors → break out, move to next model
                     break
                 except Exception as exc:
-                    # Non-HTTP errors (e.g. connection refused, fake client
-                    # out of responses) — treat like a model failure and move
-                    # on to the next model in the chain.
-                    last_error = str(exc)
+                    last_error = self._sanitize_error_text(str(exc))
+                    last_error_code = self._classify_error(last_status, last_error)
                     logger.warning(
                         "AI router %s: non-HTTP error=%s", model, last_error
                     )
@@ -430,9 +516,10 @@ class AIRouterService:
                     choices = data.get("choices", [])
                     if not choices:
                         last_error = "Empty choices from provider"
+                        last_error_code = "UPSTREAM_ERROR"
                         continue
                     message = choices[0].get("message", {})
-                    content = message.get("content", "")
+                    content = message.get("content") or message.get("reasoning") or ""
                     usage = data.get("usage", {})
                     prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
                     completion_tokens = int(
@@ -446,10 +533,8 @@ class AIRouterService:
                             payload_obj = _parse_json_with_repair(content)
                             parsed = schema.model_validate(payload_obj)
                         except (ValidationError, json.JSONDecodeError, ValueError) as e:
-                            # 1x JSON repair retry already attempted inside
-                            # _parse_json_with_repair; if still invalid, try
-                            # next model
                             last_error = f"Schema validation failed: {e}"
+                            last_error_code = "SCHEMA_ERROR"
                             continue
 
                     # Log the call (zero PII)
@@ -481,31 +566,36 @@ class AIRouterService:
                     )
 
                 except Exception as exc:
-                    last_error = f"Response parsing failed: {exc}"
-                    logger.exception("AI router: failed to parse response")
+                    last_error = self._sanitize_error_text(f"Response parsing failed: {exc}")
+                    last_error_code = "UPSTREAM_ERROR"
+                    logger.warning("AI router: failed to parse response: %s", last_error)
                     continue
 
-            # If we exhausted cache_control attempts for this model, move on
-            # (the inner loop already tried plain-string fallback on second pass)
+            if stop_chain:
+                break
 
-        # All models exhausted
+        total_latency_ms = int((time.monotonic() - overall_start) * 1000)
+        final_diag_code = last_error_code or "UPSTREAM_ERROR"
         self._log_call(
             task_type=self.task_type,
-            model_used=chain[-1] if chain else "",
-            fallback_used=len(chain) > 1,
-            fallback_model=chain[-1] if len(chain) > 1 else "",
-            latency_ms=0,
+            model_used=last_model,
+            fallback_used=len(chain) > 1 and last_model != chain[0],
+            fallback_model=last_model if (len(chain) > 1 and last_model != chain[0]) else "",
+            latency_ms=total_latency_ms,
             status_code=last_status,
-            error_code="ALL_MODELS_FAILED",
+            error_code=final_diag_code,
             prompt_tokens=0,
             completion_tokens=0,
         )
         return AIRouterResult(
             success=False,
+            status_code=last_status,
+            latency_ms=total_latency_ms,
             error_code="ALL_MODELS_FAILED",
+            diagnostic_code=final_diag_code,
             error_message=last_error or "All models in chain failed",
-            model_used=chain[-1] if chain else "",
-            fallback_used=len(chain) > 1,
+            model_used=last_model,
+            fallback_used=len(chain) > 1 and last_model != chain[0],
             attempt_count=attempt_count,
         )
 
@@ -526,18 +616,25 @@ class AIRouterService:
     ) -> None:
         """Persist a zero-PII audit log row."""
         try:
+            row_status = AICallLog.Status.OK
+            if error_code == "RATE_LIMITED":
+                row_status = AICallLog.Status.RATE_LIMITED
+            elif error_code != "":
+                row_status = AICallLog.Status.ERROR
+            elif fallback_used:
+                row_status = AICallLog.Status.FALLBACK
+
             AICallLog.objects.create(
                 task_type=task_type,
-                model_used=model_used[:255],
+                model_used=(model_used or "")[:255],
                 fallback_used=fallback_used,
-                fallback_model=fallback_model[:255],
-                latency_ms=latency_ms,
-                status=AICallLog.Status.OK
-                if error_code == ""
-                else AICallLog.Status.ERROR,
-                error_code=error_code[:32],
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
+                fallback_model=(fallback_model or "")[:255],
+                latency_ms=max(0, int(latency_ms or 0)),
+                status=row_status,
+                error_code=(error_code or "")[:32],
+                prompt_tokens=max(0, int(prompt_tokens or 0)),
+                completion_tokens=max(0, int(completion_tokens or 0)),
+                total_tokens=max(0, int(prompt_tokens or 0) + int(completion_tokens or 0)),
             )
         except Exception:
             # Audit log failures must never break the AI pipeline

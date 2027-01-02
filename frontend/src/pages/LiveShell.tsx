@@ -10,6 +10,7 @@ import { useLiveSessionSocket } from '../ecosystem/live/useLiveSessionSocket';
 import { api, canTeach, isPlatformAdmin, type ApiError } from '../lib/api';
 import { useAuth } from '../auth/authState';
 import { useLang } from '../i18n/LangContext';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import { localizedSubjectLabel } from '../ecosystem/subjectState';
 
 export default function LiveShell() {
@@ -223,7 +224,7 @@ export default function LiveShell() {
                       <Award size={22} className="text-emerald-600 dark:text-emerald-400" />
                       <div>
                         <div className="text-sm font-black">
-                          {state.result.grade_label} · {state.result.t_score_75.toFixed(1)} / 75
+                          {formatGradeLabel(state.result.grade_label, t)} · {state.result.t_score_75.toFixed(1)} / 75
                         </div>
                         <div className="text-xs text-slate-600 dark:text-slate-300">
                           {state.result.raw_score}/{state.result.max_score} ({state.result.score_pct}%)

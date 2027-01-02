@@ -562,14 +562,62 @@ class StudentDashboardView(APIView):
         from apps.webapi.views_target import serialize_student_target
         student_target = serialize_student_target(profile)
         available_exams = _available_exams(user, subject)
+        from apps.exam_ecosystem.i18n import resolve_lang
+        from apps.exam_ecosystem.mastery import get_normalized_weak_topics
+        from apps.exam_ecosystem.models import UnifiedExamResult
+        from apps.exam_ecosystem.profiles import normalize_subject_code
+
+        req_lang = resolve_lang(request)
+        canon_subject = normalize_subject_code(subject) or "ona_tili"
+        unified_qs = UnifiedExamResult.objects.filter(
+            user=user,
+            subject_code=canon_subject,
+            status__in=(UnifiedExamResult.Status.SUBMITTED, UnifiedExamResult.Status.GRADED),
+        ).order_by("-completed_at", "-id")
+        unified_count = unified_qs.count()
+        latest_unified = unified_qs.first()
+
         rash_best_payload = _rash_best(user, subject)
+        latest_real = real[0] if real else None
         latest_rasch_grade = (
-            (rash_best_payload or {}).get("level")
+            (latest_unified.grade_label if latest_unified and latest_unified.grade_label else "")
+            or (rash_best_payload or {}).get("level")
             or next((r.rasch_grade for r in real if r.rasch_grade), "")
+            or next((r.bmb_grade for r in real if r.bmb_grade), "")
             or _best_grade(real)
         )
+        latest_rasch_score: float | None = None
+        if latest_unified and latest_unified.t_score_75 is not None:
+            latest_rasch_score = round(float(latest_unified.t_score_75), 1)
+        elif rash_best_payload and rash_best_payload.get("score") is not None:
+            latest_rasch_score = round(float(rash_best_payload["score"]), 1)
+        elif latest_real and getattr(latest_real, "rasch_score", None) is not None:
+            latest_rasch_score = round(float(latest_real.rasch_score), 1)
+
+        latest_attempt_at: str | None = None
+        if latest_unified and latest_unified.completed_at:
+            latest_attempt_at = latest_unified.completed_at.isoformat()
+        elif latest_real and latest_real.calculated_at:
+            latest_attempt_at = latest_real.calculated_at.isoformat()
+        elif rash_best_payload and rash_best_payload.get("calculated_at"):
+            latest_attempt_at = rash_best_payload["calculated_at"]
+
+        latest_percentage: float | None = None
+        if latest_unified and latest_unified.score_pct is not None:
+            latest_percentage = round(float(latest_unified.score_pct), 1)
+        elif latest_real and latest_real.percentage is not None:
+            latest_percentage = round(float(latest_real.percentage), 1)
+
+        effective_tests_taken = max(len(real), unified_count)
+        normalized_weak_topics = get_normalized_weak_topics(
+            user,
+            subject_code=canon_subject,
+            lang=req_lang,
+            limit=3,
+        )
+
         cefr = _best_cefr(real)
-        best_pct = max(percentages) if percentages else None
+        best_pct = max(percentages) if percentages else latest_percentage
         today = timezone.localdate()
         today_minutes = _today_study_minutes(user)
         goal_minutes = getattr(profile, "daily_goal_minutes", 15) or 15
@@ -643,12 +691,15 @@ class StudentDashboardView(APIView):
                 "error_notebook_due": error_notebook_due,
                 "resume": _resume(user, subject),
                 "indicators": {
-                    "tests_taken": len(real),
-                    "average_percentage": round(sum(percentages) / len(percentages), 1) if percentages else None,
+                    "tests_taken": effective_tests_taken,
+                    "average_percentage": round(sum(percentages) / len(percentages), 1) if percentages else latest_percentage,
                     "accuracy_percentage": accuracy_pct,
                     "best_percentage": round(best_pct, 1) if best_pct is not None else None,
                     "best_grade": _best_grade(real),
                     "latest_rasch_grade": latest_rasch_grade or None,
+                    "latest_rasch_score": latest_rasch_score,
+                    "latest_percentage": latest_percentage,
+                    "latest_attempt_at": latest_attempt_at,
                     "best_sections": cefr["sections"],
                     "best_overall": cefr["overall"],
                     "essays": _essays(user, subject),
@@ -670,7 +721,8 @@ class StudentDashboardView(APIView):
                 },
                 "recent": _recent(rows),
                 "weak_parts": weaks,
-                "recommended_practice": _recommended_practice(subject) if not weaks else [],
+                "weak_topics": normalized_weak_topics,
+                "recommended_practice": _recommended_practice(subject) if not weaks and not normalized_weak_topics else [],
                 "goal": goal_for(profile, subject, real) if profile else None,
                 "rash_best": rash_best_payload,
                 "mistakes": _mistakes_summary(user, subject),

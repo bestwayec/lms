@@ -476,3 +476,37 @@ class TopicHomeworkAssignment(models.Model):
         return f"{self.title} ({self.group_id})"
 
 
+class CurriculumTopic(models.Model):
+    """Admin-managed canonical or custom curriculum topic per subject."""
+
+    subject_code = models.CharField(_("fan kodi"), max_length=32, db_index=True)
+    slug = models.SlugField(_("mavzu kodi"), max_length=100, db_index=True)
+    title_uz = models.CharField(_("nomi (UZ)"), max_length=200)
+    title_ru = models.CharField(_("nomi (RU)"), max_length=200, blank=True, default="", db_default="")
+    title_en = models.CharField(_("nomi (EN)"), max_length=200, blank=True, default="", db_default="")
+    section_title = models.CharField(_("bo'lim / kategoriya"), max_length=160, blank=True, default="", db_default="")
+    sort_order = models.PositiveSmallIntegerField(_("tartib"), default=100, db_default=100)
+    is_active = models.BooleanField(_("faolmi"), default=True, db_default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("O'quv dasturi mavzusi")
+        verbose_name_plural = _("O'quv dasturi mavzulari")
+        ordering = ["subject_code", "sort_order", "slug"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subject_code", "slug"],
+                name="uniq_curriculum_topic_subject_slug",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.subject_code}:{self.slug} — {self.title_uz}"
+
+    def localized_title(self, lang: str = "uz") -> str:
+        if lang == "ru":
+            return self.title_ru or self.title_uz
+        if lang == "en":
+            return self.title_en or self.title_uz
+        return self.title_uz

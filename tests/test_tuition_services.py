@@ -296,7 +296,7 @@ class InvoiceGenerationTests(_TuitionFixture):
             mid_month_policy=MidMonthPolicy.FULL,
         )
         self.assertEqual(
-            services.generate_period_invoices(MONTH_START, policy=policy)["created"],
+            services.generate_period_invoices(date(MONTH_START.year, 6, 1), policy=policy)["created"],
             0,
         )
         result = services.generate_period_invoices(

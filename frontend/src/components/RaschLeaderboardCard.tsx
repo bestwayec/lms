@@ -1,5 +1,6 @@
 import { Award, ShieldCheck, Trophy } from 'lucide-react';
 import { useLang } from '../i18n/LangContext';
+import { formatGradeLabel } from '../lib/gradeFormat';
 import TeacherReportExportBar from './TeacherReportExportBar';
 
 export interface RaschLeaderboardRow {
@@ -201,7 +202,7 @@ export default function RaschLeaderboardCard({
                       }}
                     >
                       <Award size={12} aria-hidden />
-                      <span>{grade}</span>
+                      <span>{formatGradeLabel(grade, t)}</span>
                     </span>
                   </td>
                   <td className="py-2.5 text-right whitespace-nowrap">
